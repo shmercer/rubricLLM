@@ -64,9 +64,10 @@ library(rubricLLM)
 # Bundled synthetic data and rubric: no backend or credentials required to inspect.
 data(example_rubric_scores)
 # Planned live workflow; real calls only after explicit opt-in and setup.
-run <- score_responses(responses, rubric, backend = "openai",
-                       endpoint = "responses", model = selected_model,
-                       mode = "live", run_dir = chosen_directory)
+spec <- scoring_spec(provider = "openai", endpoint = "responses",
+                     model = selected_model)
+run <- score_responses(responses, rubric, spec, run_dir = chosen_directory,
+                       mode = "live")
 scoring_status(run)
 scores <- scoring_results(run)
 ```

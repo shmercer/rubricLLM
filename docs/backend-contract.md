@@ -18,8 +18,15 @@ does not install or call the backend as part of loading or ordinary tests.
 ## Process and data boundary
 
 - Pass arguments as separate tokens. The process exit, stdout and stderr are
-  distinct. Except for commands such as `--version`, use `--json` and parse
-  one control envelope on stdout. The observed version 1 keys are
+  distinct. Except for commands such as `--version`, request `--json` and
+  parse the final control envelope when present. Exit 0 means the command
+  succeeded, not that the run is complete; 1 is execution/internal failure;
+  2 is usage, validation, unsupported capability, or unknown resource; 3
+  can carry a partial result and durable run identity; 130 is a handled
+  interruption with available state after cleanup. An abrupt stop or process
+  timeout can leave stdout empty and progress only on stderr. Preserve the
+  known run handle, re-query the same store, and do not infer provider
+  cancellation or start a new submission. The observed version 1 keys are
   `schema_version`, `command`, `status`, `run_id`, `run_status`,
   `artifacts`, `data` and `error`. An error object exposes `category`,
   `message` and `retryable`. Do not equate transport errors with missing
@@ -47,14 +54,21 @@ does not install or call the backend as part of loading or ordinary tests.
 
 ## R API direction
 
-The initial wrappers should accept an explicit backend selector, typed
-configuration, and a run handle carrying the exact character ID and store
-path. Validation and planning return structured diagnostics and summaries;
-preview returns the backend's rendered content and schema, with separate
-shared input and questions for Decisions. Execution, collection and export
-return a handle or a structured result with its provenance and outcome rather
-than treating a successful CLI call as a complete run. Final parameter names
-will be locked by the corresponding implementation issues.
+These are the R1 public signatures to implement, not available functions in
+the current scaffold. `backend` selects the installed executable;
+`spec` carries typed input and explicit provider, endpoint and model.
+`run` carries the exact character run ID and store path.
+
+| Signature | Return contract |
+| --- | --- |
+| `rubricllm_backend(executable = NULL)` | Backend descriptor with explicit executable identity and checked version. |
+| `validate_scoring(spec, backend = NULL)` | Structured diagnostics and validity. |
+| `plan_scoring(spec, backend = NULL)` | Structured execution plan and counts. |
+| `preview_scoring(spec, backend = NULL)` | Rendered content and schema; Decisions shared input and named questions separately. |
+| `score_responses(responses, rubric, spec, run_dir, mode = "live", backend = NULL)` | Durable run handle when available; incomplete outcomes remain explicit. |
+| `scoring_status(run, backend = NULL)`, `resume_scoring(run, backend = NULL)` | Structured status or same-run outcome. |
+| `submit_scoring_batch(spec, run_dir, backend = NULL)`, `collect_scoring_batch(run, wait = FALSE, backend = NULL)` | Original run handle and structured outcome; no implicit mode fallback or resubmit. |
+| `scoring_results(run, view = "r", backend = NULL)`, `scoring_audit(run, backend = NULL)` | Normalized result or audit data with export identity and explicit completeness. |
 
 Process discovery and execution are [#4](https://github.com/shmercer/rubricLLM/issues/4).
 Typed configuration, feature discovery and drift detection are
