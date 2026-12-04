@@ -15,3 +15,4 @@
 
 * Document the proposed package scope, development milestones, and release
   checks so contributors can follow the plan.
+* Document the pinned JudgmentLLM CLI, export formats, and compatibility limits.

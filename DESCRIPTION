@@ -9,6 +9,7 @@ Description: Planned tools for preparing ordinal rubrics and written responses,
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.4)
+Imports: jsonlite
 Roxygen: list(markdown = TRUE)
 Suggests: testthat (>= 3.0.0), withr, knitr, rmarkdown
 Config/testthat/edition: 3
