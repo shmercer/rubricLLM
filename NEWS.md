@@ -1,3 +1,17 @@
-# rubricLLM (development version)
+# rubricLLM 0.0.0.9000
 
-* Initial planning skeleton. No scoring functionality or live provider support is claimed.
+## Package scaffold
+
+* Add an installable R package skeleton with package help and an MIT license.
+  Scoring, live provider support, and integration with the JudgmentLLM backend
+  are not implemented.
+
+## Offline checks
+
+* Add a smoke test that verifies the package loads without a backend, and
+  configure R package checks for Linux and macOS.
+
+## Repository guidance
+
+* Document the proposed package scope, development milestones, and release
+  checks so contributors can follow the plan.
