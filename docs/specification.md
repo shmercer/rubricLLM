@@ -43,7 +43,7 @@ Canonical shape proposals (public names/fields subject to API review and exact b
 
 ## 4. Public API design proposal
 
-Prefer a small discoverable API; names below are proposals, not promises. Use familiar pairwiseLLM conventions (ID/text, backend/model, explicit endpoint, tibble outputs, informative `print` and `summary`). Finalize a documented function/argument/return table in milestone R1 using actual CLI contracts. Avoid aliases and generic wrappers for every backend CLI command unless they improve usability.
+The [R1 CLI compatibility contract](backend-contract.md) records the pinned wire boundary and public signature direction. The original proposals below provide workflow context. Favor familiar pairwiseLLM conventions (ID/text, explicit provider/endpoint/model, tibble outputs, informative `print` and `summary`) and a small public API.
 
 | Group | Candidate functions | Contract |
 |---|---|---|
