@@ -1,6 +1,6 @@
 # rubricLLM: product and engineering specification
 
-Status: proposed, 2026-12-04. Review and approve before implementation. Related backend work: [JudgmentLLM #112](https://github.com/shmercer/judgmentllm/issues/112), [#113](https://github.com/shmercer/judgmentllm/issues/113), [#114](https://github.com/shmercer/judgmentllm/issues/114), [#115](https://github.com/shmercer/judgmentllm/issues/115), [PR #116](https://github.com/shmercer/judgmentllm/pull/116). Reference R project: [pairwiseLLM](https://github.com/shmercer/pairwiseLLM), development version 1.6.0 at inspection.
+Status: product direction approved by maintainer, 2026-12-04; implementation API and baseline verification remain R0/R1 gates. The [assessment authoring and feature parity supplement](authoring-and-parity.md) is a required part of this specification. Related backend work: [JudgmentLLM #112](https://github.com/shmercer/judgmentllm/issues/112), [#113](https://github.com/shmercer/judgmentllm/issues/113), [#114](https://github.com/shmercer/judgmentllm/issues/114), [#115](https://github.com/shmercer/judgmentllm/issues/115), [PR #116](https://github.com/shmercer/judgmentllm/pull/116). Reference R project: [pairwiseLLM](https://github.com/shmercer/pairwiseLLM), development version 1.6.0 at inspection.
 
 ## 1. Product
 
@@ -11,9 +11,10 @@ Two releases: study-ready 0.1.x development release (all required study modes qu
 ### Scope
 
 - Direct ordinal rubric scoring, including holistic single-trait and analytic multi-trait scoring, numeric category codes (including nonuniform mappings), selected categories, available per-category probabilities and expected scores, optional explanations where supported.
+- Required rubric import/export (wide/long tables, CSV/TSV, optional Excel, YAML/JSON and versioned Markdown), editable rubric and prompt templates, exact backend previews, and complete supported rubric-scoring feature parity. See [authoring and parity](authoring-and-parity.md).
 - R-native authoring and inspection of rubrics, responses, exemplars, run specifications, normalized scoring data and optional lightweight descriptive evaluation against human labels.
 - Stable installed JudgmentLLM CLI integration, live, managed bulk-live and supported native asynchronous Batch, immutable run commitments, reproducible analysis and audit access.
-- No comparative-judgment engine, adaptive pairing, BTL/Elo fitting, rubric calibration from CJ, provider HTTP clients, independent retry scheduler, Python embedding, web service, automatic LLM-generated rubric or continuous score scale in the first release. pairwiseLLM remains the CJ companion. Do not add a hard dependency on it.
+- No first-release Shiny/RStudio add-in, comparative-judgment engine, adaptive pairing, BTL/Elo fitting, rubric calibration from CJ, provider HTTP clients, independent retry scheduler, Python embedding, web service, automatic LLM-generated rubric or continuous score scale in the first release. pairwiseLLM remains the CJ companion. Do not add a hard dependency on it.
 
 ## 2. Architecture and compatibility
 
@@ -83,7 +84,7 @@ The offline README must contain actual executable code using bundled synthetic o
 | Gemini Developer Decisions | required | required; grouped score questions | unsupported currently |
 | TypeSafe Jev System One | required | required; grouped score questions | unsupported/unestablished |
 
-Vertex Gemini, OpenAI Chat, Together and Ollama may be exposed only after corresponding backend support and R contract tests; not study prerequisites. Cache OFF default; explicit caching optional, never a blocking study feature unless design explicitly requires it. Generative structured outputs must be qualified for current backend presentation revision and exact endpoint/model, not assumed from historical evidence. Managed bulk-live is standard live pricing and scheduling, not a discounted asynchronous provider service. Group questions only over the same essay and eligible shared context; no cross-essay mixing. Expose one-question baseline and user limits. Unsupported parameters or modes fail before sending data. R does not curate an exhaustive model allowlist or pricing table; use dated backend evidence and capability diagnostics.
+Vertex Gemini, OpenAI Chat, Together and Ollama may be exposed only after corresponding backend support and R contract tests; not study prerequisites. Cache OFF default; expose explicit caching and semantic breakpoints when supported by the backend; upstream unavailable/ unqualified caching does not block the study unless selected as an experimental condition. Generative structured outputs must be qualified for current backend presentation revision and exact endpoint/model, not assumed from historical evidence. Managed bulk-live is standard live pricing and scheduling, not a discounted asynchronous provider service. Group questions only over the same essay and eligible shared context; no cross-essay mixing. Expose one-question baseline and user limits. Unsupported parameters or modes fail before sending data. R does not curate an exhaustive model allowlist or pricing table; use dated backend evidence and capability diagnostics.
 
 ## 6. Reproducibility, privacy and resources
 
