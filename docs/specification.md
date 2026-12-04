@@ -22,12 +22,12 @@ R owns user-facing objects, input ergonomics, configuration serialization, proce
 
 Before locking each public API, inspect current backend `docs/cli-spec.md`, `docs/data-contracts.md`, `docs/r-interoperability.md`, `docs/native-batch.md`, `docs/decisions-lifecycle.md` and installed `--help`; derive actual flags and schema versions from a pinned wheel/commit, not guesses in this proposal. Maintain `inst/compatibility.json` (supported backend versions, control/export schema versions, capabilities, provenance), with tests for both ends of a supported range. During development pin an exact reviewed wheel/version+hash; when contracts stabilize, permit an explicitly tested compatible range rather than arbitrary latest. Version identity and actual selected model/endpoint are included in results. Unrecognized versions fail with a clear diagnostic; an explicitly named experimental bypass cannot authorize submission to unknown contracts by default.
 
-### Backend installation
+### Backend installation and credentials
 
 1. `install.packages("rubricLLM")` (only after CRAN release) installs R code; offline examples and data inspection work even without Python.
 2. `rubricllm_backend()`/`rubricllm_doctor()` discover an explicit executable or option, then environment override `RUBRICLLM_BACKEND`, then PATH; reject ambiguous or nonworking paths; no auto-install. Explicit function arguments override session options and env, document actual precedence. Use absolute paths and verify version. Support Linux, Windows and macOS with spaces/non-ASCII paths and isolated environments.
 3. Document `uv`/venv or pip installation of a reviewed JudgmentLLM release or exact source commit and appropriate provider extras, with Windows/macOS/Linux commands. Do not require uv for ordinary R package operation. Do not run installers in `.onLoad`, `.onAttach`, examples, tests, vignettes, or R package installation. If a convenience installer is considered later, require explicit user action, target/versions/destination disclosure, secure pinned download and user approval; separately review CRAN implications.
-4. Backend-dependent functions fail gracefully with actionable instructions if unavailable. Offline import, rubric construction and demo results still work. Distinguish configuration diagnostics from paid auth verification. No direct key storage; use backend-supported credentials and never print or persist secrets. Keep no persistent global configuration by default.
+4. Backend-dependent functions fail gracefully with actionable instructions if unavailable. Offline import, rubric construction and demo results still work. Distinguish configuration diagnostics from paid auth verification. Support user-controlled .Renviron, Sys.setenv(), .Rprofile environment setup and ephemeral explicit API keys through child-only environment overrides. Never store keys in run objects, configuration, arguments or logs. JudgmentLLM owns resolution and authentication; see [credential workflow](credentials.md) (#35).
 
 ## 3. Scientific data contract
 
@@ -48,6 +48,7 @@ Prefer a small discoverable API; names below are proposals, not promises. Use fa
 | Group | Candidate functions | Contract |
 |---|---|---|
 | Setup | `rubricllm_backend()`, `rubricllm_doctor()` | Discover and validate executable/version; offline diagnostic by default; explicit paid auth check separate |
+| Credentials | `check_llm_api_keys()`, `rubricllm_auth_status()`, `rubricllm_auth_verify()` (when supported) | Presence-only offline check, backend status, explicitly authorized verification; no secret values |
 | Data | `read_responses()`, `rubric_trait()`, `rubric_level()`, `rubric_spec()`, `rubric_exemplars()` | Validate and construct portable inputs; no API calls |
 | Configuration | `scoring_spec()`, `validate_scoring()`, `plan_scoring()`, `preview_scoring()` | Backend-validated typed spec, counts, capability messages, exact prompt previews; no paid calls |
 | Run | `score_responses()`, `scoring_status()`, `resume_scoring()`, `cancel_scoring()` | Explicit mode; run handle identifies durable state; status/resume never recreate or mutate frozen request; define exact cancel/stop semantics |
