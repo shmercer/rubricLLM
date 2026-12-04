@@ -11,6 +11,7 @@ output: github_document
 ## Development plan
 
 - [Package specification](docs/specification.md)
+- [JudgmentLLM CLI compatibility contract](docs/backend-contract.md)
 - [Milestones and project board](docs/roadmap.md)
 - [Documentation and CRAN plan](docs/documentation-release.md)
 - [Assessment authoring and backend feature parity](docs/authoring-and-parity.md)
