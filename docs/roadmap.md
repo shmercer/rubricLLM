@@ -5,15 +5,15 @@ Planning baseline: 2026-12-04. Estimates are conditional; acceptance gates overr
 | Milestone | Outcome | Dependencies | Indicative target |
 |---|---|---|---|
 | R0 — Repository and contract | Reviewed spec, board, package skeleton, CI and conventions | Maintainer approves spec; repository creation | Dec 4–8 |
-| R1 — Offline MVP | Typed input, CLI/version discovery, offline validate/plan/preview and example data | R0, installed backend mock contract | Dec 11–18 |
-| R2 — Live lifecycle | Live and bulk-live scoring, durable handle, status/resume/cancel, errors | R1, backend managed live contract | Dec 14–23 |
+| R1 — Offline MVP | Typed inputs, complete rubric/template authoring, Markdown/table import/export, typed controls, full offline preview and example data | R0, installed backend mock contract | Dec 11–18 |
+| R2 — Live lifecycle | Live and bulk-live scoring, supported control parity, durable handle, status/resume/cancel, errors | R1, backend managed live contract | Dec 14–23 |
 | R3 — Batch lifecycle | Native Batch submit/wait/collect/recovery, distinct mode semantics | R1/R2, backend offline fixtures; paid gate separately | Dec 18–Jan 8+ |
 | R4 — Research outputs | Lossless audit, explicit analysis selection, score and probability tables, reproducible exports | R1 schemas; R2/R3 for integration | Dec 18–Jan 8+ |
-| R5 — Research release | Actual installed R/CLI study pilot, backend qualification matrix, pinned release | R2–R4 and JudgmentLLM Gate B | Jan 2027, conditional |
-| R6 — CRAN candidate | Complete guides/site, portability, release archive and checks | R5 or approved narrowed public scope, stable backend distribution | Jan–Feb 2027, conditional |
+| R5 — Research release | Actual installed R/CLI study pilot, backend qualification matrix, pinned release | R1 authoring, R2–R4, parity acceptance R5-03 and JudgmentLLM Gate B | Jan 2027, conditional |
+| R6 — CRAN candidate | Complete guides/site, portability, release archive and checks | R5 acceptance (R5-02), stable backend distribution | Jan–Feb 2027, conditional |
 | R7 — CRAN submission | Maintainer-approved upload and response to review | R6 | External review; no guaranteed date |
 
-R4 core output parsing can run concurrently with R2/R3 if frozen schema fixtures exist. Documentation and tests accompany every PR. Do not delay R1 for native Batch live activation; do not claim study readiness if any required route lacks evidence. R5 dates may move because native Batch/provider qualification and holiday capacity are uncertain. Study data collection begins only after explicit Gate B decision. CRAN release is not on the study critical path.
+R4 core output parsing can run concurrently with R2/R3 if frozen schema fixtures exist. Documentation and tests accompany every PR. Do not delay R1 for native Batch live activation; do not claim study readiness if any required route lacks evidence. The 31-item backlog includes seven approved additions (#25–#31); the R1 authoring additions may extend the original prototype estimate, so dates are indicative only. R5 dates may move because native Batch/provider qualification and holiday capacity are uncertain. Study data collection begins only after explicit Gate B decision. CRAN release is not on the study critical path. A narrower CRAN path requires a separate maintainer decision recorded in an issue or PR that updates both the approved release scope and the tracked dependencies before that path is used.
 
 ## Project board
 
@@ -26,10 +26,14 @@ Each issue has stable backlog key, deliverable, dependencies, acceptance tests, 
 ## Definitions of done
 
 - R0: package identity, spec/roadmap and actual repo/board, initial check workflow, maintainer-approved API direction. No claim of implemented scoring.
-- R1: ordinary R installation and offline functions without backend; pinned actual CLI mock round trip; clear diagnostics for missing executable/version; README first example real and tested.
-- R2: score/status/resume/stop via versioned CLI, no duplicated provider execution, fresh processes and correct failures; synthetic installed integration with no key.
+- R1: required rubric authoring including Markdown import/export, reusable editable prompt templates and exact backend previews; typed configuration inventory and drift detection; ordinary R installation and offline functions without backend; pinned actual CLI mock round trip; clear diagnostics for missing executable/version; README first example real and tested.
+- R2: supported provider control parity; score/status/resume/stop via versioned CLI, no duplicated provider execution, fresh processes and correct failures; synthetic installed integration with no key.
 - R3: native Batch and managed bulk-live distinct; accepted original job, partial collection, explicit retry/cancel/recovery; all applicable synthetic fixtures; backend live acceptance separately tracked.
 - R4: audit and analysis outputs preserve exact IDs/categories/codes/probabilities/attempts/provenance and once-per-physical usage; no implied success or silent attempt selection.
-- R5: study route matrix qualified (all six endpoints; three supported generative native Batch routes; managed bulk-live for Decisions/Jev); documented actual R pilot and frozen artifact versions; explicit study go/no-go.
+- R5: Accept full authoring and supported feature parity (R5-03, #31) before final R5-01 qualification of the same frozen rubricLLM and JudgmentLLM artifacts. Early offline diagnostics can inform the pilot during dependency-ready work. Document the installed R pilot, exact artifact identities and route matrix covering all six endpoints, three supported generative native Batch routes and managed bulk-live for Decisions/Jev. R5-02 records the explicit study go/no-go.
 - R6: user docs, help, site and archive complete; all ordinary checks pass without backend; supported backend tested separately; release checklist and reviewer evidence ready.
 - R7: maintainer authorizes exact artifact and confirms submission; feedback handled; CRAN availability only claimed after acceptance.
+
+## Cross-repository orchestration
+
+Keep one Dot supervisor and two separately tracked development workstreams (JudgmentLLM Python; rubricLLM R), with independent worktrees, sessions, test environments, queues and issue ownership. See [orchestration](orchestration.md). Add #25–#31 to the existing project board and reconcile dependencies; no duplicate board or issues.
