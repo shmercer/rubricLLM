@@ -1,0 +1,14 @@
+# rubricLLM: Score written responses with LLMs
+
+**Development planning skeleton — scoring is not implemented. Not on CRAN.**
+
+`rubricLLM` is a planned companion to [pairwiseLLM](https://github.com/shmercer/pairwiseLLM) for direct ordinal rubric scoring. It will use the standalone [JudgmentLLM](https://github.com/shmercer/judgmentllm) backend for provider execution and durable recovery.
+
+## Development plan
+
+- [Package specification](docs/specification.md)
+- [Milestones and project board](docs/roadmap.md)
+- [Documentation and CRAN plan](docs/documentation-release.md)
+- [Issue seed](docs/backlog.tsv)
+
+No provider calls, credentials or installation of Python occur when loading this skeleton. Do not use it to score research data yet.

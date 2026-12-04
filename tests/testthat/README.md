@@ -1,0 +1,3 @@
+# Test conventions
+
+Use unique four-digit prefixes: 0000–0999 pure objects and setup; 1000–1999 CLI and capability contracts; 2000–2999 live/bulk-live; 3000–3999 native Batch and recovery; 4000–4999 results and scientific contracts; 9000–9999 installed-backend integration. Prefixes are organizational, not execution dependencies. Reserve new ranges in PRs. All ordinary tests are offline, deterministic, isolated, no provider keys; use scoped mocks, temporary paths and explicit seeds. Required installed-backend integration tests run separately against pinned synthetic fixtures. Do not skip a required CI lane merely because the backend is absent. No paid calls in CI.
