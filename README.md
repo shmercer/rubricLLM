@@ -1,8 +1,7 @@
 
 # rubricLLM: Score written responses with LLMs
 
-**Development planning skeleton — scoring is not implemented. Not on
-CRAN.**
+**Development package. Provider execution is planned.**
 
 `rubricLLM` is a planned companion to
 [pairwiseLLM](https://github.com/shmercer/pairwiseLLM) for direct
@@ -44,6 +43,14 @@ codes. Write a blank draft to CSV for spreadsheet editing or to Markdown
 for a text editor, then use `read_rubric()` to validate the revision.
 See [Creating and Editing
 Rubrics](vignettes/creating-and-editing-rubrics.Rmd).
+
+## Prepare scoring controls offline
+
+Use `scoring_spec()` and `scoring_json()` to prepare a JudgmentLLM V3
+generative or V4 Decisions configuration. `scoring_coverage()` shows the
+pinned field mapping and verification status. See the [scoring controls
+guide](docs/scoring-controls.md) for examples and offline backend
+validation.
 
 ## Inspect scoring results offline
 
@@ -110,5 +117,5 @@ provenance manifest and its physical request evidence.
 - [Cross-repository orchestration](docs/orchestration.md)
 - [Issue seed](docs/backlog.tsv)
 
-No provider calls, credentials or installation of Python occur when
-loading this skeleton. Do not use it to score research data yet.
+Package loading and the examples above work without provider calls,
+credentials, or a Python installation.

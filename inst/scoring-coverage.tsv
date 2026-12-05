@@ -1,0 +1,94 @@
+schema	field	status	r_mapping	scope
+3,4	schema_version	supported	scoring_spec(schema_version)	Explicit RunSpec version 3 or 4.
+3,4	task_kind	supported	scoring_spec()	Fixed rubric intent.
+3,4	provider	supported	scoring_spec(provider)	Exact identifier. Admission belongs to JudgmentLLM.
+3,4	endpoint	supported	scoring_spec(endpoint)	Exact identifier. Admission belongs to JudgmentLLM.
+3,4	model	supported	scoring_spec(model)	Exact open identifier. No model list.
+3,4	input	supported	scoring_spec(input)	Relative path or strictly shaped response reference.
+3,4	input.path	supported	scoring_spec(input)	Resolved by the backend against the config directory.
+3,4	input.format	supported	scoring_spec(input)	csv/jsonl. Null or omission infers format.
+3,4	input.allow_empty_text	supported	scoring_spec(input)	Defaults to false when omitted.
+3,4	rubric	supported	scoring_spec(rubric)	Existing version-1 rubric object or source reference.
+3,4	exemplars	supported	scoring_spec(exemplars)	Ordered R records or source reference. Backend validates reference content.
+3,4	exemplars[].metadata	deferred		Native references may contain exemplar metadata. The R exemplar constructor has no metadata argument.
+3,4	criteria	inapplicable		Comparative judgment only.
+3,4	pairs	inapplicable		Comparative judgment only.
+4	pair_presentations	inapplicable		Comparative judgment only.
+3,4	allow_ties	inapplicable		Comparative judgment only.
+3,4	seed	inapplicable		Pairing/presentation control, distinct from generation.
+3,4	account_scope	supported	scoring_spec(account_scope)	Opaque nonsecret label. Null and omission serialize sparsely.
+3,4	capture	supported	scoring_spec(capture)	full/minimal. Omission defaults to full.
+3,4	output_path	supported	scoring_spec(output_path)	Config-relative output path. Default run-data. Separate from runtime store.
+3,4	strict_capabilities	supported	scoring_spec(strict_capabilities)	Defaults to false when omitted. Retains explicit false.
+3,4	normalization	supported	scoring_spec(probability_sum_tolerance)	Optional normalization block.
+3,4	normalization.probability_sum_tolerance	supported	scoring_spec(probability_sum_tolerance)	[0,1). Preserve explicit zero. Decisions may have route-specific default authority.
+3	generation	supported	generation_spec()	Absent, null, empty, and all-unset objects are canonically absent.
+3	generation.temperature	supported	generation_spec(temperature)	Optional nonnegative number. Retain integer/float type and zero.
+3	generation.top_p	supported	generation_spec(top_p)	Optional number in [0,1]. Retain integer/float type and zero.
+3	generation.max_output_tokens	supported	generation_spec(max_output_tokens)	Optional positive integer. Omission leaves backend/provider policy in effect.
+3	generation.reasoning	supported	generation_spec(effort, mode)	Nested reasoning object omitted when empty or unset.
+3	generation.reasoning.effort	supported	generation_spec(effort)	none/minimal/low/medium/high/xhigh/max. None is explicit effort.
+3	generation.reasoning.mode	supported	generation_spec(mode)	standard/pro/adaptive/disabled/between_tools.
+4	generation	inapplicable		Decisions accepts empty intent. Nonempty generation intent is invalid.
+4	generation.temperature	inapplicable		Generative only.
+4	generation.top_p	inapplicable		Generative only.
+4	generation.max_output_tokens	inapplicable		Generative only.
+4	generation.reasoning	inapplicable		Generative only.
+4	generation.reasoning.effort	inapplicable		Generative only.
+4	generation.reasoning.mode	inapplicable		Generative only.
+3,4	execution	supported	execution_spec()	Optional execution object.
+3	execution.mode	supported	execution_spec(mode)	live/bulk_live/batch_native. No route admission implied.
+4	execution.mode	supported	execution_spec(mode)	live/bulk_live. Decisions native Batch is inapplicable.
+3	execution.grouping	supported	execution_spec(grouping)	independent/grouped/auto. Defaults to independent.
+3	execution.groups	supported	execution_spec(groups)	Ordered fixed trait groups. Backend validates the partition. Null or omitted uses default grouping membership.
+3	execution.max_traits_per_request	supported	execution_spec(max_traits_per_request)	Optional positive integer. Backend enforces physical limits.
+4	execution.request_grouping	supported	execution_spec(request_grouping)	Omitted uses single/1. Explicit auto/1 is distinct.
+4	execution.request_grouping.mode	supported	execution_spec(request_grouping)	single/auto. Required with the object.
+4	execution.request_grouping.grouping_version	supported	execution_spec(request_grouping)	Optional integer 1.
+4	execution.request_grouping.max_questions_per_request	supported	execution_spec(request_grouping)	Positive integer required for auto. For single, omitted or 1.
+3	execution.explanations	supported	execution_spec(explanations)	Defaults to false. Explicit false is retained.
+4	execution.explanations	supported	execution_spec(explanations)	Only literal false.
+3	execution.cache_policy	supported	execution_spec(cache_policy)	off/explicit. Omitted and null resolve to off. Historical auto is read by the backend on verified reopen.
+4	execution.cache_policy	supported	execution_spec(cache_policy)	Only off.
+3,4	execution.concurrency	supported	execution_spec(concurrency)	Positive integer. Default 4.
+3,4	execution.tier	supported	execution_spec(tier)	Requested string or null. Study Decisions routes reject explicit tiers.
+3,4	execution.bulk_limits	supported	execution_spec(bulk_limits)	Bulk-live only. Null and omission remove the block.
+3,4	execution.bulk_limits.requests_per_minute	supported	execution_spec(bulk_limits)	Optional positive integer. Null and omission leave this cap unset.
+3,4	execution.bulk_limits.tokens_per_minute	supported	execution_spec(bulk_limits)	Optional positive integer. Production TPM is rejected at this pin.
+3,4	prompt	supported	prompt_spec()	V3 requires a prompt. V4 may omit its question prompt.
+3	prompt.preset	supported	prompt_spec(preset)	rubric_scores_only/rubric_scores_with_explanations or null. Backend chooses when unset.
+3,4	prompt.file	supported	prompt_spec(file)	Nullable config-relative custom template path.
+3,4	prompt.advanced	supported	prompt_spec(advanced)	Defaults to false. Advanced requires a custom file.
+3,4	prompt.limits	supported	prompt_spec(limits)	Optional rendering safeguards block.
+3,4	prompt.limits.max_source_bytes	supported	prompt_spec(limits)	Positive integer. Backend default 262144.
+3,4	prompt.limits.max_ast_nodes	supported	prompt_spec(limits)	Positive integer. Backend default 10000.
+3,4	prompt.limits.max_ast_depth	supported	prompt_spec(limits)	Positive integer. Backend default 16.
+3,4	prompt.limits.max_loop_iterations	supported	prompt_spec(limits)	Positive integer. Backend default 100000.
+3,4	prompt.limits.max_output_bytes	supported	prompt_spec(limits)	Positive integer. Backend default 16777216.
+3	prompt.structured_output	supported	prompt_spec(structured_output)	auto/native/text. Default auto; auto/native require a mechanism.
+3	prompt.native_mechanism	supported	prompt_spec(native_mechanism)	openai.responses.text.format/openai.chat.response_format/anthropic.messages.output_config.format/gemini.generate_content.response_schema/gemini.generate_content.response_json_schema/vertex.generate_content.response_schema/vertex.generate_content.response_json_schema/together.chat.response_format/ollama.chat.format. Nullable selector. Admission belongs to JudgmentLLM.
+3	prompt.output_order	supported	prompt_spec(output_order)	together/scores_first/explanations_first. Nondefault order requires explanations.
+3	prompt.cache_breakpoints	supported	prompt_spec(cache_breakpoints)	One to four ordered selectors. Null or omitted removes the field.
+3	prompt.cache_breakpoints[].after	supported	prompt_spec(cache_breakpoints)	assessment/exemplar/output_instructions.
+3	prompt.cache_breakpoints[].exemplar_id	supported	prompt_spec(cache_breakpoints)	Only exemplar selectors require an ID.
+4	prompt.exemplar_ids_by_trait	supported	prompt_spec(exemplar_ids_by_trait)	Explicit ordered ID arrays including empty per-trait arrays. May originate from rubric_exemplars().
+4	prompt.output_instructions	supported	prompt_spec(output_instructions)	Literal nonblank UTF-8 replacement. Null or omitted uses backend default.
+CLI	config import	deferred		Typed R construction and JSON export here. Strict import of foreign RunSpecs is future work.
+CLI	validate/plan/templates preview	deferred		#34 installed offline V3 and V4 validate/plan/preview. R invocation and preview belong to R1-04 and R1-10.
+CLI	run/runs resume/runs status	deferred		#34 synthetic evidence; R execution and recovery deferred.
+CLI	auth status/auth verify	deferred		#34 auth status evidence. Credential workflows tracked in rubricLLM #35.
+CLI	batch prepare/status/submit/collect/resume/cancel	deferred		#34 V2 mock lifecycle only. Route and manifest-specific admission remain backend-owned.
+CLI	batch invocation bounds	deferred		--deadline-seconds, --poll-interval-seconds, --max-polls, --max-io-steps and --max-result-rows belong to CLI invocation, outside RunSpec.
+CLI	batch collection wait/deferred recovery	deferred		batch collect --wait for an accepted job; explicit retry and frozen snapshot authorization.
+CLI	V3 generative and V4 Decisions production serving	unverified		Installed CLI validation and backend offline SDK fixtures describe exact scopes. Serving qualification remains open for the study grid.
+CLI	production native structured output	unverified		Exact presentation, route, and model qualification required. Text and auto intent remain distinct from explicit native.
+CLI	explicit caching provider submission	upstream_unavailable		JudgmentLLM #57: ordinary-live OpenAI Responses offline candidate only. Bulk-live, native Batch and Decisions exclude explicit caching.
+CLI	production bulk-live TPM	upstream_unavailable		Backend rejects an explicit token cap without verified input, output and reasoning bounds.
+CLI	V4 native Batch	inapplicable		Decisions supports live and managed bulk-live.
+CLI	OpenAI Responses native Batch serving	unverified		Backend has offline lifecycle fixtures. The saved #34 installed CLI Batch witness is V2 mock.
+CLI	Anthropic Messages V14 remote Batch operations	upstream_unavailable		Offline preparation is public. Remote controls are disabled at the pin.
+CLI	Gemini Developer V15 remote Batch operations	upstream_unavailable		Offline preparation and local status. A local submitted state records a seal.
+CLI	Gemini Developer V16 Batch serving	unverified		Offline execution-intent sealing and scoped keyring path. First-use admission remains pending.
+CLI	versioned capabilities and schema discovery	upstream_unavailable		No installed schema/capability command; public library schema describes fields, without route/mode admission or all presence rules.
+CLI	structured template and preview discovery	upstream_unavailable		templates list has no --json. Need consistent requested/resolved preview metadata. Gemini Batch preview is unavailable.
+CLI	route and manifest-specific Batch operation readiness	upstream_unavailable		Need readiness and reasons for prepare, status, submit, collect, retry and cancel, including remote acceptance evidence.

@@ -54,10 +54,9 @@ does not install or call the backend as part of loading or ordinary tests.
 
 ## R API direction
 
-These are the R1 public signatures to implement, not available functions in
-the current scaffold. `backend` selects the installed executable;
-`spec` carries typed input and explicit provider, endpoint and model.
-`run` carries the exact character run ID and store path.
+These are planned signatures for the backend workflow. `backend` selects the
+installed executable. `spec` carries typed input and explicit provider,
+endpoint and model. `run` carries the exact character run ID and store path.
 
 | Signature | Return contract |
 | --- | --- |
@@ -117,3 +116,12 @@ attempt and request identities, audit references, failure counts per task and
 any supplied export envelope in data-frame attributes. Counts cover only the
 imported rows. Keep the original export and provenance companions for audit
 access and physical usage.
+
+## Offline scoring configuration (R1-11)
+
+`scoring_spec()` constructs V3 generative and V4 Decisions rubric
+configurations. `scoring_json()` validates the current typed shape and emits
+JSON for the pinned CLI. `scoring_coverage()` exposes the versioned mapping and
+verification status. Route/feature validation remains in JudgmentLLM.
+See the [scoring controls guide](scoring-controls.md) for nullable fields,
+installed offline checks, and missing public interfaces.

@@ -36,3 +36,13 @@ evidence. The pin is JudgmentLLM 0.1.0a3, commit
 The tests restore only the referenced JSONL companions in temporary
 directories, verify the original hashes, and call the public R readers.
 Additional malformed inputs are made locally by the tests.
+
+## Typed scoring configuration
+
+`test-0111-scoring-spec.R` exercises public typed constructors, strict JSON
+wire shapes and the installed coverage map in pure R. The separate
+`scripts/check-scoring-config.R` development check generates synthetic sources
+in a temporary directory and uses the reviewed installed console's `validate`
+and `plan` commands. Run it with the pinned wheel, empty credentials and
+network isolation. The expected V3 and V4 controls and the negative admission
+case follow the accepted #34 CLI evidence.
