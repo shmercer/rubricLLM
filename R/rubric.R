@@ -135,11 +135,31 @@ numeric_category_labels <- function(labels) {
   regmatches(ascii, matches) <- lapply(regmatches(ascii, matches), function(digits) {
     vapply(digits, unicode_decimal_digit, character(1), USE.NAMES = FALSE)
   })
-  values[numeric] <- as.double(gsub("_", "", ascii, fixed = TRUE))
+  if (length(ascii)) {
+    values[numeric] <- parse_decimal_labels(ascii)
+  }
   if (any(special) || any(!is.finite(values[numeric]))) {
     stop("Numeric category labels must be finite.", call. = FALSE)
   }
   values
+}
+
+parse_decimal_labels <- function(ascii) {
+  ascii <- gsub("_", "", ascii, fixed = TRUE)
+  mantissa <- sub("[eE].*$", "", ascii)
+  exponent <- sub("^[^eE]*[eE]?", "", ascii)
+  exponent[exponent == ""] <- "0"
+  power <- as.double(exponent)
+  fraction <- sub("^[^.]*\\.?", "", mantissa)
+
+  # Integer mantissas avoid a locale-dependent decimal point in jsonlite.
+  # Beyond this bound, the decimal shift cannot change overflow or underflow.
+  shift <- abs(power) <= nchar(ascii) + 400
+  exponent[shift] <- sprintf("%.0f", power[shift] - nchar(fraction[shift]))
+  mantissa <- sub(".", "", mantissa, fixed = TRUE)
+  mantissa <- sub("^\\+?(-?)0*(?=[0-9])", "\\1", mantissa, perl = TRUE)
+  tokens <- paste0(mantissa, "e", exponent, collapse = ",")
+  vapply(jsonlite::parse_json(paste0("[", tokens, "]")), identity, numeric(1))
 }
 
 unicode_decimal_digit <- function(digit) {

@@ -90,6 +90,20 @@ test_that("implicit coding follows numeric labels or zero-based indices", {
   expect_error(rubricLLM::rubric_spec(1, "", list(numeric)), "character string")
 })
 
+test_that("implicit decimal codes distinguish adjacent doubles and reject duplicates", {
+  make_trait <- function(labels) {
+    rubricLLM::rubric_trait("01", "", "", lapply(labels, rubricLLM::rubric_level))
+  }
+  expect_error(make_trait(c("1.56885437872382838", "1.5688543787238285")),
+               "strictly increasing")
+
+  labels <- c(" \t+00\u0661.5_688543787238282e+00\u00a0", "1.56885437872382838")
+  rubric <- rubricLLM::rubric_spec("001", "", list(make_trait(labels)))
+  mapping <- summary(rubric)
+  expect_identical(mapping$numeric_value, c(0x1.91a070c8ce244p0, 0x1.91a070c8ce245p0))
+  expect_identical(mapping$label, labels)
+})
+
 test_that("exemplars preserve independent annotations and explicit selection order", {
   rubric <- rubricLLM::rubric_spec("001", "Writing", list(
     rubricLLM::rubric_trait("01", "Clarity", "", c(Low = 0, "  Haut  " = 7)),

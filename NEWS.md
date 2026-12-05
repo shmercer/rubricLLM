@@ -21,3 +21,5 @@
 
 * Construct and inspect response data, ordinal rubrics with per-trait numeric
   codes, and optional reference examples with explicit trait selections.
+* Resolve implicit decimal category codes at double precision, including
+  detecting distinct labels that round to the same code.
