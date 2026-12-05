@@ -26,6 +26,7 @@ reference:
   - scoring_spec
   - generation_spec
   - scoring_coverage
+  - validate_scoring
 - title: Inspect results and provenance
   contents:
   - read_rubric_results

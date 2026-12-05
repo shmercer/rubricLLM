@@ -1,57 +1,142 @@
-# Development-only installed-wheel check. Run from the source root in a
-# credential-free, network-isolated environment.
+# Development-only check with installed rubricLLM and the reviewed CLI.
+# Verify the wheel provenance separately and run with networking disabled.
 args <- commandArgs(TRUE)
 stopifnot(length(args) == 1L, file.exists(args))
-backend <- normalizePath(args, mustWork = TRUE)
-pkgload::load_all(quiet = TRUE)
-local({
-  directory <- tempfile("scoring-config-")
-  dir.create(directory)
-  on.exit(unlink(directory, recursive = TRUE))
-  path <- function(name) file.path(directory, name)
-  process <- function(...) processx::run(backend, c(...), error_on_status = FALSE)
-  version <- process("--version")
-  stopifnot(version$status == 0L)
-  rubricLLM:::check_backend_version(version$stdout)
+library(rubricLLM)
+backend <- rubricllm_backend(normalizePath(args, mustWork = TRUE))
 
+check_scoring_config <- function() {
+  directory <- tempfile("scoring caf\u00e9 & ")
+  dir.create(directory, mode = "0700")
+  before <- setwd(directory)
+  on.exit({
+    setwd(before)
+    unlink(directory, recursive = TRUE)
+  })
+  dir.create("source files")
   rubric <- rubric_spec("001", "Writing", list(
     rubric_trait("01", "Clarity", "", c(Low = 0, High = 3)),
     rubric_trait("02", "Evidence", "", c(Low = 0, High = 7))))
-  write_rubric(rubric, path("rubric.json"))
-  writeLines('{"schema_version":1,"item_id":"007","text":"A synthetic example."}',
-             path("responses.jsonl"))
-  v3 <- function(model) scoring_spec("openai", "responses", model, "responses.jsonl", "rubric.json",
-    capture = "minimal", generation = generation_spec(temperature = 0L, effort = "none"),
-    prompt = prompt_spec(structured_output = "text"),
-    execution = execution_spec(grouping = "grouped", groups = list(c("02", "01")), explanations = FALSE))
-  v4 <- scoring_spec("mock", "synthetic", "offline-v4", "responses.jsonl", rubric, 4,
-    exemplars = list(rubric_exemplar("008", "An example anchor.", scores = c("01" = "High"))),
-    prompt = prompt_spec(exemplar_ids_by_trait = list("01" = "008", "02" = character()),
-                         output_instructions = "Score only the given question."),
-    execution = execution_spec(request_grouping = list(mode = "auto", max_questions_per_request = 2)))
-  probe <- function(spec, command, expected_status = 0L) {
-    file <- path("spec.json")
-    writeLines(enc2utf8(scoring_json(spec)), file, useBytes = TRUE)
-    result <- process(command, "--config", file, "--json")
-    envelope <- jsonlite::parse_json(result$stdout)
-    if (result$status != expected_status) stop(result$stdout, call. = FALSE)
-    stopifnot(envelope$schema_version == 1L, envelope$command == command)
-    envelope$data
+  write_rubric(rubric, "source files/rubric.json")
+  essay <- "  A synthetic caf\u00e9 example.\nSecond line.  "
+  anchor <- "Inert exemplar text."
+  writeLines(jsonlite::toJSON(list(schema_version = 1L, item_id = "007", text = essay),
+                             auto_unbox = TRUE), "source files/responses.jsonl", useBytes = TRUE)
+  writeLines(c("Fixture instructions.", "{{ rubric }}", "{{ exemplars }}",
+               "{{ output_instructions }}", "{{ response }}"), "source files/prompt.txt")
+  writeLines(jsonlite::toJSON(list(schema_version = 1L, exemplars = list(list(
+    schema_version = 1L, exemplar_id = "008", text = anchor,
+    scores = list("01" = "High", "02" = "Low")))), auto_unbox = TRUE),
+    "source files/exemplars.json", useBytes = TRUE)
+  examples <- list(rubric_exemplar("008", anchor, scores = c("01" = "High", "02" = "Low")))
+
+  # Compare the R return with direct CLI output from the same typed JSON, in
+  # the directory where its relative paths were authored.
+  direct <- function(spec, command, selectors = character()) {
+    config <- file.path(directory, "direct.json")
+    on.exit(unlink(config))
+    writeLines(enc2utf8(scoring_json(spec)), config, useBytes = TRUE)
+    result <- rubricLLM:::run_backend_process(
+      backend$executable, c(command, "--config", config, selectors, "--json"),
+      env = c(rubricLLM:::backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
+    )
+    stopifnot(result$status == 0L)
+    jsonlite::parse_json(result$stdout)
   }
-  generative <- v3("gpt-6-luna")
-  stopifnot(isTRUE(probe(generative, "validate")$valid))
-  plan <- probe(generative, "plan")
-  stopifnot(plan$logical_tasks == 2L, plan$requests == 1L,
-            identical(plan$trait_groups, list(list("02", "01"))))
-  cat("V3 OpenAI Responses offline: valid, two traits in one request in the requested order.\n")
-  validated <- probe(v4, "validate")
+
+  v3 <- function(model = "gpt-6-luna", generation = generation_spec(temperature = 0L, effort = "none")) {
+    scoring_spec("openai", "responses", model,
+      list(path = "source files/responses.jsonl", format = NULL, allow_empty_text = FALSE),
+      "source files/rubric.json", exemplars = "source files/exemplars.json",
+      capture = "minimal", output_path = "unused-run-data", generation = generation,
+      prompt = prompt_spec(file = "source files/prompt.txt", structured_output = "text",
+                           native_mechanism = NULL),
+      execution = execution_spec(grouping = "grouped", groups = list(c("02", "01")),
+                                 explanations = FALSE, tier = NULL))
+  }
+  generative <- v3()
+  report <- validate_scoring(generative, backend)
+  plan <- plan_scoring(generative, backend)$data
+  preview <- preview_scoring(generative, "007", "01", backend)$data
+  stopifnot(isTRUE(report$data$valid), attr(report, "exit_status") == 0L,
+            identical(attr(report, "backend_version"), backend$version),
+            identical(report$data, direct(generative, "validate")$data),
+            identical(plan, direct(generative, "plan")$data),
+            plan$logical_tasks == 2L, plan$requests == 1L,
+            identical(plan$trait_groups, list(list("02", "01"))),
+            "estimated_cost" %in% names(plan), is.null(plan$estimated_cost),
+            identical(preview, direct(generative, c("templates", "preview"),
+                                      c("--item-id=007", "--trait=01"))$data),
+            identical(preview, preview_scoring(generative, "007", backend = backend)$data),
+            grepl(essay, preview$text, fixed = TRUE), grepl(anchor, preview$text, fixed = TRUE),
+            identical(preview$exemplar_ids, list("008")),
+            identical(preview$output_schema$type, "object"),
+            identical(preview$output_commitment$selection$mechanism, "text"),
+            identical(vapply(preview$output_commitment$contract$traits, `[[`, "", "trait_id"),
+                      c("02", "01")),
+            identical(preview$output_commitment$contract$explanations, FALSE))
+  cat("V3: exact CLI text/schema, explicit FALSE, relative source paths, ordered two-trait request.\n")
+
+  # The installed backend treats explicit zero as requested sampling.
+  # With reasoning omitted it rejects zero, and accepts the omitted control.
+  zero <- validate_scoring(v3(generation = generation_spec(temperature = 0L)), backend)
+  omitted <- validate_scoring(v3(generation = generation_spec()), backend)
+  sparse <- validate_scoring(v3(generation = generation_spec(temperature = NULL, effort = NULL)), backend)
+  stopifnot(identical(zero$data$valid, FALSE), attr(zero, "exit_status") == 2L,
+            "generation.temperature" %in% vapply(zero$data$issues, `[[`, "", "field"),
+            isTRUE(omitted$data$valid), identical(omitted, sparse))
+  cat("V3: backend distinguishes explicit zero from omitted sampling and accepts sparse null equivalence.\n")
+
+  instructions <- "Score this question only. {{ literal }}\n"
+  decisions <- scoring_spec("mock", "synthetic", "offline-v4", "source files/responses.jsonl", rubric, 4L,
+    exemplars = examples, output_path = "unused-run-data",
+    prompt = prompt_spec(exemplar_ids_by_trait = list("01" = "008", "02" = character()),
+                         output_instructions = instructions),
+    execution = execution_spec(explanations = FALSE, tier = NULL,
+      request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
+  validated <- validate_scoring(decisions, backend)$data
+  plan <- plan_scoring(decisions, backend)$data
+  preview <- preview_scoring(decisions, "007", "02", backend)$data
   stopifnot(isTRUE(validated$valid), validated$decisions$logical_tasks == 2L,
-            validated$decisions$physical_requests == 1L)
-  plan <- probe(v4, "plan")
-  stopifnot(plan$run_spec_version == 4L, plan$logical_tasks == 2L, plan$requests == 1L)
-  cat("V4 mock Decisions: valid, two questions in one request with explicit exemplar selection.\n")
-  rejected <- probe(v3("gpt-4.1-mini"), "validate", 2L)
-  codes <- vapply(rejected$issues, "[[", "", "code")
-  stopifnot(identical(rejected$valid, FALSE), "unsupported_cache_policy" %in% codes)
-  cat("Unadmitted V3 model: JudgmentLLM rejects the configuration offline.\n")
-})
+            validated$decisions$physical_requests == 1L,
+            plan$run_spec_version == 4L, plan$logical_tasks == 2L, plan$requests == 1L,
+            identical(preview, direct(decisions, c("templates", "preview"),
+                                      c("--item-id=007", "--trait=02"))$data),
+            identical(preview$shared_input, essay),
+            identical(vapply(preview$questions, `[[`, "", "trait_id"), c("01", "02")),
+            grepl(anchor, preview$questions[[1L]]$instructions, fixed = TRUE),
+            !grepl(anchor, preview$questions[[2L]]$instructions, fixed = TRUE),
+            all(vapply(preview$questions, function(q) grepl("{{ literal }}", q$instructions, fixed = TRUE),
+                       logical(1))))
+  cat("V4 mock: exact shared input and two ordered questions, per-trait exemplar selection.\n")
+
+  decisions$execution$request_grouping <- NULL
+  decisions$execution$tier <- NULL
+  split <- plan_scoring(decisions, backend)$data
+  question <- preview_scoring(decisions, "007", "02", backend)$data
+  first_question <- preview_scoring(decisions, "007", backend = backend)$data
+  stopifnot(split$logical_tasks == 2L, split$requests == 2L, length(question$questions) == 1L,
+            identical(question$questions[[1L]]$trait_id, "02"), length(first_question$questions) == 1L,
+            identical(first_question$questions[[1L]]$trait_id, "01"))
+  independent <- generative
+  independent$execution <- execution_spec(grouping = "independent", explanations = FALSE)
+  ambiguity <- tryCatch(preview_scoring(independent, "007", backend = backend), error = identity)
+  missing_item <- tryCatch(preview_scoring(decisions, "999", "02", backend), error = identity)
+  rejected <- validate_scoring(v3("gpt-4.1-mini"), backend)
+  missing_input <- decisions
+  missing_input$input <- "absent.jsonl"
+  bad_validation <- tryCatch(validate_scoring(missing_input, backend), error = identity)
+  bad_plan <- tryCatch(plan_scoring(missing_input, backend), error = identity)
+  stopifnot(inherits(ambiguity, "rubricllm_backend_command_error"), ambiguity$exit_status == 2L,
+            inherits(missing_item, "rubricllm_backend_command_error"), missing_item$exit_status == 2L,
+            identical(rejected$data$valid, FALSE),
+            "unsupported_cache_policy" %in% vapply(rejected$data$issues, `[[`, "", "code"),
+            inherits(bad_validation, "rubricllm_backend_command_error"),
+            bad_validation$exit_status == 1L, identical(bad_validation$category, "execution"),
+            inherits(bad_plan, "rubricllm_backend_command_error"),
+            bad_plan$exit_status == 1L, identical(bad_plan$category, "execution"),
+            identical(list.files(all.files = TRUE, no.. = TRUE), "source files"))
+  cat("Offline failures: ambiguous and unknown selectors, missing input and unsupported V3 model. No run artifacts.\n")
+}
+
+check_scoring_config()

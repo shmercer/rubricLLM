@@ -79,15 +79,16 @@ Local cleanup establishes no remote run outcome.
 
 ## R API direction
 
-These are planned signatures for the backend workflow. `backend` selects the
-installed executable. `spec` carries typed input and explicit provider,
-endpoint and model. `run` carries the exact character run ID and store path.
+The offline preflight signatures below are implemented. Later lifecycle
+signatures describe planned workflows. `backend` selects the installed
+executable. `spec` carries typed input and explicit provider, endpoint and
+model. `run` carries the exact character run ID and store path.
 
 | Signature | Return contract |
 | --- | --- |
 | `rubricllm_backend(executable = NULL)` | Backend descriptor with explicit executable identity and checked version. |
-| `validate_scoring(spec, backend = NULL)` | Structured diagnostics and validity. |
-| `plan_scoring(spec, backend = NULL)` | Structured execution plan and counts. |
+| `validate_scoring(spec, backend = NULL)` | Version-1 envelope with structured `data$issues` and `data$valid`. A validation rejection includes the backend exit status 2. |
+| `plan_scoring(spec, backend = NULL)` | Version-1 envelope with `data$logical_tasks`, `data$requests` and available grouping and estimate fields. |
 | `preview_scoring(spec, item_id, trait = NULL, backend = NULL)` | Exact rendered content and schema for the selected response and trait or group. Pass the original spec and character ID to `--item-id`; a trait selects its original request with `--trait`, without rewriting the group. Decisions returns separate shared input and named questions. |
 | `score_responses(responses, rubric, spec, run_dir, mode = "live", backend = NULL)` | Durable run handle when available; incomplete outcomes remain explicit. |
 | `scoring_status(run, backend = NULL)`, `resume_scoring(run, spec = NULL, backend = NULL)` | Structured status or same-run outcome. If the backend requires `--config`, use the known unchanged original spec (from the caller or its durable reference), never a regenerated or changed configuration. Fail with a clear diagnostic if it is unavailable. |
@@ -101,6 +102,13 @@ demonstrated machine-readable capability inventory or structured template
 listing for the full preview UX; use the verified subset and record a linked
 upstream need rather than parsing human output or duplicating the renderer.
 Refresh the pin only after focused against-artifact compatibility checks.
+
+The preflight functions stage one typed configuration temporarily and preserve
+the meaning of its working-directory-relative path references. They use the
+same process launcher as discovery with a restricted child environment. R
+returns the exact command data, including nested arrays and explicit JSON
+nulls, and adds `backend_version` and `exit_status` attributes to the envelope.
+Command failures use the public control error rather than raw stderr.
 
 ## Offline rubric results (R4-01)
 
