@@ -26,6 +26,12 @@
 * Resolve implicit decimal category codes at double precision, including
   detecting distinct labels that round to the same code.
 
+## Offline README example
+
+* Bundle licensed synthetic responses and a rubric in spreadsheet-ready CSV
+  and Markdown. The executable README imports both formats, checks lossless
+  round trips, and interprets a saved synthetic score export entirely in R.
+
 ## Rubric tables and files
 
 * Convert rubrics to lossless long tables or one-row-per-trait wide tables,

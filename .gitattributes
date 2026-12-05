@@ -6,5 +6,8 @@
 *.jsonl text eol=lf
 # Preserve backend fixture bytes for export fingerprint checks.
 inst/extdata/rubric-results-r.csv -text whitespace=cr-at-eol
+inst/extdata/example-*.csv text eol=lf
+# The Markdown writer terminates each section with a blank line.
+inst/extdata/example-rubric.md whitespace=-blank-at-eof
 tests/testthat/fixtures/** -text
 tests/testthat/fixtures/*.csv whitespace=cr-at-eol

@@ -1,4 +1,6 @@
 
+<!-- Generated from README.Rmd. See docs/documentation-release.md for the render command. -->
+
 # rubricLLM: Score written responses with LLMs
 
 **Development package. Provider execution is planned.**
@@ -9,54 +11,79 @@ ordinal rubric scoring. It will use the standalone
 [JudgmentLLM](https://github.com/shmercer/judgmentllm) backend for
 provider execution and durable recovery.
 
-## Author a rubric offline
+## Try the offline example
+
+With the development package installed in R 4.4 or later, try the
+bundled schoolyard writing example. It uses synthetic responses, a
+two-trait rubric, and a saved synthetic result export. See the [example
+data sources and licenses](inst/extdata/README.md).
 
 ``` r
 library(rubricLLM)
 
-draft <- rubric_template()
-rubric <- edit_rubric(draft, function(table) {
-  table$rubric_name <- "Writing"
-  table$trait_name <- "Evidence"
-  table$label <- c("Absent", "Present")
-  table$numeric_value <- c(0, 3)
-  table$descriptor <- c("No example is given.", "An example supports the claim.")
-  table
-})
-csv <- tempfile(fileext = ".csv")
-markdown <- tempfile(fileext = ".md")
-write_rubric(rubric, csv)
-write_rubric(read_rubric(csv), markdown)
-summary(read_rubric(markdown))
+example_file <- function(name) {
+  system.file("extdata", name, package = "rubricLLM", mustWork = TRUE)
+}
+responses <- rubric_responses(read.csv(
+  example_file("example-responses.csv"), colClasses = "character",
+  fileEncoding = "UTF-8"
+))
+responses$ID
 ```
 
-    ##   trait_id   label numeric_value coding_kind
-    ## 1  trait-1  Absent             0    explicit
-    ## 2  trait-1 Present             3    explicit
+    ## [1] "001" "002"
 
 ``` r
-unlink(c(csv, markdown))
+from_csv <- read_rubric(example_file("example-rubric.csv"))
+from_md <- read_rubric(example_file("example-rubric.md"))
+summary(from_csv)
 ```
 
-The summary shows ordered categories, codes, and the rule used to assign
-codes. Write a blank draft to CSV for spreadsheet editing or to Markdown
-for a text editor, then use `read_rubric()` to validate the revision.
-See [Creating and Editing
-Rubrics](vignettes/creating-and-editing-rubrics.Rmd).
+    ##       trait_id      label numeric_value coding_kind
+    ## 1 organization  Beginning             0    explicit
+    ## 2 organization Developing             1    explicit
+    ## 3 organization Proficient             2    explicit
+    ## 4 organization   Advanced             3    explicit
+    ## 5     evidence          1             1    explicit
+    ## 6     evidence          2             3    explicit
+    ## 7     evidence          3             8    explicit
 
-## Prepare scoring controls offline
+The response IDs are `001` and `002`. Reading the CSV columns as
+character keeps their leading zeros. The rubric summary lists the
+ordered Organization and Evidence levels. For Evidence, the labels `1`,
+`2`, and `3` map to the explicitly supplied codes `1`, `3`, and `8`.
 
-Use `scoring_spec()` and `scoring_json()` to prepare a JudgmentLLM V3
-generative or V4 Decisions configuration. `scoring_coverage()` shows the
-pinned field mapping and verification status. See the [scoring controls
-guide](docs/scoring-controls.md) for examples and offline backend
-validation.
+``` r
+csv <- tempfile(fileext = ".csv")
+markdown <- tempfile(fileext = ".md")
+write_rubric(from_csv, markdown)
+write_rubric(from_md, csv)
+round_trips <- c(
+  bundled_inputs_agree = identical(from_csv, from_md),
+  csv_to_markdown = identical(read_rubric(markdown), from_csv),
+  markdown_to_csv = identical(read_rubric(csv), from_md)
+)
+unlink(c(csv, markdown))
+data.frame(check = names(round_trips), identical = unname(round_trips))
+```
+
+    ##                  check identical
+    ## 1 bundled_inputs_agree      TRUE
+    ## 2      csv_to_markdown      TRUE
+    ## 3      markdown_to_csv      TRUE
+
+All three checks return `TRUE`. Both file formats preserve the complete
+rubric, including category order, numeric codes, and multiline
+descriptors. Open the CSV in a spreadsheet application or edit the
+Markdown in a text editor, then import the revised file with
+`read_rubric()`. See [Creating and Editing
+Rubrics](vignettes/creating-and-editing-rubrics.Rmd) for spreadsheet
+editing, optional Excel support, and the Markdown format.
 
 ## Inspect scoring results offline
 
 ``` r
-path <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")
-results <- read_rubric_results(path)
+results <- read_rubric_results(example_file("rubric-results-r.csv"))
 choice <- data.frame(run_id = "synthetic-run", task_id = "rubric-task-002",
                      attempt_id = "attempt-1")
 scores <- as_score_table(results, attempt_ids = choice)
@@ -89,15 +116,16 @@ probabilities[probabilities$trait_id == "evidence",
     ## 6           2     2             3        0.25
     ## 7           3     3             8        0.65
 
-The bundled JudgmentLLM fixture contains three synthetic attempts for
-response `001`. The Evidence task has two complete attempts, so the
-analysis needs an explicit choice. The chosen attempt selected category
-`2`, had modal category `3`, and reported an expected score of `6.05` on
-codes `1`, `3`, and `8`. Organization has a categorical score, so its
-expected score is `NA`. Use `attr(scores, "attempts")` for every
-imported attempt’s audit links and selection flag, and
-`attr(scores, "attempt_counts")` for counts per task. Unsuccessful
-attempts remain visible in the long tables.
+The saved JudgmentLLM fixture illustrates three synthetic attempts for
+response ID `001`. The example reads these precomputed records without
+submitting either sample response for scoring. The Evidence task has two
+complete attempts, so the analysis needs an explicit choice. The chosen
+attempt selected category `2` (code `3`). Category `3` has the highest
+probability, and the weighted mean of codes `1`, `3`, and `8` is `6.05`.
+Organization has a categorical score, so its expected score is `NA`. Use
+`attr(scores, "attempts")` for every imported attempt’s audit links and
+selection flag, and `attr(scores, "attempt_counts")` for counts per
+task. Unsuccessful attempts remain visible in the long tables.
 
 For your own export, supply the JSONL or CSV path to
 `read_rubric_results()`. Pass a saved
@@ -105,6 +133,14 @@ For your own export, supply the JSONL or CSV path to
 artifact and retain the backend’s completeness flag. Use
 `read_rubric_audit()` to inspect a version 1 Decisions or native Batch
 provenance manifest and its physical request evidence.
+
+## Prepare scoring controls offline
+
+Use `scoring_spec()` and `scoring_json()` to prepare a JudgmentLLM V3
+generative or V4 Decisions configuration. `scoring_coverage()` shows the
+pinned field mapping and verification status. See the [scoring controls
+guide](docs/scoring-controls.md) for examples and offline backend
+validation.
 
 ## Development plan
 

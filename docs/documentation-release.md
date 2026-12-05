@@ -43,3 +43,22 @@ Research release: backend exact compatible artifact accessible to intended study
 CRAN candidate: meaningful R functionality beyond a shell passthrough (typed rubrics/data, validation, safe lifecycle, robust analysis import and reporting); complete doc and examples; version-compatible public JudgmentLLM distribution or stable reproducible installation route available to ordinary users (prefer PyPI stable alpha/release, but review availability explicitly); name collision checks against active/archived CRAN and Bioconductor; author/maintainer/copyright confirmation; DESCRIPTION title/description clear and nonredundant, URL/BugReports, system requirements, R >= 4.4 justified; `cran-comments.md` records exact tarball/hash, R and OS versions, notes, offline/no-key behavior and external software setup. No new package submission until maintainer reviews exact tarball and authorizes. Submit via CRAN form, maintainer confirms email; respond to feedback before resubmitting; update website and README badges after actual acceptance. No invented CRAN dates.
 
 Credential documentation is required in getting-started, backend-setup and generation-and-provider-controls guides and Roxygen: .Renviron/session setup shared with pairwiseLLM, safe explicit per-operation key override, presence versus verification, backend keyring/ADC, fresh-session Batch recovery, no secrets in outputs. See [credentials](credentials.md). All examples use placeholders or synthetic sentinels; no actual credentials or authenticated network calls during checks.
+
+## Rebuild the offline example
+
+Run from the repository root with the package's R dependencies, testthat
+(which supplies the `pkgload` dependency), knitr, rmarkdown, and Pandoc
+already available.
+
+```sh
+Rscript --vanilla -e 'pkgload::load_all(); source("data-raw/offline-example.R")'
+Rscript --vanilla -e 'pkgload::load_all(); rmarkdown::render("README.Rmd")'
+```
+
+The first command regenerates the sample responses and both rubric files
+from fixed R literals. The second executes the README examples and their
+assertions, then writes `README.md`. Rerunning both should leave no diff in
+the generated files once those files are committed. The preserved results
+CSV has its own upstream provenance and is read as input to the example.
+See the [data licenses](../inst/extdata/README.md) and the
+[rubric file contract issue](https://github.com/shmercer/rubricLLM/issues/25).
