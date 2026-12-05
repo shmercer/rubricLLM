@@ -97,9 +97,9 @@ store path.
 | `preview_scoring(spec, item_id, trait = NULL, backend = NULL)` | Exact rendered content and schema for the selected response and trait or group. Pass the original spec and character ID to `--item-id`; a trait selects its original request with `--trait`, without rewriting the group. Decisions returns separate shared input and named questions. |
 | `score_responses(spec, run_dir, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Blocking live scoring from the typed specification. Returns a durable completed or partial handle. |
 | `read_scoring_run(run_dir)` | Read the saved handle in a fresh R session without the backend. |
-| `scoring_status(run, backend = NULL)` | Credential-free local status envelope. If the launch receipt lacks an ID, require one matching run in the dedicated store before targeting it. |
-| `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Resume envelope for the same run using the staged `scoring.json` and the original source commitments. |
-| `stop_scoring(run, backend = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel`. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
+| `scoring_status(run, backend = NULL)` | Credential-free local status envelope for a saved ID or a read-only candidate with `candidate_run_id` and `candidate_status` after interruption or an unknown outcome. |
+| `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, confirm_run_id = NULL)` | Resume envelope for the original run using the staged `scoring.json` and original source commitments. |
+| `stop_scoring(run, backend = NULL, confirm_run_id = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel`. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
 | `submit_scoring_batch(spec, run_dir, backend = NULL)`, `collect_scoring_batch(run, wait = FALSE, backend = NULL)` | Original run handle and structured outcome; no implicit mode fallback or resubmit. |
 | `scoring_results(run, view = "r", backend = NULL)`, `scoring_audit(run, backend = NULL)` | Normalized result or audit data with export identity and explicit completeness. |
 
@@ -118,10 +118,20 @@ mode, available run ID and state, exit status, outcome and counts. It starts
 with `outcome = "unknown"` before launch and is replaced atomically when the
 CLI returns compatible output. A signal or timeout can leave the run ID
 unknown. Open a saved handle with `read_scoring_run()` for the recorded
-outcome. Use `scoring_status()` for current status. When the handle has no ID,
-R checks the pinned CLI's local `runs list --store STORE --limit 2 --json`
-for one matching identity before requesting status by exact ID. Preserve the
-original store, typed configuration and source files.
+outcome. Use `scoring_status()` for current status. If interruption or an
+unknown outcome left the handle without an ID, R uses local
+`runs list --store STORE --limit 2 --json` and requests status only for a
+sole record matching the saved scope. Membership in that store and a matching
+route do not prove the record belongs to the original launch. A failed receipt
+without an ID is rejected before any CLI lookup.
+
+For a candidate, independently verify the exact ID from the original launch,
+for example from a retained CLI receipt. Then pass that exact character ID
+as `confirm_run_id` each time you resume or stop. R checks the confirmed ID
+against the current sole candidate and rechecks its scope using local status.
+Without independent evidence, keep the candidate read-only. The confirmation
+applies to one call. Preserve the original store, typed configuration and
+source files.
 
 Exit 3 returns a partial handle with the backend's counts and state. A typed
 command or process failure includes the handle after staging. Exit 130 and
@@ -132,8 +142,8 @@ live CLI has no operation to request provider cancellation. `batch cancel`
 is the separate, route-specific native Batch operation tracked for R in
 [#13](https://github.com/shmercer/rubricLLM/issues/13).
 
-Status, stop and resume return the version-1 control response with the exact
-run ID, backend state, executor activity, counts and submission certainty.
+The version-1 control response reports the exact run ID, backend state,
+executor activity, counts and submission certainty.
 `resume_scoring()` passes `--run`, `--store` and the original staged file to
 the CLI's top-level `resume`. Pass the same `mock_fixture` again if one was
 supplied. JudgmentLLM controls recovery, including unfinished work and

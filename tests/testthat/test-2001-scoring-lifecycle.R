@@ -83,7 +83,41 @@ test_that("live status, resume and stop use the original identity and distinct C
   expect_identical(scoring_status(run, backend = "fixture")$run_id, "007")
 })
 
-test_that("an unknown receipt resolves only to a sole matching durable run", {
+test_that("a failed receipt without an ID cannot adopt a same-route record", {
+  rejected <- lifecycle_test_run(id = NULL)
+  rejected[c("outcome", "exit_status", "category", "retryable")] <-
+    list("failed", 2L, "validation", FALSE)
+  write_live_handle(rejected, file.path(rejected$store, "run-handle.json"))
+  unrelated <- rejected
+  unrelated$run_id <- "007"
+  response <- jsonlite::parse_json(lifecycle_test_response(unrelated)$stdout)
+  record <- c(response[c("schema_version", "run_id", "run_status", "artifacts")], response$data)
+  page <- jsonlite::parse_json(lifecycle_test_response(rejected, "runs list", state = NULL)$stdout)
+  page$data <- list(runs = list(record), next_cursor = NULL)
+  calls <- list()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) {
+      calls[[length(calls) + 1L]] <<- "version"
+      list(executable = "fixture", version = "0.1.0a3")
+    },
+    run_backend_process = function(executable, args, ...) {
+      calls[[length(calls) + 1L]] <<- args
+      lifecycle_test_process(page)
+    }
+  )
+  error <- expect_error(scoring_status(rejected), class = "rubricllm_run_identity_error")
+  expect_identical(error$run, rejected)
+  for (confirmation in list(NULL, "007")) {
+    expect_error(resume_scoring(rejected, confirm_run_id = confirmation),
+                 class = "rubricllm_run_identity_error")
+    expect_error(stop_scoring(rejected, confirm_run_id = confirmation),
+                 class = "rubricllm_run_identity_error")
+  }
+  expect_length(calls, 0L)
+  expect_identical(read_scoring_run(rejected$store), rejected)
+})
+
+test_that("an unbound receipt exposes a candidate and requires exact confirmation to mutate", {
   unknown <- lifecycle_test_run(id = NULL)
   known <- unknown
   known$run_id <- "007"
@@ -96,31 +130,55 @@ test_that("an unknown receipt resolves only to a sole matching durable run", {
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
-      calls <<- c(calls, args[[2L]])
-      if (args[[2L]] == "list") {
+      command <- if (args[[1L]] == "runs") paste(args[1:2], collapse = " ") else args[[1L]]
+      calls <<- c(calls, command)
+      if (command == "runs list") {
         expect_identical(args, c("runs", "list", "--store", unknown$store, "--limit", "2", "--json"))
         page$data <- list(runs = entries, next_cursor = cursor)
         lifecycle_test_process(page)
+      } else if (command == "resume") {
+        expect_identical(args[2:3], c("--run", "007"))
+        lifecycle_test_response(known, command, "partial", 3L, "partial_completion")
       } else {
         expect_identical(args[3:4], c("--run", "007"))
-        lifecycle_test_response(known)
+        lifecycle_test_response(known, command)
       }
     }
   )
-  expect_identical(scoring_status(unknown)$run_id, "007")
-  expect_identical(read_scoring_run(unknown$store), unknown)
-  expect_identical(calls, c("list", "status"))
+  status <- scoring_status(unknown)
+  expect_named(status, c("candidate_run_id", "candidate_status"))
+  expect_identical(status$candidate_run_id, "007")
+  expect_identical(status$candidate_status$run_id, "007")
+  expect_identical(calls, c("runs list", "runs status"))
+  calls <- character()
+  expect_error(resume_scoring(unknown), class = "rubricllm_run_identity_error")
+  expect_error(stop_scoring(unknown), class = "rubricllm_run_identity_error")
+  expect_error(stop_scoring(unknown, confirm_run_id = 7L), class = "rubricllm_run_identity_error")
+  expect_length(calls, 0L)
+  expect_error(resume_scoring(unknown, confirm_run_id = "008"), class = "rubricllm_run_identity_error")
+  expect_identical(calls, "runs list")
+
   different <- record
   different$provider <- "openai"
   for (records in list(list(), list(record, record), list(different))) {
     calls <- character()
     entries <- records
-    expect_error(stop_scoring(unknown), class = "rubricllm_run_identity_error")
-    expect_identical(calls, "list")
+    expect_error(stop_scoring(unknown, confirm_run_id = "007"), class = "rubricllm_run_identity_error")
+    expect_identical(calls, "runs list")
   }
   entries <- list(record)
+  calls <- character()
   cursor <- "another-page"
-  expect_error(resume_scoring(unknown), class = "rubricllm_run_identity_error")
+  expect_error(resume_scoring(unknown, confirm_run_id = "007"), class = "rubricllm_run_identity_error")
+  expect_identical(calls, "runs list")
+
+  cursor <- NULL
+  calls <- character()
+  expect_identical(resume_scoring(unknown, confirm_run_id = "007")$run_id, "007")
+  expect_identical(stop_scoring(unknown, confirm_run_id = "007")$run_id, "007")
+  expect_identical(calls, c("runs list", "runs status", "resume",
+                            "runs list", "runs status", "runs cancel"))
+  expect_identical(read_scoring_run(unknown$store), unknown)
 })
 
 test_that("resume scopes credentials and preserves interruption and failure evidence", {

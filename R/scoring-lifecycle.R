@@ -10,17 +10,31 @@
 #' @param timeout Positive finite time limit in seconds for the resume process.
 #' @param mock_fixture Original synthetic fixture file, if supplied to
 #'   [score_responses()].
+#' @param confirm_run_id Exact character run ID independently verified by the
+#'   owner against evidence from the original launch. If the receipt lacks an ID
+#'   after interruption or an unknown outcome, supply this on each resume or
+#'   stop. Leave it `NULL` when the saved receipt already contains the ID.
 #' @return For status, resume and local stop, the version-1 CLI control
-#'   envelope with `backend_version` and `exit_status` attributes. A successful
-#'   status query can report any durable run state. Resume can return
-#'   `status = "partial"` with unresolved work. Inspect
+#'   envelope with `backend_version` and `exit_status` attributes. When the
+#'   saved receipt lacks an ID, `scoring_status()` can return a list with
+#'   `candidate_run_id` and its control envelope in `candidate_status`. Resume
+#'   can return `status = "partial"` with unresolved work. Inspect
 #'   `data$unresolved_submissions`, `data$submission_certainty`,
 #'   `data$executor_active` and `data$recovery_required` alongside
 #'   `run_status`. The saved handle remains the receipt of the original launch.
 #' @details `scoring_status()` reads committed local state without credentials
-#'   or the original assessment files. If interruption left the ID unknown,
-#'   it can recover the ID from the sole matching run in the dedicated store.
-#'   An empty store or multiple records require inspection before proceeding.
+#'   or the original assessment files. If the launch outcome is unknown or
+#'   interrupted and the receipt lacks an ID, status can show the sole matching
+#'   record in the dedicated store as a candidate. A failed receipt without an ID
+#'   signals `rubricllm_run_identity_error` before backend lookup.
+#'
+#'   Before resuming or stopping a candidate, verify its exact ID using
+#'   independent evidence from the original launch, such as a retained CLI
+#'   receipt. Store membership and a matching route alone cannot establish
+#'   identity. Supply that exact ID as `confirm_run_id`. R checks that it still
+#'   identifies the sole matching record in the dedicated store. Without
+#'   independent evidence, use status only. Confirmation never updates the
+#'   saved receipt.
 #'
 #'   `resume_scoring()` uses the original ID, store and staged configuration.
 #'   Keep the original source files and pass the same mock fixture again if
@@ -45,15 +59,19 @@
 #' @seealso [score_responses()], [read_scoring_run()]
 #' @export
 scoring_status <- function(run, backend = NULL) {
-  scoring_lifecycle_target(run, backend)$status
+  target <- scoring_lifecycle_target(run, backend, inspect = TRUE)
+  if (is.null(target$run$run_id)) {
+    return(list(candidate_run_id = target$run_id, candidate_status = target$status))
+  }
+  target$status
 }
 
 #' @rdname scoring_status
 #' @export
 resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
-                           mock_fixture = NULL) {
+                           mock_fixture = NULL, confirm_run_id = NULL) {
   live_timeout(timeout)
-  target <- scoring_lifecycle_target(run, backend)
+  target <- scoring_lifecycle_target(run, backend, confirm_run_id = confirm_run_id)
   run <- target$run
   config <- file.path(run$store, "scoring.json")
   if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
@@ -63,14 +81,14 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
   fixture_args <- live_fixture_args(run, mock_fixture)
   scoring_lifecycle_call("resume", run, target$backend,
                          extra = c("--config", config, fixture_args),
-                         api_key = api_key, timeout = timeout)
+                         api_key = api_key, timeout = timeout, run_id = target$run_id)
 }
 
 #' @rdname scoring_status
 #' @export
-stop_scoring <- function(run, backend = NULL) {
-  target <- scoring_lifecycle_target(run, backend)
-  scoring_lifecycle_call(c("runs", "cancel"), target$run, target$backend)
+stop_scoring <- function(run, backend = NULL, confirm_run_id = NULL) {
+  target <- scoring_lifecycle_target(run, backend, confirm_run_id = confirm_run_id)
+  scoring_lifecycle_call(c("runs", "cancel"), target$run, target$backend, run_id = target$run_id)
 }
 
 #' @rdname scoring_status
@@ -94,41 +112,58 @@ scoring_saved_handle <- function(run) {
   saved
 }
 
-scoring_lifecycle_target <- function(run, backend) {
+scoring_lifecycle_target <- function(run, backend, inspect = FALSE, confirm_run_id = NULL) {
   run <- scoring_saved_handle(run)
+  identity_error <- function(message) {
+    stop(errorCondition(message, class = "rubricllm_run_identity_error", run = run))
+  }
+  run_id <- run$run_id
+  if (is.null(run_id)) {
+    if (identical(run$outcome, "failed")) {
+      identity_error("The launch failed without recording a run ID. Inspect the saved launch receipt.")
+    }
+    if (!inspect && is.null(confirm_run_id)) {
+      identity_error("Inspect the candidate with scoring_status() and independently verify its original ID before confirming it.")
+    }
+    if (!live_run_identity(confirm_run_id, NULL)) {
+      identity_error("`confirm_run_id` must be the exact character run ID from the original launch.")
+    }
+  } else if (!is.null(confirm_run_id)) {
+    identity_error("This receipt already records the original run ID. Omit `confirm_run_id`.")
+  }
+
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
   if (!identical(backend$version, run$backend_version)) {
     stop(errorCondition("Use the backend version recorded in the original scoring handle.",
                         class = "rubricllm_unsupported_backend_version", run = run))
   }
-  if (is.null(run$run_id)) {
+  if (is.null(run_id)) {
     page <- scoring_lifecycle_call(c("runs", "list"), run, backend, extra = c("--limit", "2"))
     records <- page$data[["runs"]]
     if (length(records) != 1L || !is.null(page$data[["next_cursor"]])) {
-      stop(errorCondition(
-        "The scoring receipt has no run ID and the original store does not identify a sole run. Inspect it with JudgmentLLM runs list.",
-        class = "rubricllm_run_identity_error", run = run
-      ))
+      identity_error("The original store does not identify a sole candidate. Inspect it with JudgmentLLM runs list.")
     }
     record <- records[[1L]]
     if (!live_object(record) || !identical(record[["schema_version"]], 1L) ||
         is.null(record[["run_status"]]) ||
         !live_run_identity(record[["run_id"]], record[["run_status"]]) ||
         !live_run_scope(record[["artifacts"]], record, run)) {
-      stop(errorCondition("The run listed in the original store does not match the scoring receipt.",
-                          class = "rubricllm_run_identity_error", run = run))
+      identity_error("The run listed in the original store does not match the route in the scoring receipt.")
     }
-    run$run_id <- record[["run_id"]]
+    run_id <- record[["run_id"]]
+    if (!is.null(confirm_run_id) && !identical(confirm_run_id, run_id)) {
+      identity_error("The confirmed run ID does not match the sole candidate in the original store.")
+    }
   }
-  status <- scoring_lifecycle_call(c("runs", "status"), run, backend)
-  list(run = run, backend = backend, status = status)
+  status <- scoring_lifecycle_call(c("runs", "status"), run, backend, run_id = run_id)
+  list(run = run, run_id = run_id, backend = backend, status = status)
 }
 
 scoring_lifecycle_call <- function(command, run, backend, extra = character(),
-                                   api_key = NULL, timeout = 30) {
+                                   api_key = NULL, timeout = 30, run_id = run$run_id) {
   name <- paste(command, collapse = " ")
-  args <- c(command, if (!is.null(run$run_id)) c("--run", run$run_id),
+  args <- c(command, if (!is.null(run_id)) c("--run", run_id),
             "--store", run$store, extra, "--json")
   process <- tryCatch(
     if (identical(name, "resume")) {
@@ -148,7 +183,7 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
                           command = name, run = run))
     }
   )
-  response <- scoring_lifecycle_response(process, name, run)
+  response <- scoring_lifecycle_response(process, name, run, run_id)
   attr(response, "backend_version") <- backend$version
   attr(response, "exit_status") <- process$status
   if (response$status == "error") {
@@ -165,7 +200,7 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
   response
 }
 
-scoring_lifecycle_response <- function(process, command, run) {
+scoring_lifecycle_response <- function(process, command, run, run_id) {
   invalid <- function() {
     stop(errorCondition("JudgmentLLM returned no compatible lifecycle response. Inspect the original store.",
                         class = "rubricllm_backend_protocol_error", command = command,
@@ -179,7 +214,7 @@ scoring_lifecycle_response <- function(process, command, run) {
       !identical(response$command, command) ||
       !identical(response$status, switch(outcome, completed = "ok", partial = "partial", "error")) ||
       !live_run_identity(response$run_id, response$run_status) ||
-      (!is.null(response$run_id) && !identical(response$run_id, run$run_id))) invalid()
+      (!is.null(response$run_id) && !identical(response$run_id, run_id))) invalid()
 
   error <- response$error
   if (outcome == "completed") {

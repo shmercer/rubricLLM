@@ -186,7 +186,10 @@ a `run` field once the store is staged. Preserve the original
 configuration and source files for recovery. Interrupt an active
 foreground call in its R session, or use `stop_scoring(saved)` to stop
 scheduling an idle run. Provider cancellation is unavailable for live
-runs on this backend pin. See the [live run
+runs on this backend pin. If interruption left the run ID unknown,
+status can show a candidate. Resume and stop require its exact ID
+through `confirm_run_id` after you verify it independently against
+evidence from the original launch. See the [live run
 contract](docs/backend-contract.md#live-run-handle).
 
 ## Check a local backend

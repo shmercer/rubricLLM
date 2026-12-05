@@ -14,10 +14,11 @@ resume_scoring(
   backend = NULL,
   api_key = NULL,
   timeout = 3600,
-  mock_fixture = NULL
+  mock_fixture = NULL,
+  confirm_run_id = NULL
 )
 
-stop_scoring(run, backend = NULL)
+stop_scoring(run, backend = NULL, confirm_run_id = NULL)
 
 cancel_scoring(run)
 }
@@ -36,12 +37,18 @@ context for recovery.}
 
 \item{mock_fixture}{Original synthetic fixture file, if supplied to
 \code{\link[=score_responses]{score_responses()}}.}
+
+\item{confirm_run_id}{Exact character run ID independently verified by the
+owner against evidence from the original launch. If the receipt lacks an ID
+after interruption or an unknown outcome, supply this on each resume or
+stop. Leave it \code{NULL} when the saved receipt already contains the ID.}
 }
 \value{
 For status, resume and local stop, the version-1 CLI control
-envelope with \code{backend_version} and \code{exit_status} attributes. A successful
-status query can report any durable run state. Resume can return
-\code{status = "partial"} with unresolved work. Inspect
+envelope with \code{backend_version} and \code{exit_status} attributes. When the
+saved receipt lacks an ID, \code{scoring_status()} can return a list with
+\code{candidate_run_id} and its control envelope in \code{candidate_status}. Resume
+can return \code{status = "partial"} with unresolved work. Inspect
 \code{data$unresolved_submissions}, \code{data$submission_certainty},
 \code{data$executor_active} and \code{data$recovery_required} alongside
 \code{run_status}. The saved handle remains the receipt of the original launch.
@@ -51,9 +58,18 @@ Inspect, resume, or stop live scoring
 }
 \details{
 \code{scoring_status()} reads committed local state without credentials
-or the original assessment files. If interruption left the ID unknown,
-it can recover the ID from the sole matching run in the dedicated store.
-An empty store or multiple records require inspection before proceeding.
+or the original assessment files. If the launch outcome is unknown or
+interrupted and the receipt lacks an ID, status can show the sole matching
+record in the dedicated store as a candidate. A failed receipt without an ID
+signals \code{rubricllm_run_identity_error} before backend lookup.
+
+Before resuming or stopping a candidate, verify its exact ID using
+independent evidence from the original launch, such as a retained CLI
+receipt. Store membership and a matching route alone cannot establish
+identity. Supply that exact ID as \code{confirm_run_id}. R checks that it still
+identifies the sole matching record in the dedicated store. Without
+independent evidence, use status only. Confirmation never updates the
+saved receipt.
 
 \code{resume_scoring()} uses the original ID, store and staged configuration.
 Keep the original source files and pass the same mock fixture again if
