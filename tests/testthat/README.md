@@ -59,7 +59,14 @@ R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
   /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/venv
 ```
 
-The launcher checks the wheel and installed package files, then runs the R
-integration with a cleared environment, temporary home and an inherited Linux
-socket filter provided by `libseccomp.so.2`. Missing artifacts, missing
-executables and failure to activate the socket filter fail the check.
+The launcher verifies the wheel and its installed files, including the uv
+console script's installed record, interpreter path and declared entry point.
+Use the workflow's uv install with a direct Python shebang for this Linux
+check. The R integration runs with a cleared environment and an inherited
+Linux socket filter provided by `libseccomp.so.2`. A test-only startup probe
+confirms the temporary home and verified installation inside every console
+process R starts. The production subprocess environment allowlist is
+independent of the test settings.
+
+Run `python -IB scripts/test-installed-backend.py` for the focused launcher
+and startup checks with synthetic metadata.

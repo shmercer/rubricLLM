@@ -2,6 +2,7 @@
 
 import errno
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -49,8 +50,15 @@ def block_sockets():
 
 if __name__ == "__main__":
     block_sockets()
-    os.chdir(os.environ["HOME"])
+    home = Path(os.environ["HOME"])
+    os.chdir(home)
     scripts = Path(__file__).resolve().parent
     console = Path(sys.executable).with_name("judgmentllm")
-    subprocess.run([sys.executable, "-IB", scripts / "check-scoring-contract.py", sys.argv[1]], check=True)
-    subprocess.run(["Rscript", "--vanilla", scripts / "check-scoring-config.R", console], check=True)
+    probe = home / "console-check"
+    probe.mkdir()
+    shutil.copyfile(scripts / "check-console-startup.py", probe / "sitecustomize.py")
+    subprocess.run(
+        [sys.executable, "-IB", scripts / "check-scoring-contract.py", sys.argv[1], "--console-check", probe],
+        check=True,
+    )
+    subprocess.run(["Rscript", "--vanilla", scripts / "check-scoring-config.R", console, probe], check=True)
