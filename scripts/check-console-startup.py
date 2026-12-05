@@ -1,0 +1,36 @@
+"""Test-only startup probe in the same Python process as the installed console."""
+
+import hashlib
+import json
+import os
+import sys
+from importlib.util import find_spec
+from pathlib import Path
+
+
+def verify_startup(expected):
+    if os.environ.get("HOME") != expected["home"] or str(Path.home()) != expected["home"]:
+        raise ValueError("The console did not receive the isolated test HOME.")
+    # CPython can otherwise add the script directory after sitecustomize runs,
+    # changing the import path between the probe and console dispatch.
+    if not sys.flags.safe_path:
+        raise ValueError("The console did not enable Python's safe path.")
+    if sys.executable != expected["python"] or sys.argv[0] != expected["console"]:
+        raise ValueError("The console started with a different executable or interpreter.")
+    if hashlib.sha256(Path(sys.argv[0]).read_bytes()).hexdigest() != expected["launcher_sha256"]:
+        raise ValueError("The console launcher differs from the verified file.")
+    spec = find_spec("judgmentllm")
+    if spec is None or spec.origin is None or Path(spec.origin).resolve() != Path(expected["origin"]):
+        raise ValueError("The console does not resolve the verified JudgmentLLM package.")
+
+
+if __name__ == "sitecustomize":
+    probe = Path(__file__).resolve().parent
+    try:
+        verify_startup(json.loads((probe / "expected.json").read_text(encoding="utf-8")))
+        with (probe / "launches").open("a", encoding="utf-8") as output:
+            output.write("verified\n")
+    # Python can continue after ordinary sitecustomize exceptions.
+    except Exception as error:  # noqa: BLE001
+        print(f"JudgmentLLM console startup check failed: {error}", file=sys.stderr, flush=True)
+        os._exit(1)

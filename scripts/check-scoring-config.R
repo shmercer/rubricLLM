@@ -1,11 +1,13 @@
 # Development-only check with installed rubricLLM and the reviewed CLI.
 # Verify the wheel provenance separately and run with networking disabled.
 args <- commandArgs(TRUE)
-stopifnot(length(args) == 1L, file.exists(args))
+if (!length(args) %in% c(1L, 2L)) {
+  stop("Supply the installed JudgmentLLM console and, for CI, the startup probe directory.", call. = FALSE)
+}
 library(rubricLLM)
-backend <- rubricllm_backend(normalizePath(args, mustWork = TRUE))
 
-check_scoring_config <- function() {
+check_scoring_config <- function(backend) {
+  cat(R.version.string, "| installed JudgmentLLM", backend$version, "\n")
   directory <- tempfile("scoring caf\u00e9 & ")
   dir.create(directory, mode = "0700")
   before <- setwd(directory)
@@ -55,6 +57,14 @@ check_scoring_config <- function() {
                                  explanations = FALSE, tier = NULL))
   }
   generative <- v3()
+  missing <- tryCatch(
+    plan_scoring(generative, backend = file.path(directory, "missing-judgmentllm")),
+    rubricllm_backend_not_found = identity
+  )
+  stopifnot(inherits(missing, "rubricllm_backend_not_found"),
+            grepl("reviewed JudgmentLLM wheel", conditionMessage(missing), fixed = TRUE))
+  cat("Missing explicit backend: actionable error before planning.\n")
+
   report <- validate_scoring(generative, backend)
   plan <- plan_scoring(generative, backend)$data
   preview <- preview_scoring(generative, "007", "01", backend)$data
@@ -157,4 +167,31 @@ check_scoring_config <- function() {
   cat("Offline failures: ambiguous and unknown selectors, missing input and unsupported V3 model. No run artifacts.\n")
 }
 
-check_scoring_config()
+run_installed_check <- function(console, probe = NULL) {
+  if (is.null(probe)) {
+    check_scoring_config(rubricllm_backend(console))
+    return(invisible(NULL))
+  }
+
+  # Scope the added startup settings to this R test process. Keep the package's
+  # normal child environment and launcher, including its executable validation.
+  original_env <- getFromNamespace("backend_process_env", "rubricLLM")
+  home <- Sys.getenv("HOME")
+  launches <- 0L
+  assignInNamespace("backend_process_env", function() {
+    launches <<- launches + 1L
+    c(original_env(), HOME = home, PYTHONPATH = probe, PYTHONSAFEPATH = "1",
+      PYTHONPYCACHEPREFIX = file.path(probe, "cache"))
+  }, "rubricLLM")
+  on.exit(assignInNamespace("backend_process_env", original_env, "rubricLLM"))
+
+  check_scoring_config(rubricllm_backend(console))
+  receipts <- file.path(probe, "launches")
+  if (!file.exists(receipts) || launches == 0L ||
+      !identical(readLines(receipts, warn = FALSE), rep("verified", launches))) {
+    stop("The isolated HOME and verified console must be confirmed for every R launch.", call. = FALSE)
+  }
+  cat(sprintf("Verified the isolated HOME and installed console for all %d R launches.\n", launches))
+}
+
+run_installed_check(args[[1L]], if (length(args) == 2L) args[[2L]])

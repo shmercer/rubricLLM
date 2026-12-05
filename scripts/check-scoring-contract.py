@@ -2,6 +2,7 @@
 """Check the installed wheel's public RunSpec models and CLI help offline."""
 
 import argparse
+import base64
 import csv
 import hashlib
 import io
@@ -15,7 +16,6 @@ from importlib.metadata import distribution
 from importlib.util import find_spec
 from pathlib import Path
 from zipfile import ZipFile
-
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = (
@@ -38,7 +38,47 @@ raise SystemExit(EntryPoint("judgmentllm", target, "console_scripts").load()())
 """
 
 
-def verify_wheel(wheel, pin):
+def verify_console(installed, target):
+    python = Path(sys.executable)
+    console = python.with_name("judgmentllm")
+    prefix = Path(sys.prefix).resolve()
+    if (sys.prefix == sys.base_prefix or console.parent.parent.resolve() != prefix
+            or not Path(installed.locate_file("")).resolve().is_relative_to(prefix)):
+        raise SystemExit("The verified distribution and console must share the selected virtual environment.")
+
+    records = [
+        path for path in installed.files or ()
+        if path.name == console.name and Path(os.path.abspath(path.locate())) == console
+    ]
+    if len(records) != 1 or console.is_symlink() or not console.is_file() or not os.access(console, os.X_OK):
+        raise SystemExit("The console must be a regular executable recorded by the verified distribution.")
+    record = records[0]
+    content = console.read_bytes()
+    launcher_hash = hashlib.sha256(content)
+    digest = base64.urlsafe_b64encode(launcher_hash.digest()).decode().rstrip("=")
+    if (record.size != len(content) or not record.hash
+            or (record.hash.mode, record.hash.value) != ("sha256", digest)):
+        raise SystemExit("The console does not match the installed distribution's RECORD.")
+
+    # The pinned uv installer generates a direct shebang and this console script.
+    # Check the entire launcher against the entry point in the verified wheel.
+    module, _, function = target.partition(":")
+    body = f"""# -*- coding: utf-8 -*-
+import sys
+from {module} import {function}
+if __name__ == "__main__":
+    if sys.argv[0].endswith("-script.pyw"):
+        sys.argv[0] = sys.argv[0][:-11]
+    elif sys.argv[0].endswith(".exe"):
+        sys.argv[0] = sys.argv[0][:-4]
+    sys.exit({function}())
+"""
+    if content != b"#!" + os.fsencode(python) + b"\n" + body.encode():
+        raise SystemExit("The console must use the selected interpreter and the wheel's declared entry point.")
+    return console, launcher_hash.hexdigest()
+
+
+def verify_wheel(wheel, pin, check_console=False):
     contents = wheel.read_bytes()
     digest = hashlib.sha256(contents).hexdigest()
     if digest != pin["wheel_sha256"]:
@@ -69,8 +109,9 @@ def verify_wheel(wheel, pin):
 
     entry, = (point for point in installed.entry_points
               if point.group == "console_scripts" and point.name == "judgmentllm")
+    console_identity = verify_console(installed, entry.value) if check_console else None
     print(f"Verified wheel SHA-256 {digest} and {len(package_files)} installed package files.")
-    return digest, origin, entry.value
+    return digest, origin, entry.value, console_identity
 
 
 def cli(origin, target, *args):
@@ -107,9 +148,9 @@ def fingerprint(value):
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
-def check_contract(wheel):
+def check_contract(wheel, console_check=None):
     pin = json.loads((ROOT / "inst/compatibility.json").read_text())["backend"]
-    digest, origin, target = verify_wheel(wheel, pin)
+    digest, origin, target, console_identity = verify_wheel(wheel, pin, check_console=console_check is not None)
     from judgmentllm.config import RunSpecV3, RunSpecV4
 
     if cli(origin, target, "--version").strip() != f"judgmentllm {pin['version']}":
@@ -142,15 +183,24 @@ def check_contract(wheel):
         print(json.dumps(actual, indent=2))
         raise SystemExit("Review scoring contract changes: " + (", ".join(drift) or "pin/version"))
     print("Pinned V3/V4 public field inventory, schema and CLI fingerprints match.")
+    if console_check is not None:
+        console, launcher_digest = console_identity
+        expected = {
+            "python": sys.executable, "console": str(console), "launcher_sha256": launcher_digest,
+            "origin": str(origin), "home": os.environ["HOME"],
+        }
+        (console_check / "expected.json").write_text(json.dumps(expected), encoding="utf-8")
+        print("Verified the R console launcher against the distribution RECORD, interpreter and entry point.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wheel", type=Path, help="Local reviewed JudgmentLLM wheel")
+    parser.add_argument("--console-check", type=Path, help="Write the verified console startup expectations here")
     args = parser.parse_args()
     # Load the compared wheel sources in both processes, even if the installed
     # environment already contains compiled bytecode.
     with tempfile.TemporaryDirectory() as cache:
         sys.pycache_prefix = cache
         sys.dont_write_bytecode = True
-        check_contract(args.wheel)
+        check_contract(args.wheel, args.console_check)

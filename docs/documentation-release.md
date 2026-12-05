@@ -51,6 +51,38 @@ Group pkgdown reference by setup, prepare rubric/data, rubric editing, prompt te
 - Docs: deterministic README/Rd/vignette rendering, pkgdown build and link check; publish only main/trusted job with minimal Pages permissions.
 - Release: R-hub and Winbuilder with current R-devel, `R CMD build` (build vignettes), `R CMD check --as-cran` on exact tarball, `R CMD INSTALL` outside checkout and a fresh R session. Test with Python absent, and separately with supported backend installed. All tests/examples/vignettes offline and no credentials. Check minimum R, Windows/macOS/Linux. No unresolved errors, warnings or significant notes. Explain justified environmental notes. Check archive includes only intended files; no build caches, project data, credentials, executable backend or Git metadata.
 
+### Installed backend integration
+
+`Linux installed backend` runs as a standalone check on PRs to `main` and by
+manual dispatch. It is advisory during rollout. The three Standard R CMD check
+requirements remain in place.
+
+Setup checks out the public JudgmentLLM source at the exact
+[`inst/compatibility.json`](../inst/compatibility.json) commit. It uses uv
+0.13.6, managed CPython 3.11.18 and hash-checked build constraints exported
+from the backend's committed lockfile. This follows JudgmentLLM's
+[lock-pinned distribution build](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/distribution-policy.md).
+The rebuilt wheel must match the recorded SHA-256 before installation. Setup
+installs that wheel, the locked core dependencies and the OpenAI extra into
+a fresh virtual environment. The pinned backend checks the OpenAI SDK version
+during offline Responses preflight. Build and dependency acquisition occur
+before the offline check.
+
+The check verifies installed wheel contents and the public V3/V4 contract, then
+runs the installed rubricLLM package against the actual console. On Ubuntu 24.04
+the launcher verifies that a Linux seccomp filter blocks network sockets and
+uses a clean environment and home. The current fixtures cover discovery,
+validation, planning and preview.
+Use the same [test entry point](../tests/testthat/README.md#typed-scoring-configuration)
+on Linux with an already prepared environment.
+
+For Extended verification (R6-03), run the same R fixtures on macOS and Windows
+with the same verified wheel, fresh credential-free environments and each
+runner's network isolation verified before executing tests. Include paths with
+spaces and non-ASCII characters and exercise minimum and current supported
+Python versions alongside the documented R matrix. Expand installed coverage
+to scoring and Batch as their R lifecycle APIs land.
+
 ## CRAN-specific design
 
 CRAN policies and checklist: https://cran.r-project.org/web/packages/policies.html and https://cran.r-project.org/web/packages/submission_checklist.html. Review again immediately before submission. R strong dependencies must come from CRAN/Bioconductor; JudgmentLLM is external software documented in SystemRequirements, not an R Imports entry. Use CRAN-hosted processx, jsonlite, cli and tibble as initial candidate Imports; add only demonstrated dependencies. testthat, withr, knitr, rmarkdown as Suggests; covr/pkgdown/roxygen2 are development tooling, not runtime imports. Keep R-only functions useful without external backend. No software installation, downloads, provider calls or writes outside permitted locations in load/build/check; use tempdir for tests; explicit user-directed persistent paths for actual scoring. No compulsory external service, key or Python installation during checks. Excel import/export uses optional CRAN Suggests; ordinary checks and authoring examples work without Excel dependencies. Markdown import/export is required and offline. Test complete supported field inventory on each backend pin change. Bound CRAN examples to seconds, check processes to reasonable duration and at most two cores where applicable. Use `\dontrun`/`\donttest` judiciously; demonstrate offline functionality and test live examples separately with approved synthetic fixtures. Network failures during optional execution provide clear diagnostics, not fabricated success.

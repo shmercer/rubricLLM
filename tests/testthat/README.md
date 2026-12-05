@@ -41,8 +41,32 @@ Additional malformed inputs are made locally by the tests.
 
 `test-0111-scoring-spec.R` exercises public typed constructors, strict JSON
 wire shapes and the installed coverage map in pure R. The separate
-`scripts/check-scoring-config.R` development check generates synthetic sources
-in a temporary directory and uses the reviewed installed console's `validate`
-and `plan` commands. Run it with the pinned wheel, empty credentials and
-network isolation. The expected V3 and V4 controls and the negative admission
-case follow the accepted #34 CLI evidence.
+`scripts/check-scoring-config.R` integration check generates synthetic sources
+in a temporary directory. The installed R package calls the console for version
+discovery, validation, planning and exact V3 and V4 previews. The check covers
+UTF-8 text, relative paths, leading-zero IDs, group order, exemplar selection,
+validation errors and an explicit missing executable. The expected controls
+follow the accepted #34 CLI evidence.
+
+Run the [Linux installed-backend check](../../docs/documentation-release.md#installed-backend-integration)
+from the repository root after installing the R candidate and reviewed wheel.
+Use the R library containing the installed candidate and a virtual environment
+containing the installed console and locked dependencies, including the
+`openai` extra for offline Responses preflight.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/venv
+```
+
+The launcher verifies the wheel and its installed files, including the uv
+console script's installed record, interpreter path and declared entry point.
+Use the workflow's uv install with a direct Python shebang for this Linux
+check. The R integration runs with a cleared environment and an inherited
+Linux socket filter provided by `libseccomp.so.2`. A test-only startup probe
+confirms the temporary home and verified installation inside every console
+process R starts. The production subprocess environment allowlist is
+independent of the test settings.
+
+Run `python -IB scripts/test-installed-backend.py` for the focused launcher
+and startup checks with synthetic metadata.
