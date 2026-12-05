@@ -161,7 +161,8 @@ test_that("subprocess arguments, scoped env, and partial status stay distinct", 
     test_rscript(), c("--vanilla", "-e", command, argument, ""),
     env = c(backend_process_env(), RUBRICLLM_TEST_CHILD = "child-only")
   )
-  expect_identical(result, list(status = 3L, stdout = paste0(argument, "\n\n"),
+  newline <- if (.Platform$OS.type == "windows") "\r\n" else "\n"
+  expect_identical(result, list(status = 3L, stdout = paste0(argument, newline, newline),
                                 stderr = "child-only"))
   expect_identical(Sys.getenv("RUBRICLLM_TEST_PARENT"), "parent-only")
   expect_identical(Sys.getenv("RUBRICLLM_TEST_CHILD", unset = NA_character_), NA_character_)
