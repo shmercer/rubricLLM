@@ -3,13 +3,19 @@
 ## Package scaffold
 
 * Add an installable R package skeleton with package help and an MIT license.
-  Scoring, live provider support, and integration with the JudgmentLLM backend
-  are not implemented.
+  Scoring and live provider support are planned.
 
 ## Offline checks
 
 * Add a smoke test that verifies the package loads without a backend, and
   configure R package checks for Linux and macOS.
+* Add `rubricllm_backend()` to locate and check an installed JudgmentLLM
+  console with a bounded version probe and separate process output streams.
+* Require regular executable files, sanitize path diagnostics, and attempt
+  cleanup of marked backend descendants after a timeout or interruption.
+* Launch the selected backend directly on Unix using the installed POSIX helper.
+  Report executable format errors without falling back to a shell.
+  Rebuild the helper on every Unix source install.
 
 ## Repository guidance
 

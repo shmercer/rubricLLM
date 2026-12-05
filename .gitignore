@@ -19,3 +19,4 @@ study/
 *.sqlite-wal
 *.sqlite-shm
 *.db
+/src/rubricllm-exec

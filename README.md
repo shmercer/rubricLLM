@@ -142,6 +142,29 @@ pinned field mapping and verification status. See the [scoring controls
 guide](docs/scoring-controls.md) for examples and offline backend
 validation.
 
+## Check a local backend
+
+Use a separate virtual environment with the reviewed JudgmentLLM 0.1.0a3
+wheel. Verify the SHA-256 in the [bundled compatibility
+record](inst/compatibility.json) before installing it. For an offline
+install, run pip with `--no-index` in the virtual environment and use a
+local wheelhouse containing the reviewed wheel and its dependencies.
+
+``` r
+rubricLLM::rubricllm_backend("./.venv/bin/judgmentllm")         # Linux/macOS
+rubricLLM::rubricllm_backend("./.venv/Scripts/judgmentllm.exe") # Windows
+```
+
+When you omit the argument, discovery checks the R option
+`rubricllm.backend`, then the path variable `RUBRICLLM_BACKEND`, then
+the first matching executable on `PATH`. Use a file path for the option
+or environment variable. An invalid selection fails at that source. The
+check runs only `--version` and needs zero live calls or credentials.
+
+On Unix, a source installation of rubricLLM uses R’s C toolchain to
+build the helper that launches the selected console directly. Reinstall
+rubricLLM if it reports a missing or incompatible helper.
+
 ## Development plan
 
 - [Package specification](docs/specification.md)
@@ -153,5 +176,6 @@ validation.
 - [Cross-repository orchestration](docs/orchestration.md)
 - [Issue seed](docs/backlog.tsv)
 
-Package loading and the examples above work without provider calls,
-credentials, or a Python installation.
+Package loading and the offline R authoring and results examples work
+without provider calls, credentials, or Python. The optional backend
+check requires an installed JudgmentLLM environment.
