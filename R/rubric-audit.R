@@ -26,18 +26,19 @@
 read_rubric_audit <- function(path, run_dir = NULL) {
   path <- result_file(path)
   manifest <- result_json(rubric_read_text(path, "Audit"), "Audit manifest")
-  batch <- is.list(manifest) && identical(manifest$kind, "native_batch_audit")
+  batch <- is.list(manifest) && identical(manifest[["kind"]], "native_batch_audit")
   if (!is.list(manifest) || is.null(names(manifest)) || anyDuplicated(names(manifest)) ||
-      !identical(manifest$schema_version, 1L) ||
-      !identical(manifest$normalized_result_schema, 1L) ||
-      !identical(manifest$csv_encoding, "json_cells_v1") ||
-      (!batch && !identical(manifest$provenance_manifest_version, 1L))) {
+      !identical(manifest[["schema_version"]], 1L) ||
+      !identical(manifest[["normalized_result_schema"]], 1L) ||
+      !identical(manifest[["csv_encoding"]], "json_cells_v1") ||
+      (!batch && !identical(manifest[["provenance_manifest_version"]], 1L))) {
     stop("Expected a version 1 JudgmentLLM Decisions or native Batch audit manifest.",
          call. = FALSE)
   }
-  run_id <- assessment_text(manifest$run_id, "run_id", 1L, "id")
+  run_id <- assessment_text(manifest[["run_id"]], "run_id", 1L, "id")
   if (batch) {
-    check_batch_audit_cut(manifest$cut)
+    cut <- manifest[["cut"]]
+    check_batch_audit_cut(cut)
   } else {
     check_decisions_audit_snapshot(manifest)
   }
@@ -49,14 +50,14 @@ read_rubric_audit <- function(path, run_dir = NULL) {
 
   companions <- if (batch) c("jobs", "members", "operations", "controls", "results") else
     c("questions", "physical")
-  files <- manifest$files
+  files <- manifest[["files"]]
   expected <- c(paste0(companions, ".jsonl"), paste0(companions, ".csv"))
   if (batch) {
     expected <- c(expected, "results_r.csv")
   }
   if (!is.list(files) || !is.null(names(files)) ||
       !all(vapply(files, function(x) is.list(x) && !anyDuplicated(names(x)) &&
-                    result_string(x$name), logical(1)))) {
+                    result_string(x[["name"]]), logical(1)))) {
     stop("Invalid audit file entries.", call. = FALSE)
   }
   file_names <- vapply(files, `[[`, character(1), "name")
@@ -72,7 +73,7 @@ read_rubric_audit <- function(path, run_dir = NULL) {
   names(bundle) <- companions
 
   if (batch) {
-    if (length(bundle$results) > manifest$cut$result_high_water_mark) {
+    if (length(bundle$results) > cut[["result_high_water_mark"]]) {
       stop("Batch result row count exceeds the result high-water mark.", call. = FALSE)
     }
     results <- rubric_result_frame(bundle$results)
@@ -95,7 +96,7 @@ check_batch_audit_cut <- function(cut) {
   counts <- c("event_high_water_mark", "result_high_water_mark", "fact_high_water_mark",
               "operation_count", "member_receipt_count")
   if (!result_has_fields(cut, c("schema_version", "source_manifest_sha256", counts)) ||
-      !identical(cut$schema_version, 1L) || !result_string(cut$source_manifest_sha256) ||
+      !identical(cut[["schema_version"]], 1L) || !result_string(cut[["source_manifest_sha256"]]) ||
       !all(vapply(cut[counts], result_count, logical(1)))) {
     stop("Invalid or missing Batch audit cut.", call. = FALSE)
   }
@@ -103,13 +104,13 @@ check_batch_audit_cut <- function(cut) {
 
 check_decisions_audit_snapshot <- function(manifest) {
   marks <- c("result_high_water_mark", "usage_high_water_mark", "event_high_water_mark")
-  if (!result_sha256(manifest$source_manifest_sha256) ||
+  if (!result_sha256(manifest[["source_manifest_sha256"]]) ||
       !all(vapply(manifest[marks], result_count, logical(1)))) {
     stop("Invalid or missing Decisions audit snapshot marks or source manifest SHA-256.",
          call. = FALSE)
   }
 
-  totals <- manifest$totals
+  totals <- manifest[["totals"]]
   counts <- c("logical_tasks", "physical_requests", "known_invocations",
               "invocation_unknown", "observed_responses")
   nullable_counts <- c("presentations", "input_tokens", "output_tokens")
@@ -117,10 +118,10 @@ check_decisions_audit_snapshot <- function(manifest) {
   required <- c("detail_version", counts, nullable_counts, "cost", "usage_evidence",
                 "cost_evidence")
   if (!is.list(totals) || anyDuplicated(names(totals)) ||
-      !all(required %in% names(totals)) || !identical(totals$detail_version, 1L) ||
+      !all(required %in% names(totals)) || !identical(totals[["detail_version"]], 1L) ||
       !all(vapply(totals[counts], result_count, logical(1))) ||
       !all(vapply(totals[nullable_counts], function(x) is.null(x) || result_count(x), logical(1))) ||
-      !(is.null(totals$cost) || result_number(totals$cost)) ||
+      !(is.null(totals[["cost"]]) || result_number(totals[["cost"]])) ||
       !all(vapply(totals[c("usage_evidence", "cost_evidence")], function(x) {
         result_string(x) && x %in% states
       }, logical(1)))) {
@@ -165,31 +166,34 @@ result_sha256 <- function(x) {
 }
 
 verify_result_artifact <- function(path, artifact, label) {
-  if (!result_sha256(artifact$sha256) || !result_count(artifact$byte_length) ||
-      file.size(path) != artifact$byte_length ||
-      digest::digest(path, algo = "sha256", file = TRUE) != artifact$sha256) {
+  sha256 <- artifact[["sha256"]]
+  byte_length <- artifact[["byte_length"]]
+  if (!result_sha256(sha256) || !result_count(byte_length) ||
+      file.size(path) != byte_length ||
+      digest::digest(path, algo = "sha256", file = TRUE) != sha256) {
     stop(label, " does not match its published byte length or SHA-256.", call. = FALSE)
   }
 }
 
 read_audit_records <- function(entry, run_dir) {
-  artifact <- entry$artifact
-  if (!identical(entry$schema_version, 1L) || !result_count(entry$rows) ||
+  artifact <- entry[["artifact"]]
+  if (!identical(entry[["schema_version"]], 1L) || !result_count(entry[["rows"]]) ||
       !is.list(artifact) || anyDuplicated(names(artifact)) ||
-      !identical(artifact$schema_version, 1L) ||
-      !identical(artifact$media_type, "application/x-ndjson") ||
-      !result_sha256(artifact$sha256) ||
-      !identical(artifact$relative_path,
-                 paste0("objects/", substr(artifact$sha256, 1L, 2L), "/", artifact$sha256))) {
+      !identical(artifact[["schema_version"]], 1L) ||
+      !identical(artifact[["media_type"]], "application/x-ndjson") ||
+      !result_sha256(artifact[["sha256"]]) ||
+      !identical(artifact[["relative_path"]],
+                 paste0("objects/", substr(artifact[["sha256"]], 1L, 2L), "/",
+                        artifact[["sha256"]]))) {
     stop("Invalid JSONL companion entry in the audit manifest.", call. = FALSE)
   }
-  path <- result_file(file.path(run_dir, artifact$relative_path))
-  verify_result_artifact(path, artifact, entry$name)
+  path <- result_file(file.path(run_dir, artifact[["relative_path"]]))
+  verify_result_artifact(path, artifact, entry[["name"]])
   records <- result_jsonl(rubric_read_text(path, "Audit"))
   objects <- vapply(records, function(x) is.list(x) && !is.null(names(x)) &&
                       !anyDuplicated(names(x)), logical(1))
-  if (length(records) != entry$rows || !all(objects)) {
-    stop(entry$name, " does not match its published record count or shape.", call. = FALSE)
+  if (length(records) != entry[["rows"]] || !all(objects)) {
+    stop(entry[["name"]], " does not match its published record count or shape.", call. = FALSE)
   }
   records
 }
@@ -197,7 +201,7 @@ read_audit_records <- function(entry, run_dir) {
 check_audit_identities <- function(identities, field, run_id, unique = TRUE) {
   valid <- vapply(identities, function(x) {
     is.list(x) && !anyDuplicated(names(x)) &&
-      identical(x$run_id, run_id) && result_string(x[[field]]) && nzchar(x[[field]])
+      identical(x[["run_id"]], run_id) && result_string(x[[field]]) && nzchar(x[[field]])
   }, logical(1))
   if (!all(valid) || (unique && anyDuplicated(vapply(identities, `[[`, character(1), field)))) {
     stop("Audit records have missing, conflicting or duplicate ", field, " identities.",

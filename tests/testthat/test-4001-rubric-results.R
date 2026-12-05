@@ -319,6 +319,10 @@ test_that("provenance requires snapshot fields even when companion bytes match",
   missing_cut$cut <- NULL
   write_manifest(missing_cut)
   expect_error(read_rubric_audit(path, run_dir = batch_root), "Batch audit cut")
+  renamed_cut <- batch
+  names(renamed_cut)[names(renamed_cut) == "cut"] <- "cut_backup"
+  write_manifest(renamed_cut)
+  expect_error(read_rubric_audit(path, run_dir = batch_root), "Batch audit cut")
   missing_mark <- batch
   missing_mark$cut$result_high_water_mark <- NULL
   write_manifest(missing_mark)
@@ -333,12 +337,34 @@ test_that("provenance requires snapshot fields even when companion bytes match",
   missing_totals$totals <- NULL
   write_manifest(missing_totals)
   expect_error(read_rubric_audit(path, run_dir = decisions_root), "Decisions audit totals")
+  renamed_totals <- decisions
+  names(renamed_totals)[names(renamed_totals) == "totals"] <- "totals_backup"
+  write_manifest(renamed_totals)
+  expect_error(read_rubric_audit(path, run_dir = decisions_root), "Decisions audit totals")
   missing_tokens <- decisions
   missing_tokens$totals$input_tokens <- NULL
   write_manifest(missing_tokens)
   expect_error(read_rubric_audit(path, run_dir = decisions_root), "Decisions audit totals")
 
+  renamed_hash <- decisions
+  names(renamed_hash)[names(renamed_hash) == "source_manifest_sha256"] <-
+    "source_manifest_sha256_backup"
+  write_manifest(renamed_hash)
+  expect_error(read_rubric_audit(path, run_dir = decisions_root), "Decisions audit snapshot marks")
+
   decisions$usage_high_water_mark <- -1L
   write_manifest(decisions)
   expect_error(read_rubric_audit(path, run_dir = decisions_root), "Decisions audit snapshot marks")
+})
+
+test_that("audit companion metadata requires exact keys", {
+  root <- withr::local_tempdir()
+  manifest <- jsonlite::read_json(copy_audit_fixture("batch", root))
+  path <- withr::local_tempfile(fileext = ".json")
+  jobs_index <- which(vapply(manifest$files, `[[`, character(1), "name") == "jobs.jsonl")
+  artifact <- manifest$files[[jobs_index]]$artifact
+  names(artifact)[names(artifact) == "byte_length"] <- "byte_length_backup"
+  manifest$files[[jobs_index]]$artifact <- artifact
+  jsonlite::write_json(manifest, path, auto_unbox = TRUE, null = "null")
+  expect_error(read_rubric_audit(path, run_dir = root), "jobs.jsonl.*byte length")
 })
