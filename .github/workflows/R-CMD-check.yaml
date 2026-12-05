@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config: [{os: ubuntu-latest, r: release}, {os: macos-latest, r: release}]
+        config: [{os: ubuntu-latest, r: release}, {os: macos-latest, r: release}, {os: windows-latest, r: release}]
     runs-on: ${{ matrix.config.os }}
     name: ${{ matrix.config.os }} (R ${{ matrix.config.r }})
     steps:
