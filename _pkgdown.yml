@@ -16,3 +16,8 @@ reference:
   - read_rubric
   - rubric_responses
   - rubric_exemplar
+- title: Edit rubrics
+  contents:
+  - rubric_template
+  - edit_rubric
+  - add_rubric_trait

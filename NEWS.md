@@ -33,3 +33,13 @@
 * Match the pinned JudgmentLLM category strings for floating-point labels,
   preserve overlapping Excel escape-like text, and enforce YAML escape and
   syntax restrictions at import.
+
+## Editable rubrics
+
+* Start a blank holistic or analytic rubric with `rubric_template()`, then
+  edit it as a table, spreadsheet, or Markdown file.
+* Edit and validate a rubric copy with `edit_rubric()` in a script or in R's
+  configured file editor. Use `write_rubric()` to save a revision explicitly.
+* Add, update, remove, and subset traits by ID while preserving the order
+  and category codes of retained traits. Inspect the rubric with `print()`
+  and `summary()`.

@@ -27,7 +27,9 @@
 #'   are retained even when they supply numeric values.
 #' @return `rubric_level()`, `rubric_trait()`, and `rubric_spec()` return S3
 #'   lists containing the supplied fields. `summary()` on a rubric returns
-#'   the ordered category labels, resolved numeric codes, and coding rules.
+#'   a data frame of ordered trait IDs, category labels, resolved numeric
+#'   codes, and coding rules. `print()` displays the rubric ID, name, counts
+#'   and category summary, then returns the rubric invisibly.
 #' @export
 #' @examples
 #' quality <- rubric_trait("01", "Quality", "Judge clarity.", list(
@@ -195,7 +197,12 @@ summary.rubric_spec <- function(object, ...) {
 #' @rdname rubric_level
 #' @export
 print.rubric_spec <- function(x, ...) {
+  categories <- summary(x)
+  n_traits <- length(x$traits)
+  n_levels <- nrow(categories)
   cat("<rubric_spec ", x$rubric_id, ">\n", sep = "")
-  print(summary(x), row.names = FALSE)
+  cat(encodeString(x$name, quote = '"'), " (", n_traits,
+      ngettext(n_traits, " trait", " traits"), ", ", n_levels, " categories)\n", sep = "")
+  print(categories, row.names = FALSE)
   invisible(x)
 }
