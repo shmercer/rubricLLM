@@ -75,7 +75,7 @@ schema	field	status	r_mapping	scope
 4	prompt.output_instructions	supported	prompt_spec(output_instructions)	Literal nonblank UTF-8 replacement. Null or omitted uses backend default.
 CLI	config import	deferred		Typed R construction and JSON export here. Strict import of foreign RunSpecs is future work.
 CLI	validate/plan/templates preview	supported	validate_scoring(), plan_scoring(), preview_scoring()	R1-04 returns the installed CLI's versioned offline V3 and V4 outputs. Fuller structured previews are tracked in R1-10 (#28).
-CLI	run/runs resume/runs status	deferred		#34 synthetic evidence; R execution and recovery deferred.
+CLI	run/resume/runs status/runs cancel	supported	score_responses(), resume_scoring(), scoring_status(), stop_scoring()	Live and managed bulk-live through the pinned CLI. Installed V4 synthetic lifecycle and grouping evidence. Stop uses the local runs cancel command.
 CLI	auth status	supported	rubricllm_auth_status()	Offline status, required-provider exit semantics and logical sources through the installed CLI.
 CLI	auth verify	supported	rubricllm_auth_verify()	Explicit per-call network opt-in for OpenAI, Anthropic and Gemini Developer. OpenAI missing-key response tested through the installed CLI. Live verification untested.
 CLI	batch prepare/status/submit/collect/resume/cancel	deferred		#34 V2 mock lifecycle only. Route and manifest-specific admission remain backend-owned.
@@ -84,7 +84,7 @@ CLI	batch collection wait/deferred recovery	deferred		batch collect --wait for a
 CLI	V3 generative and V4 Decisions production serving	unverified		Installed CLI validation and backend offline SDK fixtures describe exact scopes. Serving qualification remains open for the study grid.
 CLI	production native structured output	unverified		Exact presentation, route, and model qualification required. Text and auto intent remain distinct from explicit native.
 CLI	explicit caching provider submission	upstream_unavailable		JudgmentLLM #57: ordinary-live OpenAI Responses offline candidate only. Bulk-live, native Batch and Decisions exclude explicit caching.
-CLI	production bulk-live TPM	upstream_unavailable		Backend rejects an explicit token cap without verified input, output and reasoning bounds.
+CLI	production bulk-live TPM	upstream_unavailable		Backend rejects an explicit token cap without verified input, output and reasoning bounds. Decisions qualification is tracked in JudgmentLLM #113.
 CLI	V4 native Batch	inapplicable		Decisions supports live and managed bulk-live.
 CLI	OpenAI Responses native Batch serving	unverified		Backend has offline lifecycle fixtures. The saved #34 installed CLI Batch witness is V2 mock.
 CLI	Anthropic Messages V14 remote Batch operations	upstream_unavailable		Offline preparation is public. Remote controls are disabled at the pin.

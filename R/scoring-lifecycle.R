@@ -1,4 +1,4 @@
-#' Inspect, resume, or stop live scoring
+#' Inspect, resume, or stop live or managed bulk-live scoring
 #'
 #' @param run A [rubricllm_run][read_scoring_run] handle or the path to its
 #'   original run directory.
@@ -28,7 +28,8 @@
 #'   the saved launch receipt. Store membership and a matching route alone
 #'   cannot establish that identity.
 #'
-#'   `resume_scoring()` uses the original ID, store and staged configuration.
+#'   `resume_scoring()` uses the original ID, store and staged configuration
+#'   with its original mode, grouping and limits.
 #'   Keep the original source files and pass the same mock fixture again if
 #'   one was used. JudgmentLLM verifies frozen commitments and decides which
 #'   work can proceed. Recovery can use the provider and incur charges for
@@ -40,8 +41,8 @@
 #'   instead. Earlier accepted observations can still be recovered. Neither a
 #'   local stop nor interruption provides evidence of provider cancellation.
 #'   `cancel_scoring()` signals `rubricllm_scoring_cancel_unsupported` for live
-#'   handles. The pinned CLI supports provider cancellation on specific native
-#'   Batch routes.
+#'   and managed bulk-live handles. The pinned CLI supports provider
+#'   cancellation on specific native Batch routes.
 #'
 #'   Command failures carry `run`, `exit_status`, `category`, `retryable`,
 #'   and the validated envelope in `response`. Local R interruption raises
@@ -88,7 +89,7 @@ stop_scoring <- function(run, backend = NULL) {
 cancel_scoring <- function(run) {
   run <- scoring_saved_handle(run)
   stop(errorCondition(
-    "JudgmentLLM has no public provider cancellation command for live runs. Use stop_scoring() to stop local scheduling.",
+    "JudgmentLLM has no public provider cancellation command for live or bulk-live runs. Use stop_scoring() to stop local scheduling.",
     class = "rubricllm_scoring_cancel_unsupported", run = run
   ))
 }

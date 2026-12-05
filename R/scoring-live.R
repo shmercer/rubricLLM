@@ -1,7 +1,7 @@
-#' Score responses in a live JudgmentLLM run
+#' Score responses in a live or managed bulk-live JudgmentLLM run
 #'
 #' @param spec A typed [scoring_spec()] with an explicit provider, endpoint,
-#'   model and `execution = execution_spec(mode = "live")`.
+#'   model and an explicit execution mode, `"live"` or `"bulk_live"`.
 #' @param run_dir Path to a new directory on a local filesystem. Its parent
 #'   must exist. Keep this directory to inspect the run later.
 #' @param backend `NULL` for [rubricllm_backend()] discovery, an executable
@@ -19,6 +19,19 @@
 #' @details Scoring blocks until one backend `run` command returns. The version
 #'   probe is credential-free. Scoring with a real provider can send assessment
 #'   data and incur charges. Use the `mock` provider for offline exercises.
+#'   Managed bulk-live schedules ordinary live requests with optional
+#'   `execution_spec()` concurrency and bulk limits. JudgmentLLM validates
+#'   capabilities for the requested mode. Native Batch uses a separate CLI
+#'   workflow.
+#'
+#'   V4 Decisions defaults to one question per request. To let JudgmentLLM
+#'   group eligible questions for the same response, set `request_grouping`
+#'   to a list with `mode = "auto"` and a positive
+#'   `max_questions_per_request`. Use [plan_scoring()] to inspect logical
+#'   task and physical request counts before starting. Read logical attempts
+#'   with [read_rubric_results()] and supported physical evidence bundles
+#'   with [read_rubric_audit()].
+#'
 #'   Relative source paths refer to the working directory at submission. The
 #'   explicit `run_dir` controls the backend store, taking precedence over
 #'   `spec$output_path` for that purpose.
@@ -42,8 +55,9 @@
 score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
                             timeout = 3600, mock_fixture = NULL) {
   wire <- scoring_wire(spec)
-  if (!identical(wire$execution$mode, "live")) {
-    scoring_invalid("execution.mode", "must be explicitly set to 'live'")
+  mode <- wire$execution$mode
+  if (!credential_choice(mode, live_modes)) {
+    scoring_invalid("execution.mode", "must be explicitly set to 'live' or 'bulk_live'")
   }
   live_timeout(timeout)
   fixture_args <- live_fixture_args(wire, mock_fixture)
@@ -62,7 +76,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   handle_path <- file.path(store, "run-handle.json")
   run <- scoring_run(list(
     schema_version = 1L, store = store, backend_version = backend$version,
-    provider = wire$provider, endpoint = wire$endpoint, model = wire$model, mode = "live",
+    provider = wire$provider, endpoint = wire$endpoint, model = wire$model, mode = mode,
     run_id = NULL, run_status = NULL, outcome = "unknown", exit_status = NULL,
     category = NULL, retryable = NULL, counts = NULL
   ))
@@ -78,7 +92,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
       stop(e)
     },
     interrupt = function(e) {
-      stop(errorCondition("Live scoring was interrupted. Inspect the original store.",
+      stop(errorCondition("Scoring was interrupted. Inspect the original store.",
                           class = c("rubricllm_scoring_interrupted", "interrupt"), run = run))
     }
   )
@@ -96,6 +110,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   run
 }
 
+live_modes <- c("live", "bulk_live")
 live_run_states <- c("created", "submitted", "running", "completed", "partial", "failed", "cancelled")
 live_error_categories <- c("usage", "validation", "unsupported_capability", "not_found",
                            "execution", "partial_completion", "interrupted", "internal")
@@ -205,7 +220,7 @@ write_live_document <- function(json, path, run) {
     writeLines(enc2utf8(json), staged, useBytes = TRUE)
     fs::file_move(staged, path)
   }, error = function(e) {
-    stop(errorCondition("Could not save live scoring metadata in the run directory.",
+    stop(errorCondition("Could not save scoring metadata in the run directory.",
                         class = "rubricllm_run_storage_error", run = run))
   })
 }
@@ -231,7 +246,7 @@ read_scoring_run <- function(run_dir) {
   fields <- c("schema_version", "store", "backend_version", "provider", "endpoint", "model", "mode",
               "run_id", "run_status", "outcome", "exit_status", "category", "retryable", "counts")
   if (!result_has_fields(run, fields) || !identical(run$schema_version, 1L) ||
-      !identical(run$store, store) || !identical(run$mode, "live") ||
+      !identical(run$store, store) || !credential_choice(run$mode, live_modes) ||
       !all(vapply(run[c("backend_version", "provider", "endpoint", "model")],
                   function(x) result_string(x) && nzchar(x), logical(1))) ||
       !live_run_identity(run$run_id, run$run_status) ||
@@ -247,11 +262,12 @@ read_scoring_run <- function(run_dir) {
 }
 
 #' @rdname score_responses
-#' @param x A live scoring handle.
+#' @param x A scoring handle.
 #' @param ... Additional arguments (unused).
 #' @export
 print.rubricllm_run <- function(x, ...) {
   cat("<rubricllm_run>", x$outcome, "\n")
+  cat("Mode", x$mode, "\n")
   if (!is.null(x$run_id)) cat("Run ID", x$run_id, "\n")
   if (!is.null(x$run_status)) cat("Backend state", x$run_status, "\n")
   cat("Store", x$store, "\n")

@@ -186,10 +186,18 @@ a `run` field once the store is staged. Preserve the original
 configuration and source files for recovery. Interrupt an active
 foreground call in its R session, or use `stop_scoring(saved)` to stop
 scheduling an idle run. Provider cancellation is unavailable for live
-runs on this backend pin. If interruption left the run ID unknown,
-status can show a read-only candidate. Resume and stop require the
-original ID in the saved launch receipt. See the [live run
+and managed bulk-live runs on this backend pin. If interruption left the
+run ID unknown, status can show a read-only candidate. Resume and stop
+require the original ID in the saved launch receipt. See the [live run
 contract](docs/backend-contract.md#live-run-handle).
+
+Use `execution_spec(mode = "bulk_live")` for backend-managed scheduling
+of ordinary live requests. V4 Decisions defaults to one question per
+request. For eligible same-response groups, set
+`request_grouping = list(mode = "auto", max_questions_per_request = 2L)`
+and inspect the request count with `plan_scoring()` before starting. See
+the [live and bulk scoring guide](vignettes/live-and-bulk-scoring.Rmd)
+for rate limits, recovery and per-request accounting.
 
 ## Check a local backend
 

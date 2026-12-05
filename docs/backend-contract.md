@@ -1,7 +1,8 @@
 # JudgmentLLM compatibility contract
 
 This records the installed JudgmentLLM console boundary for preflight,
-results, and live scoring. Scoring acceptance uses the offline mock route.
+results, and live or managed bulk-live scoring. Scoring acceptance uses the
+offline mock route.
 
 ## Backend identity
 
@@ -76,7 +77,7 @@ Local cleanup establishes no remote run outcome.
 | --- | --- |
 | Input and plan | `validate --config … --json` and `plan --config … --json` support V3 and V4 offline. V3 uses the unversioned plan payload. V4 records run-spec version 4 and a plan version of 1 for the base Decisions plan, 2 for TypeSafe Jev, or 3 for Gemini Decisions. |
 | Exact preview | `templates preview`; revision-2 generative previews expose rendered text and output schema/commitment. V4 preview version 1 exposes shared input and separate named questions. |
-| Live lifecycle | `run` starts a run. `runs status` and `runs list` inspect local state. `resume` recovers the specified run, and `runs cancel` stops scheduling an idle run locally. |
+| Live and managed bulk-live lifecycle | `run` starts the mode set in the configuration. `runs status` and `runs list` inspect local state. `resume` recovers the specified run, and `runs cancel` stops scheduling an idle run locally. |
 | Native Batch | Synthetic `batch prepare`, `batch submit`, `batch collect` and `batch status` succeeded through the installed console. Wait is `batch collect --wait`, not a separate command; remote cancel and retry are route-specific. |
 | Export | `results export` and `results provenance` emitted versioned metadata from the synthetic Batch, including two R CSV rubric rows and a version-1 native Batch audit manifest referring to normalized-result schema 1. |
 | Errors and credentials | Invalid configuration and missing stores yielded exit 2 and structured errors. `auth status --json` reports offline credential status and logical sources. The R status, separately authorized verification and scoped process handoff are documented in the [credential contract](credentials.md). |
@@ -95,7 +96,7 @@ store path.
 | `validate_scoring(spec, backend = NULL)` | Version-1 envelope with structured `data$issues` and `data$valid`. A validation rejection includes the backend exit status 2. |
 | `plan_scoring(spec, backend = NULL)` | Version-1 envelope with `data$logical_tasks`, `data$requests` and available grouping and estimate fields. |
 | `preview_scoring(spec, item_id, trait = NULL, backend = NULL)` | Exact rendered content and schema for the selected response and trait or group. Pass the original spec and character ID to `--item-id`; a trait selects its original request with `--trait`, without rewriting the group. Decisions returns separate shared input and named questions. |
-| `score_responses(spec, run_dir, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Blocking live scoring from the typed specification. Returns a durable completed or partial handle. |
+| `score_responses(spec, run_dir, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Blocking live or managed bulk-live scoring from the typed specification. Returns a durable completed or partial handle. |
 | `read_scoring_run(run_dir)` | Read the saved handle in a fresh R session without the backend. |
 | `scoring_status(run, backend = NULL)` | Credential-free local status envelope for a saved ID or a read-only candidate with `candidate_run_id` and `candidate_status` after interruption or an unknown outcome. |
 | `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Resume envelope for the original run using the saved ID, staged `scoring.json` and original source commitments. |
@@ -106,7 +107,7 @@ store path.
 ### Live run handle
 
 `spec` already contains the response source and rubric. Set the provider,
-endpoint, model, and `execution = execution_spec(mode = "live")` explicitly.
+endpoint, model and execution mode explicitly. Use `"live"` or `"bulk_live"`.
 The package stages typed JSON in a newly created local store. One scoring
 process runs `judgmentllm run --config FILE --store STORE --json` after the
 credential-free version probe. The optional `--mock-fixture FILE` goes only
@@ -114,7 +115,7 @@ to `mock/synthetic`. JudgmentLLM assigns the run ID.
 
 The store contains `scoring.json`, version 1 `run-handle.json` and backend
 records. The handle records the absolute store and backend version, route,
-mode, available run ID and state, exit status, outcome and counts. It starts
+requested mode, available run ID and state, exit status, outcome and counts. It starts
 with `outcome = "unknown"` before launch and is replaced atomically when the
 CLI returns compatible output. A signal or timeout can leave the run ID
 unknown. Open a saved handle with `read_scoring_run()` for the recorded
@@ -159,9 +160,45 @@ judgmentllm results export --run RUN_ID --store STORE --json
 ```
 
 The installed Linux check exercises the V4 mock route with completed,
-partial and failed outcomes. The pinned CLI's V3 generative mock with the
+partial and failed outcomes. It verifies managed bulk-live scheduling with
+the same CLI command and handle format. Native Batch remains a separate
+workflow. The pinned CLI's V3 generative mock with the
 current presentation is rejected at execution with `unsupported_capability`.
-Authenticated provider scoring needs separate qualification.
+
+### Managed bulk-live and grouped Decisions
+
+`execution_spec(mode = "bulk_live")` selects JudgmentLLM's live scheduler.
+Set `bulk_limits = list(requests_per_minute = ...)` to cap request starts.
+The backend rejects production `tokens_per_minute` at this pin because it has
+no verified input, output and reasoning bound. Validation and execution use
+the exact requested route and mode, and an unsupported capability ends the
+call without resubmitting in another mode. Authenticated Decisions
+qualification is tracked in [JudgmentLLM #113](https://github.com/shmercer/judgmentllm/issues/113).
+
+Omit V4 `request_grouping` for the independent one-question baseline. For
+shared-input grouping set `request_grouping = list(mode = "auto",
+max_questions_per_request = 2L)`. The backend packs eligible questions for
+each response occurrence in rubric order, within the user and endpoint
+limits. Different response IDs remain separate even when their text matches.
+See [Live and Bulk Scoring](../vignettes/live-and-bulk-scoring.Rmd).
+
+The handle's `mode` records the request. The pin's run and status envelopes
+report route, outcome and counts. Version-1 normalized result rows carry
+the executed mode and logical attempt IDs. Use
+`judgmentllm results provenance --run RUN_ID --store STORE --json` for
+physical accounting. Join Decisions questions to physical submissions by
+`identity.submission_id` and use the backend's physical totals and selected
+usage. Keep local scheduling reservations separate from reported usage and
+cost. The installed synthetic check verifies four logical rows for two
+grouped physical requests, with two reservations and usage records. It also
+verifies incomplete typed results and fresh-session recovery.
+
+`read_rubric_audit()` reads the synthetic Decisions version-1 manifest.
+The pinned CLI also publishes production Decisions and generative bulk-live
+provenance with different manifest contracts. Preserve those public bundles
+for analysis and separate R import qualification under
+[#31](https://github.com/shmercer/rubricLLM/issues/31) and
+[JudgmentLLM #115](https://github.com/shmercer/judgmentllm/issues/115).
 
 Process discovery and execution are [#4](https://github.com/shmercer/rubricLLM/issues/4).
 Typed configuration, feature discovery and drift detection are

@@ -31,9 +31,10 @@ check_live_scoring <- function(backend, probe) {
 
   dir.create("source files")
   rubric <- rubric_spec("001", "Synthetic writing", list(
-    rubric_trait("01", "Clarity", "", c(Low = 0, High = 3)),
+    rubric_trait("01", "Clarity", "", c(Low = 1, Mid = 3, High = 8)),
     rubric_trait("02", "Evidence", "", c(Low = 0, High = 7))))
-  essays <- c("  A synthetic caf\u00e9 example.\nSecond line.  ", "Another synthetic response.")
+  # Equal text at distinct source occurrences must still use separate requests.
+  essays <- rep("  A synthetic caf\u00e9 example.\nSecond line.  ", 2L)
   records <- lapply(seq_along(essays), function(i) {
     jsonlite::toJSON(list(schema_version = 1L, item_id = c("007", "009")[[i]], text = essays[[i]]),
                      auto_unbox = TRUE)
@@ -148,9 +149,112 @@ check_live_scoring <- function(backend, probe) {
             identical(attempts$results$status[attempts$results$trait_id == "02"], c("invalid", "invalid")),
             all(is.na(attempts$results$primary_score[attempts$results$status == "invalid"])),
             all(vapply(attempts$results$probabilities[attempts$results$status == "invalid"], is.null, logical(1))))
+  baseline <- success$results
+  stopifnot(all(baseline$mode == "live"), length(unique(baseline$request_uid)) == 4L,
+            length(unique(baseline$attempt_id)) == 4L)
+
+  check_bulk_scoring(spec, backend, score_once, export)
 
   check_no_live_sentinels(root)
   cat("Live R scoring: four completed tasks, mixed partial outcomes, retained failure and scoped validation rejection.\n")
+}
+
+check_bulk_scoring <- function(spec, backend, score_once, export) {
+  spec$execution <- execution_spec(
+    mode = "bulk_live", concurrency = 2L, bulk_limits = list(requests_per_minute = 120L),
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L)
+  )
+  baseline <- spec
+  baseline$execution$request_grouping <- NULL
+  one <- plan_scoring(baseline, backend)$data
+  grouped <- plan_scoring(spec, backend)$data
+  stopifnot(one$logical_tasks == 4L, one$requests == 4L,
+            grouped$logical_tasks == 4L, grouped$requests == 2L)
+  preview <- preview_scoring(spec, "007", backend = backend)$data
+  stopifnot(identical(vapply(preview$questions, `[[`, "", "trait_id"), c("01", "02")))
+
+  # Preflight the requested mode on production routes without calling them.
+  # An unsupported production token limit must not be converted to live or
+  # silently dropped. Exercise the same rejection through one actual run call.
+  for (route in list(c("openai", "decisions", "gpt-6-luna"),
+                     c("gemini", "decisions", "gemini-decision-1"),
+                     c("typesafe", "systemone", "jev-1.14.0"))) {
+    production <- spec
+    production$provider <- route[[1L]]
+    production$endpoint <- route[[2L]]
+    production$model <- route[[3L]]
+    stopifnot(isTRUE(validate_scoring(production, backend)$data$valid))
+    production$execution$bulk_limits$tokens_per_minute <- 100000L
+    rejected <- validate_scoring(production, backend)
+    stopifnot(identical(rejected$data$valid, FALSE), attr(rejected, "exit_status") == 2L,
+              "execution.bulk_limits.tokens_per_minute" %in%
+                vapply(rejected$data$issues, `[[`, "", "field"))
+    if (production$provider == "openai") {
+      failure <- score_once(production, "unsupported-bulk")
+      stopifnot(inherits(failure, "rubricllm_backend_command_error"), failure$exit_status == 2L,
+                identical(failure$category, "unsupported_capability"), is.null(failure$run$run_id),
+                identical(failure$run$outcome, "failed"), identical(failure$run$mode, "bulk_live"),
+                identical(read_scoring_run("unsupported-bulk"), failure$run))
+    }
+  }
+
+  fixture <- "source files/bulk fixture.json"
+  writeLines(paste0('{"fixture_version":1,"members":{"02":{"outcome":"invalid_distribution"}},',
+                    '"usage":{"usage_source":"synthetic.reported_usage","input_tokens":10,',
+                    '"output_tokens":4,"reported_cost":{"amount":"0.125","currency":"USD",',
+                    '"source":"synthetic.reported_cost"}}}'), fixture)
+  run <- score_once(spec, "bulk", mock_fixture = fixture)
+  stopifnot(inherits(run, "rubricllm_partial_run"), identical(run$mode, "bulk_live"),
+            identical(run, read_scoring_run("bulk")), identical(run$counts$attempts, 2L),
+            identical(run$counts$successful_results, 2L), identical(run$counts$unsuccessful_results, 2L))
+  exported <- export(run)
+  scores <- exported$results
+  valid <- scores$status == "complete"
+  stopifnot(isTRUE(exported$export$data$incomplete_source),
+            nrow(scores) == 4L, all(scores$mode == "bulk_live"),
+            identical(sort(unique(scores$item_id)), c("007", "009")),
+            identical(sort(unique(scores$trait_id)), c("01", "02")),
+            all(lengths(split(scores$request_uid, scores$item_id)) == 2L),
+            all(lengths(lapply(split(scores$request_uid, scores$item_id), unique)) == 1L),
+            length(unique(scores$request_uid)) == 2L, length(unique(scores$task_id)) == 4L,
+            all(scores$trait_id[valid] == "01"), all(scores$status[!valid] == "invalid"),
+            all(scores$primary_score_kind[valid] == "expected"),
+            identical(scores$resolved_levels[[which(valid)[1L]]]$numeric_value, c(1, 3, 8)),
+            all(vapply(scores$probabilities[valid], function(p) {
+              identical(names(p), c("Low", "Mid", "High"))
+            }, logical(1))),
+            all(is.finite(scores$expected_value[valid])),
+            all(is.na(scores$primary_score[!valid])),
+            all(vapply(scores$probabilities[!valid], is.null, logical(1))),
+            all(is.na(scores$input_tokens)), all(is.na(scores$output_tokens)))
+
+  process <- rubricLLM:::run_backend_process(backend$executable,
+    c("results", "provenance", "--run", run$run_id, "--store", run$store, "--json"))
+  stopifnot(process$status == 0L)
+  provenance <- jsonlite::parse_json(process$stdout)
+  audit <- read_rubric_audit(provenance$data$manifest_path)
+  physical_ids <- vapply(audit$physical, function(row) row$identity$submission_id, "")
+  question_ids <- vapply(audit$questions, function(row) row$identity$submission_id, "")
+  source_ids <- vapply(audit$questions, `[[`, "", "source_record_id")
+  task_ids <- vapply(audit$questions, function(row) row$question$task_id, "")
+  totals <- audit$manifest$totals
+  stopifnot(identical(audit$manifest$run_id, run$run_id),
+            identical(totals$known_invocations, 2L), identical(totals$physical_requests, 2L),
+            identical(totals$logical_tasks, 4L), identical(audit$manifest$usage_high_water_mark, 2L),
+            identical(totals$input_tokens, 20L), identical(totals$output_tokens, 8L),
+            isTRUE(all.equal(totals$cost, 0.25)),
+            length(physical_ids) == 2L, !anyDuplicated(physical_ids),
+            setequal(question_ids, physical_ids), all(table(question_ids) == 2L),
+            identical(sort(task_ids), sort(scores$task_id)),
+            all(lengths(lapply(split(source_ids, question_ids), unique)) == 1L),
+            all(vapply(audit$physical, function(row) {
+              identical(row$reservation$receipt$requests, 1L) &&
+                identical(row$selected_usage$invocation_kind, "managed_bulk_live") &&
+                identical(row$selected_usage$input_tokens, 10L) &&
+                identical(row$selected_usage$output_tokens, 4L)
+            }, logical(1))),
+            !anyDuplicated(vapply(audit$physical, function(row) row$reservation$event_seq, 0L)))
+  cat("Managed bulk-live: 4 singleton requests planned; 2 grouped physical requests, 4 typed attempts and 2 usage records. Production token caps rejected.\n")
 }
 
 reopen_live_scoring <- function(backend, probe) {
@@ -218,6 +322,16 @@ reopen_live_scoring <- function(backend, probe) {
             identical(after$data$unresolved_submissions, before$data$unresolved_submissions),
             identical(after$data$results, before$data$results),
             identical(read_scoring_run(uncertain$store), uncertain))
+
+  bulk <- read_scoring_run(file.path(root, "bulk"))
+  status <- scoring_status(bulk, backend)
+  resumed <- resume_scoring(bulk, backend, mock_fixture = file.path(root, "source files", "bulk fixture.json"))
+  stopifnot(identical(bulk$mode, "bulk_live"), inherits(bulk, "rubricllm_partial_run"),
+            identical(status$run_id, bulk$run_id), identical(resumed$run_id, bulk$run_id),
+            identical(resumed$status, "partial"), identical(resumed$data$attempts, 2L),
+            identical(resumed$data$decisions$known_invocations, 2L),
+            identical(resumed$data$decisions$input_tokens, 20L),
+            identical(read_scoring_run(bulk$store), bulk))
 
   # The startup probe in the actual CLI checks resume only sees the selected
   # explicit key, and each local status command starts with zero provider keys.

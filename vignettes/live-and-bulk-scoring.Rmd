@@ -1,0 +1,96 @@
+---
+title: "Live and Bulk Scoring"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Live and Bulk Scoring}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Use `score_responses()` to run an explicit `live` or `bulk_live`
+configuration. Both modes run in the foreground. Managed bulk-live uses
+JudgmentLLM to schedule and limit ordinary live requests at live pricing.
+A provider-native Batch job has its own submission and collection workflow.
+A real provider can receive response text and incur charges. The examples
+here use the offline mock route with the reviewed installed console.
+
+## Plan independent and grouped requests
+
+V4 Decisions defaults to one question per request. Set
+`request_grouping = list(mode = "auto", max_questions_per_request = 2L)`
+to let JudgmentLLM pack up to two eligible questions that share the same
+response occurrence. JudgmentLLM applies endpoint limits and preserves rubric
+order. Each response is handled separately, including identical text in
+different rows.
+
+```{r, eval=FALSE}
+library(rubricLLM)
+
+sample_file <- function(name) {
+  system.file("extdata", name, package = "rubricLLM", mustWork = TRUE)
+}
+rubric <- read_rubric(sample_file("example-rubric.md"))
+responses <- read.csv(sample_file("example-responses.csv"), colClasses = "character",
+                      fileEncoding = "UTF-8")
+input <- tempfile(fileext = ".csv")
+write.csv(data.frame(item_id = responses$ID, text = responses$text), input,
+          row.names = FALSE, fileEncoding = "UTF-8")
+
+make_spec <- function(request_grouping = list(mode = "single")) {
+  execution <- execution_spec(mode = "bulk_live", concurrency = 2L,
+                              bulk_limits = list(requests_per_minute = 120L),
+                              request_grouping = request_grouping)
+  scoring_spec("mock", "synthetic", "offline-demo", input, rubric,
+               schema_version = 4L, execution = execution)
+}
+independent <- make_spec()
+grouped <- make_spec(list(mode = "auto", max_questions_per_request = 2L))
+validate_scoring(grouped)$data$valid
+plan_scoring(independent)$data[c("logical_tasks", "requests")]
+plan_scoring(grouped)$data[c("logical_tasks", "requests")]
+```
+
+Set `concurrency` to limit simultaneous work and
+`bulk_limits = list(requests_per_minute = ...)` to cap starts. The pinned
+backend rejects production `tokens_per_minute`. [Backend Setup](backend-setup.html)
+covers installation and credential handling.
+
+## Run, inspect and recover
+
+```{r, eval=FALSE}
+run_dir <- tempfile("rubric-run-") # Choose a new persistent local path for your work.
+run <- score_responses(grouped, run_dir)
+run$mode
+run$outcome
+run$counts
+
+saved <- read_scoring_run(run_dir)
+state <- scoring_status(saved)
+state$data$decisions
+```
+
+A partial run can carry valid observations beside unsuccessful or unresolved
+work. Keep the original run directory and inputs for `resume_scoring(saved)`.
+Keep the same synthetic fixture for resume if you used one. Resume uses the
+original run ID and configuration. Interrupt an active foreground call in its R
+session. Use `stop_scoring(saved)` for an idle run to stop local scheduling.
+Inspect the original run's status after a timeout or interruption. Local
+interruption leaves provider outcomes to subsequent reconciliation. If the
+saved receipt lacks a run ID, status may show a read-only candidate.
+
+## Count physical usage
+
+The CLI's `results export --run RUN_ID --store STORE --json` command publishes
+the normalized logical attempt rows. Save the JSON response alongside the
+artifact, and pass both to `read_rubric_results()` so the import retains the
+backend's completeness flag. `as_score_table()` and `as_probability_table()`
+keep selected categories, distribution-derived scores and missing evidence
+explicit.
+
+Run `results provenance --run RUN_ID --store STORE --json` to retrieve the
+physical accounting bundle. For the synthetic Decisions version-1 bundle,
+pass the returned `data.manifest_path` to `read_rubric_audit()`. Use its
+`manifest$totals` and `physical` records for accounting. Several logical
+questions can reference the same `identity.submission_id`. A usage record is
+counted once per physical submission. Local reservations describe scheduling,
+while `selected_usage` holds reported evidence.
