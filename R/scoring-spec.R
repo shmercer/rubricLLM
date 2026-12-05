@@ -5,7 +5,8 @@
 #' @param input A response CSV/JSONL path, or a named list with `path` and
 #'   optional `format` (`"csv"` or `"jsonl"`) and `allow_empty_text` (logical).
 #' @param rubric A [rubric_spec()] object or a JudgmentLLM rubric YAML/JSON path.
-#' @param schema_version `3` for generative scoring or `4` for Decisions.
+#' @param schema_version `3` for generative scoring, `4` for Decisions, or
+#'   `2` for the synthetic native Batch fixture.
 #' @param generation,execution,prompt Optional objects from the corresponding
 #'   constructors. V3 requires `prompt`; V4 supplies a default question prompt.
 #' @param exemplars An optional [rubric_exemplars()] object, an ordered list of
@@ -60,7 +61,7 @@ scoring_json <- function(spec) {
 #' @param max_output_tokens Optional positive whole-number output cap.
 #' @param effort,mode For `generation_spec()`, the optional reasoning effort
 #'   and mode. `"none"` is an explicit effort. For `execution_spec()`, `mode`
-#'   is `"live"`, `"bulk_live"` or, for V3, `"batch_native"`.
+#'   is `"live"`, `"bulk_live"` or, for V2 mock and V3, `"batch_native"`.
 #' @param grouping,groups,max_traits_per_request V3 grouping (`"independent"`,
 #'   `"grouped"`, or `"auto"`), optional ordered list of character vectors of
 #'   trait IDs, and optional positive whole-number trait limit. Fixed groups
@@ -145,8 +146,8 @@ scoring_wire <- function(spec) {
                 c("generation", "execution", "prompt", "exemplars", "account_scope", "capture",
                   "output_path", "strict_capabilities", "probability_sum_tolerance"), "Scoring spec")
   version <- spec[["schema_version"]]
-  if (!scoring_number(version) || !version %in% c(3, 4)) {
-    scoring_invalid("schema_version", "must be 3 or 4")
+  if (!scoring_number(version) || !version %in% c(2, 3, 4)) {
+    scoring_invalid("schema_version", "must be 2, 3 or 4")
   }
   section <- function(name, validate) {
     if (!name %in% names(spec)) return(NULL)
@@ -160,6 +161,11 @@ scoring_wire <- function(spec) {
   generation <- section("generation", generation_wire)
   execution <- section("execution", execution_wire)
   prompt <- section("prompt", prompt_wire)
+  if (version == 2 && (!identical(spec$provider, "mock") ||
+                       !identical(spec$endpoint, "synthetic") ||
+                       any(c("prompt", "generation", "account_scope") %in% names(spec)))) {
+    batch_unsupported("V2 scoring is limited to mock/synthetic native Batch with its built-in prompt and generation settings.")
+  }
   scoring_version_rules(version, generation, execution, prompt, names(spec[["prompt"]]))
 
   rubric <- spec[["rubric"]]
@@ -206,7 +212,13 @@ scoring_wire <- function(spec) {
 }
 
 scoring_version_rules <- function(version, generation, execution, prompt, prompt_fields) {
-  if (version == 3) {
+  if (version == 2) {
+    if (!identical(execution$mode, "batch_native") ||
+        !all(names(execution) %in% c("mode", "grouping", "explanations", "cache_policy")) ||
+        ("cache_policy" %in% names(execution) && !identical(execution$cache_policy, "off"))) {
+      batch_unsupported("V2 mock Batch supports grouping, explanations and cache off.")
+    }
+  } else if (version == 3) {
     if (is.null(prompt)) scoring_invalid("prompt", "is required for V3 generative scoring")
     if ("request_grouping" %in% names(execution) ||
         any(c("exemplar_ids_by_trait", "output_instructions") %in% prompt_fields)) {

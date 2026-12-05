@@ -43,11 +43,20 @@
   saved receipt, and a failed launch receipt without an ID cannot select a
   run. Preserve backend uncertainty and signal unsupported provider
   cancellation separately.
+
 * Use `score_responses()` with explicit `mode = "bulk_live"` to run
   JudgmentLLM's managed live scheduler. Reopen and recover its original run
   with the same handle API. In V4 Decisions, choose the one-question baseline
   or let JudgmentLLM group eligible questions for each response.
   The installed check verifies physical usage once per grouped request.
+
+## Native Batch
+
+* Freeze supported native Batch configurations with `prepare_scoring_batch()`,
+  submit once explicitly with `submit_scoring_batch()`, and inspect the
+  original store with `scoring_status()`. Reopen the run handle to see the
+  saved acknowledgment and accepted job IDs from public backend provenance.
+  A lost acknowledgment stays unresolved and blocks another submission.
 
 ## Repository guidance
 

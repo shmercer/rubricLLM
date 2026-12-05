@@ -1,4 +1,4 @@
-#' Inspect, resume, or stop live or managed bulk-live scoring
+#' Inspect a scoring run, or resume or stop live and managed bulk-live scoring
 #'
 #' @param run A [rubricllm_run][read_scoring_run] handle or the path to its
 #'   original run directory.
@@ -23,6 +23,9 @@
 #'   interrupted and the receipt lacks an ID, status can show the sole matching
 #'   record in the dedicated store as a candidate. A failed receipt without an ID
 #'   signals `rubricllm_run_identity_error` before backend lookup.
+#'   For native Batch, status reads the original preparation's local snapshot
+#'   and reports the backend's counts in `data$batch`. See
+#'   [prepare_scoring_batch()] for the Batch handle and accepted job IDs.
 #'
 #'   A candidate is read-only. Resume and stop require the original ID in
 #'   the saved launch receipt. Store membership and a matching route alone
@@ -52,6 +55,8 @@
 #' @seealso [score_responses()], [read_scoring_run()]
 #' @export
 scoring_status <- function(run, backend = NULL) {
+  run <- scoring_saved_handle(run)
+  if (run$mode == "batch_native") return(scoring_batch_status(run, backend))
   target <- scoring_lifecycle_target(run, backend, inspect = TRUE)
   if (is.null(target$run$run_id)) {
     return(list(candidate_run_id = target$status$run_id, candidate_status = target$status))
@@ -64,7 +69,7 @@ scoring_status <- function(run, backend = NULL) {
 resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
                            mock_fixture = NULL) {
   live_timeout(timeout)
-  target <- scoring_lifecycle_target(run, backend)
+  target <- scoring_lifecycle_target(scoring_saved_handle(run), backend)
   run <- target$run
   config <- file.path(run$store, "scoring.json")
   if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
@@ -80,7 +85,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
 #' @rdname scoring_status
 #' @export
 stop_scoring <- function(run, backend = NULL) {
-  target <- scoring_lifecycle_target(run, backend)
+  target <- scoring_lifecycle_target(scoring_saved_handle(run), backend)
   scoring_lifecycle_call(c("runs", "cancel"), target$run, target$backend)
 }
 
@@ -88,6 +93,7 @@ stop_scoring <- function(run, backend = NULL) {
 #' @export
 cancel_scoring <- function(run) {
   run <- scoring_saved_handle(run)
+  reject_batch_in_live_lifecycle(run)
   stop(errorCondition(
     "JudgmentLLM has no public provider cancellation command for live or bulk-live runs. Use stop_scoring() to stop local scheduling.",
     class = "rubricllm_scoring_cancel_unsupported", run = run
@@ -98,15 +104,22 @@ scoring_saved_handle <- function(run) {
   if (!inherits(run, "rubricllm_run")) return(read_scoring_run(run))
   saved <- read_scoring_run(run[["store"]])
   identity <- c("run_id", "backend_version", "provider", "endpoint", "model", "mode")
-  if (!identical(unclass(run)[identity], unclass(saved)[identity])) {
+  if (!identical(unclass(run)[identity], unclass(saved)[identity]) ||
+      !identical(run$batch$manifest_sha256, saved$batch$manifest_sha256)) {
     stop(errorCondition("The supplied handle disagrees with the original run-handle.json.",
                         class = "rubricllm_run_storage_error", run = saved))
   }
   saved
 }
 
+reject_batch_in_live_lifecycle <- function(run) {
+  if (run$mode == "batch_native") {
+    batch_unsupported("This operation requires a live or managed bulk-live run.", run)
+  }
+}
+
 scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
-  run <- scoring_saved_handle(run)
+  reject_batch_in_live_lifecycle(run)
   identity_error <- function(message) {
     stop(errorCondition(message, class = "rubricllm_run_identity_error", run = run))
   }
@@ -120,12 +133,7 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
     }
   }
 
-  if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
-  backend <- rubricllm_backend(backend)
-  if (!identical(backend$version, run$backend_version)) {
-    stop(errorCondition("Use the backend version recorded in the original scoring handle.",
-                        class = "rubricllm_unsupported_backend_version", run = run))
-  }
+  backend <- scoring_run_backend(run, backend)
   if (is.null(run_id)) {
     page <- scoring_lifecycle_call(c("runs", "list"), run, backend, extra = c("--limit", "2"))
     records <- page$data[["runs"]]
@@ -143,6 +151,16 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
   }
   status <- scoring_lifecycle_call(c("runs", "status"), run, backend, run_id = run_id)
   list(run = run, backend = backend, status = status)
+}
+
+scoring_run_backend <- function(run, backend) {
+  if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
+  backend <- rubricllm_backend(backend)
+  if (!identical(backend$version, run$backend_version)) {
+    stop(errorCondition("Use the backend version recorded in the original scoring handle.",
+                        class = "rubricllm_unsupported_backend_version", run = run))
+  }
+  backend
 }
 
 scoring_lifecycle_call <- function(command, run, backend, extra = character(),

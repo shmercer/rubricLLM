@@ -1,0 +1,390 @@
+#' Prepare and explicitly submit a native Batch run
+#'
+#' @param spec A typed [scoring_spec()] with
+#'   `execution_spec(mode = "batch_native")`. Use schema 2 for
+#'   `mock/synthetic` or schema 3 for a supported generative route.
+#' @param run_dir Path to a new local directory whose parent exists.
+#' @param run A prepared handle or the path to its original directory.
+#' @param backend `NULL` for [rubricllm_backend()] discovery, an executable
+#'   path, or a backend descriptor.
+#' @param mock_fixture Optional path to a synthetic CLI fixture. Supply it
+#'   consistently across preparation and submission for `mock/synthetic`.
+#' @param api_key Optional explicit key for submission. It is passed only in
+#'   the selected route's child environment.
+#' @param timeout Positive finite time limit in seconds for the submit process.
+#' @return A [rubricllm_run][read_scoring_run] handle. `outcome` is
+#'   `"prepared"` after a local seal, `"submitted"` after acceptance of all
+#'   jobs, or `"partial"` when the CLI reports unresolved or unsuccessful
+#'   work. `batch$summary` carries the CLI counts, and `batch$accepted_jobs`
+#'   lists the original accepted shard, submission and remote job IDs from
+#'   the backend's public provenance export. Reopen the handle in a fresh R
+#'   session with [read_scoring_run()] and inspect current local counts with
+#'   [scoring_status()].
+#' @details Preparation stages the typed configuration and freezes the work
+#'   locally. JudgmentLLM owns the store and assigns the run ID. The backend
+#'   can report its local seal as `run_status = "submitted"` even when
+#'   `batch$summary$accepted_jobs` is zero. Keep the store and original
+#'   inputs. Submit is the step that can send data and incur charges.
+#'
+#'   The reviewed backend supports preparation and submit for the synthetic
+#'   mock and OpenAI generative Batch routes. Anthropic Messages and Gemini
+#'   Developer support local preparation and status at this pin. Unsupported
+#'   routes or operations raise `rubricllm_scoring_batch_unsupported`.
+#'   JudgmentLLM validates the exact model and requested features.
+#'
+#'   Submission claims the prepared store before launching the CLI. Each
+#'   store admits one submit invocation through R. A timeout, interrupt, or
+#'   missing acknowledgment can leave its outcome unknown. A subsequent
+#'   submit raises `rubricllm_batch_submission_state_error`. Use status to
+#'   inspect the original store. Preserve any unresolved operations as
+#'   reported by the backend. A partial handle can include accepted jobs.
+#'   The command never waits for scoring results.
+#'
+#'   Backend errors after staging include the run handle. The backend also
+#'   publishes a local audit bundle when R reads accepted job identity.
+#'   If that publication or its validation fails, the returned error carries
+#'   the saved acknowledgment and the original store still holds the job
+#'   evidence. Batch status is a credential-free local snapshot.
+#' @seealso [scoring_status()], [scoring_spec()]
+#' @export
+prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = NULL) {
+  wire <- scoring_wire(spec)
+  if (!identical(wire$execution$mode, "batch_native") ||
+      !batch_route(wire) ||
+      !identical(wire$schema_version, if (wire$provider == "mock") 2L else 3L)) {
+    batch_unsupported("Native Batch requires a supported rubric route and an explicit batch_native mode. Mock Batch requires schema version 2.")
+  }
+  fixture <- live_fixture_args(wire, mock_fixture)
+  if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
+  backend <- rubricllm_backend(backend)
+  run <- stage_scoring_run(wire, run_dir, backend)
+  response <- batch_call("prepare", run, backend,
+                         c("--config", file.path(run$store, "scoring.json"), fixture))
+  if (response$status == "error") {
+    if (is.null(response$run_id)) run <- save_batch_handle(run, response, "prepared")
+    batch_command_error(response, run)
+  }
+  if (response$status != "ok") batch_protocol_error("batch prepare", run)
+  if (response$data$batch$accepted_jobs != 0L ||
+      response$data$batch$unresolved_operations != 0L) batch_protocol_error("batch prepare", run)
+  manifest <- batch_manifest_path(response$artifacts, run)
+  run$batch <- list(manifest = manifest, manifest_sha256 = batch_manifest_digest(manifest, run),
+                    summary = response$data$batch, accepted_jobs = list())
+  save_batch_handle(run, response, "prepared")
+}
+
+#' @rdname prepare_scoring_batch
+#' @export
+submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
+                                 mock_fixture = NULL) {
+  run <- scoring_saved_handle(run)
+  if (run$mode != "batch_native" || !run$provider %in% c("mock", "openai") || !batch_route(run)) {
+    batch_unsupported("This run's route has no supported native Batch submission on the pinned backend.", run)
+  }
+  if (run$outcome != "prepared") batch_submission_state_error(run)
+  live_timeout(timeout)
+  fixture <- live_fixture_args(run, mock_fixture)
+  provider <- if (run$provider != "mock") run$provider
+  env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
+  backend <- scoring_run_backend(run, backend)
+  status <- scoring_batch_status(run, backend, checked = TRUE)
+  batch <- status$data$batch
+  if (batch$jobs == 0L || batch$local_stop || batch$cancel_all || batch$accepted_jobs > 0L ||
+      batch$unresolved_operations > 0L || batch$conflicts > 0L) batch_submission_state_error(run)
+
+  config <- file.path(run$store, "scoring.json")
+  if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
+    stop(errorCondition("Submission requires the original scoring.json in the run directory.",
+                        class = "rubricllm_run_storage_error", run = run))
+  }
+  # The directory is an atomic, permanent claim on this R receipt. It
+  # survives process loss and excludes concurrent R submitters.
+  if (!dir.create(batch_submit_claim(run), mode = "0700", showWarnings = FALSE)) {
+    batch_submission_state_error(run)
+  }
+  run$outcome <- "unknown"
+  run$exit_status <- NULL
+  run$batch[c("summary", "accepted_jobs")] <- list(NULL, NULL)
+  response <- batch_call("submit", run, backend, c("--config", config, fixture),
+                         api_key = api_key, env = env, timeout = timeout)
+  batch <- response$data[["batch"]]
+  if (response$status == "ok" &&
+      (batch$jobs == 0L || batch$accepted_jobs != batch$jobs || batch$unresolved_operations > 0L)) {
+    batch_protocol_error("batch submit", run)
+  }
+  # Save the acknowledgment before asking the local exporter for identities.
+  run$batch["summary"] <- list(batch)
+  if (!is.null(batch) && batch$accepted_jobs == 0L) run$batch$accepted_jobs <- list()
+  run <- save_batch_handle(run, response, "submitted")
+  if (!is.null(batch) && batch$accepted_jobs > 0L) {
+    run$batch$accepted_jobs <- batch_accepted_jobs(run, backend)
+    write_live_handle(run, file.path(run$store, "run-handle.json"))
+  }
+  if (response$status == "error") batch_command_error(response, run)
+  run
+}
+
+batch_route <- function(run) {
+  endpoint <- switch(run$provider, mock = "synthetic", openai = c("responses", "chat.completions"),
+                     anthropic = "messages", gemini = "models.generate_content")
+  run$endpoint %in% endpoint
+}
+
+batch_unsupported <- function(message, run = NULL) {
+  stop(errorCondition(message, class = "rubricllm_scoring_batch_unsupported",
+                      category = "unsupported_capability", run = run))
+}
+
+batch_submit_claim <- function(run) file.path(run$store, ".batch-submit-attempted")
+
+batch_submission_state_error <- function(run) {
+  stop(errorCondition("This Batch store cannot start a submission. Inspect the original store with scoring_status().",
+                      class = "rubricllm_batch_submission_state_error", run = run))
+}
+
+scoring_batch_status <- function(run, backend, checked = FALSE) {
+  if (is.null(run$batch)) {
+    stop(errorCondition("Batch status requires a verified preparation receipt in the original directory.",
+                        class = "rubricllm_run_identity_error", run = run))
+  }
+  if (!checked) backend <- scoring_run_backend(run, backend)
+  response <- batch_call("status", run, backend)
+  if (response$status == "error") batch_command_error(response, run)
+  response
+}
+
+batch_call <- function(action, run, backend, extra = character(), api_key = NULL, env = NULL,
+                        timeout = 30) {
+  command <- if (action == "provenance") c("results", action) else c("batch", action)
+  name <- paste(command, collapse = " ")
+  id <- if (action != "prepare") c("--run", run$run_id)
+  args <- c(command, id, "--store", run$store, extra, "--json")
+  process <- tryCatch(
+    if (action == "submit" && run$provider != "mock") {
+      run_backend_credential_process(backend$executable, args, run$provider, api_key,
+                                     timeout = timeout, env = env)
+    } else {
+      run_backend_process(backend$executable, args, timeout = timeout)
+    },
+    rubricllm_backend_process_error = function(e) {
+      e$command <- name
+      e$run <- run
+      stop(e)
+    },
+    interrupt = function(e) {
+      stop(errorCondition("The Batch operation was interrupted. Inspect the original store.",
+                          class = c("rubricllm_scoring_interrupted", "interrupt"),
+                          command = name, run = run))
+    }
+  )
+  response <- batch_response(process, name, run)
+  attr(response, "backend_version") <- backend$version
+  attr(response, "exit_status") <- process$status
+  response
+}
+
+batch_response <- function(process, command, run) {
+  invalid <- function() batch_protocol_error(command, run, process$status)
+  response <- tryCatch(jsonlite::parse_json(process$stdout), error = function(e) NULL)
+  fields <- c("schema_version", "command", "status", "run_id", "run_status", "artifacts", "data", "error")
+  outcome <- live_exit_outcome(process$status)
+  if (is.null(outcome) || outcome == "unknown" ||
+      !result_has_fields(response, fields) || !identical(response$schema_version, 1L) ||
+      !identical(response$command, command) ||
+      !identical(response$status, switch(outcome, completed = "ok", partial = "partial", "error")) ||
+      (outcome == "partial" && command != "batch submit") ||
+      !live_run_identity(response$run_id, response$run_status) ||
+      (!is.null(run$run_id) && !is.null(response$run_id) &&
+       !identical(response$run_id, run$run_id)) ||
+      !live_object(response$artifacts) || !live_object(response$data)) invalid()
+
+  error <- response$error
+  if (outcome == "completed") {
+    if (!is.null(error)) invalid()
+  } else {
+    if (!result_has_fields(error, c("category", "message", "retryable")) ||
+        !credential_choice(error$category, live_error_categories) ||
+        !result_string(error$message) || !live_flag(error$retryable) ||
+        (outcome == "partial") != (error$category == "partial_completion") ||
+        (outcome == "interrupted") != (error$category == "interrupted")) invalid()
+    response$error$message <- "See the original store for Batch evidence."
+  }
+
+  if (is.null(response$run_status)) {
+    if (outcome %in% c("completed", "partial") ||
+        length(response$artifacts) || length(response$data)) invalid()
+  } else {
+    if (!identical(batch_path(response$artifacts$store), run$store)) invalid()
+    if (command != "results provenance") {
+      if (!batch_summary(response$data[["batch"]])) invalid()
+      path <- batch_manifest_path(response$artifacts, run)
+      if (!is.null(run$batch) &&
+          (!identical(path, run$batch$manifest) ||
+           !identical(batch_manifest_digest(path, run), run$batch$manifest_sha256))) invalid()
+    }
+  }
+  response
+}
+
+batch_path <- function(path) {
+  if (.Platform$OS.type == "windows" && result_string(path)) chartr("\\", "/", path) else path
+}
+
+batch_manifest_path <- function(artifacts, run) {
+  directory <- batch_path(artifacts[["run_directory"]])
+  manifest <- batch_path(artifacts[["manifest"]])
+  if (!result_string(directory) || !identical(dirname(directory), file.path(run$store, "runs")) ||
+      !result_sha256(basename(directory)) || !identical(manifest, file.path(directory, "manifest.json"))) {
+    batch_protocol_error("Batch manifest", run)
+  }
+  manifest
+}
+
+batch_manifest_digest <- function(path, run) {
+  invalid <- function() {
+    stop(errorCondition("The original Batch preparation manifest is unavailable.",
+                        class = "rubricllm_run_storage_error", run = run))
+  }
+  if (!identical(tryCatch(normalizePath(path, winslash = "/", mustWork = TRUE),
+                          error = function(e) NULL), path) ||
+      !isTRUE(fs::file_info(path, follow = FALSE, fail = FALSE)$type == "file")) invalid()
+  tryCatch(digest::digest(path, algo = "sha256", file = TRUE), error = function(e) invalid())
+}
+
+batch_summary <- function(summary) {
+  counts <- c("jobs", "accepted_jobs", "unresolved_operations", "missing_members", "conflicts")
+  flags <- c("local_stop", "cancel_all", "recovery_required")
+  result_has_fields(summary, c("schema_version", counts, flags)) &&
+    identical(summary[["schema_version"]], 1L) &&
+    all(vapply(summary[counts], result_count, logical(1))) &&
+    all(vapply(summary[flags], live_flag, logical(1))) &&
+    summary[["accepted_jobs"]] <= summary[["jobs"]]
+}
+
+batch_protocol_error <- function(command, run, exit_status = NULL) {
+  stop(errorCondition("JudgmentLLM returned no compatible Batch evidence. Inspect the original store.",
+                      class = "rubricllm_backend_protocol_error", command = command,
+                      exit_status = exit_status, run = run))
+}
+
+batch_command_error <- function(response, run) {
+  error <- response$error
+  exit_status <- attr(response, "exit_status")
+  kind <- switch(error$category, interrupted = "rubricllm_scoring_interrupted",
+                 unsupported_capability = "rubricllm_scoring_batch_unsupported")
+  stop(errorCondition(
+    sprintf("JudgmentLLM %s returned %s (exit %d). Inspect the original store.",
+            response$command, error$category, exit_status),
+    class = c(kind, "rubricllm_backend_command_error"), command = response$command, run = run,
+    exit_status = exit_status, category = error$category, retryable = error$retryable, response = response
+  ))
+}
+
+save_batch_handle <- function(run, response, success) {
+  exit <- attr(response, "exit_status")
+  state <- live_exit_outcome(exit)
+  if (state == "completed") state <- success
+  run[c("run_id", "run_status", "outcome", "exit_status", "category", "retryable")] <-
+    list(response$run_id %||% run$run_id, response$run_status %||% run$run_status,
+         state, exit, response$error$category, response$error$retryable)
+  run <- scoring_run(run)
+  write_live_handle(run, file.path(run$store, "run-handle.json"))
+  run
+}
+
+read_scoring_batch_handle <- function(run, invalid) {
+  if (!"batch" %in% names(run) || !batch_route(run) || !is.null(run$counts)) invalid()
+  if (is.null(run$batch)) {
+    if (!is.null(run$run_id) || !is.null(run$run_status) ||
+        !run$outcome %in% c("unknown", "failed", "interrupted") ||
+        !identical(run$outcome, live_exit_outcome(run$exit_status)) ||
+        !batch_handle_category(run)) invalid()
+    return(scoring_run(run))
+  }
+
+  batch <- run$batch
+  if (!result_string(run$run_id) || is.null(run$run_status) ||
+      !result_has_fields(batch, c("manifest", "manifest_sha256", "summary", "accepted_jobs")) ||
+      !result_string(batch$manifest) || !result_sha256(batch$manifest_sha256) ||
+      (!is.null(batch$summary) && !batch_summary(batch$summary)) ||
+      (!is.null(batch$accepted_jobs) &&
+       (!batch_job_identities(batch$accepted_jobs) || is.null(batch$summary) ||
+        length(batch$accepted_jobs) != batch$summary$accepted_jobs))) invalid()
+
+  state <- live_exit_outcome(run$exit_status)
+  if (identical(state, "completed")) {
+    if (!run$outcome %in% c("prepared", "submitted") ||
+        !is.null(run$category) || !is.null(run$retryable) || is.null(batch$summary) ||
+        (run$outcome == "prepared" &&
+         (batch$summary$accepted_jobs != 0L || batch$summary$unresolved_operations != 0L)) ||
+        (run$outcome == "submitted" &&
+         (batch$summary$jobs == 0L || batch$summary$accepted_jobs != batch$summary$jobs ||
+          batch$summary$unresolved_operations != 0L))) invalid()
+  } else if (!run$outcome %in% c("failed", "partial", "interrupted") ||
+             (run$outcome == "partial" && is.null(batch$summary)) ||
+             !identical(state, run$outcome) || !batch_handle_category(run)) {
+    invalid()
+  }
+
+  if (run$outcome == "prepared" && file.exists(batch_submit_claim(run))) {
+    run$outcome <- "unknown"
+    run$exit_status <- NULL
+    run$batch[c("summary", "accepted_jobs")] <- list(NULL, NULL)
+  }
+  scoring_run(run)
+}
+
+batch_handle_category <- function(run) {
+  if (run$outcome == "unknown") return(is.null(run$category) && is.null(run$retryable))
+  credential_choice(run$category, live_error_categories) && live_flag(run$retryable) &&
+    (run$outcome == "partial") == (run$category == "partial_completion") &&
+    (run$outcome == "interrupted") == (run$category == "interrupted")
+}
+
+batch_job_identities <- function(jobs) {
+  fields <- c("shard_id", "submission_id", "remote_id")
+  is.list(jobs) && is.null(names(jobs)) &&
+    all(vapply(jobs, function(job) {
+      result_has_fields(job, fields) &&
+        all(vapply(job[fields], function(id) result_string(id) && nzchar(id), logical(1)))
+    }, logical(1))) &&
+    all(vapply(fields, function(field) !anyDuplicated(vapply(jobs, `[[`, "", field)), logical(1)))
+}
+
+batch_accepted_jobs <- function(run, backend) {
+  response <- batch_call("provenance", run, backend)
+  if (response$status == "error") batch_command_error(response, run)
+  invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
+  manifest <- response$data[["manifest"]]
+  version <- if (run$provider == "mock") 1L else 2L
+  path <- batch_path(response$data[["manifest_path"]])
+  if (!live_object(manifest) ||
+      !identical(manifest$schema_version, version) || !identical(manifest$kind, "native_batch_audit") ||
+      !identical(manifest$run_id, run$run_id) || !is.list(manifest$cut) ||
+      !identical(manifest$cut$source_manifest_sha256, run$batch$manifest_sha256) ||
+      !result_sha256(manifest$bundle_id) ||
+      !identical(path, file.path(dirname(run$batch$manifest), "batch", "audits",
+                                 paste0(manifest$bundle_id, ".json"))) ||
+      !identical(path, batch_path(response$artifacts[["export"]])) ||
+      !is.list(manifest$files) || !is.null(names(manifest$files))) invalid()
+
+  entry <- Filter(function(file) live_object(file) && identical(file[["name"]], "jobs.jsonl"),
+                  manifest$files)
+  if (length(entry) != 1L) invalid()
+  rows <- tryCatch(read_audit_records(entry[[1L]], dirname(run$batch$manifest)),
+                   error = function(e) invalid())
+  if (!all(vapply(rows, function(row) {
+    result_has_fields(row, c("schema_version", "preparation", "submission_id", "remote_id")) &&
+      identical(row$schema_version, 1L) && live_object(row$preparation) &&
+      identical(row$preparation$run_id, run$run_id) &&
+      (is.null(row$remote_id) == is.null(row$submission_id))
+  }, logical(1)))) invalid()
+  accepted <- Filter(function(row) !is.null(row$remote_id), rows)
+  jobs <- lapply(accepted, function(row) {
+    list(shard_id = row$preparation$shard_id, submission_id = row$submission_id,
+         remote_id = row$remote_id)
+  })
+  if (length(rows) != run$batch$summary$jobs ||
+      length(jobs) != run$batch$summary$accepted_jobs || !batch_job_identities(jobs)) invalid()
+  jobs
+}

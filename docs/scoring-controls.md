@@ -122,9 +122,10 @@ these missing public interfaces for follow-up in JudgmentLLM:
   operation, with an explicit distinction between local intent and observed
   remote acceptance.
 
-Typed config import, full structured previews and native Batch lifecycle
-wrappers remain follow-up work. Offline R preflight covers V3 and V4 rubric
-configurations.
+Typed config import, full structured previews and Batch collection remain
+follow-up work. Offline R preflight covers V3 and V4 rubric configurations.
+Batch preparation also accepts the explicit V2 mock fixture subset. See the
+[Batch workflows guide](../vignettes/batch-workflows.Rmd).
 
 ## Recheck a backend pin
 

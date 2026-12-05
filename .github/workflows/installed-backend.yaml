@@ -54,7 +54,8 @@ jobs:
           uv build --wheel --force-pep517 --build-constraints "$RUNNER_TEMP/build-requirements.txt" \
             --require-hashes --out-dir "$RUNNER_TEMP/wheel"
           printf '%s  %s\n' "$digest" "$wheel" | sha256sum --check --strict
-          uv sync --locked --no-default-groups --no-install-project --no-build --extra openai
+          uv sync --locked --no-default-groups --no-install-project --no-build \
+            --extra openai --extra anthropic
           uv pip install --offline --no-index --no-deps --python "$UV_PROJECT_ENVIRONMENT/bin/python" "$wheel"
           uv pip check --python "$UV_PROJECT_ENVIRONMENT/bin/python"
       - uses: r-lib/actions/setup-r@v2

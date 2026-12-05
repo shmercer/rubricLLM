@@ -1,0 +1,98 @@
+---
+title: "Prepare and Submit Native Batch"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Prepare and Submit Native Batch}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Native Batch freezes a set of requests and submits them to a provider's
+asynchronous Batch service in a separate step. Managed bulk-live schedules
+ordinary live requests with the live service's pricing and controls.
+
+## Try the synthetic workflow
+
+Install the reviewed JudgmentLLM wheel as described in
+[Backend Setup](backend-setup.html), then run the example. The mock route
+uses a local synthetic service and needs no credentials.
+
+```{r, eval=FALSE}
+library(rubricLLM)
+
+example_file <- function(name) {
+  system.file("extdata", name, package = "rubricLLM", mustWork = TRUE)
+}
+rubric <- read_rubric(example_file("example-rubric.md"))
+responses <- read.csv(example_file("example-responses.csv"), colClasses = "character",
+                      fileEncoding = "UTF-8")
+input <- tempfile(fileext = ".csv")
+write.csv(data.frame(item_id = responses$ID, text = responses$text),
+          input, row.names = FALSE, fileEncoding = "UTF-8")
+spec <- scoring_spec(
+  "mock", "synthetic", "offline-batch",
+  input = input, rubric = rubric,
+  schema_version = 2L,
+  execution = execution_spec(mode = "batch_native", grouping = "grouped")
+)
+
+# Use a persistent local path for runs you want to reopen in other sessions.
+run_dir <- tempfile("native-batch-")
+prepared <- prepare_scoring_batch(spec, run_dir)
+prepared$outcome
+scoring_status(prepared)$data$batch
+
+submitted <- submit_scoring_batch(prepared)
+submitted$outcome
+submitted$batch$accepted_jobs
+```
+
+Preparation freezes the original requests locally. The backend may set
+`run_status` to `"submitted"` as soon as the preparation is sealed. At that
+point `accepted_jobs` is zero. After explicit submission, each accepted job
+reported in the handle has its original shard, submission and remote job ID.
+Submission acknowledgment can arrive before scoring finishes.
+
+## Reopen the original store
+
+```{r, eval=FALSE}
+saved <- read_scoring_run(run_dir)
+saved$batch$accepted_jobs
+scoring_status(saved)$data$batch
+```
+
+Keep the original store and its source files. The R receipt records the
+acknowledgment from submission. The local status command reads the latest
+committed backend snapshot without credentials or provider polling. If a
+timeout or interruption leaves the acknowledgment unknown, status can show
+the unresolved operations from the backend. The store admits one R submit
+invocation. Another submit returns a typed state error, even in a fresh R
+session. Partial acknowledgments can retain accepted jobs alongside unresolved
+work.
+
+The backend publishes a local provenance export so R can verify accepted
+job IDs. If that export fails, the handle still records the acknowledgment.
+The store's public `judgmentllm results provenance --run RUN_ID --store STORE --json`
+command provides the job evidence once export is available.
+
+## Check route eligibility
+
+| Route | Preparation and local status | Explicit submit |
+|---|---|---|
+| V2 `mock/synthetic` | Installed synthetic check | Installed synthetic check |
+| V3 `openai/responses` and `openai/chat.completions` | Installed offline check with the reviewed OpenAI extra | Public CLI and scoped credential handoff. Accepted production jobs require separate qualification. |
+| V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Disabled in the pinned wheel |
+| V3 `gemini/models.generate_content` | Installed offline V15 check | Gemini's sealed remote admission requires a keyring module absent from the pinned wheel |
+| Decisions routes, TypeSafe Jev and other routes | Unsupported by this workflow | Unsupported by this workflow |
+
+The mock configuration uses its built-in V2 prompt. V3 configurations use
+`prompt_spec()` and pass the chosen model, output mode and execution settings
+through to JudgmentLLM for validation. The installed production preparation
+fixtures use text output. Study qualification for native structured output and
+exact provider models is tracked in
+[JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).
+
+An OpenAI submission can transfer assessment text and incur charges. Provide
+the original account context and use the backend's credential setup or an
+explicit `api_key` scoped to that subprocess. Batch collection, waiting and
+cancellation are tracked in [rubricLLM #13](https://github.com/shmercer/rubricLLM/issues/13).

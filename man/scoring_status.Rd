@@ -5,7 +5,7 @@
 \alias{resume_scoring}
 \alias{stop_scoring}
 \alias{cancel_scoring}
-\title{Inspect, resume, or stop live or managed bulk-live scoring}
+\title{Inspect a scoring run, or resume or stop live and managed bulk-live scoring}
 \usage{
 scoring_status(run, backend = NULL)
 
@@ -48,7 +48,7 @@ can return \code{status = "partial"} with unresolved work. Inspect
 \code{run_status}. The saved handle remains the receipt of the original launch.
 }
 \description{
-Inspect, resume, or stop live or managed bulk-live scoring
+Inspect a scoring run, or resume or stop live and managed bulk-live scoring
 }
 \details{
 \code{scoring_status()} reads committed local state without credentials
@@ -56,6 +56,9 @@ or the original assessment files. If the launch outcome is unknown or
 interrupted and the receipt lacks an ID, status can show the sole matching
 record in the dedicated store as a candidate. A failed receipt without an ID
 signals \code{rubricllm_run_identity_error} before backend lookup.
+For native Batch, status reads the original preparation's local snapshot
+and reports the backend's counts in \code{data$batch}. See
+\code{\link[=prepare_scoring_batch]{prepare_scoring_batch()}} for the Batch handle and accepted job IDs.
 
 A candidate is read-only. Resume and stop require the original ID in
 the saved launch receipt. Store membership and a matching route alone

@@ -49,7 +49,7 @@ nonnegative and top-p is in \verb{[0, 1]}. Use \code{0L} for JSON integer zero a
 
 \item{effort, mode}{For \code{generation_spec()}, the optional reasoning effort
 and mode. \code{"none"} is an explicit effort. For \code{execution_spec()}, \code{mode}
-is \code{"live"}, \code{"bulk_live"} or, for V3, \code{"batch_native"}.}
+is \code{"live"}, \code{"bulk_live"} or, for V2 mock and V3, \code{"batch_native"}.}
 
 \item{grouping, groups, max_traits_per_request}{V3 grouping (\code{"independent"},
 \code{"grouped"}, or \code{"auto"}), optional ordered list of character vectors of

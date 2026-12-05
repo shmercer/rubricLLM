@@ -57,6 +57,11 @@ The installed check uses an absent source to stop recovery before provider
 access while verifying the synthetic override and absence of unrelated keys
 at CLI startup.
 
+`submit_scoring_batch(run, api_key = key)` passes the key only to the pinned
+OpenAI submit subprocess. Preparation, local status, and the provenance
+export used for accepted job IDs use the credential-free environment.
+The saved Batch handle retains the original store and acknowledged job IDs.
+
 The remaining Batch acceptance work belongs with the Batch wrappers
 ([#11](https://github.com/shmercer/rubricLLM/issues/11),
 [#12](https://github.com/shmercer/rubricLLM/issues/12),

@@ -52,7 +52,7 @@ Run the [Linux installed-backend check](../../docs/documentation-release.md#inst
 from the repository root after installing the R candidate and reviewed wheel.
 Use the R library containing the installed candidate and a virtual environment
 containing the installed console and locked dependencies, including the
-`openai` extra for offline Responses preflight.
+`openai` and `anthropic` extras for offline Batch preparation.
 
 ```sh
 R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
@@ -103,3 +103,14 @@ launch no CLI command. A separate fixture with a saved ID verifies that local
 stop preserves the unresolved submission and attempt counts. The startup probe checks a
 synthetic key reaches the real resume command before an absent source rejects
 recovery. The Linux socket filter stays active for the entire check.
+
+## Native Batch
+
+`test-3001-native-batch.R` verifies typed preparation, exact command tokens,
+scoped credentials, seal validation, durable submission claims and the
+acknowledgment retained when the job export fails. The installed Linux check
+runs `scripts/check-batch-scoring.R` in separate R processes for prepare,
+submit and reopen. It verifies provider eligibility offline and matches the
+original accepted mock job to the installed CLI's provenance export. A
+synthetic lost create acknowledgment stays unresolved, and a new session
+cannot repeat the submission.
