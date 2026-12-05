@@ -4,7 +4,7 @@
 \alias{score_responses}
 \alias{read_scoring_run}
 \alias{print.rubricllm_run}
-\title{Score responses in a live JudgmentLLM run}
+\title{Score responses in a live or managed bulk-live JudgmentLLM run}
 \usage{
 score_responses(
   spec,
@@ -21,7 +21,7 @@ read_scoring_run(run_dir)
 }
 \arguments{
 \item{spec}{A typed \code{\link[=scoring_spec]{scoring_spec()}} with an explicit provider, endpoint,
-model and \code{execution = execution_spec(mode = "live")}.}
+model and an explicit execution mode, \code{"live"} or \code{"bulk_live"}.}
 
 \item{run_dir}{Path to a new directory on a local filesystem. Its parent
 must exist. Keep this directory to inspect the run later.}
@@ -37,7 +37,7 @@ in the scoring subprocess environment. The backend resolves credentials.}
 \item{mock_fixture}{Optional path to a synthetic fixture for the installed
 CLI's \code{--mock-fixture} option. Available for \code{mock} / \code{synthetic} only.}
 
-\item{x}{A live scoring handle.}
+\item{x}{A scoring handle.}
 
 \item{...}{Additional arguments (unused).}
 }
@@ -49,12 +49,25 @@ status, and available result counts. A partial handle also inherits from
 only R.
 }
 \description{
-Score responses in a live JudgmentLLM run
+Score responses in a live or managed bulk-live JudgmentLLM run
 }
 \details{
 Scoring blocks until one backend \code{run} command returns. The version
 probe is credential-free. Scoring with a real provider can send assessment
 data and incur charges. Use the \code{mock} provider for offline exercises.
+Managed bulk-live schedules ordinary live requests with optional
+\code{execution_spec()} concurrency and bulk limits. JudgmentLLM validates
+capabilities for the requested mode. Native Batch uses a separate CLI
+workflow.
+
+V4 Decisions defaults to one question per request. To let JudgmentLLM
+group eligible questions for the same response, set \code{request_grouping}
+to a list with \code{mode = "auto"} and a positive
+\code{max_questions_per_request}. Use \code{\link[=plan_scoring]{plan_scoring()}} to inspect logical
+task and physical request counts before starting. Read logical attempts
+with \code{\link[=read_rubric_results]{read_rubric_results()}} and supported physical evidence bundles
+with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
+
 Relative source paths refer to the working directory at submission. The
 explicit \code{run_dir} controls the backend store, taking precedence over
 \code{spec$output_path} for that purpose.

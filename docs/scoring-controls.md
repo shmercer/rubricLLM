@@ -77,7 +77,7 @@ and explicit-cache diagnostics that require the CLI without item selectors.
   admission and the selected transport.
 - Set `schema_version = 4` for Decisions. An omitted `request_grouping`
   selects one question per request. Use
-  `execution_spec(request_grouping = list(mode = "auto", max_questions_per_request = 2))`
+  `execution_spec(mode = "bulk_live", request_grouping = list(mode = "auto", max_questions_per_request = 2L))`
   to request up to two eligible questions per request. Decisions accepts no
   nonempty generation controls and uses its own question prompt. When using
   exemplars, provide ordered IDs for every trait through `prompt_spec()` or
@@ -92,6 +92,13 @@ Whole-number limits serialize as JSON integers. Nullable fields such as
 use the pin's sparse serialization. New configurations default to cache off.
 Historical auto caching is a backend reopen behavior. Batch invocation bounds
 and wait/retry controls belong to the CLI operation.
+
+`score_responses()` takes either explicit `live` or explicit `bulk_live`. For
+managed bulk-live, `execution_spec()` accepts concurrency and a request-rate
+limit via `bulk_limits = list(requests_per_minute = ...)`. This pin rejects
+production token limits. JudgmentLLM applies capabilities for the exact
+route, model and mode without switching execution modes. See the
+[live and bulk scoring guide](../vignettes/live-and-bulk-scoring.Rmd).
 
 ## Coverage and remaining contracts
 
@@ -115,8 +122,9 @@ these missing public interfaces for follow-up in JudgmentLLM:
   operation, with an explicit distinction between local intent and observed
   remote acceptance.
 
-Typed config import, full structured previews and scoring lifecycle wrappers
-remain follow-up work. The offline R preflight covers V3 and V4 rubric configurations.
+Typed config import, full structured previews and native Batch lifecycle
+wrappers remain follow-up work. Offline R preflight covers V3 and V4 rubric
+configurations.
 
 ## Recheck a backend pin
 

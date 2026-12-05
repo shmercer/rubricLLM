@@ -81,14 +81,14 @@ test_that("modes, malformed keys, and mock controls are rejected before dispatch
   root <- withr::local_tempdir()
   store <- file.path(root, "store")
   local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend lookup"))
-  for (mode in list(NULL, "bulk_live", "batch_native")) {
+  for (mode in list(NULL, "batch_native")) {
     spec <- if (identical(mode, "batch_native")) {
       scoring_spec("mock", "synthetic", "offline", "items.jsonl", "rubric.json",
                    prompt = prompt_spec(structured_output = "text"), execution = execution_spec(mode = mode))
-    } else if (is.null(mode)) {
+    } else {
       scoring_spec("mock", "synthetic", "offline", "items.jsonl", "rubric.json", 4L)
-    } else live_test_spec(mode = mode)
-    expect_error(score_responses(spec, store), "explicitly set to 'live'")
+    }
+    expect_error(score_responses(spec, store), "explicitly set to 'live' or 'bulk_live'")
   }
   expect_error(score_responses(live_test_spec(), store, api_key = "sentinel-mock"), "no supported explicit")
   gemini <- live_test_spec("gemini", "decisions")
@@ -96,6 +96,36 @@ test_that("modes, malformed keys, and mock controls are rejected before dispatch
   expect_error(score_responses(gemini, store, mock_fixture = "fixture.json"), "mock/synthetic")
   expect_error(score_responses(gemini, store, timeout = 0), "positive finite")
   expect_false(dir.exists(store))
+})
+
+test_that("managed bulk-live stages grouping and limits and preserves a rejected mode", {
+  root <- withr::local_tempdir()
+  spec <- live_test_spec("openai", "decisions", "bulk_live")
+  spec$execution <- execution_spec(
+    mode = "bulk_live", concurrency = 2L,
+    bulk_limits = list(tokens_per_minute = 1000L),
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L)
+  )
+  requested <- jsonlite::parse_json(scoring_json(spec))$execution
+  calls <- 0L
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      calls <<- calls + 1L
+      store <- args[[5L]]
+      expect_identical(args, c("run", "--config", file.path(store, "scoring.json"),
+                              "--store", store, "--json"))
+      expect_identical(jsonlite::read_json(args[[3L]])$execution, requested)
+      expect_identical(read_scoring_run(store)$mode, "bulk_live")
+      live_test_response(store, 2L, NULL, NULL, "unsupported_capability")
+    }
+  )
+  store <- file.path(root, "bulk")
+  error <- expect_error(score_responses(spec, store), class = "rubricllm_backend_command_error")
+  expect_identical(error$category, "unsupported_capability")
+  expect_identical(error$run$mode, "bulk_live")
+  expect_identical(error$run, read_scoring_run(store))
+  expect_identical(calls, 1L)
 })
 
 test_that("partial, rejected, interrupted, and ambiguous runs retain distinct handles", {

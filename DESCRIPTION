@@ -5,7 +5,7 @@ Authors@R: person("Sterett H.", "Mercer", email = "sterett.mercer@ubc.ca", role 
 Description: Tools for authoring ordinal rubrics, preparing written responses,
     and inspecting scoring results. Validate configurations, plan scoring,
     and preview prompts offline with the external 'JudgmentLLM' command-line
-    interface. Execute live scoring and keep durable run references.
+    interface. Execute live and managed bulk-live scoring and keep durable run references.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.4)

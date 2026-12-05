@@ -5,7 +5,7 @@
 \alias{resume_scoring}
 \alias{stop_scoring}
 \alias{cancel_scoring}
-\title{Inspect, resume, or stop live scoring}
+\title{Inspect, resume, or stop live or managed bulk-live scoring}
 \usage{
 scoring_status(run, backend = NULL)
 
@@ -48,7 +48,7 @@ can return \code{status = "partial"} with unresolved work. Inspect
 \code{run_status}. The saved handle remains the receipt of the original launch.
 }
 \description{
-Inspect, resume, or stop live scoring
+Inspect, resume, or stop live or managed bulk-live scoring
 }
 \details{
 \code{scoring_status()} reads committed local state without credentials
@@ -61,7 +61,8 @@ A candidate is read-only. Resume and stop require the original ID in
 the saved launch receipt. Store membership and a matching route alone
 cannot establish that identity.
 
-\code{resume_scoring()} uses the original ID, store and staged configuration.
+\code{resume_scoring()} uses the original ID, store and staged configuration
+with its original mode, grouping and limits.
 Keep the original source files and pass the same mock fixture again if
 one was used. JudgmentLLM verifies frozen commitments and decides which
 work can proceed. Recovery can use the provider and incur charges for
@@ -73,8 +74,8 @@ its ownership lock. For an active foreground call, interrupt the R call
 instead. Earlier accepted observations can still be recovered. Neither a
 local stop nor interruption provides evidence of provider cancellation.
 \code{cancel_scoring()} signals \code{rubricllm_scoring_cancel_unsupported} for live
-handles. The pinned CLI supports provider cancellation on specific native
-Batch routes.
+and managed bulk-live handles. The pinned CLI supports provider
+cancellation on specific native Batch routes.
 
 Command failures carry \code{run}, \code{exit_status}, \code{category}, \code{retryable},
 and the validated envelope in \code{response}. Local R interruption raises
