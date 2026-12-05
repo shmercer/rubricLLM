@@ -9,6 +9,11 @@ reference:
 - title: Package
   contents:
   - rubricLLM-package
+- title: Backend and credentials
+  contents:
+  - rubricllm_backend
+  - check_llm_api_keys
+  - rubricllm_auth_status
 - title: Prepare rubrics and assessment data
   contents:
   - rubric_level

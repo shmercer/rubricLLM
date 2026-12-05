@@ -16,3 +16,49 @@ Resolve credentials for each authenticated operation, including live, managed bu
 
 ## Acceptance
 Use synthetic sentinel credentials only. Test no-Python presence check, environment inheritance, explicit override and alias conflicts, malformed/missing values, route isolation, parent env unchanged after success/failure/interruption, no automatic startup-file edits, no leakage in args/config/objects/logs/errors/stdout/stderr/artifacts, and fresh-process lifecycle using installed backend offline auth status and synthetic CLI fixtures. In a fresh process with no credentials, check that plain Batch status still reads the existing store, and independently exercise the supported remote refresh path with synthetic credentials. Verify credential-free ordinary checks, no network and no billing. Actual live verification remains separately authorized. Include familiar examples in README/getting-started, backend setup and provider controls guides, plus Roxygen help; demonstrate no-secret output and missing-key diagnostics.
+
+## R1 implementation and remaining lifecycle evidence
+
+`check_llm_api_keys()` checks only the documented environment variables.
+`rubricllm_auth_status(require, executable, provider, api_key)` returns
+the pinned CLI's version-1 envelope and R attributes for the backend version
+and exit status. It retains the logical source, diagnostic code and requirement
+result. A per-call key can be checked offline by supplying `provider` and
+`api_key` together. `rubricllm_auth_verify()` requires per-call
+`allow_network = TRUE` for OpenAI, Anthropic or Gemini Developer. Its offline
+tests check the R dispatch and response handling. The installed test checks
+the verification help.
+
+The [installed check](documentation-release.md#installed-backend-integration)
+uses JudgmentLLM 0.1.0a3 at commit
+`2e1073becde390151d30232e93cce74d58a67822` and the exact reviewed wheel in
+the [compatibility record](../inst/compatibility.json). It tests status with
+synthetic credentials, then reads existing native and submitted mock Batch
+stores in a fresh, credential-free R session. The mock CLI fixtures exercise
+submit, refresh, collect, cancel and resume. OpenAI Responses
+`batch status --refresh` also runs through the scoped handoff with a
+synthetic key against a prepared store with zero accepted jobs. This proves
+dispatch, local state preservation and the absence of key material in the
+fixture artifacts. An accepted job is needed to observe credential use for
+authenticated polling.
+
+The remaining acceptance work belongs with the live and Batch wrappers
+([#9](https://github.com/shmercer/rubricLLM/issues/9),
+[#10](https://github.com/shmercer/rubricLLM/issues/10),
+[#11](https://github.com/shmercer/rubricLLM/issues/11),
+[#12](https://github.com/shmercer/rubricLLM/issues/12),
+[#13](https://github.com/shmercer/rubricLLM/issues/13)).
+Verify native submit, refresh of an accepted job, wait/collect, cancel where
+supported and fresh-session resume with the original account and receipt.
+In particular, verify that changing credential or account cannot authorize
+another submission or recover an unrelated job. The installed public CLI
+has mock flags for the mock route. Its OpenAI Responses fixture for an
+accepted native job requires a checkout-only synthetic transport seam.
+The Anthropic V14 remote controls are disabled in the public wheel. Gemini
+V15 supports offline preparation and local inspection. Gemini V16 has a
+sealed keyring-only path with first-use admission still gated and remote
+cancel disabled. Native offline lifecycle verification needs a supported
+fixture boundary or a later pin with suitable public evidence; live testing
+requires separate authorization. See the
+[pinned native Batch contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/native-batch.md)
+and [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).

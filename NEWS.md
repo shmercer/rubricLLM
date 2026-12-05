@@ -21,6 +21,10 @@
   and schema or the Decisions shared input and questions.
 * Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
   and exercises offline preflight through the installed R package and console.
+* Add `check_llm_api_keys()` for R-only presence checks and
+  `rubricllm_auth_status()` for sanitized offline JudgmentLLM status. Add
+  explicitly opted-in `rubricllm_auth_verify()` for the three supported
+  providers. An optional per-call key goes only to the backend child.
 
 ## Repository guidance
 

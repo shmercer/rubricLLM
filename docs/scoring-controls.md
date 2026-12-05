@@ -22,6 +22,12 @@ which relative input, rubric, template, exemplar and output paths should resolve
 Use an existing native rubric document or pass a `rubric_spec()` object to
 inline it.
 
+Credentials are configured separately from the RunSpec. Use
+`check_llm_api_keys()` for environment presence and
+`rubricllm_auth_status()` for the backend's offline source selection. See the
+[generation and provider controls guide](../vignettes/generation-and-provider-controls.Rmd)
+for route-specific settings and per-operation credentials.
+
 ## Validate, plan, and preview with the installed backend
 
 Use the pinned backend to check your local sources, route, model and controls.

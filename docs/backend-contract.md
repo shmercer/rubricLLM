@@ -75,7 +75,7 @@ Local cleanup establishes no remote run outcome.
 | Run and status | `run`, `runs status` and `runs resume` stay distinct. Incomplete mock live/Decisions attempts yielded inspectable status and export results, not a verified successful resume. |
 | Native Batch | Synthetic `batch prepare`, `batch submit`, `batch collect` and `batch status` succeeded through the installed console. Wait is `batch collect --wait`, not a separate command; remote cancel and retry are route-specific. |
 | Export | `results export` and `results provenance` emitted versioned metadata from the synthetic Batch, including two R CSV rubric rows and a version-1 native Batch audit manifest referring to normalized-result schema 1. |
-| Errors and credentials | Invalid configuration and missing stores yielded exit 2 and structured errors. `auth status --json` reports capability/credential status, not secret values. No provider was contacted. |
+| Errors and credentials | Invalid configuration and missing stores yielded exit 2 and structured errors. `auth status --json` reports offline credential status and logical sources. The R status, separately authorized verification and scoped process handoff are documented in the [credential contract](credentials.md). |
 
 ## R API direction
 

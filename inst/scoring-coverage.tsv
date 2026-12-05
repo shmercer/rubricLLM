@@ -76,7 +76,8 @@ schema	field	status	r_mapping	scope
 CLI	config import	deferred		Typed R construction and JSON export here. Strict import of foreign RunSpecs is future work.
 CLI	validate/plan/templates preview	supported	validate_scoring(), plan_scoring(), preview_scoring()	R1-04 returns the installed CLI's versioned offline V3 and V4 outputs. Fuller structured previews are tracked in R1-10 (#28).
 CLI	run/runs resume/runs status	deferred		#34 synthetic evidence; R execution and recovery deferred.
-CLI	auth status/auth verify	deferred		#34 auth status evidence. Credential workflows tracked in rubricLLM #35.
+CLI	auth status	supported	rubricllm_auth_status()	Offline status, required-provider exit semantics and logical sources through the installed CLI.
+CLI	auth verify	supported	rubricllm_auth_verify()	Explicit per-call network opt-in for OpenAI, Anthropic and Gemini Developer. Wrapper tested offline. Live verification untested.
 CLI	batch prepare/status/submit/collect/resume/cancel	deferred		#34 V2 mock lifecycle only. Route and manifest-specific admission remain backend-owned.
 CLI	batch invocation bounds	deferred		--deadline-seconds, --poll-interval-seconds, --max-polls, --max-io-steps and --max-result-rows belong to CLI invocation, outside RunSpec.
 CLI	batch collection wait/deferred recovery	deferred		batch collect --wait for an accepted job; explicit retry and frozen snapshot authorization.

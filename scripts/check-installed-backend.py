@@ -61,4 +61,7 @@ if __name__ == "__main__":
         [sys.executable, "-IB", scripts / "check-scoring-contract.py", sys.argv[1], "--console-check", probe],
         check=True,
     )
-    subprocess.run(["Rscript", "--vanilla", scripts / "check-scoring-config.R", console, probe], check=True)
+    r_check = ["Rscript", "--vanilla", scripts / "check-scoring-config.R", console, probe]
+    subprocess.run(r_check, check=True)
+    for phase in ("prepare", "recover"):
+        subprocess.run([*r_check, scripts / "check-credentials.R", phase], check=True)
