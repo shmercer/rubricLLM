@@ -1,7 +1,7 @@
 # Development-only check with installed rubricLLM and the reviewed CLI.
 # Verify the wheel provenance separately and run with networking disabled.
 args <- commandArgs(TRUE)
-if (!length(args) %in% c(1L, 2L)) {
+if (!length(args) %in% c(1L, 2L, 4L)) {
   stop("Supply the installed JudgmentLLM console and, for CI, the startup probe directory.", call. = FALSE)
 }
 library(rubricLLM)
@@ -167,9 +167,9 @@ check_scoring_config <- function(backend) {
   cat("Offline failures: ambiguous and unknown selectors, missing input and unsupported V3 model. No run artifacts.\n")
 }
 
-run_installed_check <- function(console, probe = NULL) {
+run_installed_check <- function(console, probe = NULL, check = check_scoring_config) {
   if (is.null(probe)) {
-    check_scoring_config(rubricllm_backend(console))
+    check(rubricllm_backend(console))
     return(invisible(NULL))
   }
 
@@ -178,6 +178,8 @@ run_installed_check <- function(console, probe = NULL) {
   original_env <- getFromNamespace("backend_process_env", "rubricLLM")
   home <- Sys.getenv("HOME")
   launches <- 0L
+  receipts <- file.path(probe, "launches")
+  before <- if (file.exists(receipts)) length(readLines(receipts, warn = FALSE)) else 0L
   assignInNamespace("backend_process_env", function() {
     launches <<- launches + 1L
     c(original_env(), HOME = home, PYTHONPATH = probe, PYTHONSAFEPATH = "1",
@@ -185,13 +187,20 @@ run_installed_check <- function(console, probe = NULL) {
   }, "rubricLLM")
   on.exit(assignInNamespace("backend_process_env", original_env, "rubricLLM"))
 
-  check_scoring_config(rubricllm_backend(console))
-  receipts <- file.path(probe, "launches")
-  if (!file.exists(receipts) || launches == 0L ||
-      !identical(readLines(receipts, warn = FALSE), rep("verified", launches))) {
+  check(rubricllm_backend(console))
+  verified <- if (file.exists(receipts)) readLines(receipts, warn = FALSE) else character()
+  if (launches == 0L ||
+      !identical(verified[seq_along(verified) > before], rep("verified", launches))) {
     stop("The isolated HOME and verified console must be confirmed for every R launch.", call. = FALSE)
   }
   cat(sprintf("Verified the isolated HOME and installed console for all %d R launches.\n", launches))
 }
 
-run_installed_check(args[[1L]], if (length(args) == 2L) args[[2L]])
+if (length(args) == 4L) {
+  source(args[[3L]], local = TRUE)
+  run_installed_check(args[[1L]], args[[2L]], function(backend) {
+    check_credentials(backend, args[[4L]])
+  })
+} else {
+  run_installed_check(args[[1L]], if (length(args) == 2L) args[[2L]])
+}

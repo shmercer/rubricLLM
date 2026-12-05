@@ -72,7 +72,9 @@ The check verifies installed wheel contents and the public V3/V4 contract, then
 runs the installed rubricLLM package against the actual console. On Ubuntu 24.04
 the launcher verifies that a Linux seccomp filter blocks network sockets and
 uses a clean environment and home. The current fixtures cover discovery,
-validation, planning and preview.
+validation, planning, preview, offline authentication status and Batch CLI
+handoff boundaries. The check opens prepared native and submitted mock stores
+in a fresh R session and tests refresh separately.
 Use the same [test entry point](../tests/testthat/README.md#typed-scoring-configuration)
 on Linux with an already prepared environment.
 

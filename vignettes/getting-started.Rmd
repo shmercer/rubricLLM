@@ -1,0 +1,49 @@
+---
+title: "Getting Started"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting Started}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Start with the bundled synthetic rubric and writing responses. The IDs are
+character strings, so `001` and `002` retain their leading zeros.
+
+```{r}
+library(rubricLLM)
+
+sample_file <- function(name) {
+  system.file("extdata", name, package = "rubricLLM", mustWork = TRUE)
+}
+rubric <- read_rubric(sample_file("example-rubric.md"))
+responses <- rubric_responses(read.csv(
+  sample_file("example-responses.csv"), colClasses = "character",
+  fileEncoding = "UTF-8"
+))
+responses$ID
+summary(rubric)
+```
+
+Use the same readers for your own rubric and responses. See
+[Creating and Editing Rubrics](creating-and-editing-rubrics.html) to edit a
+spreadsheet or Markdown rubric. To validate a scoring configuration or
+preview a prompt, install the reviewed JudgmentLLM console using
+[Backend Setup](backend-setup.html).
+
+## Check provider setup from R
+
+Use your personal `.Renviron` for persistent environment settings, or set the
+variable with `Sys.setenv()` for the current session. The setup guide explains
+where to edit the file and how to protect its plaintext contents.
+
+```{r, eval=FALSE}
+check_llm_api_keys(verbose = FALSE)
+report <- rubricllm_auth_status(require = "openai")
+report$data$requirements_met
+```
+
+The first check works in R without a backend. The second asks the installed
+JudgmentLLM console for offline status. Both show credential presence without
+showing values or contacting a provider. Offline rubric work and preview can
+proceed without a configured key.

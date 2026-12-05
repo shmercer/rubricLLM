@@ -174,10 +174,31 @@ On Unix, a source installation of rubricLLM uses R’s C toolchain to
 build the helper that launches the selected console directly. Reinstall
 rubricLLM if it reports a missing or incompatible helper.
 
+## Check credentials from R
+
+Keep provider keys in your R environment. You can edit your personal
+`.Renviron` with a text editor or `usethis::edit_r_environ()`, then
+restart R. The file is plaintext, so keep it private and outside
+repositories and shared or synchronized directories. For a temporary
+setting, use `Sys.setenv()` in the current R session with a key obtained
+privately.
+
+``` r
+check_llm_api_keys()  # Variable names and presence only. No backend required.
+rubricllm_auth_status(require = "openai")$data  # Offline backend report.
+```
+
+A configured source indicates presence. See the [backend setup
+guide](vignettes/backend-setup.Rmd) for Gemini aliases, Vertex ADC and
+key mode, child-only overrides, and separately authorized verification.
+Start with the [offline workflow](vignettes/getting-started.Rmd) for
+your first rubric and response file.
+
 ## Development plan
 
 - [Package specification](docs/specification.md)
 - [JudgmentLLM CLI compatibility contract](docs/backend-contract.md)
+- [R-facing credential contract](docs/credentials.md)
 - [Milestones and project board](docs/roadmap.md)
 - [Documentation and CRAN plan](docs/documentation-release.md)
 - [Assessment authoring and backend feature

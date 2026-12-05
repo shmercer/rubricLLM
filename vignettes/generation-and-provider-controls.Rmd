@@ -1,0 +1,56 @@
+---
+title: "Generation and Provider Controls"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Generation and Provider Controls}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+A scoring specification records the provider, endpoint and model, plus the
+applicable generation, prompt and execution controls. Credential setup lives
+in the R environment. The backend evaluates route compatibility and selects
+credentials for each authenticated operation.
+
+```{r}
+library(rubricLLM)
+
+spec <- scoring_spec(
+  "openai", "responses", "gpt-6-luna",
+  input = "responses.jsonl", rubric = "rubric.json",
+  generation = generation_spec(effort = "none"),
+  prompt = prompt_spec(structured_output = "text")
+)
+scoring_json(spec)
+```
+
+Supply real local input paths before using `validate_scoring()`,
+`plan_scoring()` or `preview_scoring()`. These operations work offline using
+the installed console. Use `scoring_coverage()` to inspect the exact
+configuration fields and their support.
+
+## Credential variables by route
+
+| Provider | Backend credential source |
+| --- | --- |
+| OpenAI Responses, Chat Completions, Decisions | `OPENAI_API_KEY` |
+| Anthropic Messages | `ANTHROPIC_API_KEY` |
+| Gemini Developer generateContent and Decisions | `GOOGLE_API_KEY` first, then `GEMINI_API_KEY` if the preferred value is absent or blank |
+| Vertex AI | Application Default Credentials by default. Explicit key mode requires `JUDGMENTLLM_VERTEX_AUTH_MODE=api_key` and `JUDGMENTLLM_VERTEX_API_KEY`. |
+| TypeSafe Jev | `TYPESAFE_API_KEY` |
+| Together AI | `TOGETHER_API_KEY` status is available at the pin. |
+| Local Ollama | Ordinary local authentication is `not_required`. |
+
+Gemini Developer and Vertex use distinct credentials. A malformed preferred
+Gemini Developer key is reported without falling back to the alias. An
+explicit Gemini Developer `api_key` supplies the preferred variable in the
+child for that invocation. See [Backend Setup](backend-setup.html) for
+persistent R environment setup, offline diagnostics and opt-in verification.
+
+Future R lifecycle operations will use the original run's route when reopening
+a store. The pinned CLI's plain `batch status` reads the local store without
+credentials. `batch status --refresh` can contact the provider for an accepted
+job and must retain the original account and scope. A replacement credential
+does not authorize resubmission. The reviewed wheel supports plain local
+`batch status` for Gemini Developer V16. It excludes the keyring module
+required for sealed remote operations.

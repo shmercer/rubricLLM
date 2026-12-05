@@ -1,0 +1,82 @@
+---
+title: "Backend Setup"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Backend Setup}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+rubricLLM installs as an R package and calls the standalone JudgmentLLM
+console for backend operations. Install the reviewed JudgmentLLM wheel in a
+separate virtual environment with the dependencies for your intended route.
+Check the supported version and exact SHA-256 in
+`system.file("compatibility.json", package = "rubricLLM")`.
+
+With a verified wheel and dependencies in a local wheelhouse, run the
+following from a terminal. Adjust the wheelhouse path as needed.
+
+```sh
+# Linux or macOS
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-index --find-links wheelhouse judgmentllm==0.1.0a3
+```
+
+```powershell
+# Windows PowerShell
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install --no-index --find-links wheelhouse judgmentllm==0.1.0a3
+```
+
+Include the reviewed provider extra where required, for example
+`"judgmentllm[openai]==0.1.0a3"` for Responses preflight and OpenAI
+verification. Select the console in R.
+
+```{r, eval=FALSE}
+library(rubricLLM)
+rubricllm_backend("./.venv/bin/judgmentllm")          # Linux and macOS
+rubricllm_backend("./.venv/Scripts/judgmentllm.exe")  # Windows
+```
+
+Set `options(rubricllm.backend = "/absolute/path/to/judgmentllm")` for the
+session or set `RUBRICLLM_BACKEND` to the console path. Discovery tries the
+explicit path, then the option, then the environment variable, then `PATH`.
+
+## Set up credentials in R
+
+For persistent setup, edit your personal `.Renviron` with an ordinary editor
+or the optional `usethis::edit_r_environ()`, add the provider variable and
+restart R. A line such as `OPENAI_API_KEY=replace_with_your_key` illustrates
+the format. The file is plaintext. Keep it outside repositories and shared
+or synchronized directories and limit its permissions to your account.
+rubricLLM leaves startup-file management to you.
+
+For a single session, use `Sys.setenv(OPENAI_API_KEY = key)` after obtaining
+`key` privately. If you manage environment setup in a personal `.Rprofile`,
+use `Sys.setenv()` there to supply values from an appropriate source.
+Keep keys out of scripts, console history and R options. Same-user
+processes may be able to inspect environment variables. Use backend-supported
+keyring or cloud identity where appropriate. See
+[Generation and Provider Controls](generation-and-provider-controls.html)
+for provider variable names and authentication modes.
+
+```{r, eval=FALSE}
+check_llm_api_keys()
+report <- rubricllm_auth_status(require = c("openai", "gemini"))
+report$data
+attr(report, "exit_status")
+```
+
+Status is offline. An unmet requirement keeps the complete report, sets
+`requirements_met` to `FALSE` and records exit status 2. A missing key or
+invalid value has a diagnostic code and no selected source. Vertex in
+ADC mode shows `unknown` because offline status does no identity lookup.
+
+To check an ephemeral key without changing the R session, use
+`rubricllm_auth_status(provider = "openai", api_key = key)`. The key is scoped
+to that invocation's child environment. For a separately authorized
+non-generative provider read, use
+`rubricllm_auth_verify("openai", allow_network = TRUE)`.
+That opt-in command can contact OpenAI, Anthropic or Gemini Developer and
+requires the corresponding SDK. A successful check establishes authentication
+for the read. Scoring and Batch eligibility require separate evidence.

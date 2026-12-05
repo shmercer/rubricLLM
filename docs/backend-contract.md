@@ -54,6 +54,10 @@ no PATH search or implicit shell fallback and keeps the same process ID on succe
 The helper reports launch rejection separately from the backend's stdout,
 stderr and exit status. Reinstall rubricLLM if the helper is missing or its
 installation check fails. Windows uses the existing direct `.exe` launch.
+The allowlisted child environment sets `PYTHONNOUSERSITE=1` for version
+probes and backend commands.
+The launcher opens both output pipes in binary mode so byte limits and UTF-8
+validation apply to the original stream bytes.
 
 The runner enables `cleanup = TRUE` and `cleanup_tree = TRUE` as garbage
 collection fallbacks. On timeout, output failure, or R interruption, it calls
@@ -75,7 +79,7 @@ Local cleanup establishes no remote run outcome.
 | Run and status | `run`, `runs status` and `runs resume` stay distinct. Incomplete mock live/Decisions attempts yielded inspectable status and export results, not a verified successful resume. |
 | Native Batch | Synthetic `batch prepare`, `batch submit`, `batch collect` and `batch status` succeeded through the installed console. Wait is `batch collect --wait`, not a separate command; remote cancel and retry are route-specific. |
 | Export | `results export` and `results provenance` emitted versioned metadata from the synthetic Batch, including two R CSV rubric rows and a version-1 native Batch audit manifest referring to normalized-result schema 1. |
-| Errors and credentials | Invalid configuration and missing stores yielded exit 2 and structured errors. `auth status --json` reports capability/credential status, not secret values. No provider was contacted. |
+| Errors and credentials | Invalid configuration and missing stores yielded exit 2 and structured errors. `auth status --json` reports offline credential status and logical sources. The R status, separately authorized verification and scoped process handoff are documented in the [credential contract](credentials.md). |
 
 ## R API direction
 
