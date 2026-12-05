@@ -2,9 +2,9 @@
 
 The [JudgmentLLM study qualification specification](https://github.com/shmercer/judgmentllm/blob/a4cef7bfd240debb5460bfe4df8a485ac556fe0d/docs/study-qualification.md)
 is authoritative for the exact models, modes, study conditions, caching
-dispositions and Gate B criteria. This page tracks the R acceptance work for
-[R5-03 (#31)](https://github.com/shmercer/rubricLLM/issues/31) and
-[R5-01 (#17)](https://github.com/shmercer/rubricLLM/issues/17) in the
+dispositions and Gate B criteria. This page tracks study acceptance for
+[R5-01 (#17)](https://github.com/shmercer/rubricLLM/issues/17) and
+[R5-02 (#18)](https://github.com/shmercer/rubricLLM/issues/18) in the
 [roadmap](roadmap.md). `rubricLLM` covers direct rubric scoring. The
 comparative-judgment work uses `pairwiseLLM` separately as a read-only dependency
 for this workstream. PyPI and CRAN publication are outside the study gate.
@@ -13,16 +13,19 @@ for this workstream. PyPI and CRAN publication are outside the study gate.
 
 - **Implemented offline authoring.** R can construct, inspect and edit rubrics,
   and read and write versioned Markdown, YAML/JSON, CSV/TSV and optional Excel.
-- **Pending installed R acceptance (#31).** Verify the original study rubric
-  and exact previews, lifecycle and exports through both installed packages.
-  Accept the full [authoring and supported feature parity](authoring-and-parity.md)
-  scope, including supported routes, controls and modes beyond the study matrix.
-  Track gaps in backend support upstream.
-- **Pending study qualification (#17).** Use the same frozen artifacts accepted
-  under #31 for the bounded synthetic pilot and exact-mode live qualification.
-  Reuse prior evidence where its scope matches. Record the remaining cells and
-  evidence for the explicit Gate B go/no-go (R5-02). Required open cells hold the
-  gate, and student data collection requires written Gate B approval.
+- **Pending installed study acceptance and qualification (#17).** Verify the
+  study-relevant controls and installed R acceptance criteria below. Complete
+  exact previews and applicable parity checks before the bounded synthetic
+  pilot. Use the same frozen artifacts for the pilot and exact-mode live
+  qualification. Reuse prior evidence where its scope matches.
+- **Pending Gate B decision (#18).** Record the evidence and remaining cells for
+  the maintainer's explicit go/no-go on those artifacts. Required open cells hold
+  the gate, and student data collection requires written Gate B approval.
+- **Broader package parity.** Continue [R5-03 (#31)](https://github.com/shmercer/rubricLLM/issues/31)
+  alongside study work, with timely acceptance of the full
+  [authoring and supported feature parity](authoring-and-parity.md) scope for
+  general package and release readiness. Track backend gaps upstream. The
+  study-relevant subset of this work is required for #17 and #18.
 
 ## Installed R acceptance
 
