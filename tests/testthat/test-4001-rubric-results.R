@@ -185,7 +185,8 @@ test_that("canonical CSV preserves escaped text, empty strings and reported zero
                    csv[[3L]], fixed = TRUE)
   csv[[2L]] <- sub("complete,\\N,\\N,", "complete,\\N,,", csv[[2L]], fixed = TRUE)
   path <- withr::local_tempfile(fileext = ".csv")
-  writeLines(csv, path, useBytes = TRUE)
+  # Preserve the embedded CRLF even on Windows, where text output translates LF.
+  writeBin(charToRaw(enc2utf8(paste(c(csv, ""), collapse = "\n"))), path)
   scores <- read_rubric_results(path)$results
   expect_identical(scores$explanation, c("\\N", 'Line 1\r\n"Line 2"'))
   expect_identical(scores$error_message, c("", NA_character_))
