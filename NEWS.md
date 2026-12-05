@@ -29,6 +29,15 @@
 * Open backend output pipes in binary mode before polling to preserve the
   first bytes of stdout and stderr on Windows.
 
+## Live scoring
+
+* Run an explicit live scoring specification with `score_responses()` and one
+  JudgmentLLM scoring process. Retain completed and partial outcomes, and
+  attach a run reference to execution failures once the store is staged.
+* Reopen saved live run handles with `read_scoring_run()` without a backend
+  or credentials. The installed check exercises synthetic scoring and scoped
+  child-only credential handoff with sockets blocked.
+
 ## Repository guidance
 
 * Document the proposed package scope, development milestones, and release

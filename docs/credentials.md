@@ -42,9 +42,15 @@ dispatch, local state preservation and the absence of key material in the
 fixture artifacts. An accepted job is needed to observe credential use for
 authenticated polling.
 
-The remaining acceptance work belongs with the live and Batch wrappers
-([#9](https://github.com/shmercer/rubricLLM/issues/9),
-[#10](https://github.com/shmercer/rubricLLM/issues/10),
+`score_responses(spec, run_dir, api_key = key)` uses the selected route's
+child-only environment and saves a handle without credentials. The Linux
+installed check confirms a synthetic override in the live command's process
+using a configuration rejected before provider access. It also verifies mock
+route isolation, checks that the parent values are unchanged, scans synthetic
+artifacts for sentinels, and opens handles in a fresh credential-free R session.
+
+The remaining acceptance work belongs with the recovery and Batch wrappers
+([#10](https://github.com/shmercer/rubricLLM/issues/10),
 [#11](https://github.com/shmercer/rubricLLM/issues/11),
 [#12](https://github.com/shmercer/rubricLLM/issues/12),
 [#13](https://github.com/shmercer/rubricLLM/issues/13)).

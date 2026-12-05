@@ -2,6 +2,7 @@
 \alias{rubricLLM-package}
 \alias{rubricLLM}
 \docType{package}
-\title{Ordinal rubric scoring (development skeleton)}
-\description{A planning skeleton for an R interface to JudgmentLLM. Scoring is not yet implemented.}
+\title{Ordinal rubric scoring}
+\description{Author rubrics, preview requests offline, score responses through the installed
+JudgmentLLM console, and inspect normalized score exports.}
 \keyword{package}

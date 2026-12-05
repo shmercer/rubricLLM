@@ -47,6 +47,12 @@ explicit Gemini Developer `api_key` supplies the preferred variable in the
 child for that invocation. See [Backend Setup](backend-setup.html) for
 persistent R environment setup, offline diagnostics and opt-in verification.
 
+For live scoring, set `execution = execution_spec(mode = "live")` when
+building the specification. `score_responses(spec, run_dir)` uses the
+selected route's backend credential resolution. An explicit `api_key` is
+scoped to the scoring subprocess and absent from the saved run handle. Use
+the mock route to exercise scoring locally without provider access.
+
 Future R lifecycle operations will use the original run's route when reopening
 a store. The pinned CLI's plain `batch status` reads the local store without
 credentials. `batch status --refresh` can contact the provider for an accepted

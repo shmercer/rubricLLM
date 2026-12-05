@@ -1,7 +1,7 @@
 # JudgmentLLM compatibility contract
 
-This is the R1 boundary for the installed JudgmentLLM console. It does not
-implement scoring, choose a provider, or establish live study readiness.
+This records the installed JudgmentLLM console boundary for preflight,
+results, and live scoring. Scoring acceptance uses the offline mock route.
 
 ## Backend identity
 
@@ -83,10 +83,11 @@ Local cleanup establishes no remote run outcome.
 
 ## R API direction
 
-The offline preflight signatures below are implemented. Later lifecycle
-signatures describe planned workflows. `backend` selects the installed
-executable. `spec` carries typed input and explicit provider, endpoint and
-model. `run` carries the exact character run ID and store path.
+The offline preflight, live scoring and saved handle signatures below are
+implemented. Later lifecycle signatures describe planned workflows. `backend`
+selects the installed executable. `spec` carries typed input and explicit
+provider, endpoint and model. `run` carries the exact character run ID and
+store path.
 
 | Signature | Return contract |
 | --- | --- |
@@ -94,10 +95,50 @@ model. `run` carries the exact character run ID and store path.
 | `validate_scoring(spec, backend = NULL)` | Version-1 envelope with structured `data$issues` and `data$valid`. A validation rejection includes the backend exit status 2. |
 | `plan_scoring(spec, backend = NULL)` | Version-1 envelope with `data$logical_tasks`, `data$requests` and available grouping and estimate fields. |
 | `preview_scoring(spec, item_id, trait = NULL, backend = NULL)` | Exact rendered content and schema for the selected response and trait or group. Pass the original spec and character ID to `--item-id`; a trait selects its original request with `--trait`, without rewriting the group. Decisions returns separate shared input and named questions. |
-| `score_responses(responses, rubric, spec, run_dir, mode = "live", backend = NULL)` | Durable run handle when available; incomplete outcomes remain explicit. |
+| `score_responses(spec, run_dir, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Blocking live scoring from the typed specification. Returns a durable completed or partial handle. |
+| `read_scoring_run(run_dir)` | Read the saved handle in a fresh R session without the backend. |
 | `scoring_status(run, backend = NULL)`, `resume_scoring(run, spec = NULL, backend = NULL)` | Structured status or same-run outcome. If the backend requires `--config`, use the known unchanged original spec (from the caller or its durable reference), never a regenerated or changed configuration. Fail with a clear diagnostic if it is unavailable. |
 | `submit_scoring_batch(spec, run_dir, backend = NULL)`, `collect_scoring_batch(run, wait = FALSE, backend = NULL)` | Original run handle and structured outcome; no implicit mode fallback or resubmit. |
 | `scoring_results(run, view = "r", backend = NULL)`, `scoring_audit(run, backend = NULL)` | Normalized result or audit data with export identity and explicit completeness. |
+
+### Live run handle
+
+`spec` already contains the response source and rubric. Set the provider,
+endpoint, model, and `execution = execution_spec(mode = "live")` explicitly.
+The package stages typed JSON in a newly created local store. One scoring
+process runs `judgmentllm run --config FILE --store STORE --json` after the
+credential-free version probe. The optional `--mock-fixture FILE` goes only
+to `mock/synthetic`. JudgmentLLM assigns the run ID.
+
+The store contains `scoring.json`, version 1 `run-handle.json` and backend
+records. The handle records the absolute store and backend version, route,
+mode, available run ID and state, exit status, outcome and counts. It starts
+with `outcome = "unknown"` before launch and is replaced atomically when the
+CLI returns compatible output. A signal or timeout can leave the run ID
+unknown. To locate a run in the original store in that case, use the pinned
+CLI's local `judgmentllm runs list --store STORE --json`. Open a saved handle
+with `read_scoring_run()` to read the recorded outcome. Preserve the original
+store, typed configuration and source files for later inspection.
+
+Exit 3 returns a partial handle with the backend's counts and state. A typed
+command or process failure includes the handle after staging. Exit 130 and
+R interruption signal `rubricllm_scoring_interrupted`. A local stop can
+leave accepted or unresolved work at the provider. The wrapper never issues
+an automatic second scoring command.
+
+To get the available attempts, run the public offline export separately.
+Save the JSON control response and use its `artifacts.export` path with
+`read_rubric_results(path, export = control_json)`. Its
+`export$data$incomplete_source` reports the backend's completeness flag.
+
+```sh
+judgmentllm results export --run RUN_ID --store STORE --json
+```
+
+The installed Linux check exercises the V4 mock route with completed,
+partial and failed outcomes. The pinned CLI's V3 generative mock with the
+current presentation is rejected at execution with `unsupported_capability`.
+Authenticated provider scoring needs separate qualification.
 
 Process discovery and execution are [#4](https://github.com/shmercer/rubricLLM/issues/4).
 Typed configuration, feature discovery and drift detection are

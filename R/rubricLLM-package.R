@@ -1,5 +1,6 @@
-#' rubricLLM: Ordinal rubric scoring (development skeleton)
+#' rubricLLM: Ordinal rubric scoring
 #'
-#' The package is in development. No scoring functions are implemented yet.
+#' Author rubrics, preview requests offline, score responses through the installed
+#' JudgmentLLM console, and inspect normalized score exports.
 #' @keywords internal
 "_PACKAGE"
