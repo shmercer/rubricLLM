@@ -77,15 +77,18 @@ work. This slice covers new V3 and V4 rubric configurations.
 ## Recheck a backend pin
 
 In a credential-free, network-isolated development environment, use the
-reviewed wheel installation with
+reviewed wheel installation and the local wheel file.
 ```sh
-/path/to/venv/bin/python scripts/check-scoring-contract.py
+/path/to/venv/bin/python -IB scripts/check-scoring-contract.py /path/to/reviewed.whl
 Rscript --vanilla scripts/check-scoring-config.R /path/to/venv/bin/judgmentllm
 ```
 
-The first command compares the public model field paths with the coverage map
-and checks schema and CLI help fingerprints for drift. Review any changes to
-fields, enum values and defaults before updating the snapshots. The second
+The first command checks the wheel SHA-256 and compares installed package
+files with the artifact before loading its public models and CLI entry point.
+It compares field paths with the coverage map and checks schema and CLI help
+fingerprints for drift. The CLI check uses fixed rendering settings regardless
+of the caller's terminal width. Review changes to fields, enum values and
+defaults before updating the snapshots. The second
 command checks R-generated synthetic configurations through offline CLI
 validation and planning. It exercises V3 fixed group order, V4 packed
 questions with explicit exemplar selections, and a backend admission error.
