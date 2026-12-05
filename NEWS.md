@@ -30,3 +30,6 @@
   with explicit order, codes and guidance.
 * Read and write CSV, TSV, optional Excel, native JudgmentLLM YAML/JSON,
   and version 1 rubric Markdown entirely in R.
+* Match the pinned JudgmentLLM category strings for floating-point labels,
+  preserve overlapping Excel escape-like text, and enforce YAML escape and
+  syntax restrictions at import.

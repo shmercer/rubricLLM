@@ -1,4 +1,5 @@
 rubric_decimal_pattern <- "\\A-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\z"
+rubric_yaml_raw_forbidden <- "[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f-\u0084\u0086-\u009f\ufeff\ufffe\uffff]"
 
 rubric_number_text <- function(x) {
   text <- formatC(x, digits = 17L, format = "g", decimal.mark = ".", flag = "#")
@@ -19,24 +20,71 @@ rubric_source_label <- function(token) {
   if (!is.finite(value)) {
     stop("`source_label` must be finite.", call. = FALSE)
   }
-  if (value == 0) {
-    return(if (startsWith(token, "-")) "-0.0" else "0.0")
-  }
+  sign <- if (startsWith(token, "-")) "-" else ""
+  paste0(sign, rubric_float_label(abs(value)))
+}
 
+rubric_float_label <- function(value) {
+  if (value == 0) {
+    return("0.0")
+  }
   # JudgmentLLM uses Python's shortest round-tripping float label, with fixed
   # notation for exponents -4 through 15 and a decimal point for whole floats.
-  for (digits in 0:16) {
-    scientific <- formatC(value, digits = digits, format = "e", decimal.mark = ".")
-    if (parse_decimal_labels(scientific) == value) {
+  for (precision in 0:16) {
+    scientific <- formatC(value, digits = precision, format = "e", decimal.mark = ".")
+    coefficient <- gsub(".", "", sub("e.*$", "", scientific), fixed = TRUE)
+    exponent <- as.integer(sub("^.*e", "", scientific))
+    rounded <- parse_decimal_labels(scientific)
+    if (rounded == value) {
+      break
+    }
+
+    # Near powers of two, the round-trip interval is asymmetric. When the
+    # nearest decimal falls outside it, check the adjacent one toward the value.
+    neighbor <- rubric_decimal_neighbor(coefficient, exponent, up = rounded < value)
+    candidate <- paste0(neighbor$coefficient, "e", neighbor$exponent - precision)
+    if (parse_decimal_labels(candidate) == value) {
+      coefficient <- neighbor$coefficient
+      exponent <- neighbor$exponent
       break
     }
   }
-  exponent <- as.integer(sub("^.*e", "", scientific))
+  coefficient <- sub("0+$", "", coefficient)
+  size <- nchar(coefficient)
   if (exponent >= -4L && exponent < 16L) {
-    return(formatC(value, digits = max(1L, digits - exponent), format = "f",
-                   decimal.mark = "."))
+    point <- exponent + 1L
+    if (point <= 0L) {
+      return(paste0("0.", strrep("0", -point), coefficient))
+    }
+    if (point >= size) {
+      return(paste0(coefficient, strrep("0", point - size), ".0"))
+    }
+    return(paste0(substr(coefficient, 1L, point), ".", substring(coefficient, point + 1L)))
   }
-  scientific
+  mantissa <- if (size == 1L) coefficient else {
+    paste0(substr(coefficient, 1L, 1L), ".", substring(coefficient, 2L))
+  }
+  paste0(mantissa, sprintf("e%+03d", exponent))
+}
+
+rubric_decimal_neighbor <- function(coefficient, exponent, up) {
+  # Work in decimal digits so a 17-digit coefficient does not round in R.
+  digits <- utf8ToInt(coefficient) - 48L
+  edge <- if (up) 9L else 0L
+  places <- which(digits != edge)
+  if (!length(places)) {
+    digits <- c(1L, rep(0L, length(digits) - 1L))
+    exponent <- exponent + 1L
+  } else {
+    place <- utils::tail(places, 1L)
+    digits[place] <- digits[place] + if (up) 1L else -1L
+    digits[seq_along(digits) > place] <- 9L - edge
+    if (digits[[1L]] == 0L) {
+      digits[] <- 9L
+      exponent <- exponent - 1L
+    }
+  }
+  list(coefficient = intToUtf8(digits + 48L), exponent = exponent)
 }
 
 rubric_token <- function(text) {
@@ -86,6 +134,9 @@ rubric_json_decode <- function(x) {
 
 rubric_yaml_read <- function(text) {
   # Keep libyaml on the single-document data subset used by rubrics.
+  if (grepl(rubric_yaml_raw_forbidden, text, perl = TRUE)) {
+    stop("YAML contains a code point that must be escaped.", call. = FALSE)
+  }
   lines <- strsplit(text, "\r\n|[\r\n\u0085\u2028\u2029]", perl = TRUE)[[1L]]
   markers <- grepl("^(?:---|\\.\\.\\.)(?:[[:blank:]]|\\r?$)|^%", lines, perl = TRUE)
   content <- which(!grepl("^[[:blank:]]*(?:#|\\r?$)", lines, perl = TRUE))
@@ -131,50 +182,139 @@ rubric_yaml_read <- function(text) {
 }
 
 rubric_yaml_guard <- function(lines) {
-  # Quoting in YAML starts at a token boundary. Keep multiline quoted scalars
-  # intact when looking for structural characters and NUL escapes.
-  quoted <- "(?m)(^|[[:blank:]:,\\[{>-])(?:\"(?:[^\"\\\\]++|\\\\[\\s\\S])*+\"|'(?:[^']++|'')*+')"
-  value_start <- "(?:^ *(?:- +)*|[,\\[{] *)(?:(?:[a-z_]+)? *: *)?"
-  delimiters <- paste0(value_start, "(?:[!&*]|<< *:)")
-  block <- FALSE
-  indent <- 0L
+  # Walk node boundaries before libyaml can expand aliases or discard tags.
+  # Inside quoted or block scalars, the same indicators are ordinary text.
+  flow <- 0L
+  quote <- ""
+  block <- NULL
+  previous_indent <- -1L
+  plain_indent <- pending_indent <- NULL
+  ambiguous <- paste0("^(?:[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:T.*)?|",
+                      "[+-]?[0-9]+(?:[:_][0-9_]+)+)$")
   for (i in seq_along(lines)) {
     line <- lines[[i]]
-    leading <- attr(regexpr("^ *", line), "match.length")
-    if (block && (leading > indent || !nzchar(trimws(line)))) {
-      lines[[i]] <- ""
+    width <- nchar(line)
+    indent <- attr(regexpr("^ *", line), "match.length")
+    if (!is.null(block)) {
+      if (!nzchar(trimws(line))) {
+        next
+      }
+      if (indent >= block$minimum) {
+        if (block$infer) {
+          block <- list(minimum = indent, infer = FALSE)
+        }
+        next
+      }
+      block <- NULL
+    }
+    if (!nzchar(quote) && grepl("^[[:blank:]]*(?:#|$)", line, perl = TRUE)) {
       next
     }
-    block <- grepl("(?::|^ *-)[[:blank:]]+[|>][1-9+-]{0,2}[[:blank:]]*(?:#.*)?\\r?$",
-                   line, perl = TRUE)
-    indent <- if (block && grepl("^[ ]*- +[a-z_]+ *:", line)) {
-      attr(regexpr("^ *- +", line), "match.length")
-    } else {
-      leading
+
+    node <- is.null(plain_indent) || (flow == 0L && indent <= plain_indent)
+    if (node) {
+      plain_indent <- NULL
     }
-  }
-  joined <- paste(lines, collapse = "\n")
-  matches <- regmatches(joined, gregexpr(quoted, joined, perl = TRUE))[[1L]]
-  double <- grepl('^[^"]?"', matches)
-  if (any(grepl('"(?:[^"\\\\]++|\\\\[\\s\\S])*?\\\\(?:0|x00|u0000|U00000000)',
-                matches[double], perl = TRUE))) {
-    stop("YAML text cannot contain a NUL character.", call. = FALSE)
-  }
-  plain <- gsub(quoted, "\\1", joined, perl = TRUE)
-  plain <- gsub("(?m)(?:^|[[:blank:]])#[^\\n]*", "", plain, perl = TRUE)
-  lines <- strsplit(plain, "\n", fixed = TRUE)[[1L]]
-  invalid <- grepl(delimiters, lines, perl = TRUE)
-  if (any(invalid)) {
-    stop(sprintf("YAML tags, anchors, aliases and merge keys are unsupported (line %d).",
-                 which(invalid)[[1L]]), call. = FALSE)
-  }
-  ambiguous <- paste0(value_start,
-                      "(?:[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:T[^,}\\]]*)?|",
-                      "[+-]?[0-9]+(?:[:_][0-9_]+)+) *(?:[,}\\]]|$)")
-  invalid <- grepl(ambiguous, lines, perl = TRUE)
-  if (any(invalid)) {
-    stop(sprintf("Quote YAML text resembling dates or nondecimal numbers (line %d).",
-                 which(invalid)[[1L]]), call. = FALSE)
+    quoted_key <- FALSE
+    column <- indent
+    parent <- if (!is.null(pending_indent) && indent > pending_indent) pending_indent else indent
+    line <- sub("^---(?=[[:blank:]]|$)", "", line, perl = TRUE)
+    while (nzchar(line)) {
+      if (nzchar(quote)) {
+        pattern <- if (quote == '"') '^(?:[^"\\\\]++|\\\\.)*+' else "^(?:[^']++|'')*+"
+        span <- attr(regexpr(pattern, line, perl = TRUE), "match.length")
+        if (span < 0L) {
+          stop(sprintf("Could not scan quoted YAML near line %d.", i), call. = FALSE)
+        }
+        if (quote == '"') {
+          fragment <- substr(line, 1L, span)
+          escaped <- gregexpr('\\\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)',
+                              fragment, perl = TRUE)
+          if (any(regmatches(fragment, escaped)[[1L]] %in%
+                  c("\\0", "\\x00", "\\u0000", "\\U00000000"))) {
+            stop("YAML text cannot contain a NUL character.", call. = FALSE)
+          }
+        }
+        line <- substring(line, span + 1L)
+        if (!startsWith(line, quote)) {
+          break
+        }
+        line <- substring(line, 2L)
+        quote <- ""
+        node <- FALSE
+        quoted_key <- TRUE
+        next
+      }
+
+      line <- sub("^[[:blank:]]+", "", line)
+      if (!nzchar(line) || startsWith(line, "#")) {
+        break
+      }
+      position <- width - nchar(line)
+      first <- substr(line, 1L, 1L)
+      colon <- if (flow > 0L) ":(?=[[:blank:]]|[][{},]|$)" else ":(?=[[:blank:]]|$)"
+      if (grepl(paste0("^", colon), line, perl = TRUE) ||
+          (flow > 0L && quoted_key && first == ":")) {
+        parent <- column
+        node <- TRUE
+      } else if (flow > 0L && first %in% c("]", "}", ",")) {
+        if (first != ",") {
+          flow <- flow - 1L
+        }
+        node <- first == ","
+      } else if (node && grepl("^[?-](?=[[:blank:]]|$)", line, perl = TRUE)) {
+        parent <- position
+      } else if (node && first %in% c('"', "'")) {
+        quote <- first
+        column <- position
+      } else if (node && first %in% c("[", "{")) {
+        flow <- flow + 1L
+      } else if (node &&
+                 (first %in% c("!", "&", "*") || grepl("^<<[[:blank:]]*(?=[:#]|$)", line, perl = TRUE))) {
+        stop(sprintf("YAML tags, anchors, aliases and merge keys are unsupported (line %d).",
+                     i), call. = FALSE)
+      } else if (node && flow == 0L &&
+                 grepl("^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:[[:blank:]]+#.*|[[:blank:]]*)$",
+                       line, perl = TRUE)) {
+        header <- sub("[[:blank:]].*$", "", line)
+        indicator <- gsub("[^1-9]", "", header)
+        base <- if (position == indent) previous_indent else parent
+        block <- if (nzchar(indicator)) {
+          list(minimum = base + as.integer(indicator), infer = FALSE)
+        } else {
+          list(minimum = base + 1L, infer = TRUE)
+        }
+        break
+      } else {
+        # A quote embedded in a plain scalar does not begin a quoted scalar.
+        separators <- paste0(colon, "|[[:blank:]]+#", if (flow > 0L) "|[][{},]")
+        end <- regexpr(separators, line, perl = TRUE)[[1L]]
+        if (end == -1L) {
+          end <- nchar(line) + 1L
+        }
+        if (end == 1L) {
+          stop(sprintf("Malformed YAML token near line %d.", i), call. = FALSE)
+        }
+        if (node) {
+          column <- position
+          plain_indent <- parent
+          scalar <- trimws(substr(line, 1L, end - 1L))
+          if (grepl(ambiguous, scalar, perl = TRUE)) {
+            stop(sprintf("Quote YAML text resembling dates or nondecimal numbers (line %d).",
+                         i), call. = FALSE)
+          }
+        }
+        line <- substring(line, end)
+        node <- FALSE
+        quoted_key <- FALSE
+        next
+      }
+      line <- substring(line, 2L)
+      plain_indent <- NULL
+      quoted_key <- FALSE
+    }
+    pending_indent <- if (node && !nzchar(quote) && is.null(block)) parent else NULL
+    previous_indent <- parent
   }
 }
 
@@ -306,9 +446,12 @@ rubric_encode_scalar <- function(x, yaml = FALSE) {
   }
   text <- as.character(jsonlite::toJSON(x, auto_unbox = TRUE))
   if (yaml) {
-    for (code in c(0x85, 0x2028, 0x2029)) {
-      text <- gsub(intToUtf8(code), sprintf("\\u%04x", code), text, fixed = TRUE)
-    }
+    # Escape both disallowed raw characters and characters YAML treats as line breaks.
+    pattern <- paste0(rubric_yaml_raw_forbidden, "|[\u0085\u2028\u2029]")
+    locations <- gregexpr(pattern, text, perl = TRUE)
+    regmatches(text, locations) <- lapply(regmatches(text, locations), function(chars) {
+      sprintf("\\u%04x", utf8ToInt(paste0(chars, collapse = "")))
+    })
   }
   text
 }

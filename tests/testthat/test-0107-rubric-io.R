@@ -241,3 +241,103 @@ test_that("Excel round-trips literal cells and refuses coerced identities or for
   openxlsx2::write_xlsx(workbook_data, file)
   expect_error(read_rubric(file), "error cell at C2")
 })
+
+test_that("native float labels use JudgmentLLM's shortest category strings", {
+  file <- io_test_path("json")
+  writeLines(paste0(
+    '{"rubric_id":"01","name":"Boundary","traits":[{"trait_id":"01","name":"Scale",',
+    '"description":"","levels":[{"label":-5.9604644775390625e-08},',
+    '{"label":-0.0},{"label":5.9604644775390625e-08},{"label":0.0001},{"label":1.0},',
+    '{"label":1e16},{"label":900719925474099300},{"label":1.7976931348623157e308}]}]}'
+  ), file)
+  expected <- c("-5.960464477539063e-08", "-0.0", "5.960464477539063e-08",
+                "0.0001", "1.0", "1e+16", "900719925474099300", "1.7976931348623157e+308")
+  rubric <- read_rubric(file)
+  expect_identical(summary(rubric)$label, expected)
+  expect_identical(as_rubric_table(rubric)$source_label, expected)
+  for (ext in c("json", "yaml", "md")) {
+    output <- io_test_path(ext)
+    write_rubric(rubric, output)
+    expect_identical(read_rubric(output), rubric)
+  }
+})
+
+test_that("YAML escapes nonprintable scalars and rejects them in raw input", {
+  file <- io_test_path("yaml")
+  controls <- c(1:8, 11:12, 14:31, 0x7f:0x9f, 0x2028, 0x2029, 0xfeff, 0xfffe, 0xffff)
+  descriptor <- paste0("Before ", intToUtf8(controls), " after")
+  trait <- rubric_trait("01", "Test", "", list(
+    rubric_level("Early", descriptor), rubric_level("Later")
+  ))
+  rubric <- rubric_spec("01", "Rubric", list(trait))
+  write_rubric(rubric, file)
+  expect_identical(read_rubric(file), rubric)
+  lines <- readLines(file, encoding = "UTF-8")
+  expect_true(any(grepl("\\u007f\\u0080", lines, fixed = TRUE)))
+  for (code in c(0x01, 0x7f, 0x80, 0x9f, 0xfeff, 0xfffe, 0xffff)) {
+    raw <- sub(paste0("\\u", sprintf("%04x", code)), intToUtf8(code), lines, fixed = TRUE)
+    writeLines(raw, file, useBytes = TRUE)
+    expect_error(read_rubric(file), "code point.*escaped")
+  }
+})
+
+test_that("YAML guards structural properties and leaves literal indicators intact", {
+  file <- io_test_path("yaml")
+  good <- c("rubric_id: '01'", "name: Synthetic", "description: ''", "traits:",
+            "- trait_id: '01'", "  name: Evidence", "  description: ''", "  levels:",
+            "  - label: Low", "  - label: High")
+  hidden <- c(
+    "name:\t&anchor Synthetic",
+    "name:\t*anchor",
+    "name:\t!!str Synthetic",
+    "name:\t! Synthetic",
+    "? &anchor name\n: Synthetic",
+    "'name': !expr 'stop(1)'",
+    "name: {field: &anchor value}",
+    "name: {\"field\":!custom value}"
+  )
+  for (line in hidden) {
+    writeLines(replace(good, 2L, line), file)
+    expect_error(read_rubric(file), "YAML tags, anchors, aliases")
+  }
+  for (marker in c("--- &root", "---\t!!map")) {
+    writeLines(c(marker, good), file)
+    expect_error(read_rubric(file), "unsupported \\(line 1\\)")
+  }
+  writeLines(c("# comment with '", replace(good, 2L, "name: &anchor Synthetic"),
+               "# closing ' in a comment"), file)
+  expect_error(read_rubric(file), "unsupported")
+  writeLines(c(good[-(2:3)], "description:", "  plain", "  'text",
+               "name: &anchor Synthetic", "# closing ' in a comment"), file)
+  expect_error(read_rubric(file), "YAML tags, anchors, aliases")
+  writeLines(replace(good, 2L, "name: {a: plain\n  'text\n  , b: &anchor value, c: also'}"),
+             file)
+  expect_error(read_rubric(file), "YAML tags, anchors, aliases")
+  writeLines(replace(good, 2L, "name:\n\ufeff  &anchor Synthetic"), file, useBytes = TRUE)
+  expect_error(read_rubric(file), "code point.*escaped")
+  writeLines(replace(good, 3L, "description: \"before\\0after\""), file)
+  expect_error(read_rubric(file), "NUL character")
+
+  literal <- c("description:", "  |2-", "  &literal", "  *literal", "  !!str text")
+  good <- c(good[1L], "name: 'Quoted", "  ! and & and *'", literal, good[-(1:3)])
+  writeLines(good, file)
+  rubric <- read_rubric(file)
+  expect_identical(rubric$name, "Quoted ! and & and *")
+  expect_identical(rubric$description, "&literal\n*literal\n!!str text")
+  writeLines(c("name: plain", "  &literal", good[-(2:3)]), file)
+  expect_identical(read_rubric(file)$name, "plain &literal")
+})
+
+test_that("Excel preserves overlapping literal OOXML escapes in both layouts", {
+  skip_if_not_installed("openxlsx2", minimum_version = "1.30")
+  trait <- rubric_trait("01", "Test", "", list(
+    rubric_level("Early", "_x000D_x000A_\r\n_x0000_xD800_xDC00_"),
+    rubric_level("Later", "_X000D_x005F__x000D_\n  ")
+  ))
+  rubric <- rubric_spec("01", "Rubric", list(trait), "_x000D_x000A_")
+  for (layout in c("long", "wide")) {
+    file <- io_test_path("xlsx")
+    write_rubric(rubric, file, layout)
+    expect_identical(read_rubric(file), rubric)
+  }
+})

@@ -87,8 +87,8 @@ rubric_xlsx_write <- function(data, path) {
   }
 
   data[] <- lapply(data, function(column) {
-    # Escape literal OOXML escape sequences before encoding XML controls.
-    result <- gsub("_([xX][0-9a-fA-F]{4}_)", "_x005F_\\1", column, perl = TRUE)
+    # Escape each initiating underscore, including ones shared by two escapes.
+    result <- gsub("_(?=[xX][0-9a-fA-F]{4}_)", "_x005F_", column, perl = TRUE)
     pattern <- "[\u0001-\u0008\u000b-\u001f\ufffe\uffff]"
     locations <- gregexpr(pattern, result, perl = TRUE)
     matched <- regmatches(result, locations)
