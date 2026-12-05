@@ -115,9 +115,12 @@ remain follow-up work. The offline R preflight covers V3 and V4 rubric configura
 ## Recheck a backend pin
 
 In a credential-free, network-isolated development environment, use the
-reviewed wheel installation and the local wheel file. Install the local
-rubricLLM candidate with `R CMD INSTALL` before running the R script so that it
-uses the packaged launcher.
+reviewed wheel installation and the local wheel file. The Responses fixture
+requires the OpenAI SDK version from the backend lockfile even for offline
+preflight. Install the local rubricLLM candidate with `R CMD INSTALL` before
+running the R script so that it uses the packaged launcher. On Linux, run both
+checks with the [installed-backend test launcher](../tests/testthat/README.md#typed-scoring-configuration).
+
 ```sh
 /path/to/venv/bin/python -IB scripts/check-scoring-contract.py /path/to/reviewed.whl
 Rscript --vanilla scripts/check-scoring-config.R /path/to/venv/bin/judgmentllm

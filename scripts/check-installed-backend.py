@@ -1,0 +1,56 @@
+"""Run the installed-backend tests with Linux socket creation blocked."""
+
+import errno
+import os
+import socket
+import subprocess
+import sys
+from ctypes import CDLL, c_char_p, c_int, c_uint, c_uint32, c_void_p
+from pathlib import Path
+
+
+def block_sockets():
+    # libseccomp enables no_new_privs and loads an inherited filter without
+    # needing root, a user namespace or changes to the runner's policy.
+    lib = CDLL("libseccomp.so.2")
+    lib.seccomp_init.argtypes = [c_uint32]
+    lib.seccomp_init.restype = c_void_p
+    lib.seccomp_syscall_resolve_name.argtypes = [c_char_p]
+    lib.seccomp_rule_add_array.argtypes = [c_void_p, c_uint32, c_int, c_uint, c_void_p]
+    lib.seccomp_load.argtypes = [c_void_p]
+    lib.seccomp_release.argtypes = [c_void_p]
+    lib.seccomp_release.restype = None
+
+    SCMP_ACT_ALLOW = 0x7FFF0000
+    SCMP_ACT_ERRNO = 0x00050000
+    policy = lib.seccomp_init(SCMP_ACT_ALLOW)
+    if not policy:
+        raise SystemExit("Could not initialize Linux network isolation.")
+    try:
+        # Keep the local socketpairs used for subprocess I/O. Deny socket
+        # creation, including the Linux io_uring path and legacy socketcall.
+        for name in (b"socket", b"io_uring_setup", b"socketcall"):
+            number = lib.seccomp_syscall_resolve_name(name)
+            if number == -1 or lib.seccomp_rule_add_array(policy, SCMP_ACT_ERRNO | errno.EPERM, number, 0, None):
+                raise SystemExit(f"Could not block {name.decode()} for offline tests.")
+        if lib.seccomp_load(policy):
+            raise SystemExit("Could not activate Linux network isolation.")
+    finally:
+        lib.seccomp_release(policy)
+
+    try:
+        with socket.socket():
+            raise SystemExit("An IP socket opened during the offline check.")
+    except OSError as exc:
+        if exc.errno != errno.EPERM:
+            raise
+    print("Linux socket isolation verified.", flush=True)
+
+
+if __name__ == "__main__":
+    block_sockets()
+    os.chdir(os.environ["HOME"])
+    scripts = Path(__file__).resolve().parent
+    console = Path(sys.executable).with_name("judgmentllm")
+    subprocess.run([sys.executable, "-IB", scripts / "check-scoring-contract.py", sys.argv[1]], check=True)
+    subprocess.run(["Rscript", "--vanilla", scripts / "check-scoring-config.R", console], check=True)

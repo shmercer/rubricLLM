@@ -19,6 +19,8 @@
 * Validate and plan typed scoring configurations with `validate_scoring()`
   and `plan_scoring()`. Use `preview_scoring()` for the exact local prompt
   and schema or the Decisions shared input and questions.
+* Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
+  and exercises offline preflight through the installed R package and console.
 
 ## Repository guidance
 

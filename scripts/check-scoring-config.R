@@ -1,9 +1,10 @@
 # Development-only check with installed rubricLLM and the reviewed CLI.
 # Verify the wheel provenance separately and run with networking disabled.
 args <- commandArgs(TRUE)
-stopifnot(length(args) == 1L, file.exists(args))
+if (length(args) != 1L) stop("Supply the path to the installed JudgmentLLM console.", call. = FALSE)
 library(rubricLLM)
-backend <- rubricllm_backend(normalizePath(args, mustWork = TRUE))
+backend <- rubricllm_backend(args)
+cat(R.version.string, "| installed JudgmentLLM", backend$version, "\n")
 
 check_scoring_config <- function() {
   directory <- tempfile("scoring caf\u00e9 & ")
@@ -55,6 +56,14 @@ check_scoring_config <- function() {
                                  explanations = FALSE, tier = NULL))
   }
   generative <- v3()
+  missing <- tryCatch(
+    plan_scoring(generative, backend = file.path(directory, "missing-judgmentllm")),
+    rubricllm_backend_not_found = identity
+  )
+  stopifnot(inherits(missing, "rubricllm_backend_not_found"),
+            grepl("reviewed JudgmentLLM wheel", conditionMessage(missing), fixed = TRUE))
+  cat("Missing explicit backend: actionable error before planning.\n")
+
   report <- validate_scoring(generative, backend)
   plan <- plan_scoring(generative, backend)$data
   preview <- preview_scoring(generative, "007", "01", backend)$data
