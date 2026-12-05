@@ -56,3 +56,11 @@
   submissions or Batch member receipts.
 * Validate native probability summaries, required audit snapshot metadata,
   and result row counts against the published high-water mark.
+
+## Offline analysis views
+
+* Use `as_score_table()` and `as_probability_table()` to analyze rubric
+  exports. Choose a run/task/attempt explicitly when a task has several
+  complete attempts. The views retain failure counts and audit links.
+* Choose a score field for wide tables. Duplicate run/item/trait cells raise
+  an error, and unavailable scores and probabilities stay missing.

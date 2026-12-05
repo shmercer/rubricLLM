@@ -57,3 +57,6 @@ result <- read_rubric_results(path)$results
 result[c("item_id", "trait_id", "attempt_id", "primary_score", "primary_score_kind")]
 result$probabilities[[2L]]
 }
+\seealso{
+\code{\link[=as_score_table]{as_score_table()}} for explicit attempt selection and analysis views.
+}

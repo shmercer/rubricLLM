@@ -49,35 +49,48 @@ Rubrics](vignettes/creating-and-editing-rubrics.Rmd).
 
 ``` r
 path <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")
-scores <- read_rubric_results(path)$results
+results <- read_rubric_results(path)
+choice <- data.frame(run_id = "synthetic-run", task_id = "rubric-task-002",
+                     attempt_id = "attempt-1")
+scores <- as_score_table(results, attempt_ids = choice)
 scores[c("item_id", "trait_id", "attempt_id", "category_label",
-         "modal_category_label", "primary_score", "primary_score_kind")]
+         "modal_category_label", "expected_value")]
 ```
 
     ##   item_id     trait_id attempt_id category_label modal_category_label
     ## 1     001 organization  attempt-1     Proficient                 <NA>
     ## 2     001     evidence  attempt-1              2                    3
-    ## 3     001     evidence  attempt-2              3                 <NA>
-    ##   primary_score primary_score_kind
-    ## 1          2.00      category_code
-    ## 2          6.05           expected
-    ## 3          8.00      category_code
+    ##   expected_value
+    ## 1             NA
+    ## 2           6.05
 
 ``` r
-p <- scores$probabilities[[2L]]
-data.frame(category = names(p), probability = unname(p))
+as_score_table(results, "wide", "expected_value", attempt_ids = choice)
 ```
 
-    ##   category probability
-    ## 1        1        0.10
-    ## 2        2        0.25
-    ## 3        3        0.65
+    ##          run_id item_id trait_organization trait_evidence
+    ## 1 synthetic-run     001                 NA           6.05
+
+``` r
+probabilities <- as_probability_table(results, attempt_ids = choice)
+probabilities[probabilities$trait_id == "evidence",
+              c("level_order", "label", "numeric_value", "probability")]
+```
+
+    ##   level_order label numeric_value probability
+    ## 5           1     1             1        0.10
+    ## 6           2     2             3        0.25
+    ## 7           3     3             8        0.65
 
 The bundled JudgmentLLM fixture contains three synthetic attempts for
-response `001`. One Evidence attempt selected category `2`, had modal
-category `3`, and reported a mapped expected score of `6.05` on codes
-`1`, `3`, and `8`. Its provider-reported index expectation is `1.55`.
-Both categorical attempts have `NULL` probability vectors.
+response `001`. The Evidence task has two complete attempts, so the
+analysis needs an explicit choice. The chosen attempt selected category
+`2`, had modal category `3`, and reported an expected score of `6.05` on
+codes `1`, `3`, and `8`. Organization has a categorical score, so its
+expected score is `NA`. Use `attr(scores, "attempts")` for every
+imported attempt’s audit links and selection flag, and
+`attr(scores, "attempt_counts")` for counts per task. Unsuccessful
+attempts remain visible in the long tables.
 
 For your own export, supply the JSONL or CSV path to
 `read_rubric_results()`. Pass a saved
