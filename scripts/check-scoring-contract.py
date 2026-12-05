@@ -74,8 +74,8 @@ def verify_wheel(wheel, pin):
 
 
 def cli(origin, target, *args):
-    # Rich's borders depend on rendered width, even after whitespace folding.
-    env = dict(os.environ, TERM="dumb", COLUMNS="80", LINES="25", NO_COLOR="1",
+    # Typer's TERMINAL_WIDTH overrides COLUMNS when rendering Rich help.
+    env = dict(os.environ, TERM="dumb", TERMINAL_WIDTH="80", COLUMNS="80", LINES="25", NO_COLOR="1",
                TTY_COMPATIBLE="0", TTY_INTERACTIVE="0")
     return subprocess.check_output(
         [sys.executable, "-IB", "-X", f"pycache_prefix={sys.pycache_prefix}", "-X", "utf8",
