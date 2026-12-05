@@ -51,5 +51,6 @@ Future R lifecycle operations will use the original run's route when reopening
 a store. The pinned CLI's plain `batch status` reads the local store without
 credentials. `batch status --refresh` can contact the provider for an accepted
 job and must retain the original account and scope. A replacement credential
-does not authorize resubmission. Gemini Developer Batch has a separate
-backend-owned, sealed keyring path.
+does not authorize resubmission. The reviewed wheel supports plain local
+`batch status` for Gemini Developer V16. It excludes the keyring module
+required for sealed remote operations.

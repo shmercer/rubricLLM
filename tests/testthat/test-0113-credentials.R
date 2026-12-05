@@ -36,6 +36,7 @@ test_that("the credential child gets unchanged selected keys and scope only", {
   )
   rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
   args <- c("--vanilla", "-e", paste(
+    'stopifnot(identical(Sys.getenv("PYTHONNOUSERSITE"), "1"))',
     'stopifnot(identical(commandArgs(TRUE), "intended command argument"))',
     'stopifnot(identical(as.integer(charToRaw(Sys.getenv("GOOGLE_API_KEY"))), c(115L, 121L, 110L, 45L, 34L, 92L)))',
     'stopifnot(all(is.na(Sys.getenv(c("GEMINI_API_KEY", "OPENAI_API_KEY", "JUDGMENTLLM_VERTEX_API_KEY"), unset = NA))))',
@@ -123,7 +124,7 @@ test_that("verification requires separate consent and limits the public CLI rout
       expect_identical(env[["GOOGLE_API_KEY"]], "synthetic-verification-key")
       expect_false("OPENAI_API_KEY" %in% names(env))
       auth_fixture_result("auth verify", exit = 3L,
-        data = list(provider = "gemini", source = "GOOGLE_API_KEY",
+        data = list(schema_version = 1L, provider = "gemini", source = "GOOGLE_API_KEY",
                     operation = "gemini.models.list", checked_at = "2026-12-05T20:00:00.000001Z",
                     verification_status = "inconclusive", diagnostic_code = "inconclusive_response"),
         error = list(category = "partial_completion", message = "synthetic-private-sdk-text",
@@ -137,6 +138,7 @@ test_that("verification requires separate consent and limits the public CLI rout
   answer <- rubricllm_auth_verify("gemini", "synthetic-console",
                                  "synthetic-verification-key", allow_network = TRUE)
   expect_identical(calls, 1L)
+  expect_identical(answer$data$schema_version, 1L)
   expect_identical(answer$data$verification_status, "inconclusive")
   expect_identical(attr(answer, "exit_status"), 3L)
   expect_false(any(grepl("synthetic-private", capture.output(str(answer)))))

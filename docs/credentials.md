@@ -26,8 +26,8 @@ and exit status. It retains the logical source, diagnostic code and requirement
 result. A per-call key can be checked offline by supplying `provider` and
 `api_key` together. `rubricllm_auth_verify()` requires per-call
 `allow_network = TRUE` for OpenAI, Anthropic or Gemini Developer. Its offline
-tests check the R dispatch and response handling. The installed test checks
-the verification help.
+tests check the R dispatch and response handling. The socket-isolated
+installed test checks verification help and the OpenAI missing-key response.
 
 The [installed check](documentation-release.md#installed-backend-integration)
 uses JudgmentLLM 0.1.0a3 at commit
@@ -55,10 +55,13 @@ another submission or recover an unrelated job. The installed public CLI
 has mock flags for the mock route. Its OpenAI Responses fixture for an
 accepted native job requires a checkout-only synthetic transport seam.
 The Anthropic V14 remote controls are disabled in the public wheel. Gemini
-V15 supports offline preparation and local inspection. Gemini V16 has a
-sealed keyring-only path with first-use admission still gated and remote
-cancel disabled. Native offline lifecycle verification needs a supported
-fixture boundary or a later pin with suitable public evidence; live testing
-requires separate authorization. See the
-[pinned native Batch contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/native-batch.md)
+V15 supports offline preparation and local inspection. Gemini V16 supports
+plain local `batch status`. Remote operations through sealed keyring
+admission are unavailable in this wheel because it excludes
+`judgmentllm.keyring`, which admission imports even when a grant already
+exists. Native offline lifecycle verification needs a supported fixture
+boundary or a later pin with suitable public evidence. Live testing requires
+separate authorization. See the
+[pinned native Batch contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/native-batch.md),
+[wheel build configuration](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/pyproject.toml#L80-L83),
 and [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).

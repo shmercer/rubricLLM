@@ -54,6 +54,8 @@ no PATH search or implicit shell fallback and keeps the same process ID on succe
 The helper reports launch rejection separately from the backend's stdout,
 stderr and exit status. Reinstall rubricLLM if the helper is missing or its
 installation check fails. Windows uses the existing direct `.exe` launch.
+The allowlisted child environment sets `PYTHONNOUSERSITE=1` for version
+probes and backend commands.
 
 The runner enables `cleanup = TRUE` and `cleanup_tree = TRUE` as garbage
 collection fallbacks. On timeout, output failure, or R interruption, it calls

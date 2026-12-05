@@ -1,6 +1,19 @@
 # Sourced only by the installed-backend lane. These are public CLI operations,
 # not R lifecycle wrappers. The launcher runs preparation and recovery in
 # separate clean R processes, each under the inherited socket filter.
+check_missing_auth_verify <- function(backend) {
+  result <- rubricllm_auth_verify("openai", executable = backend$executable, allow_network = TRUE)
+  stopifnot(identical(result$schema_version, 1L), identical(result$command, "auth verify"),
+            identical(result$status, "partial"), identical(attr(result, "exit_status"), 3L),
+            identical(result$error$category, "partial_completion"),
+            identical(result$data$schema_version, 1L),
+            identical(result$data$operation, "openai.models.list"),
+            identical(result$data$verification_status, "inconclusive"),
+            identical(result$data$diagnostic_code, "missing_api_key"),
+            is.null(result$data$source))
+  cat("Installed OpenAI auth verify returned the missing-key diagnostic without provider access.\n")
+}
+
 check_credentials <- function(backend, phase) {
   root <- file.path(Sys.getenv("HOME"), "credential-fixture")
   key_vars <- c(unlist(rubricLLM:::backend_key_variables, use.names = FALSE),
@@ -109,6 +122,8 @@ check_credentials <- function(backend, phase) {
             identical(status(initial, "openai")$diagnostic_code, "missing_api_key"),
             identical(missing$data$required_providers, list("openai", "vertex", "ollama")),
             identical(missing$data$requirements_met, FALSE), attr(missing, "exit_status") == 2L)
+  # The clean R session has no provider keys here, and sockets are blocked.
+  check_missing_auth_verify(backend)
   on.exit(Sys.unsetenv(key_vars))
   Sys.setenv(OPENAI_API_KEY = sentinels[["openai"]], GEMINI_API_KEY = sentinels[["alias"]])
   inherited <- offline(require = c("openai", "gemini"))

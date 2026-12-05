@@ -77,7 +77,7 @@ CLI	config import	deferred		Typed R construction and JSON export here. Strict im
 CLI	validate/plan/templates preview	supported	validate_scoring(), plan_scoring(), preview_scoring()	R1-04 returns the installed CLI's versioned offline V3 and V4 outputs. Fuller structured previews are tracked in R1-10 (#28).
 CLI	run/runs resume/runs status	deferred		#34 synthetic evidence; R execution and recovery deferred.
 CLI	auth status	supported	rubricllm_auth_status()	Offline status, required-provider exit semantics and logical sources through the installed CLI.
-CLI	auth verify	supported	rubricllm_auth_verify()	Explicit per-call network opt-in for OpenAI, Anthropic and Gemini Developer. Wrapper tested offline. Live verification untested.
+CLI	auth verify	supported	rubricllm_auth_verify()	Explicit per-call network opt-in for OpenAI, Anthropic and Gemini Developer. OpenAI missing-key response tested through the installed CLI. Live verification untested.
 CLI	batch prepare/status/submit/collect/resume/cancel	deferred		#34 V2 mock lifecycle only. Route and manifest-specific admission remain backend-owned.
 CLI	batch invocation bounds	deferred		--deadline-seconds, --poll-interval-seconds, --max-polls, --max-io-steps and --max-result-rows belong to CLI invocation, outside RunSpec.
 CLI	batch collection wait/deferred recovery	deferred		batch collect --wait for an accepted job; explicit retry and frozen snapshot authorization.
@@ -89,7 +89,7 @@ CLI	V4 native Batch	inapplicable		Decisions supports live and managed bulk-live.
 CLI	OpenAI Responses native Batch serving	unverified		Backend has offline lifecycle fixtures. The saved #34 installed CLI Batch witness is V2 mock.
 CLI	Anthropic Messages V14 remote Batch operations	upstream_unavailable		Offline preparation is public. Remote controls are disabled at the pin.
 CLI	Gemini Developer V15 remote Batch operations	upstream_unavailable		Offline preparation and local status. A local submitted state records a seal.
-CLI	Gemini Developer V16 Batch serving	unverified		Offline execution-intent sealing and scoped keyring path. First-use admission remains pending.
+CLI	Gemini Developer V16 sealed keyring remote Batch operations	upstream_unavailable		The pinned wheel excludes the keyring module required for sealed remote admission. Plain local status is available.
 CLI	versioned capabilities and schema discovery	upstream_unavailable		No installed schema/capability command; public library schema describes fields, without route/mode admission or all presence rules.
 CLI	structured template and preview discovery	upstream_unavailable		templates list has no --json. Need consistent requested/resolved preview metadata. Gemini Batch preview is unavailable.
 CLI	route and manifest-specific Batch operation readiness	upstream_unavailable		Need readiness and reasons for prepare, status, submit, collect, retry and cancel, including remote acceptance evidence.

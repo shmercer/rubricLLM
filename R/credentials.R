@@ -214,7 +214,8 @@ valid_auth_status_row <- function(row, provider) {
 }
 
 valid_auth_verify <- function(data, provider, exit) {
-  fields <- c("provider", "source", "operation", "checked_at", "verification_status", "diagnostic_code")
+  fields <- c("schema_version", "provider", "source", "operation", "checked_at",
+              "verification_status", "diagnostic_code")
   statuses <- switch(as.character(exit),
     `0` = c("authentication_accepted", "not_required"),
     `1` = c("credentials_rejected", "permission_denied", "network_unavailable", "rate_limited"),
@@ -224,7 +225,8 @@ valid_auth_verify <- function(data, provider, exit) {
   diagnostics <- c("missing_api_key", "credentials_rejected", "permission_denied", "network_unavailable",
                    "rate_limited", "inconclusive_response", "sdk_scope_mismatch",
                    paste0("missing_", provider, "_extra"))
-  result_has_fields(data, fields) && identical(data$provider, provider) &&
+  result_has_fields(data, fields) && identical(data$schema_version, 1L) &&
+    identical(data$provider, provider) &&
     (is.null(data$source) || credential_choice(data$source, backend_key_variables[[provider]])) &&
     identical(data$operation, paste0(provider, ".models.list")) &&
     result_string(data$checked_at) &&

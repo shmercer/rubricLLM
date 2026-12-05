@@ -25,6 +25,7 @@
   `rubricllm_auth_status()` for sanitized offline JudgmentLLM status. Add
   explicitly opted-in `rubricllm_auth_verify()` for the three supported
   providers. An optional per-call key goes only to the backend child.
+* Disable the Python user site for JudgmentLLM version checks and backend commands.
 
 ## Repository guidance
 
