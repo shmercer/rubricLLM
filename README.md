@@ -142,6 +142,15 @@ pinned field mapping and verification status. See the [scoring controls
 guide](docs/scoring-controls.md) for examples and offline backend
 validation.
 
+With the reviewed JudgmentLLM installed, check the configuration and
+local files with `validate_scoring(spec)`. Use `plan_scoring(spec)$data`
+to inspect logical task and physical request counts, and
+`preview_scoring(spec, "001")$data` to inspect the exact rendered
+request content for response `001`. Supply a trait ID when the item has
+multiple requests. These commands use no credentials and make no
+provider calls. A preview can contain the original response and exemplar
+text.
+
 ## Check a local backend
 
 Use a separate virtual environment with the reviewed JudgmentLLM 0.1.0a3

@@ -17,12 +17,50 @@ spec <- scoring_spec(
 cat(scoring_json(spec))
 ```
 
-Write the JSON in the directory against which relative input, rubric, template,
-exemplar and output paths should resolve. Use an existing native rubric document
-or pass a `rubric_spec()` object to inline it. For the pinned installed CLI,
-`judgmentllm validate --config scoring.json --json` checks the local sources and
-the selected route, model and controls. `plan` reports logical tasks and physical
-requests. Keep any backend capability warnings with the evidence for the plan.
+When exporting JSON for direct CLI use, write the file in the directory against
+which relative input, rubric, template, exemplar and output paths should resolve.
+Use an existing native rubric document or pass a `rubric_spec()` object to
+inline it.
+
+## Validate, plan, and preview with the installed backend
+
+Use the pinned backend to check your local sources, route, model and controls.
+When you call these functions from R, relative paths in `spec` refer to your
+working directory. The commands operate locally without credentials and create
+no run. The returned results preserve the backend's versioned envelope, with
+command-specific fields under `data`.
+
+```r
+checked <- validate_scoring(spec)
+checked$data$issues
+if (checked$data$valid) {
+  counts <- plan_scoring(spec)$data
+  print(counts[c("logical_tasks", "requests")])
+  # Use an ID present in responses.jsonl. Supply the trait ID if needed.
+  rendered <- preview_scoring(spec, item_id = "001", trait = "evidence")$data
+  cat(rendered$text)
+}
+```
+
+Validation may return warnings with `data$valid = TRUE`. Rejected configurations
+return `data$valid = FALSE` with structured issues, while failed plan or preview
+commands raise an error. Keep capability warnings with the plan evidence.
+Unknown estimates appear as `NULL`. The optional `backend` argument can be a
+verified backend descriptor or an executable path.
+At this pin a missing V4 response file produces a backend `execution` error
+with exit status 1, during both validation and planning. Check the source path
+when the backend reports a storage error for an offline configuration.
+
+A trait selects the entire request that contains it. A generative preview
+includes the rendered text and output schema. When an item has multiple
+generative requests, specify a trait. For Decisions the pin previews the first
+request if you omit the trait. Use `shared_input` and the ordered `questions`
+for the separate parts of that request. `text` is a combined display in a
+Decisions result. Preview output can include the original
+response and exemplar text. Exact provider request bodies and consistent
+requested/resolved settings are tracked in [#28](https://github.com/shmercer/rubricLLM/issues/28).
+The pin limits previews for some modes, including Gemini Developer native Batch
+and explicit-cache diagnostics that require the CLI without item selectors.
 
 ## V3 generative scoring and V4 Decisions
 
@@ -71,13 +109,15 @@ these missing public interfaces for follow-up in JudgmentLLM:
   operation, with an explicit distinction between local intent and observed
   remote acceptance.
 
-Typed config import, R preview/execution and lifecycle wrappers remain follow-up
-work. This slice covers new V3 and V4 rubric configurations.
+Typed config import, full structured previews and scoring lifecycle wrappers
+remain follow-up work. The offline R preflight covers V3 and V4 rubric configurations.
 
 ## Recheck a backend pin
 
 In a credential-free, network-isolated development environment, use the
-reviewed wheel installation and the local wheel file.
+reviewed wheel installation and the local wheel file. Install the local
+rubricLLM candidate with `R CMD INSTALL` before running the R script so that it
+uses the packaged launcher.
 ```sh
 /path/to/venv/bin/python -IB scripts/check-scoring-contract.py /path/to/reviewed.whl
 Rscript --vanilla scripts/check-scoring-config.R /path/to/venv/bin/judgmentllm
@@ -88,7 +128,8 @@ files with the artifact before loading its public models and CLI entry point.
 It compares field paths with the coverage map and checks schema and CLI help
 fingerprints for drift. The CLI check uses fixed rendering settings regardless
 of the caller's terminal width. Review changes to fields, enum values and
-defaults before updating the snapshots. The second
-command checks R-generated synthetic configurations through offline CLI
-validation and planning. It exercises V3 fixed group order, V4 packed
-questions with explicit exemplar selections, and a backend admission error.
+defaults before updating the snapshots. The second command checks synthetic R
+configurations with offline validation, planning, and preview. It compares
+generative and Decisions renderings with the installed console, exercises fixed
+and automatic grouping and per-trait exemplar selection, distinguishes explicit
+zero from omitted sampling, and checks command diagnostics.

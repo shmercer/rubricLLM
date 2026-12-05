@@ -16,6 +16,9 @@
 * Launch the selected backend directly on Unix using the installed POSIX helper.
   Report executable format errors without falling back to a shell.
   Rebuild the helper on every Unix source install.
+* Validate and plan typed scoring configurations with `validate_scoring()`
+  and `plan_scoring()`. Use `preview_scoring()` for the exact local prompt
+  and schema or the Decisions shared input and questions.
 
 ## Repository guidance
 
