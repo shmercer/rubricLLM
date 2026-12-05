@@ -460,6 +460,9 @@ rubric_encode_json <- function(x, indent = 0L) {
   if (!is.list(x)) {
     return(rubric_encode_scalar(x))
   }
+  if (!length(x)) {
+    return(if (is.null(names(x))) "[]" else "{}")
+  }
   next_indent <- indent + 2L
   values <- vapply(x, rubric_encode_json, character(1), indent = next_indent)
   if (is.null(names(x))) {
@@ -469,9 +472,6 @@ rubric_encode_json <- function(x, indent = 0L) {
     open <- "{"
     close <- "}"
     values <- paste0(vapply(names(x), rubric_encode_scalar, character(1)), ": ", values)
-  }
-  if (!length(values)) {
-    return(paste0(open, close))
   }
   paste0(open, "\n", paste0(strrep(" ", next_indent), values, collapse = ",\n"),
          "\n", strrep(" ", indent), close)

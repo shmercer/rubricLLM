@@ -21,6 +21,11 @@ reference:
   - rubric_template
   - edit_rubric
   - add_rubric_trait
+- title: Prepare scoring controls
+  contents:
+  - scoring_spec
+  - generation_spec
+  - scoring_coverage
 - title: Inspect results and provenance
   contents:
   - read_rubric_results

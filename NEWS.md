@@ -64,3 +64,12 @@
   complete attempts. The views retain failure counts and audit links.
 * Choose a score field for wide tables. Duplicate run/item/trait cells raise
   an error, and unavailable scores and probabilities stay missing.
+
+## Offline scoring configuration
+
+* Use `scoring_spec()` with typed generation, prompt and execution controls to
+  write JudgmentLLM V3 generative and V4 Decisions JSON. Preserve explicit
+  sampling values, false, nullable settings and ordered groups and selections.
+* Inspect field mappings, offline evidence and missing interfaces with
+  `scoring_coverage()`. Development checks detect drift against the pinned
+  public RunSpec schemas and CLI help.

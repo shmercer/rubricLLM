@@ -1,0 +1,30 @@
+{
+  "inventory_version": 1,
+  "backend": {
+    "version": "0.1.0a3",
+    "commit": "2e1073becde390151d30232e93cce74d58a67822",
+    "wheel_sha256": "78396f54dc1e8791e1eea51b269672e779b762c2ab3c1ba3e2bf572214b4e35b"
+  },
+  "run_spec_schema_sha256": {
+    "3": "cec25f3784130d6fff7da41634bc9bb240f7bf398fb5b52cb59e9865cecad31e",
+    "4": "799182e2fb2f046b5a4c38ec5ffbdcf2e6b5e54c89b24ab8877ae0d25415fa68"
+  },
+  "cli_help_sha256": {
+    "<root>": "c5615bc93554b2894fb21abc226fc18cca10e27e283791401a3ef5b46bac4090",
+    "validate": "33e7f5ce4d7b436f795c536b58e923e27fbbd7e2ea46632bcb0ca2e3c4acca37",
+    "plan": "914db0014dd579b2f3c707cc4af87407232b35173a4f94a23a765b7f37402413",
+    "templates list": "4b8ebd01aee5c831dfd56231dba878c488ea1e35946e6c3fed48a32d3917472f",
+    "templates preview": "a0b7729d96a10c7d345d2b9b71c8c2660e6e25061f22423e977fd80437521b50",
+    "auth": "02e00fddd9ace0c85cf51479df27f5590b8efa89a03de8708394c30b7a897614",
+    "run": "5fc5448a91d0554b5fc83ef0bbc18f385409017fa41df6804b07d2f9c6bffb94",
+    "runs": "ade02d7d75b82328e4c3b4443698a00540710a0bf8f925ac896fa71d8f2c15f4",
+    "runs resume": "d6f3b0fb65326b2ac8d40f769cadd0d98442552f78fad289f5f835fd0123921d",
+    "batch": "fc4397e5fe9d60b01bfd029179731b5266b1982065bcc1ce7aebe7d62c4ee1ea",
+    "batch prepare": "c93fab3027868b73ba9f3dee9a6ca8913f6be3db4ae26b47953222fda724ede5",
+    "batch submit": "3566e3f64df1b061d7436f6de5368ac5056040aea302a882728d014ce43f8ae0",
+    "batch status": "bf7fe13cd083d6b7ab837e40e38be2df880a6b0bae706072cd3defe3a483a743",
+    "batch collect": "1c9efa59d74516c328958fa3d516ee7743e77c369586d68e85a75c1d570e76f3",
+    "batch resume": "e87a0623e8a9e0b886db16e18583d3ea1f268ef2c711cfaac42b3572bbb853c0",
+    "batch cancel": "1d97178293423f26389d8dc97ea46cd319213ee96d7dce57b338c54bb64c7a06"
+  }
+}
