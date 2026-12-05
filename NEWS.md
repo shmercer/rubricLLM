@@ -16,6 +16,8 @@
 * Document the proposed package scope, development milestones, and release
   checks so contributors can follow the plan.
 * Document the pinned JudgmentLLM CLI, export formats, and compatibility limits.
+* Document the R acceptance criteria for study integration and link them from
+  the roadmap.
 
 ## Offline assessment objects
 
