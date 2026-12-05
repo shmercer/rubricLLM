@@ -3,13 +3,14 @@
 
 # rubricLLM: Score written responses with LLMs
 
-**Development package. Provider execution is planned.**
+**Development package. Live scoring has been tested offline with the
+mock provider.**
 
-`rubricLLM` is a planned companion to
-[pairwiseLLM](https://github.com/shmercer/pairwiseLLM) for direct
-ordinal rubric scoring. It will use the standalone
-[JudgmentLLM](https://github.com/shmercer/judgmentllm) backend for
-provider execution and durable recovery.
+`rubricLLM` is a companion to pairwiseLLM for direct ordinal rubric
+scoring. It uses the standalone JudgmentLLM backend for scoring and
+durable run storage. See
+[pairwiseLLM](https://github.com/shmercer/pairwiseLLM) and
+[JudgmentLLM](https://github.com/shmercer/judgmentllm).
 
 ## Try the offline example
 
@@ -150,6 +151,32 @@ request content for response `001`. Supply a trait ID when the item has
 multiple requests. These commands use no credentials and make no
 provider calls. A preview can contain the original response and exemplar
 text.
+
+## Try live scoring with the mock provider
+
+With the reviewed backend installed, this runs the bundled synthetic
+responses locally. `live` selects a foreground operation. `mock` selects
+JudgmentLLM’s offline synthetic service. A real provider can receive the
+assessment text and incur charges.
+
+``` r
+input <- tempfile(fileext = ".csv")
+write.csv(data.frame(item_id = responses$ID, text = responses$text),
+          input, row.names = FALSE, fileEncoding = "UTF-8")
+spec <- scoring_spec("mock", "synthetic", "offline-demo", input, from_md,
+                     schema_version = 4L, execution = execution_spec(mode = "live"))
+run_dir <- tempfile("rubric-run-") # Choose a new persistent local directory for your own run.
+run <- score_responses(spec, run_dir)
+run$outcome
+run$counts
+read_scoring_run(run_dir)
+```
+
+The saved handle identifies the exact run and store for a later session.
+Check `outcome` and the counts before interpreting an export. A partial
+outcome retains unsuccessful or unresolved work. Backend failures carry
+a `run` field once the store is staged. See the [live run
+contract](docs/backend-contract.md#live-run-handle).
 
 ## Check a local backend
 

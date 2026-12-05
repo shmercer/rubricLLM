@@ -85,3 +85,16 @@ It checks the public R auth status against the real installed CLI and
 scans returned output and synthetic artifacts for sentinel values. See the
 [credential contract](../../docs/credentials.md#r1-implementation-and-remaining-lifecycle-evidence)
 for the remaining accepted-job verification.
+
+## Live scoring
+
+`test-2000-live-scoring.R` exercises the public R entry point with scoped
+process fixtures, including one-command dispatch, typed outcomes, directory
+reuse rejection, pending handles on local interruption, and secret-free
+diagnostics. The installed Linux check runs `scripts/check-live-scoring.R`.
+It verifies V4 mock scoring for two synthetic responses and two traits, reads
+completed and partial exports, checks a failure with a durable backend ID,
+and reopens handles in a fresh R session. The console startup probe verifies
+that an override reaches the actual scoring command's environment on a
+configuration rejected before authentication. The Linux socket filter stays
+active for both scoring and inspection.

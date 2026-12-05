@@ -80,3 +80,8 @@ non-generative provider read, use
 That opt-in command can contact OpenAI, Anthropic or Gemini Developer and
 requires the corresponding SDK. A successful check establishes authentication
 for the read. Scoring and Batch eligibility require separate evidence.
+
+For an explicitly selected live scoring route, use
+`score_responses(spec, run_dir, api_key = key)` to supply an ephemeral key.
+The version probe and subsequent handle reads are credential-free. Scoring
+with a real provider can send response text and incur charges.

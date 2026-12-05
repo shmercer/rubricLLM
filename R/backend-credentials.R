@@ -83,8 +83,8 @@ backend_credential_env <- function(provider, api_key, offline_status = FALSE) {
 # provider to the operation's route (to the original run on recovery).
 # Local status, preflight and version checks use run_backend_process().
 run_backend_credential_process <- function(executable, args, provider, api_key = NULL,
-                                           offline_status = FALSE, ...) {
-  env <- backend_credential_env(provider, api_key, offline_status)
+                                           offline_status = FALSE, ...,
+                                           env = backend_credential_env(provider, api_key, offline_status)) {
   result <- run_backend_process(executable, args, env = env, ...)
   if (!is.null(api_key)) {
     key <- enc2utf8(api_key)

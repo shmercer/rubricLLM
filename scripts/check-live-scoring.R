@@ -1,0 +1,117 @@
+# Called by the installed-backend check with the verified console and socket filter.
+check_live_scoring <- function(backend, probe) {
+  force(backend)
+  root <- file.path(Sys.getenv("HOME"), "live caf\u00e9 & scope")
+  dir.create(root, mode = "0700")
+  previous <- setwd(root)
+  on.exit(setwd(previous))
+  marker <- file.path(probe, "live-handoff")
+  on.exit(unlink(marker), add = TRUE)
+  receipts <- file.path(probe, "launches")
+  launches <- function() length(readLines(receipts))
+  score_once <- function(...) {
+    before <- launches()
+    result <- tryCatch(score_responses(..., backend = backend), error = identity)
+    # One credential-free version probe and one scoring process for all inputs.
+    count <- launches() - before
+    if (count != 2L) {
+      detail <- if (inherits(result, "error")) conditionMessage(result) else result$outcome
+      stop(sprintf("Expected two console launches, saw %d. Scoring returned %s", count, detail),
+           call. = FALSE)
+    }
+    result
+  }
+
+  dir.create("source files")
+  rubric <- rubric_spec("001", "Synthetic writing", list(
+    rubric_trait("01", "Clarity", "", c(Low = 0, High = 3)),
+    rubric_trait("02", "Evidence", "", c(Low = 0, High = 7))))
+  essays <- c("  A synthetic caf\u00e9 example.\nSecond line.  ", "Another synthetic response.")
+  records <- lapply(seq_along(essays), function(i) {
+    jsonlite::toJSON(list(schema_version = 1L, item_id = c("007", "009")[[i]], text = essays[[i]]),
+                     auto_unbox = TRUE)
+  })
+  writeLines(unlist(records), "source files/responses.jsonl", useBytes = TRUE)
+  write_rubric(rubric, "source files/rubric.json")
+  spec <- scoring_spec("mock", "synthetic", "offline-live", "source files/responses.jsonl",
+                       "source files/rubric.json", 4L, execution = execution_spec(mode = "live"))
+  complete <- score_once(spec, "complete")
+  stopifnot(inherits(complete, "rubricllm_run"), identical(complete$outcome, "completed"),
+            identical(complete$run_status, "completed"), identical(complete$exit_status, 0L),
+            identical(complete$counts$completed_tasks, 4L), identical(complete, read_scoring_run("complete")))
+
+  # These inert credentials stay in the parent during a mock run.
+  withr::local_envvar(c(OPENAI_API_KEY = "synthetic-live-parent", GEMINI_API_KEY = "synthetic-live-unrelated"))
+  writeLines("mock", marker)
+  fixture <- "source files/partial fixture.json"
+  writeLines('{"fixture_version":1,"members":{"02":{"outcome":"invalid_distribution"}}}', fixture)
+  partial <- score_once(spec, "partial", mock_fixture = fixture)
+  stopifnot(inherits(partial, "rubricllm_partial_run"), identical(partial$outcome, "partial"),
+            identical(partial$run_status, "partial"), identical(partial$exit_status, 3L),
+            identical(partial$counts$successful_results, 2L), identical(partial$counts$unsuccessful_results, 2L),
+            identical(partial, read_scoring_run("partial")), partial$run_id != complete$run_id)
+
+  missing <- spec
+  missing$input <- "source files/absent.jsonl"
+  failure <- score_once(missing, "failed")
+  stopifnot(inherits(failure, "rubricllm_backend_command_error"), identical(failure$exit_status, 1L),
+            identical(failure$category, "execution"), identical(failure$run$outcome, "failed"),
+            identical(failure$run$run_status, "created"), nzchar(failure$run$run_id),
+            identical(failure$run, read_scoring_run("failed")))
+
+  # Responses is invalid for RunSpec V4. The installed backend rejects this
+  # configuration before credential resolution, provider construction or requests.
+  rejected <- spec
+  rejected$provider <- "openai"
+  rejected$endpoint <- "responses"
+  writeLines("openai", marker)
+  error <- score_once(rejected, "rejected", api_key = "synthetic-live-child-only")
+  stopifnot(inherits(error, "rubricllm_backend_command_error"), identical(error$exit_status, 2L),
+            identical(error$category, "validation"), is.null(error$run$run_id),
+            identical(error$run, read_scoring_run("rejected")),
+            identical(Sys.getenv("OPENAI_API_KEY"), "synthetic-live-parent"),
+            identical(Sys.getenv("GEMINI_API_KEY"), "synthetic-live-unrelated"),
+            !any(grepl("synthetic-live-", capture.output(str(error)), fixed = TRUE)))
+  unlink(marker)
+
+  # Export is a separate, credential-free public CLI operation on the same store.
+  # Read both exports with the public R result reader and exercise completeness
+  # and the scientific treatment of unsuccessful observations.
+  export <- function(run) {
+    result <- rubricLLM:::run_backend_process(backend$executable,
+      c("results", "export", "--run", run$run_id, "--store", run$store, "--json"))
+    stopifnot(result$status == 0L)
+    envelope <- jsonlite::parse_json(result$stdout)
+    control <- tempfile(tmpdir = root)
+    writeLines(result$stdout, control, useBytes = TRUE)
+    read_rubric_results(envelope$artifacts$export, export = control)
+  }
+  success <- export(complete)
+  attempts <- export(partial)
+  stopifnot(identical(success$export$data$incomplete_source, FALSE),
+            identical(attempts$export$data$incomplete_source, TRUE),
+            all(success$results$status == "complete"),
+            identical(sort(unique(attempts$results$item_id)), c("007", "009")),
+            identical(attempts$results$status[attempts$results$trait_id == "02"], c("invalid", "invalid")),
+            all(is.na(attempts$results$primary_score[attempts$results$status == "invalid"])),
+            all(vapply(attempts$results$probabilities[attempts$results$status == "invalid"], is.null, logical(1))))
+
+  files <- fs::dir_ls(root, recurse = TRUE, type = "file", all = TRUE)
+  for (file in files) {
+    raw <- readBin(file, "raw", n = as.integer(file.info(file)$size))
+    stopifnot(!length(grepRaw("synthetic-live-", raw, fixed = TRUE)))
+  }
+  cat("Live R scoring: four completed tasks, mixed partial outcomes, retained failure and scoped validation rejection.\n")
+}
+
+reopen_live_scoring <- function() {
+  root <- file.path(Sys.getenv("HOME"), "live caf\u00e9 & scope")
+  stopifnot(Sys.getenv("OPENAI_API_KEY") == "", Sys.getenv("GEMINI_API_KEY") == "")
+  partial <- read_scoring_run(file.path(root, "partial"))
+  failure <- read_scoring_run(file.path(root, "failed"))
+  stopifnot(inherits(partial, "rubricllm_partial_run"), nzchar(partial$run_id),
+            identical(partial$counts$unsuccessful_results, 2L),
+            identical(failure$outcome, "failed"), nzchar(failure$run_id),
+            partial$run_id != failure$run_id)
+  cat("Fresh R process: reopened partial and failed handles with no credentials or CLI calls.\n")
+}

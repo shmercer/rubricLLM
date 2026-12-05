@@ -24,10 +24,23 @@ def verify_startup(expected):
         raise ValueError("The console does not resolve the verified JudgmentLLM package.")
 
 
+def verify_live_handoff(probe):
+    marker = probe / "live-handoff"
+    if sys.argv[1:2] != ["run"] or not marker.exists():
+        return
+    route = marker.read_text(encoding="utf-8").strip()
+    sentinel = "synthetic-live-child-only"
+    expected = {"mock": None, "openai": sentinel}[route]
+    if (os.environ.get("OPENAI_API_KEY") != expected or "GEMINI_API_KEY" in os.environ
+            or any("synthetic-live-" in arg for arg in sys.argv[1:])):
+        raise ValueError("The live command did not receive only the scoped credentials.")
+
+
 if __name__ == "sitecustomize":
     probe = Path(__file__).resolve().parent
     try:
         verify_startup(json.loads((probe / "expected.json").read_text(encoding="utf-8")))
+        verify_live_handoff(probe)
         with (probe / "launches").open("a", encoding="utf-8") as output:
             output.write("verified\n")
     # Python can continue after ordinary sitecustomize exceptions.

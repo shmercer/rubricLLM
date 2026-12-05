@@ -64,19 +64,14 @@ calibration remains with pairwiseLLM.
 
 `score_responses()` should provide a one-call path for small scoring tasks while returning a durable run handle with a straightforward results accessor. Do not implement a separate sync execution engine. Long operations use backend's documented modes; no unsupported claim of nonblocking execution. Expose progress from backend diagnostics without leaking essays or secrets; preserve stdout machine JSON, stderr diagnostics and exit codes separately. Support user interrupts with safe process cleanup and reopenable handles; never assert provider cancellation from killing R/Python. Distinguish local stop, remote cancel and collect-after-stop. Map backend error classes to meaningful R conditions, with run handle/artifact reference for partial success; no generic `tryCatch` that turns an error into apparent completion.
 
-### Illustrative user workflow (not executable until API finalized)
+### Live scoring workflow
 
 ```r
-library(rubricLLM)
-# Bundled synthetic data and rubric: no backend or credentials required to inspect.
-data(example_rubric_scores)
-# Planned live workflow; real calls only after explicit opt-in and setup.
-spec <- scoring_spec(provider = "openai", endpoint = "responses",
-                     model = selected_model)
-run <- score_responses(responses, rubric, spec, run_dir = chosen_directory,
-                       mode = "live")
-scoring_status(run)
-scores <- scoring_results(run)
+spec <- scoring_spec("mock", "synthetic", "offline-demo", response_file, rubric,
+                     schema_version = 4L, execution = execution_spec(mode = "live"))
+run <- score_responses(spec, run_dir = chosen_directory)
+run$outcome
+read_scoring_run(chosen_directory)
 ```
 
 The offline README must contain actual executable code using bundled synthetic outputs, not this placeholder. Add a genuine installed-backend mock tutorial when backend is available. All billable snippets remain non-evaluated in builds and have clear consent/cost/privacy annotations.

@@ -31,6 +31,29 @@ spreadsheet or Markdown rubric. To validate a scoring configuration or
 preview a prompt, install the reviewed JudgmentLLM console using
 [Backend Setup](backend-setup.html).
 
+## Score the synthetic responses
+
+The offline mock route scores both bundled responses in one foreground run.
+The example requires the reviewed backend and can run with sockets disabled.
+
+```{r, eval=FALSE}
+input <- tempfile(fileext = ".csv")
+write.csv(data.frame(item_id = responses$ID, text = responses$text), input,
+          row.names = FALSE, fileEncoding = "UTF-8")
+spec <- scoring_spec("mock", "synthetic", "offline-demo", input, rubric,
+                     schema_version = 4L, execution = execution_spec(mode = "live"))
+run_dir <- tempfile("rubric-run-")
+run <- score_responses(spec, run_dir)
+run$counts
+read_scoring_run(run_dir)
+```
+
+For your own run, use a new persistent directory on a local filesystem.
+Check `run$outcome` for `completed` or `partial`. A partial run can retain
+unsuccessful or unresolved tasks. Once the store is staged, a scoring error
+carries the handle in its `run` field. A timeout can leave the outcome unknown.
+Use `read_scoring_run()` on the original directory to reopen the saved handle.
+
 ## Check provider setup from R
 
 Use your personal `.Renviron` for persistent environment settings, or set the
