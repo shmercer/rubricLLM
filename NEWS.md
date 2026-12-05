@@ -54,3 +54,5 @@
 * Inspect Decisions and native Batch version 1 provenance with
   `read_rubric_audit()`. Usage remains attached to the backend's physical
   submissions or Batch member receipts.
+* Validate native probability summaries, required audit snapshot metadata,
+  and result row counts against the published high-water mark.

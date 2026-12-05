@@ -83,6 +83,84 @@ test_that("result JSONL rejects ambiguous identities and malformed evidence", {
   expect_identical(failed$primary_score, NA_real_)
 })
 
+test_that("native distributions validate mapped expectations and first modes", {
+  path <- withr::local_tempfile(fileext = ".jsonl")
+  fixture <- readLines(test_path("fixtures", "rubric-results.jsonl"))[[2L]]
+  row <- jsonlite::parse_json(fixture)
+  write_row <- function(row) {
+    writeLines(jsonlite::toJSON(row, auto_unbox = TRUE, null = "null", digits = NA), path)
+  }
+
+  wrong_expected <- row
+  wrong_expected$expected_value <- wrong_expected$primary_score <- 99
+  write_row(wrong_expected)
+  expect_error(read_rubric_results(path), "expected_value.*mapped")
+
+  wrong_mode <- row
+  wrong_mode$modal_category_label <- "2"
+  wrong_mode$modal_numeric_category_value <- 3
+  write_row(wrong_mode)
+  expect_error(read_rubric_results(path), "modal_category_label.*first")
+
+  row$probabilities <- list(list(level_label = "1", probability = 0.375),
+                            list(level_label = "2", probability = 0.375),
+                            list(level_label = "3", probability = 0.25))
+  row$expected_value <- row$primary_score <- 3.5
+  row$modal_category_label <- "1"
+  row$modal_numeric_category_value <- 1
+  write_row(row)
+  scores <- read_rubric_results(path)$results
+  expect_identical(scores$modal_category_label, "1")
+  expect_identical(scores$category_label, "2")
+  expect_identical(scores$expected_value, 3.5)
+  row$modal_category_label <- "2"
+  row$modal_numeric_category_value <- 3
+  write_row(row)
+  expect_error(read_rubric_results(path), "modal_category_label.*first")
+})
+
+test_that("distribution validation uses the exported absolute tolerance only for the sum", {
+  path <- withr::local_tempfile(fileext = ".jsonl")
+  fixture <- readLines(test_path("fixtures", "rubric-results.jsonl"))[[2L]]
+  row <- jsonlite::parse_json(fixture)
+  row$probabilities[[1L]]$probability <- 0.25
+  row$probabilities[[2L]]$probability <- 0.375
+  row$probabilities[[3L]]$probability <- 0.4375
+  row$expected_value <- row$primary_score <- 4.875
+  row$probability_sum_tolerance <- 0.0625
+  write_row <- function(row) {
+    writeLines(jsonlite::toJSON(row, auto_unbox = TRUE, null = "null", digits = NA), path)
+  }
+
+  write_row(row)
+  scores <- read_rubric_results(path)$results
+  expect_identical(scores$probabilities[[1L]], c("1" = 0.25, "2" = 0.375, "3" = 0.4375))
+  expect_identical(scores$expected_value, 4.875)
+
+  adjacent <- gsub("4.875", "4.8750000000000009", readLines(path), fixed = TRUE)
+  writeLines(adjacent, path)
+  expect_error(read_rubric_results(path), "expected_value.*mapped")
+
+  row$probabilities[[1L]]$probability <- 0.25
+  row$probabilities[[2L]]$probability <- 0.5
+  row$probabilities[[3L]]$probability <- 0.25
+  row$probability_sum_tolerance <- 0
+  write_row(row)
+  off_sum <- sub('"probability":0.25', '"probability":0.25000000000000022',
+                 readLines(path), fixed = TRUE)
+  writeLines(off_sum, path)
+  expect_error(read_rubric_results(path), "probabilities.*valid sum")
+
+  row$resolved_levels[[1L]]$numeric_value <- -4e16
+  row$resolved_levels[[2L]]$numeric_value <- 2
+  row$resolved_levels[[3L]]$numeric_value <- 4e16
+  row$numeric_category_value <- row$modal_numeric_category_value <- 2
+  row$modal_category_label <- "2"
+  row$expected_value <- row$primary_score <- 1
+  write_row(row)
+  expect_identical(read_rubric_results(path)$results$expected_value, 1)
+})
+
 test_that("the R CSV marker and aliases are explicit", {
   source <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")
   path <- withr::local_tempfile(fileext = ".csv")
@@ -163,6 +241,12 @@ test_that("the installed CLI formats retain the same grouped audit rows", {
   envelope$data$row_count <- 1L
   jsonlite::write_json(envelope, path, auto_unbox = TRUE, null = "null")
   expect_error(read_rubric_results(fixture("results-jsonl.jsonl"), export = path), "row count")
+
+  envelope <- canonical$export
+  envelope$data$result_high_water_mark <- 0L
+  jsonlite::write_json(envelope, path, auto_unbox = TRUE, null = "null")
+  expect_error(read_rubric_results(fixture("results-jsonl.jsonl"), export = path),
+               "row count exceeds the result high-water mark")
 })
 
 copy_audit_fixture <- function(kind, root) {
@@ -219,4 +303,42 @@ test_that("Decisions question links and unavailable physical usage stay intact",
   expect_null(physical$selected_usage)
   expect_null(bundle$manifest$totals$input_tokens)
   expect_identical(bundle$manifest$totals$known_invocations, 0L)
+})
+
+test_that("provenance requires snapshot fields even when companion bytes match", {
+  batch_root <- withr::local_tempdir()
+  batch <- jsonlite::read_json(copy_audit_fixture("batch", batch_root))
+  decisions_root <- withr::local_tempdir()
+  decisions <- jsonlite::read_json(copy_audit_fixture("decisions", decisions_root))
+  path <- withr::local_tempfile(fileext = ".json")
+  write_manifest <- function(x) {
+    jsonlite::write_json(x, path, auto_unbox = TRUE, null = "null")
+  }
+
+  missing_cut <- batch
+  missing_cut$cut <- NULL
+  write_manifest(missing_cut)
+  expect_error(read_rubric_audit(path, run_dir = batch_root), "Batch audit cut")
+  missing_mark <- batch
+  missing_mark$cut$result_high_water_mark <- NULL
+  write_manifest(missing_mark)
+  expect_error(read_rubric_audit(path, run_dir = batch_root), "Batch audit cut")
+
+  batch$cut$result_high_water_mark <- 0L
+  write_manifest(batch)
+  expect_error(read_rubric_audit(path, run_dir = batch_root),
+               "row count exceeds the result high-water mark")
+
+  missing_totals <- decisions
+  missing_totals$totals <- NULL
+  write_manifest(missing_totals)
+  expect_error(read_rubric_audit(path, run_dir = decisions_root), "Decisions audit totals")
+  missing_tokens <- decisions
+  missing_tokens$totals$input_tokens <- NULL
+  write_manifest(missing_tokens)
+  expect_error(read_rubric_audit(path, run_dir = decisions_root), "Decisions audit totals")
+
+  decisions$usage_high_water_mark <- -1L
+  write_manifest(decisions)
+  expect_error(read_rubric_audit(path, run_dir = decisions_root), "Decisions audit snapshot marks")
 })

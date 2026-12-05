@@ -26,9 +26,10 @@ Read a JudgmentLLM provenance bundle offline
 }
 \details{
 Reads the version 1 Decisions and native Batch provenance manifests
-in the compatibility contract. Each imported JSONL companion must match
-its published SHA-256, byte length and row count. Keep the manifest and
-its referenced files together to reopen a snapshot in a fresh R session.
+in the compatibility contract, including the Batch cut or Decisions
+snapshot totals. Each imported JSONL companion must match its published
+SHA-256, byte length and row count. Keep the manifest and its referenced
+files together to reopen a snapshot in a fresh R session.
 
 Decisions usage stays in \code{physical}, once per submission ID, with the
 backend's \code{selected_usage}, evidence state and manifest totals intact.

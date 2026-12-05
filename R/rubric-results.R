@@ -21,6 +21,9 @@
 #'   the distribution mode, and `expected_value` for the mapped expectation.
 #'   `provider_expected_index` carries the provider's zero-based expectation
 #'   when available. `primary_score_kind` identifies the kind of primary score.
+#'   Native distributions are checked against their recorded sum tolerance,
+#'   mapped expectation and first modal level in rubric order. Imported scores
+#'   and probabilities retain their published values.
 #'
 #'   Result rows retain nullable token fields as supplied. For physical
 #'   Decisions usage, read the submission evidence with [read_rubric_audit()].
@@ -277,9 +280,15 @@ rubric_result_row <- function(row, i) {
     if (!identical(names(p), names(mapping)) || any(p < 0 | p > 1)) {
       fail("probabilities must contain every level in rubric order with values in [0, 1]")
     }
-    if (is.null(tolerance) || abs(sum(p) - 1) > tolerance + .Machine$double.eps ||
-        is.null(modal) || is.null(row$expected_value)) {
-      fail("probabilities require a valid sum, modal category and expected value")
+    if (is.null(tolerance) || abs(result_precise_sum(p) - 1) > tolerance) {
+      fail("probabilities require a valid sum within probability_sum_tolerance")
+    }
+    expected <- result_precise_sum(p * mapping)
+    if (!is.finite(expected) || is.null(row$expected_value) || row$expected_value != expected) {
+      fail("expected_value must match the mapped probability expectation")
+    }
+    if (!identical(modal, names(mapping)[which.max(p)])) {
+      fail("modal_category_label must match the first maximum in rubric order")
     }
     row$probabilities <- p
   } else if (!is.null(modal) || !is.null(row$expected_value)) {
@@ -297,6 +306,61 @@ rubric_result_row <- function(row, i) {
   }
   row$resolved_levels <- data.frame(label = names(mapping), numeric_value = unname(mapping))
   row
+}
+
+# The backend compares against math.fsum of binary64 values. Keep rounding
+# residuals during summation so validation agrees even on platforms where
+# sum() has no extended precision, or when mapped terms nearly cancel.
+result_precise_sum <- function(values) {
+  partials <- numeric(length(values))
+  size <- 0L
+  for (value in values) {
+    remaining <- 0L
+    for (i in seq_len(size)) {
+      term <- partials[[i]]
+      if (abs(term) > abs(value)) {
+        smaller <- value
+        value <- term
+        term <- smaller
+      }
+      total <- value + term
+      if (!is.finite(total)) {
+        return(total)
+      }
+      residual <- term - (total - value)
+      if (residual != 0) {
+        remaining <- remaining + 1L
+        partials[[remaining]] <- residual
+      }
+      value <- total
+    }
+    size <- remaining + as.integer(value != 0)
+    if (value != 0) {
+      partials[[size]] <- value
+    }
+  }
+  total <- 0
+  while (size > 0L) {
+    term <- partials[[size]]
+    size <- size - 1L
+    previous <- total
+    total <- previous + term
+    if (!is.finite(total)) {
+      return(total)
+    }
+    residual <- term - (total - previous)
+    if (residual != 0) {
+      # A smaller partial on the same side breaks a halfway rounding tie.
+      if (size > 0L && sign(residual) == sign(partials[[size]])) {
+        adjusted <- total + 2 * residual
+        if (adjusted - total == 2 * residual) {
+          total <- adjusted
+        }
+      }
+      break
+    }
+  }
+  total
 }
 
 result_ordered_values <- function(x, label, value, fail) {

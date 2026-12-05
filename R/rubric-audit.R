@@ -11,9 +11,10 @@
 #'   lists of records and a normalized `results` data frame as in
 #'   [read_rubric_results()].
 #' @details Reads the version 1 Decisions and native Batch provenance manifests
-#'   in the compatibility contract. Each imported JSONL companion must match
-#'   its published SHA-256, byte length and row count. Keep the manifest and
-#'   its referenced files together to reopen a snapshot in a fresh R session.
+#'   in the compatibility contract, including the Batch cut or Decisions
+#'   snapshot totals. Each imported JSONL companion must match its published
+#'   SHA-256, byte length and row count. Keep the manifest and its referenced
+#'   files together to reopen a snapshot in a fresh R session.
 #'
 #'   Decisions usage stays in `physical`, once per submission ID, with the
 #'   backend's `selected_usage`, evidence state and manifest totals intact.
@@ -35,6 +36,11 @@ read_rubric_audit <- function(path, run_dir = NULL) {
          call. = FALSE)
   }
   run_id <- assessment_text(manifest$run_id, "run_id", 1L, "id")
+  if (batch) {
+    check_batch_audit_cut(manifest$cut)
+  } else {
+    check_decisions_audit_snapshot(manifest)
+  }
   if (is.null(run_dir)) {
     parent <- dirname(dirname(path))
     run_dir <- if (batch) dirname(parent) else parent
@@ -66,6 +72,9 @@ read_rubric_audit <- function(path, run_dir = NULL) {
   names(bundle) <- companions
 
   if (batch) {
+    if (length(bundle$results) > manifest$cut$result_high_water_mark) {
+      stop("Batch result row count exceeds the result high-water mark.", call. = FALSE)
+    }
     results <- rubric_result_frame(bundle$results)
     members <- lapply(bundle$members, `[[`, "preparation")
     check_audit_identities(members, "attempt_id", run_id)
@@ -80,6 +89,43 @@ read_rubric_audit <- function(path, run_dir = NULL) {
     check_audit_identities(questions, "submission_id", run_id, unique = FALSE)
   }
   c(list(manifest = manifest), bundle)
+}
+
+check_batch_audit_cut <- function(cut) {
+  counts <- c("event_high_water_mark", "result_high_water_mark", "fact_high_water_mark",
+              "operation_count", "member_receipt_count")
+  if (!result_has_fields(cut, c("schema_version", "source_manifest_sha256", counts)) ||
+      !identical(cut$schema_version, 1L) || !result_string(cut$source_manifest_sha256) ||
+      !all(vapply(cut[counts], result_count, logical(1)))) {
+    stop("Invalid or missing Batch audit cut.", call. = FALSE)
+  }
+}
+
+check_decisions_audit_snapshot <- function(manifest) {
+  marks <- c("result_high_water_mark", "usage_high_water_mark", "event_high_water_mark")
+  if (!result_sha256(manifest$source_manifest_sha256) ||
+      !all(vapply(manifest[marks], result_count, logical(1)))) {
+    stop("Invalid or missing Decisions audit snapshot marks or source manifest SHA-256.",
+         call. = FALSE)
+  }
+
+  totals <- manifest$totals
+  counts <- c("logical_tasks", "physical_requests", "known_invocations",
+              "invocation_unknown", "observed_responses")
+  nullable_counts <- c("presentations", "input_tokens", "output_tokens")
+  states <- c("unavailable", "unknown", "partial", "reported", "not_applicable")
+  required <- c("detail_version", counts, nullable_counts, "cost", "usage_evidence",
+                "cost_evidence")
+  if (!is.list(totals) || anyDuplicated(names(totals)) ||
+      !all(required %in% names(totals)) || !identical(totals$detail_version, 1L) ||
+      !all(vapply(totals[counts], result_count, logical(1))) ||
+      !all(vapply(totals[nullable_counts], function(x) is.null(x) || result_count(x), logical(1))) ||
+      !(is.null(totals$cost) || result_number(totals$cost)) ||
+      !all(vapply(totals[c("usage_evidence", "cost_evidence")], function(x) {
+        result_string(x) && x %in% states
+      }, logical(1)))) {
+    stop("Invalid or missing Decisions audit totals.", call. = FALSE)
+  }
 }
 
 check_result_export <- function(envelope, path) {
@@ -102,6 +148,9 @@ check_result_export <- function(envelope, path) {
       !(identical(data$incomplete_source, TRUE) || identical(data$incomplete_source, FALSE)) ||
       !is.list(data$files) || !is.null(names(data$files)) || length(data$files) != 1L) {
     stop("Invalid metadata in the JudgmentLLM results export envelope.", call. = FALSE)
+  }
+  if (data$row_count > data$result_high_water_mark) {
+    stop("Export row count exceeds the result high-water mark.", call. = FALSE)
   }
   file <- data$files[[1L]]
   if (!result_has_fields(file, c("path", "sha256", "byte_length")) ||

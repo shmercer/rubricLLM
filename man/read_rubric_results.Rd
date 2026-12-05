@@ -38,6 +38,9 @@ including unsuccessful outcomes and retries. Use \code{category_label} and
 the distribution mode, and \code{expected_value} for the mapped expectation.
 \code{provider_expected_index} carries the provider's zero-based expectation
 when available. \code{primary_score_kind} identifies the kind of primary score.
+Native distributions are checked against their recorded sum tolerance,
+mapped expectation and first modal level in rubric order. Imported scores
+and probabilities retain their published values.
 
 Result rows retain nullable token fields as supplied. For physical
 Decisions usage, read the submission evidence with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
