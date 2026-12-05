@@ -70,6 +70,8 @@
   complete attempts. The views retain failure counts and audit links.
 * Choose a score field for wide tables. Duplicate run/item/trait cells raise
   an error, and unavailable scores and probabilities stay missing.
+* The first CRAN release defers built-in human–LLM agreement metrics. Use the
+  exported analysis views for reproducible comparisons in R (#20).
 
 ## Offline scoring configuration
 

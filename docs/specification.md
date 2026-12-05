@@ -12,7 +12,7 @@ Two releases: study-ready 0.1.x development release (all required study modes qu
 
 - Direct ordinal rubric scoring, including holistic single-trait and analytic multi-trait scoring, numeric category codes (including nonuniform mappings), selected categories, available per-category probabilities and expected scores, optional explanations where supported.
 - Required rubric import/export (wide/long tables, CSV/TSV, optional Excel, YAML/JSON and versioned Markdown), editable rubric and prompt templates, exact backend previews, and complete supported rubric-scoring feature parity. See [authoring and parity](authoring-and-parity.md).
-- R-native authoring and inspection of rubrics, responses, exemplars, run specifications, normalized scoring data and optional lightweight descriptive evaluation against human labels.
+- R-native authoring and inspection of rubrics, responses, exemplars and run specifications, with normalized scoring data for downstream analysis.
 - Stable installed JudgmentLLM CLI integration, live, managed bulk-live and supported native asynchronous Batch, immutable run commitments, reproducible analysis and audit access.
 - No first-release Shiny/RStudio add-in, comparative-judgment engine, adaptive pairing, BTL/Elo fitting, rubric calibration from CJ, provider HTTP clients, independent retry scheduler, Python embedding, web service, automatic LLM-generated rubric or continuous score scale in the first release. pairwiseLLM remains the CJ companion. Do not add a hard dependency on it.
 
@@ -54,7 +54,13 @@ The [R1 CLI compatibility contract](backend-contract.md) records the pinned wire
 | Run | `score_responses()`, `scoring_status()`, `resume_scoring()`, `cancel_scoring()` | Explicit mode; run handle identifies durable state; status/resume never recreate or mutate frozen request; define exact cancel/stop semantics |
 | Batch | `submit_scoring_batch()`, `collect_scoring_batch()` (wait option) | Same run handle; submit only eligible native Batch; collect original jobs safely; no auto-retry or implicit mode fallback |
 | Results | `scoring_results()`, `scoring_audit()`, `scoring_usage()`, `as_score_table()`, `as_probability_table()` | Read normalized outputs, explicit score/attempt selection, distinct failure/usage summaries and lazy/file-based access where appropriate |
-| Evaluation | `evaluate_rubric_scores()` | Optional small, tested descriptive human–LLM agreement summaries, only after scoring core; not a release blocker for study if analysis can occur in R independently |
+
+The first CRAN release defers package-level human–LLM agreement metrics
+([R6-02, #20](https://github.com/shmercer/rubricLLM/issues/20)). The exported
+analysis views support reproducible comparisons in users' R scripts and supply
+the explicit attempt selection and provenance required by the
+[study acceptance criteria](study-integration.md). Comparative-judgment
+calibration remains with pairwiseLLM.
 
 `score_responses()` should provide a one-call path for small scoring tasks while returning a durable run handle with a straightforward results accessor. Do not implement a separate sync execution engine. Long operations use backend's documented modes; no unsupported claim of nonblocking execution. Expose progress from backend diagnostics without leaking essays or secrets; preserve stdout machine JSON, stderr diagnostics and exit codes separately. Support user interrupts with safe process cleanup and reopenable handles; never assert provider cancellation from killing R/Python. Distinguish local stop, remote cancel and collect-after-stop. Map backend error classes to meaningful R conditions, with run handle/artifact reference for partial success; no generic `tryCatch` that turns an error into apparent completion.
 

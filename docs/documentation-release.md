@@ -19,10 +19,20 @@ Vignettes (add as milestones land; knitr/rmarkdown; short executable offline por
 7. `generation-and-provider-controls.Rmd`: typed configuration, reasoning, sampling, structured output, tiers, caching, grouping, unsupported settings and exact provenance.
 8. `live-and-bulk-scoring.Rmd`: single and grouped rubric questions, execution controls, real cost/privacy warning, partial failure and interruption.
 9. `batch-workflows.Rmd`: prepare, submit, status, wait/collect, partial and cancellation, fresh R session recovery; distinguish native Batch from managed bulk-live.
-10. `results-and-reproducibility.Rmd`: selected/expected/modal score, probability tables, long/wide formats, repetitions, explicit attempt selection, audit/usage exports, pinning, human score comparison and limitations.
+10. `results-and-reproducibility.Rmd`: selected/expected/modal score, probability tables, long/wide formats, repetitions, explicit attempt selection, audit/usage exports, pinning, and downstream human-score comparison and limitations.
 11. `study-workflow.Rmd`: practical end-to-end synthetic cross-provider rubric study; describe real calls as optional, retain provenance and show reproducible analysis. Optional design article on rubric measurement/validation after first release.
 
-Group pkgdown reference by setup, prepare rubric/data, rubric editing, prompt templates/preview, typed configuration/provider controls, score/recover, results/audit, evaluation; guide menu by first steps, providers/execution, interpretation. Build docs on PR when relevant and deploy only from trusted main. Link check README and vignette chunks; no stale rendered output. Review site on desktop and narrow width, spelling and accessibility.
+For human-score comparisons, use `as_score_table()` and, where relevant,
+`as_probability_table()` in a reproducible R script. Match human scores by item
+and trait within the intended run, retain explicit choices for tasks with
+multiple complete attempts, and report failed attempts, missing pairs and the
+number of pairs analyzed. Keep the rubric's category order and distinguish
+selected categories, modal categories and expected scores. Ordinal order alone
+does not imply equal spacing. Record any weighting or missingness rules in the
+analysis. The views leave unavailable values missing and preserve attempts
+without averaging or imputation.
+
+Group pkgdown reference by setup, prepare rubric/data, rubric editing, prompt templates/preview, typed configuration/provider controls, score/recover, results/audit; guide menu by first steps, providers/execution, interpretation. Build docs on PR when relevant and deploy only from trusted main. Link check README and vignette chunks; no stale rendered output. Review site on desktop and narrow width, spelling and accessibility.
 
 ## Verification policy (modeled on pairwiseLLM, intentionally lighter)
 
