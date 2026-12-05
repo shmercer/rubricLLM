@@ -23,3 +23,10 @@
   codes, and optional reference examples with explicit trait selections.
 * Resolve implicit decimal category codes at double precision, including
   detecting distinct labels that round to the same code.
+
+## Rubric tables and files
+
+* Convert rubrics to lossless long tables or one-row-per-trait wide tables,
+  with explicit order, codes and guidance.
+* Read and write CSV, TSV, optional Excel, native JudgmentLLM YAML/JSON,
+  and version 1 rubric Markdown entirely in R.

@@ -8,7 +8,12 @@
 \alias{print.rubric_spec}
 \title{Construct an ordinal rubric}
 \usage{
-rubric_level(label, description = "", numeric_value = NULL)
+rubric_level(
+  label,
+  description = "",
+  numeric_value = NULL,
+  source_label = NULL
+)
 
 rubric_trait(trait_id, name, description, levels)
 
@@ -24,7 +29,11 @@ rubric_spec(rubric_id, name, traits, description = "")
 \item{description}{Character guidance stored verbatim. It is required for
 a trait and defaults to an empty string for a level or rubric.}
 
-\item{numeric_value}{A finite numeric code, or \code{NULL} for implicit coding.}
+\item{numeric_value}{A finite numeric code, or \code{NULL} for implicit coding.
+Codes are stored as doubles.}
+
+\item{source_label}{Optional JSON number token for a native numeric label.
+Its canonical label must match \code{label}.}
 
 \item{trait_id, rubric_id}{A single nonempty character ID without surrounding
 whitespace or ASCII control characters.}
