@@ -7,6 +7,9 @@
 #' @param description Character guidance stored verbatim. It is required for
 #'   a trait and defaults to an empty string for a level or rubric.
 #' @param numeric_value A finite numeric code, or `NULL` for implicit coding.
+#'   Codes are stored as doubles.
+#' @param source_label Optional JSON number token for a native numeric label.
+#'   Its canonical label must match `label`.
 #' @param trait_id,rubric_id A single nonempty character ID without surrounding
 #'   whitespace or ASCII control characters.
 #' @param name A character display name.
@@ -35,7 +38,8 @@
 #' organization <- rubric_trait("02", "Organization", "", c(Loose = 0, Clear = 3))
 #' rubric <- rubric_spec("001", "Writing", list(quality, organization))
 #' summary(rubric)
-rubric_level <- function(label, description = "", numeric_value = NULL) {
+rubric_level <- function(label, description = "", numeric_value = NULL,
+                         source_label = NULL) {
   label <- assessment_text(label, "label", 1L, "label")
   description <- assessment_text(description, "description", 1L)
   if (!is.null(numeric_value) &&
@@ -43,8 +47,16 @@ rubric_level <- function(label, description = "", numeric_value = NULL) {
        !is.finite(numeric_value))) {
     stop("`numeric_value` must be NULL or one finite number.", call. = FALSE)
   }
-  structure(list(label = unname(label), description = unname(description),
-                 numeric_value = unname(numeric_value)), class = "rubric_level")
+  level <- list(label = unname(label), description = unname(description),
+                numeric_value = if (!is.null(numeric_value)) as.double(numeric_value))
+  if (!is.null(source_label)) {
+    source_label <- rubric_source_label(source_label)
+    if (!identical(unname(source_label), unname(label))) {
+      stop("`source_label` must represent the same category as `label`.", call. = FALSE)
+    }
+    level$source_label <- unname(source_label)
+  }
+  structure(level, class = "rubric_level")
 }
 
 #' @rdname rubric_level

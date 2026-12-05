@@ -1,0 +1,190 @@
+---
+title: "Creating and Editing Rubrics"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Creating and Editing Rubrics}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+A rubric holds ordered traits, each with an ordered category scale. Use
+`rubric_level()`, `rubric_trait()` and `rubric_spec()` to build a rubric in R.
+The same objects work with the table and file functions. Authoring and file
+conversion run offline in R.
+
+```{r}
+library(rubricLLM)
+
+evidence <- rubric_trait("01", "Evidence", "Consider relevance.", list(
+  rubric_level("Beginning", "A claim appears.", 0),
+  rubric_level("Developing", "The response gives an example.\nCheck its relevance.", 2),
+  rubric_level("Strong", "Relevant evidence supports the claim.", 7)
+))
+organization <- rubric_trait("02", "Organization", "", c(Loose = -1, Clear = 3))
+holistic <- rubric_spec("001", "Holistic assessment", list(evidence))
+analytic <- rubric_spec("002", "Writing assessment", list(evidence, organization),
+                        "Read the whole response before scoring.")
+summary(analytic)
+```
+
+A named numeric vector is a shortcut when categories have codes and no
+descriptors. To use one common scale across traits, reuse the same scale or
+list of levels in each trait. Each trait in the analytic example has its own
+scale. Explicit codes are finite and strictly increasing in category order,
+and a trait supplies codes for every category or leaves them all implicit.
+`summary()` shows the resolved codes and their coding rules.
+
+## Tables and spreadsheets
+
+Use a wide table to edit one trait per row. Use a long table to edit or
+inspect one category per row. Both layouts retain the original rubric.
+
+```{r}
+long <- as_rubric_table(analytic)
+wide <- as_rubric_table(analytic, "wide")
+wide[c("trait_id", "label_1", "label_2", "label_3")]
+identical(rubric_from_data_frame(long), analytic)
+
+csv <- tempfile(fileext = ".csv")
+write_rubric(analytic, csv)
+identical(read_rubric(csv), analytic)
+unlink(csv)
+```
+
+All tables start with these fields.
+
+| Field | Meaning |
+|---|---|
+| `rubric_id`, `rubric_name`, `rubric_description` | Rubric identity, display name and shared guidance. Repeat the same values on every row. |
+| `trait_id`, `trait_name`, `trait_description` | Trait identity, display name and guidance. Repeat the same values for a trait in long form. |
+| `trait_order` | One-based consecutive trait position. |
+| `level_order` | One-based consecutive category position within a trait, in long form only. |
+| `label`, `numeric_value`, `descriptor`, `source_label` | Category label, supplied code, descriptor and optional native numeric label token. In wide form these four columns repeat with suffixes `_1`, `_2`, etc. |
+
+Keep the first two category slots filled for each trait. In wide tables,
+leave all fields of any unused terminal slots empty. In R data frames, use
+character columns for text (including IDs and labels such as `"01"`), numeric
+columns for order and code, `NA_real_` for absent codes, and `""` for empty
+text. A blank code in a file represents an absent code. Text `NA` remains
+literal text. Leave `source_label` blank when authoring character categories.
+Native numeric source labels imported from YAML or JSON use a JSON number
+in this column. This retains distinctions such as `1` and `1.0` as source
+scalars.
+
+File layouts are inferred from the presence of `level_order` on read and
+default to wide on write. Supply `layout = "long"` to export one category
+per row. The field names and explicit order columns establish identity and
+ordering even after sorting rows or rearranging columns. Conflicting repeated
+metadata, missing columns, duplicates and stray fields raise errors.
+
+For CSV or TSV, use UTF-8 with LF or CRLF record endings. Enclose text containing
+delimiters, quotes or line breaks in double quotes, and double any embedded
+quotes. When opening a CSV or TSV in a spreadsheet application, import IDs,
+labels and textual fields as text to keep values like `001` intact. When
+entering codes in delimited files, use decimal numbers such as `-2`, `0.5`
+or `1e-5`, with a period as the decimal mark.
+
+For Excel, install the optional `openxlsx2` package (version 1.30 or later)
+and use an `.xlsx` path with the same read and write functions. Workbooks
+have one worksheet with literal cells. Excel text fields include numeric-looking
+IDs, labels and source label tokens. Numeric cells are accepted for codes and
+orders. The writer exports text cells so Excel retains leading zeros and
+full-precision decimal codes. Use CSV or TSV for content that exceeds Excel's
+cell or worksheet limits. The writer requires `overwrite = TRUE` to replace
+an existing file.
+
+## Native YAML and JSON
+
+Use `.yaml`, `.yml` or `.json` for a native JudgmentLLM version 1 rubric
+file. The top-level fields are `schema_version` (integer `1` when supplied),
+`rubric_id`, `name`, `description` and `traits`. Each trait has `trait_id`,
+`name`, `description` and an ordered `levels` sequence. Levels have `label`,
+`description`, `numeric_value` and optional native `source_label`. A missing
+rubric or level description defaults to empty text. A missing or null level
+code requests implicit coding. Trait descriptions are required and may be
+empty. Numeric labels retain the source scalar and use the backend's
+canonical category string. For example, the floating-point value
+`5.9604644775390625e-08` has the category label `"5.960464477539063e-08"`.
+
+Use a single UTF-8 YAML document with ordinary mappings, sequences, quoted
+or plain text, and literal or folded block scalars. Quote IDs, text resembling
+booleans or dates, and numeric-looking labels intended as strings. Use decimal
+numbers for codes. Encode nonprintable characters and any embedded byte order
+mark as escapes in double-quoted scalars. YAML export adds those escapes
+automatically. YAML tags, aliases, anchors, merge keys and directives raise
+errors, as do duplicate keys, unknown fields and ambiguous or invalid values.
+
+## Version 1 Markdown
+
+Use `.md` or `.markdown`. The document has one `# Rubric` heading, then one
+or more `## Trait` sections. Each trait has at least two `### Level` sections.
+Heading lines are fixed. IDs, names and labels belong in fenced JSON metadata.
+The rubric block requires `schema_version`, `rubric_id` and `name`. Trait
+blocks require `trait_id` and `name`. Level blocks require `label` and accept
+`numeric_value` and `source_label` with the native rules above. Level and
+trait order follow the document. Blank separator lines may appear between
+sections and blocks.
+
+Each metadata block is immediately followed by a fenced description. Use
+`~~~text` for literal text, including Markdown headings, bullets, tabs,
+indentation and blank lines. The opening fence contains at least three tildes
+and the keyword `text` or `json`. The closing line has the same number of
+tildes and no other characters. To include a literal fence-like line in a
+description, use a longer fence around that block. LF and CRLF are supported
+as file line endings. The text between the fences is joined with LF. A blank
+line before the closing fence preserves a final LF. For literal carriage
+returns, use a `~~~json` description block with a JSON string containing
+`\r`. Import reads text and metadata without rendering Markdown or running code.
+
+This is an editable blank-description template for a two-category holistic
+rubric. Replace the placeholder IDs, names and labels and add guidance or
+descriptors between the text fences. Duplicate a level or trait section to
+extend the rubric.
+
+````markdown
+# Rubric
+
+~~~json
+{"schema_version": 1, "rubric_id": "001", "name": "Rubric name"}
+~~~
+
+~~~text
+~~~
+
+## Trait
+
+~~~json
+{"trait_id": "01", "name": "Trait name"}
+~~~
+
+~~~text
+~~~
+
+### Level
+
+~~~json
+{"label": "Beginning", "numeric_value": 0}
+~~~
+
+~~~text
+~~~
+
+### Level
+
+~~~json
+{"label": "Advanced", "numeric_value": 3}
+~~~
+
+~~~text
+~~~
+````
+
+To start from a filled-out example, export the analytic rubric and edit the
+result in a text editor.
+
+```{r}
+markdown <- tempfile(fileext = ".md")
+write_rubric(analytic, markdown)
+identical(read_rubric(markdown), analytic)
+unlink(markdown)
+```

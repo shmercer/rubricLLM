@@ -8,6 +8,25 @@ output: github_document
 
 `rubricLLM` is a planned companion to [pairwiseLLM](https://github.com/shmercer/pairwiseLLM) for direct ordinal rubric scoring. It will use the standalone [JudgmentLLM](https://github.com/shmercer/judgmentllm) backend for provider execution and durable recovery.
 
+## Author a rubric offline
+
+```{r}
+library(rubricLLM)
+
+trait <- rubric_trait("01", "Evidence", "", c(Absent = 0, Present = 3))
+rubric <- rubric_spec("001", "Writing", list(trait), "Read the whole response.")
+csv <- tempfile(fileext = ".csv")
+markdown <- tempfile(fileext = ".md")
+write_rubric(rubric, csv)
+write_rubric(read_rubric(csv), markdown)
+summary(read_rubric(markdown))
+unlink(c(csv, markdown))
+```
+
+The summary shows ordered categories, codes, and the rule used to assign
+codes. See [Creating and Editing Rubrics](vignettes/creating-and-editing-rubrics.Rmd)
+for spreadsheet layouts, native YAML/JSON and the Markdown grammar.
+
 ## Development plan
 
 - [Package specification](docs/specification.md)

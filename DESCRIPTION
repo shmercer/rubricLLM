@@ -2,18 +2,19 @@ Package: rubricLLM
 Title: Ordinal Rubric Scoring of Written Responses with Large Language Models
 Version: 0.0.0.9000
 Authors@R: person("Sterett H.", "Mercer", email = "sterett.mercer@ubc.ca", role = c("aut", "cre", "cph"), comment = c(ORCID = "0000-0002-7940-4221"))
-Description: Planned tools for preparing ordinal rubrics and written responses,
-    managing large language model scoring workflows through an external
-    'JudgmentLLM' command-line interface, and inspecting scores and assessment
-    provenance. This development skeleton does not yet implement scoring.
+Description: Tools for creating, importing, and exporting ordinal rubrics and
+    preparing written responses. Planned scoring workflows will use the
+    external 'JudgmentLLM' command-line interface.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.4)
-Imports: jsonlite
+Imports: jsonlite, yaml
 Roxygen: list(markdown = TRUE)
-Suggests: testthat (>= 3.0.0), withr, knitr, rmarkdown
+Suggests: testthat (>= 3.0.0), withr, knitr, rmarkdown, openxlsx2 (>= 1.30)
+VignetteBuilder: knitr
 Config/testthat/edition: 3
 SystemRequirements: JudgmentLLM command-line executable and Python (optional;
     required for backend scoring workflows when implemented)
 URL: https://github.com/shmercer/rubricLLM
 BugReports: https://github.com/shmercer/rubricLLM/issues
+Config/roxygen2/version: 8.1.0

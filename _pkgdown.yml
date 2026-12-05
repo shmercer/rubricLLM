@@ -9,3 +9,10 @@ reference:
 - title: Package
   contents:
   - rubricLLM-package
+- title: Prepare rubrics and assessment data
+  contents:
+  - rubric_level
+  - as_rubric_table
+  - read_rubric
+  - rubric_responses
+  - rubric_exemplar
