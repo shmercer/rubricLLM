@@ -138,13 +138,27 @@ run_dir <- tempfile("rubric-run-") # Choose a new persistent local directory for
 run <- score_responses(spec, run_dir)
 run$outcome
 run$counts
-read_scoring_run(run_dir)
+
+# In a later R session, use the original persistent run directory.
+saved <- read_scoring_run(run_dir)
+state <- scoring_status(saved)
+state$run_id
+state$data$submission_certainty
+resumed <- resume_scoring(saved)
+resumed$run_status
 ```
 
 The saved handle identifies the exact run and store for a later session.
 Check `outcome` and the counts before interpreting an export. A partial
 outcome retains unsuccessful or unresolved work. Backend failures carry a
-`run` field once the store is staged. See the [live run contract](docs/backend-contract.md#live-run-handle).
+`run` field once the store is staged. Preserve the original configuration
+and source files for recovery. Interrupt an active foreground call in its R
+session, or use `stop_scoring(saved)` to stop scheduling an idle run.
+Provider cancellation is unavailable for live runs on this backend pin.
+If interruption left the run ID unknown, status can show a read-only
+candidate. Resume and stop require the original ID in the saved launch
+receipt.
+See the [live run contract](docs/backend-contract.md#live-run-handle).
 
 ## Check a local backend
 

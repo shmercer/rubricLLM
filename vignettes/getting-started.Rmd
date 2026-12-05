@@ -45,14 +45,34 @@ spec <- scoring_spec("mock", "synthetic", "offline-demo", input, rubric,
 run_dir <- tempfile("rubric-run-")
 run <- score_responses(spec, run_dir)
 run$counts
-read_scoring_run(run_dir)
+
+# Open the original directory in a fresh R process.
+saved <- read_scoring_run(run_dir)
+status <- scoring_status(saved)
+status$run_id
+status$data$submission_certainty
+resume_scoring(saved)$run_status
 ```
 
 For your own run, use a new persistent directory on a local filesystem.
 Check `run$outcome` for `completed` or `partial`. A partial run can retain
 unsuccessful or unresolved tasks. Once the store is staged, a scoring error
 carries the handle in its `run` field. A timeout can leave the outcome unknown.
-Use `read_scoring_run()` on the original directory to reopen the saved handle.
+Use `read_scoring_run()` to inspect the original launch receipt and
+`scoring_status()` to query current backend state without credentials. If
+interruption left the ID unknown, status can show a sole matching record as
+`candidate_run_id` with its state in `candidate_status`. Candidates are
+read-only. Resume and stop require the original ID in the saved receipt.
+A failed launch receipt without an ID cannot be used to select a run. Check
+`data$executor_active` and `data$unresolved_submissions` before recovering.
+
+`resume_scoring()` uses the original run and staged configuration. Keep the
+original sources and provide the same synthetic fixture if you used one.
+Recovery on a real route can incur charges for eligible unfinished work.
+Interrupt an active foreground call in its R session. To stop scheduling an
+idle run, use `stop_scoring(saved)`. The provider might still have accepted
+work. The pinned CLI offers provider cancellation for supported native Batch
+routes only.
 
 ## Check provider setup from R
 

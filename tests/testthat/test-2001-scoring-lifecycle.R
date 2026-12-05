@@ -1,0 +1,219 @@
+lifecycle_test_run <- function(provider = "mock", endpoint = "synthetic", id = "007") {
+  store <- normalizePath(withr::local_tempdir(.local_envir = parent.frame()), winslash = "/")
+  run <- scoring_run(list(
+    schema_version = 1L, store = store, backend_version = "0.1.0a3",
+    provider = provider, endpoint = endpoint, model = "offline", mode = "live",
+    run_id = id, run_status = NULL, outcome = "unknown", exit_status = NULL,
+    category = NULL, retryable = NULL, counts = NULL
+  ))
+  write_live_handle(run, file.path(store, "run-handle.json"))
+  writeLines('{"original":true}', file.path(store, "scoring.json"))
+  run
+}
+
+lifecycle_test_response <- function(run, command = "runs status", state = "partial",
+                                    exit = 0L, category = NULL) {
+  counts <- as.list(stats::setNames(rep(0L, length(live_count_fields)), live_count_fields))
+  counts[c("attempts", "blocked_tasks", "unresolved_submissions")] <- rep(list(1L), 3L)
+  empty <- stats::setNames(list(), character())
+  response <- list(
+    schema_version = 1L, command = command,
+    status = switch(as.character(exit), `0` = "ok", `3` = "partial", "error"),
+    run_id = if (!is.null(state)) run$run_id, run_status = state,
+    artifacts = if (is.null(state)) empty else list(store = run$store),
+    data = if (is.null(state)) empty else c(
+      c(list(task_kind = "rubric"), unclass(run)[c("provider", "endpoint", "model")]), counts,
+      list(submission_certainty = list(not_started = 0L, not_submitted = 0L,
+                                       unknown = 1L, accepted = 0L),
+           executor_active = FALSE, recovery_required = TRUE)
+    ),
+    error = if (!is.null(category)) list(category = category, message = "synthetic diagnostic",
+                                         retryable = FALSE)
+  )
+  lifecycle_test_process(response, exit)
+}
+
+lifecycle_test_process <- function(response, exit = 0L) {
+  list(status = exit, stdout = rubric_encode_json(response), stderr = "synthetic stderr")
+}
+
+test_that("live status, resume and stop use the original identity and distinct CLI operations", {
+  run <- lifecycle_test_run()
+  handle <- file.path(run$store, "run-handle.json")
+  saved <- readLines(handle)
+  calls <- list()
+  ref <- c("--run", "007", "--store", run$store)
+  config <- file.path(run$store, "scoring.json")
+  local_mocked_bindings(
+    rubricllm_backend = function(executable) {
+      expect_identical(executable, "fixture")
+      list(executable = executable, version = "0.1.0a3")
+    },
+    run_backend_process = function(executable, args, env = backend_process_env(), ...) {
+      calls[[length(calls) + 1L]] <<- args
+      expect_false("OPENAI_API_KEY" %in% names(env))
+      if (args[[1L]] == "resume") {
+        expect_identical(readLines(config), '{"original":true}')
+        lifecycle_test_response(run, "resume", "cancelled", 3L, "partial_completion")
+      } else if (args[[2L]] == "cancel") {
+        lifecycle_test_response(run, "runs cancel", "cancelled")
+      } else {
+        lifecycle_test_response(run, state = "failed")
+      }
+    }
+  )
+  withr::local_envvar(OPENAI_API_KEY = "synthetic-unrelated-key")
+  status <- scoring_status(run$store, backend = "fixture")
+  expect_identical(status$run_status, "failed")
+  expect_identical(attr(status, "exit_status"), 0L)
+  expect_identical(status$data$submission_certainty$unknown, 1L)
+  expect_identical(stop_scoring(run, backend = "fixture")$run_status, "cancelled")
+  expect_error(cancel_scoring(run), class = "rubricllm_scoring_cancel_unsupported")
+  resumed <- resume_scoring(run$store, backend = "fixture")
+  expect_identical(resumed$run_id, "007")
+  expect_identical(resumed$run_status, "cancelled")
+  expect_identical(attr(resumed, "exit_status"), 3L)
+  expect_identical(resumed$data$unresolved_submissions, 1L)
+  status_args <- c("runs", "status", ref, "--json")
+  expect_identical(calls, list(status_args, status_args, c("runs", "cancel", ref, "--json"),
+                               status_args, c("resume", ref, "--config", config, "--json")))
+  expect_identical(saved, readLines(handle))
+  unlink(config)
+  expect_error(resume_scoring(run, backend = "fixture"), class = "rubricllm_run_storage_error")
+  expect_identical(scoring_status(run, backend = "fixture")$run_id, "007")
+})
+
+test_that("a failed receipt without an ID cannot adopt a same-route record", {
+  rejected <- lifecycle_test_run(id = NULL)
+  rejected[c("outcome", "exit_status", "category", "retryable")] <-
+    list("failed", 2L, "validation", FALSE)
+  write_live_handle(rejected, file.path(rejected$store, "run-handle.json"))
+  unrelated <- rejected
+  unrelated$run_id <- "007"
+  response <- jsonlite::parse_json(lifecycle_test_response(unrelated)$stdout)
+  record <- c(response[c("schema_version", "run_id", "run_status", "artifacts")], response$data)
+  page <- jsonlite::parse_json(lifecycle_test_response(rejected, "runs list", state = NULL)$stdout)
+  page$data <- list(runs = list(record), next_cursor = NULL)
+  calls <- list()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) {
+      calls[[length(calls) + 1L]] <<- "version"
+      list(executable = "fixture", version = "0.1.0a3")
+    },
+    run_backend_process = function(executable, args, ...) {
+      calls[[length(calls) + 1L]] <<- args
+      lifecycle_test_process(page)
+    }
+  )
+  error <- expect_error(scoring_status(rejected), class = "rubricllm_run_identity_error")
+  expect_identical(error$run, rejected)
+  expect_error(resume_scoring(rejected), class = "rubricllm_run_identity_error")
+  expect_error(stop_scoring(rejected), class = "rubricllm_run_identity_error")
+  expect_length(calls, 0L)
+  expect_identical(read_scoring_run(rejected$store), rejected)
+})
+
+test_that("an unbound receipt exposes a read-only candidate", {
+  unknown <- lifecycle_test_run(id = NULL)
+  known <- unknown
+  known$run_id <- "007"
+  full <- jsonlite::parse_json(lifecycle_test_response(known)$stdout)
+  record <- c(full[c("schema_version", "run_id", "run_status", "artifacts")], full$data)
+  page <- jsonlite::parse_json(lifecycle_test_response(unknown, "runs list", state = NULL)$stdout)
+  entries <- list(record)
+  cursor <- NULL
+  calls <- character()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      command <- if (args[[1L]] == "runs") paste(args[1:2], collapse = " ") else args[[1L]]
+      calls <<- c(calls, command)
+      if (command == "runs list") {
+        expect_identical(args, c("runs", "list", "--store", unknown$store, "--limit", "2", "--json"))
+        page$data <- list(runs = entries, next_cursor = cursor)
+        lifecycle_test_process(page)
+      } else {
+        expect_identical(command, "runs status")
+        expect_identical(args[3:4], c("--run", "007"))
+        lifecycle_test_response(known, command)
+      }
+    }
+  )
+  status <- scoring_status(unknown)
+  expect_named(status, c("candidate_run_id", "candidate_status"))
+  expect_identical(status$candidate_run_id, "007")
+  expect_identical(status$candidate_status$run_id, "007")
+  expect_identical(calls, c("runs list", "runs status"))
+  calls <- character()
+  expect_error(resume_scoring(unknown), class = "rubricllm_run_identity_error")
+  expect_error(stop_scoring(unknown), class = "rubricllm_run_identity_error")
+  expect_false("confirm_run_id" %in% names(formals(resume_scoring)))
+  expect_false("confirm_run_id" %in% names(formals(stop_scoring)))
+  expect_length(calls, 0L)
+
+  different <- record
+  different$provider <- "openai"
+  for (records in list(list(), list(record, record), list(different))) {
+    calls <- character()
+    entries <- records
+    expect_error(scoring_status(unknown), class = "rubricllm_run_identity_error")
+    expect_identical(calls, "runs list")
+  }
+  entries <- list(record)
+  calls <- character()
+  cursor <- "another-page"
+  expect_error(scoring_status(unknown), class = "rubricllm_run_identity_error")
+  expect_identical(calls, "runs list")
+  expect_identical(read_scoring_run(unknown$store), unknown)
+})
+
+test_that("resume scopes credentials and preserves interruption and failure evidence", {
+  run <- lifecycle_test_run("gemini", "decisions")
+  key <- "synthetic-resume-child-only"
+  withr::local_envvar(GOOGLE_API_KEY = "synthetic-parent-primary",
+                     GEMINI_API_KEY = "synthetic-parent-alias", OPENAI_API_KEY = "synthetic-unrelated")
+  simulate <- "handled"
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env = backend_process_env(), ...) {
+      if (args[[1L]] == "runs") {
+        expect_false(any(c("GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY") %in% names(env)))
+        return(lifecycle_test_response(run))
+      }
+      expect_identical(args[[1L]], "resume")
+      expect_true(identical(env[["GOOGLE_API_KEY"]], key))
+      expect_false(any(c("GEMINI_API_KEY", "OPENAI_API_KEY") %in% names(env)))
+      expect_false(any(grepl(key, args, fixed = TRUE)))
+      switch(simulate,
+        handled = lifecycle_test_response(run, "resume", "running", 130L, "interrupted"),
+        interrupt = signalCondition(structure(list(), class = c("interrupt", "condition"))),
+        wrong_id = {
+          other <- run
+          other$run_id <- "008"
+          lifecycle_test_response(other, "resume", "completed")
+        },
+        timeout = backend_process_error("The process timed out.", "rubricllm_backend_timeout"),
+        unsafe = list(status = 1L, stdout = "", stderr = key)
+      )
+    }
+  )
+  handled <- expect_error(resume_scoring(run, api_key = key), class = "rubricllm_scoring_interrupted")
+  expect_identical(handled$response$data$submission_certainty$unknown, 1L)
+  expect_identical(handled$response$run_status, "running")
+  expect_identical(handled$exit_status, 130L)
+  simulate <- "interrupt"
+  interrupted <- tryCatch(resume_scoring(run, api_key = key), interrupt = identity)
+  expect_s3_class(interrupted, "rubricllm_scoring_interrupted")
+  expect_identical(interrupted$run, run)
+  simulate <- "wrong_id"
+  expect_error(resume_scoring(run, api_key = key), class = "rubricllm_backend_protocol_error")
+  simulate <- "timeout"
+  timeout <- expect_error(resume_scoring(run, api_key = key), class = "rubricllm_backend_timeout")
+  expect_identical(timeout$run, run)
+  simulate <- "unsafe"
+  unsafe <- expect_error(resume_scoring(run, api_key = key), class = "rubricllm_backend_output_invalid")
+  expect_false(any(grepl(key, capture.output(str(unsafe)), fixed = TRUE)))
+  expect_identical(Sys.getenv(c("GOOGLE_API_KEY", "GEMINI_API_KEY"), names = FALSE),
+                   c("synthetic-parent-primary", "synthetic-parent-alias"))
+  expect_identical(read_scoring_run(run$store), run)
+})

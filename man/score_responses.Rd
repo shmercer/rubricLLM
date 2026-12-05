@@ -75,5 +75,5 @@ Inspect the original store before submitting again. A local interruption
 or timeout does not establish a provider outcome.
 }
 \seealso{
-\code{\link[=validate_scoring]{validate_scoring()}}, \code{\link[=read_rubric_results]{read_rubric_results()}}
+\code{\link[=validate_scoring]{validate_scoring()}}, \code{\link[=scoring_status]{scoring_status()}}, \code{\link[=read_rubric_results]{read_rubric_results()}}
 }
