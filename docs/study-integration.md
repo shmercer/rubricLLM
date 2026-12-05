@@ -55,8 +55,12 @@ for this workstream. PyPI and CRAN publication are outside the study gate.
    presented order, run/item/trait/task/request/attempt linkage, repetitions,
    grouping, condition, model, endpoint, mode, logical and physical request
    counts, outcomes and errors. Keep selected and modal categories, expected
-   scores and score kinds, ordered native probability maps, separate numeric
-   codes and explanations, with unavailable values missing. Keep manifests and
-   prompt and response provenance under the capture policy, all attempts with
-   explicit analysis selection, and usage, cache and cost joined once per
-   physical observation.
+   scores and score kinds, and explanations, with unavailable values missing.
+   In imported R results, assert that category labels are character values and
+   category codes are separate numeric values. Preserve complete native
+   probability distributions when available and verify that both level and
+   probability maps follow rubric order. Keep manifests and prompt and response
+   provenance under the capture policy and retain all attempts with explicit
+   analysis selection. Join usage, cache and cost once per physical observation.
+   Keep unknown usage counters and costs missing and record the source of any
+   usage or cost estimate.
