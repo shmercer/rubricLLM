@@ -19,10 +19,29 @@ Vignettes (add as milestones land; knitr/rmarkdown; short executable offline por
 7. `generation-and-provider-controls.Rmd`: typed configuration, reasoning, sampling, structured output, tiers, caching, grouping, unsupported settings and exact provenance.
 8. `live-and-bulk-scoring.Rmd`: single and grouped rubric questions, execution controls, real cost/privacy warning, partial failure and interruption.
 9. `batch-workflows.Rmd`: prepare, submit, status, wait/collect, partial and cancellation, fresh R session recovery; distinguish native Batch from managed bulk-live.
-10. `results-and-reproducibility.Rmd`: selected/expected/modal score, probability tables, long/wide formats, repetitions, explicit attempt selection, audit/usage exports, pinning, human score comparison and limitations.
+10. `results-and-reproducibility.Rmd`: selected/expected/modal score, probability tables, long/wide formats, repetitions, explicit attempt selection, audit/usage exports, pinning, and downstream human-score comparison and limitations.
 11. `study-workflow.Rmd`: practical end-to-end synthetic cross-provider rubric study; describe real calls as optional, retain provenance and show reproducible analysis. Optional design article on rubric measurement/validation after first release.
 
-Group pkgdown reference by setup, prepare rubric/data, rubric editing, prompt templates/preview, typed configuration/provider controls, score/recover, results/audit, evaluation; guide menu by first steps, providers/execution, interpretation. Build docs on PR when relevant and deploy only from trusted main. Link check README and vignette chunks; no stale rendered output. Review site on desktop and narrow width, spelling and accessibility.
+For human-score agreement in a reproducible R script, use the long
+`as_score_table()` view and retain explicit `attempt_ids` choices for tasks with
+multiple complete attempts. Form pairs only from rows with `selected_attempt`
+equal to `TRUE` and `status` equal to `"complete"`, where both the chosen score
+field and the matched human score are available. Match by `item_id` and
+`trait_id` within `run_id`, and verify that each intended run/item/trait
+combination contributes at most one pair. Report the number analyzed and
+count missing comparisons against the full intended set of run/item/trait
+combinations.
+Report failed attempts separately using `n_failed` in
+`attr(scores, "attempt_counts")`, which counts all imported non-complete attempts
+per `run_id` and `task_id`. Use `as_probability_table()` only for per-level
+evidence within an attempt (`level_order`, `label`, `numeric_value`,
+`probability`). Keep the rubric's category order and distinguish selected
+categories, modal categories and expected scores. Ordinal order alone does
+not imply equal spacing. Record any weighting or missingness rules in the
+analysis. The views leave unavailable values missing and preserve attempts
+without averaging or imputation.
+
+Group pkgdown reference by setup, prepare rubric/data, rubric editing, prompt templates/preview, typed configuration/provider controls, score/recover, results/audit; guide menu by first steps, providers/execution, interpretation. Build docs on PR when relevant and deploy only from trusted main. Link check README and vignette chunks; no stale rendered output. Review site on desktop and narrow width, spelling and accessibility.
 
 ## Verification policy (modeled on pairwiseLLM, intentionally lighter)
 
