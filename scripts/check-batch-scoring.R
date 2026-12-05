@@ -25,6 +25,22 @@ check_batch_scoring <- function(backend, phase) {
                 run$batch$summary$missing_members == 2L)
     }
 
+    transport <- getFromNamespace("run_backend_process", "rubricLLM")
+    assignInNamespace("run_backend_process", function(executable, args, ...) {
+      response <- transport(executable, args, ...)
+      if (identical(args[1:2], c("batch", "prepare"))) {
+        staged <- read_scoring_run("lost")
+        stopifnot(response$status == 0L, staged$outcome == "unknown", is.null(staged$batch),
+                  identical(jsonlite::parse_json(response$stdout)$run_id, staged$run_id))
+        response$stdout <- ""
+      }
+      response
+    }, "rubricLLM")
+    lost <- tryCatch(prepare_scoring_batch(spec, "lost", backend), error = identity,
+                     finally = assignInNamespace("run_backend_process", transport, "rubricLLM"))
+    stopifnot(inherits(lost, "rubricllm_backend_protocol_error"),
+              identical(lost$run, read_scoring_run("lost")))
+
     for (route in list(c("openai", "responses", "gpt-6-luna"),
                        c("openai", "chat.completions", "gpt-6-luna"),
                        c("anthropic", "messages", "claude-sonnet-4-6"),
@@ -73,6 +89,25 @@ check_batch_scoring <- function(backend, phase) {
     unknown <- submit_scoring_batch(file.path(root, "unknown"), backend, mock_fixture = fixture)
     stopifnot(unknown$outcome == "partial", unknown$batch$summary$accepted_jobs == 0L,
               unknown$batch$summary$unresolved_operations == 1L)
+
+    staged <- read_scoring_run(file.path(root, "lost"))
+    refusal <- tryCatch(submit_scoring_batch(staged, backend), error = identity)
+    stopifnot(staged$outcome == "unknown", is.null(staged$batch),
+              inherits(refusal, "rubricllm_batch_submission_state_error"))
+    recovered <- scoring_status(staged, backend)
+    prepared <- read_scoring_run(staged$store)
+    stopifnot(identical(recovered$run_id, staged$run_id), prepared$outcome == "prepared",
+              identical(prepared$run_id, staged$run_id),
+              identical(prepared$batch$summary, recovered$data$batch))
+    refusal <- tryCatch(submit_scoring_batch(prepared, backend, deadline_seconds = 0), error = identity)
+    stopifnot(inherits(refusal, "error"), grepl("deadline_seconds", conditionMessage(refusal), fixed = TRUE),
+              identical(read_scoring_run(staged$store), prepared))
+    restored <- submit_scoring_batch(prepared, backend, timeout = 120,
+                                     deadline_seconds = 75.5, max_io_steps = 2048L)
+    stopifnot(identical(restored$run_id, staged$run_id), restored$outcome == "submitted",
+              restored$batch$summary$accepted_jobs == 1L)
+    cat("Fresh R recovered the verified seal after a lost prepare response and submitted with custom bounds.\n")
+
     # Authoritative provider IDs are also in the backend-published audit cut.
     cli <- rubricLLM:::run_backend_process(backend$executable,
       c("results", "provenance", "--run", run$run_id, "--store", run$store, "--json"))
@@ -87,14 +122,14 @@ check_batch_scoring <- function(backend, phase) {
   }
 
   stopifnot(phase == "reopen")
-  for (name in c("mock", "unknown", "responses", "chat.completions", "messages",
+  for (name in c("mock", "unknown", "lost", "responses", "chat.completions", "messages",
                  "models.generate_content")) {
     run <- read_scoring_run(file.path(root, name))
     status <- scoring_status(run, backend)
     stopifnot(status$command == "batch status", identical(status$run_id, run$run_id),
               identical(status$data$batch, run$batch$summary))
   }
-  for (name in c("mock", "unknown")) {
+  for (name in c("mock", "unknown", "lost")) {
     run <- read_scoring_run(file.path(root, name))
     before <- scoring_status(run, backend)
     refusal <- tryCatch(submit_scoring_batch(run, backend), error = identity)

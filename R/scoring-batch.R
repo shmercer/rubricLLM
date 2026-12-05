@@ -11,7 +11,13 @@
 #'   consistently across preparation and submission for `mock/synthetic`.
 #' @param api_key Optional explicit key for submission. It is passed only in
 #'   the selected route's child environment.
-#' @param timeout Positive finite time limit in seconds for the submit process.
+#' @param timeout Positive finite time limit in seconds for the R subprocess.
+#'   Allow at least five seconds beyond `deadline_seconds` for startup and
+#'   reporting the outcome.
+#' @param deadline_seconds Positive finite JudgmentLLM submission deadline
+#'   in seconds.
+#' @param max_io_steps Positive whole number of JudgmentLLM submission I/O
+#'   steps.
 #' @return A [rubricllm_run][read_scoring_run] handle. `outcome` is
 #'   `"prepared"` after a local seal, `"submitted"` after acceptance of all
 #'   jobs, or `"partial"` when the CLI reports unresolved or unsuccessful
@@ -21,7 +27,10 @@
 #'   session with [read_scoring_run()] and inspect current local counts with
 #'   [scoring_status()].
 #' @details Preparation stages the typed configuration and freezes the work
-#'   locally. JudgmentLLM owns the store and assigns the run ID. The backend
+#'   locally. R records a unique run ID before starting JudgmentLLM. If the
+#'   preparation response is lost, [scoring_status()] checks that exact ID
+#'   locally and can save the verified preparation receipt. Reopen the store
+#'   with [read_scoring_run()] to see the recovered handle. The backend
 #'   can report its local seal as `run_status = "submitted"` even when
 #'   `batch$summary$accepted_jobs` is zero. Keep the store and original
 #'   inputs. Submit is the step that can send data and incur charges.
@@ -32,7 +41,8 @@
 #'   routes or operations raise `rubricllm_scoring_batch_unsupported`.
 #'   JudgmentLLM validates the exact model and requested features.
 #'
-#'   Submission claims the prepared store before launching the CLI. Each
+#'   Submission validates its bounds and the preparation seal before claiming
+#'   the store and launching the CLI. Each
 #'   store admits one submit invocation through R. A timeout, interrupt, or
 #'   missing acknowledgment can leave its outcome unknown. A subsequent
 #'   submit raises `rubricllm_batch_submission_state_error`. Use status to
@@ -57,7 +67,8 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   fixture <- live_fixture_args(wire, mock_fixture)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  run <- stage_scoring_run(wire, run_dir, backend)
+  run_id <- digest::digest(list(tempfile(), Sys.getpid(), Sys.time()), algo = "sha256")
+  run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id)
   response <- batch_call("prepare", run, backend,
                          c("--config", file.path(run$store, "scoring.json"), fixture))
   if (response$status == "error") {
@@ -65,32 +76,28 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
     batch_command_error(response, run)
   }
   if (response$status != "ok") batch_protocol_error("batch prepare", run)
-  if (response$data$batch$accepted_jobs != 0L ||
-      response$data$batch$unresolved_operations != 0L) batch_protocol_error("batch prepare", run)
-  manifest <- batch_manifest_path(response$artifacts, run)
-  run$batch <- list(manifest = manifest, manifest_sha256 = batch_manifest_digest(manifest, run),
-                    summary = response$data$batch, accepted_jobs = list())
-  save_batch_handle(run, response, "prepared")
+  if (!batch_without_submissions(response$data$batch)) batch_protocol_error("batch prepare", run)
+  save_batch_preparation(run, response)
 }
 
 #' @rdname prepare_scoring_batch
 #' @export
 submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
-                                 mock_fixture = NULL) {
+                                 mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L) {
   run <- scoring_saved_handle(run)
   if (run$mode != "batch_native" || !run$provider %in% c("mock", "openai") || !batch_route(run)) {
     batch_unsupported("This run's route has no supported native Batch submission on the pinned backend.", run)
   }
   if (run$outcome != "prepared") batch_submission_state_error(run)
-  live_timeout(timeout)
+  bounds <- batch_submit_bounds(timeout, deadline_seconds, max_io_steps)
   fixture <- live_fixture_args(run, mock_fixture)
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   backend <- scoring_run_backend(run, backend)
   status <- scoring_batch_status(run, backend, checked = TRUE)
   batch <- status$data$batch
-  if (batch$jobs == 0L || batch$local_stop || batch$cancel_all || batch$accepted_jobs > 0L ||
-      batch$unresolved_operations > 0L || batch$conflicts > 0L) batch_submission_state_error(run)
+  if (batch$jobs == 0L || batch$local_stop || batch$cancel_all ||
+      !batch_without_submissions(batch) || batch$conflicts > 0L) batch_submission_state_error(run)
 
   config <- file.path(run$store, "scoring.json")
   if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
@@ -105,7 +112,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   run$outcome <- "unknown"
   run$exit_status <- NULL
   run$batch[c("summary", "accepted_jobs")] <- list(NULL, NULL)
-  response <- batch_call("submit", run, backend, c("--config", config, fixture),
+  response <- batch_call("submit", run, backend, c("--config", config, bounds, fixture),
                          api_key = api_key, env = env, timeout = timeout)
   batch <- response$data[["batch"]]
   if (response$status == "ok" &&
@@ -124,6 +131,25 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   run
 }
 
+batch_submit_bounds <- function(timeout, deadline_seconds, max_io_steps) {
+  live_timeout(timeout)
+  if (!result_number(deadline_seconds) || is.complex(deadline_seconds) || deadline_seconds <= 0) {
+    stop("`deadline_seconds` must be a positive finite number of seconds.", call. = FALSE)
+  }
+  if (timeout - deadline_seconds < 5) {
+    stop("`timeout` must allow at least five seconds beyond `deadline_seconds`.", call. = FALSE)
+  }
+  if (is.complex(max_io_steps) || !result_count(max_io_steps) || max_io_steps == 0) {
+    stop("`max_io_steps` must be a positive whole number.", call. = FALSE)
+  }
+  c("--deadline-seconds", trimws(formatC(deadline_seconds, format = "g", digits = 17, decimal.mark = ".")),
+    "--max-io-steps", formatC(max_io_steps, format = "f", digits = 0, decimal.mark = "."))
+}
+
+batch_without_submissions <- function(batch) {
+  batch$accepted_jobs == 0L && batch$unresolved_operations == 0L
+}
+
 batch_route <- function(run) {
   endpoint <- switch(run$provider, mock = "synthetic", openai = c("responses", "chat.completions"),
                      anthropic = "messages", gemini = "models.generate_content")
@@ -137,19 +163,25 @@ batch_unsupported <- function(message, run = NULL) {
 
 batch_submit_claim <- function(run) file.path(run$store, ".batch-submit-attempted")
 
+batch_preparation_path <- function(run) file.path(run$store, ".batch-preparation.json")
+
 batch_submission_state_error <- function(run) {
   stop(errorCondition("This Batch store cannot start a submission. Inspect the original store with scoring_status().",
                       class = "rubricllm_batch_submission_state_error", run = run))
 }
 
 scoring_batch_status <- function(run, backend, checked = FALSE) {
-  if (is.null(run$batch)) {
-    stop(errorCondition("Batch status requires a verified preparation receipt in the original directory.",
+  if (is.null(run$run_id)) {
+    stop(errorCondition("Batch status requires the original run ID in the saved receipt.",
                         class = "rubricllm_run_identity_error", run = run))
   }
   if (!checked) backend <- scoring_run_backend(run, backend)
   response <- batch_call("status", run, backend)
   if (response$status == "error") batch_command_error(response, run)
+  if (is.null(run$batch) && !file.exists(batch_submit_claim(run)) &&
+      batch_without_submissions(response$data$batch)) {
+    save_batch_preparation(run, response)
+  }
   response
 }
 
@@ -157,8 +189,7 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
                         timeout = 30) {
   command <- if (action == "provenance") c("results", action) else c("batch", action)
   name <- paste(command, collapse = " ")
-  id <- if (action != "prepare") c("--run", run$run_id)
-  args <- c(command, id, "--store", run$store, extra, "--json")
+  args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json")
   process <- tryCatch(
     if (action == "submit" && run$provider != "mock") {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
@@ -280,7 +311,7 @@ batch_command_error <- function(response, run) {
   ))
 }
 
-save_batch_handle <- function(run, response, success) {
+save_batch_handle <- function(run, response, success, path = file.path(run$store, "run-handle.json")) {
   exit <- attr(response, "exit_status")
   state <- live_exit_outcome(exit)
   if (state == "completed") state <- success
@@ -288,18 +319,33 @@ save_batch_handle <- function(run, response, success) {
     list(response$run_id %||% run$run_id, response$run_status %||% run$run_status,
          state, exit, response$error$category, response$error$retryable)
   run <- scoring_run(run)
-  write_live_handle(run, file.path(run$store, "run-handle.json"))
+  write_live_handle(run, path)
   run
+}
+
+save_batch_preparation <- function(run, response) {
+  manifest <- batch_manifest_path(response$artifacts, run)
+  run$batch <- list(manifest = manifest, manifest_sha256 = batch_manifest_digest(manifest, run),
+                    summary = response$data$batch, accepted_jobs = list())
+  # Preparation and status may finish concurrently. Their receipt has its own
+  # path so a late write cannot overwrite a submission acknowledgment.
+  save_batch_handle(run, response, "prepared", batch_preparation_path(run))
 }
 
 read_scoring_batch_handle <- function(run, invalid) {
   if (!"batch" %in% names(run) || !batch_route(run) || !is.null(run$counts)) invalid()
   if (is.null(run$batch)) {
-    if (!is.null(run$run_id) || !is.null(run$run_status) ||
+    if (!is.null(run$run_status) ||
         !run$outcome %in% c("unknown", "failed", "interrupted") ||
         !identical(run$outcome, live_exit_outcome(run$exit_status)) ||
         !batch_handle_category(run)) invalid()
-    return(scoring_run(run))
+    path <- batch_preparation_path(run)
+    if (is.null(run$run_id) || !file.exists(path)) return(scoring_run(run))
+    prepared <- read_scoring_run_file(path, run$store, invalid)
+    if (!identical(prepared[scoring_identity_fields], run[scoring_identity_fields]) ||
+        prepared$outcome != "prepared" ||
+        !is.null(prepared$counts)) invalid()
+    run <- prepared
   }
 
   batch <- run$batch

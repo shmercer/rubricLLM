@@ -97,7 +97,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   run
 }
 
-stage_scoring_run <- function(wire, run_dir, backend) {
+stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL) {
   config <- rubric_encode_json(scoring_rebase_paths(wire, getwd()))
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
@@ -107,7 +107,7 @@ stage_scoring_run <- function(wire, run_dir, backend) {
   run <- scoring_run(list(
     schema_version = 1L, store = store, backend_version = backend$version,
     provider = wire$provider, endpoint = wire$endpoint, model = wire$model, mode = wire$execution$mode,
-    run_id = NULL, run_status = NULL, outcome = "unknown", exit_status = NULL,
+    run_id = run_id, run_status = NULL, outcome = "unknown", exit_status = NULL,
     category = NULL, retryable = NULL, counts = NULL
   ))
   if (identical(run$mode, "batch_native")) {
@@ -253,7 +253,19 @@ read_scoring_run <- function(run_dir) {
   }
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   store <- tryCatch(normalizePath(run_dir, winslash = "/", mustWork = TRUE), error = function(e) invalid())
-  path <- file.path(store, "run-handle.json")
+  run <- read_scoring_run_file(file.path(store, "run-handle.json"), store, invalid)
+  if (run$mode == "batch_native") return(read_scoring_batch_handle(run, invalid))
+  if (!identical(run$outcome, live_exit_outcome(run$exit_status))) invalid()
+  if (is.null(run$run_status)) {
+    if (!is.null(run$counts) || run$outcome %in% c("completed", "partial")) invalid()
+  } else if (!live_counts(run$counts)) invalid()
+  if (run$outcome %in% c("completed", "unknown")) {
+    if (!is.null(run$category) || !is.null(run$retryable)) invalid()
+  } else if (!credential_choice(run$category, live_error_categories) || !live_flag(run$retryable)) invalid()
+  scoring_run(run)
+}
+
+read_scoring_run_file <- function(path, store, invalid) {
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
   if (!isTRUE(info$type == "file") || !isTRUE(info$size <= scoring_handle_max_bytes)) invalid()
   run <- tryCatch(jsonlite::parse_json(rubric_read_text(path, "Run handle")), error = function(e) invalid())
@@ -266,15 +278,7 @@ read_scoring_run <- function(run_dir) {
                   function(x) result_string(x) && nzchar(x), logical(1))) ||
       !live_run_identity(run$run_id, run$run_status) ||
       !result_string(run$outcome)) invalid()
-  if (run$mode == "batch_native") return(read_scoring_batch_handle(run, invalid))
-  if (!identical(run$outcome, live_exit_outcome(run$exit_status))) invalid()
-  if (is.null(run$run_status)) {
-    if (!is.null(run$counts) || run$outcome %in% c("completed", "partial")) invalid()
-  } else if (!live_counts(run$counts)) invalid()
-  if (run$outcome %in% c("completed", "unknown")) {
-    if (!is.null(run$category) || !is.null(run$retryable)) invalid()
-  } else if (!credential_choice(run$category, live_error_categories) || !live_flag(run$retryable)) invalid()
-  scoring_run(run)
+  run
 }
 
 #' @rdname score_responses

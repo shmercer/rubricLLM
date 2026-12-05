@@ -56,7 +56,10 @@
   submit once explicitly with `submit_scoring_batch()`, and inspect the
   original store with `scoring_status()`. Reopen the run handle to see the
   saved acknowledgment and accepted job IDs from public backend provenance.
-  A lost acknowledgment stays unresolved and blocks another submission.
+  Status can recover the verified preparation receipt for the ID saved
+  before launch. Submit accepts separate backend deadline and I/O-step
+  limits. A lost submit acknowledgment stays unresolved and blocks another
+  submission.
 
 ## Repository guidance
 

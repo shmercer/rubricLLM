@@ -176,7 +176,11 @@ locally. Then call `submit_scoring_batch()` explicitly. With a real provider,
 that step can send assessment data and incur charges. Reopen the original
 store with `read_scoring_run()` and read local counts with `scoring_status()`.
 The handle preserves accepted remote job IDs from backend provenance. If
-acknowledgment is lost, keep the store and inspect status.
+preparation is interrupted, status can recover the verified seal for the
+recorded run ID. If a submit acknowledgment is lost, inspect the original
+store and keep any unresolved operations. Set `deadline_seconds` and
+`max_io_steps` for the backend submission, and leave at least five extra
+seconds in the R `timeout` for startup and reporting.
 See the [Batch workflows guide](vignettes/batch-workflows.Rmd) for a synthetic
 example and the pinned route matrix.
 

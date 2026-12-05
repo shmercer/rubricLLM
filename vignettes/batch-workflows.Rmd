@@ -53,6 +53,12 @@ point `accepted_jobs` is zero. After explicit submission, each accepted job
 reported in the handle has its original shard, submission and remote job ID.
 Submission acknowledgment can arrive before scoring finishes.
 
+`submit_scoring_batch()` defaults to a 30-second backend deadline and 1,024
+backend I/O steps. Set `deadline_seconds` and `max_io_steps` before submitting
+when the work needs different bounds. The R subprocess `timeout` defaults to
+3,600 seconds and must exceed `deadline_seconds` by at least five seconds to
+allow time for startup and reporting the outcome.
+
 ## Reopen the original store
 
 ```{r, eval=FALSE}
@@ -63,9 +69,14 @@ scoring_status(saved)$data$batch
 
 Keep the original store and its source files. The R receipt records the
 acknowledgment from submission. The local status command reads the latest
-committed backend snapshot without credentials or provider polling. If a
-timeout or interruption leaves the acknowledgment unknown, status can show
-the unresolved operations from the backend. The store admits one R submit
+committed backend snapshot without credentials or provider polling. If the
+prepare response is lost, run `scoring_status(run_dir)` and then reopen with
+`read_scoring_run(run_dir)`. R can record the preparation receipt once the
+backend verifies the seal for the exact ID saved before preparation and
+reports no accepted jobs or unresolved operations. Submit requires that
+verified receipt. If a timeout or interruption leaves the submit
+acknowledgment unknown, status can show the backend's unresolved operations.
+The store admits one R submit
 invocation. Another submit returns a typed state error, even in a fresh R
 session. Partial acknowledgments can retain accepted jobs alongside unresolved
 work.

@@ -24,7 +24,9 @@
 #'   record in the dedicated store as a candidate. A failed receipt without an ID
 #'   signals `rubricllm_run_identity_error` before backend lookup.
 #'   For native Batch, status reads the original preparation's local snapshot
-#'   and reports the backend's counts in `data$batch`. See
+#'   and reports the backend's counts in `data$batch`. After a lost prepare
+#'   response, it can save a preparation receipt for the exact preassigned ID
+#'   when the backend verifies the seal and reports no submissions. See
 #'   [prepare_scoring_batch()] for the Batch handle and accepted job IDs.
 #'
 #'   A candidate is read-only. Resume and stop require the original ID in
@@ -100,12 +102,13 @@ cancel_scoring <- function(run) {
   ))
 }
 
+scoring_identity_fields <- c("run_id", "backend_version", "provider", "endpoint", "model", "mode")
+
 scoring_saved_handle <- function(run) {
   if (!inherits(run, "rubricllm_run")) return(read_scoring_run(run))
   saved <- read_scoring_run(run[["store"]])
-  identity <- c("run_id", "backend_version", "provider", "endpoint", "model", "mode")
-  if (!identical(unclass(run)[identity], unclass(saved)[identity]) ||
-      !identical(run$batch$manifest_sha256, saved$batch$manifest_sha256)) {
+  if (!identical(unclass(run)[scoring_identity_fields], unclass(saved)[scoring_identity_fields]) ||
+      (!is.null(run$batch) && !identical(run$batch$manifest_sha256, saved$batch$manifest_sha256))) {
     stop(errorCondition("The supplied handle disagrees with the original run-handle.json.",
                         class = "rubricllm_run_storage_error", run = saved))
   }

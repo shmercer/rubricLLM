@@ -12,7 +12,9 @@ submit_scoring_batch(
   backend = NULL,
   api_key = NULL,
   timeout = 3600,
-  mock_fixture = NULL
+  mock_fixture = NULL,
+  deadline_seconds = 30,
+  max_io_steps = 1024L
 )
 }
 \arguments{
@@ -33,7 +35,15 @@ consistently across preparation and submission for \code{mock/synthetic}.}
 \item{api_key}{Optional explicit key for submission. It is passed only in
 the selected route's child environment.}
 
-\item{timeout}{Positive finite time limit in seconds for the submit process.}
+\item{timeout}{Positive finite time limit in seconds for the R subprocess.
+Allow at least five seconds beyond \code{deadline_seconds} for startup and
+reporting the outcome.}
+
+\item{deadline_seconds}{Positive finite JudgmentLLM submission deadline
+in seconds.}
+
+\item{max_io_steps}{Positive whole number of JudgmentLLM submission I/O
+steps.}
 }
 \value{
 A \link[=read_scoring_run]{rubricllm_run} handle. \code{outcome} is
@@ -50,7 +60,10 @@ Prepare and explicitly submit a native Batch run
 }
 \details{
 Preparation stages the typed configuration and freezes the work
-locally. JudgmentLLM owns the store and assigns the run ID. The backend
+locally. R records a unique run ID before starting JudgmentLLM. If the
+preparation response is lost, \code{\link[=scoring_status]{scoring_status()}} checks that exact ID
+locally and can save the verified preparation receipt. Reopen the store
+with \code{\link[=read_scoring_run]{read_scoring_run()}} to see the recovered handle. The backend
 can report its local seal as \code{run_status = "submitted"} even when
 \code{batch$summary$accepted_jobs} is zero. Keep the store and original
 inputs. Submit is the step that can send data and incur charges.
@@ -61,7 +74,8 @@ Developer support local preparation and status at this pin. Unsupported
 routes or operations raise \code{rubricllm_scoring_batch_unsupported}.
 JudgmentLLM validates the exact model and requested features.
 
-Submission claims the prepared store before launching the CLI. Each
+Submission validates its bounds and the preparation seal before claiming
+the store and launching the CLI. Each
 store admits one submit invocation through R. A timeout, interrupt, or
 missing acknowledgment can leave its outcome unknown. A subsequent
 submit raises \code{rubricllm_batch_submission_state_error}. Use status to

@@ -103,7 +103,7 @@ store path.
 | `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Resume envelope for the original run using the saved ID, staged `scoring.json` and original source commitments. |
 | `stop_scoring(run, backend = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel` for the saved ID. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
 | `prepare_scoring_batch(spec, run_dir, backend = NULL, mock_fixture = NULL)` | Local preparation receipt for the exact frozen native Batch run. |
-| `submit_scoring_batch(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Original Batch handle with the backend acknowledgment and known accepted job identities. |
+| `submit_scoring_batch(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L)` | Original Batch handle with the backend acknowledgment and known accepted job identities. The backend bounds are separate from the R subprocess timeout. |
 | `collect_scoring_batch(run, wait = FALSE, backend = NULL)` | Planned collection from the original accepted jobs. |
 | `scoring_results(run, view = "r", backend = NULL)`, `scoring_audit(run, backend = NULL)` | Normalized result or audit data with export identity and explicit completeness. |
 
@@ -205,9 +205,9 @@ for analysis and separate R import qualification under
 
 ### Native Batch preparation and submission
 
-The R wrapper stages the original typed configuration and invokes
-`batch prepare --store STORE --config FILE --json`. The resulting handle
-binds the backend-assigned run ID, original store and preparation manifest
+The R wrapper stages the original typed configuration, saves a unique run ID
+and invokes `batch prepare --run ID --store STORE --config FILE --json`. The
+preparation receipt binds that ID, the original store and the preparation manifest
 SHA-256. The backend can report `run_status = "submitted"` for a local seal.
 Check `data$batch$accepted_jobs` and `data$batch$unresolved_operations` for
 submission evidence. The V2 mock configuration is an explicit typed subset
@@ -215,9 +215,15 @@ with the built-in prompt and generation controls. Production uses the
 existing V3 configuration.
 
 `scoring_status()` dispatches `batch status --run ID --store STORE --json`
-with a credential-free environment. Submit first checks this local snapshot.
+with a credential-free environment. After a lost prepare response, an exact-ID
+status with a verified seal and zero accepted jobs or unresolved operations can
+save the preparation receipt. That receipt has a separate path so an in-flight
+prepare or recovery cannot overwrite a submission acknowledgment.
+Submit requires the verified receipt and checks this local snapshot.
 It then claims the store once and invokes
-`batch submit --run ID --store STORE --config FILE --json`. The optional mock
+`batch submit --run ID --store STORE --config FILE --deadline-seconds SECONDS --max-io-steps STEPS --json`.
+R validates both backend bounds and requires at least five extra seconds in
+the subprocess timeout before claiming the store. The optional mock
 fixture is passed to prepare and submit only on the synthetic route. The
 handle stays bound to the original run if a submit control response is lost.
 The R claim also excludes concurrent R submitters. It survives process loss

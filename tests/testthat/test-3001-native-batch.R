@@ -8,7 +8,8 @@ batch_test_spec <- function(provider = "mock", endpoint = "synthetic") {
                execution = execution, prompt = prompt_spec(structured_output = "text"))
 }
 
-batch_test_response <- function(args, accepted = 0L, unresolved = 0L, run_id = "007",
+batch_test_response <- function(args, accepted = 0L, unresolved = 0L,
+                                run_id = args[[match("--run", args) + 1L]],
                                 exit = 0L) {
   store <- args[[match("--store", args) + 1L]]
   directory <- file.path(store, "runs", paste(rep("a", 64), collapse = ""))
@@ -35,21 +36,26 @@ test_that("typed Batch prepare and status keep the exact local identity", {
   withr::local_dir(root)
   spec <- batch_test_spec()
   calls <- character()
+  run_id <- NULL
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ..., timeout) {
       calls <<- c(calls, args[[2L]])
       store <- normalizePath("new store", winslash = "/", mustWork = TRUE)
       if (args[[2L]] == "prepare") {
-        expect_identical(args, c("batch", "prepare", "--store", store,
+        staged <- read_scoring_run(store)
+        run_id <<- staged$run_id
+        expect_match(run_id, "^[a-f0-9]{64}$")
+        expect_identical(args, c("batch", "prepare", "--run", run_id, "--store", store,
                                 "--config", file.path(store, "scoring.json"), "--json"))
         wire <- jsonlite::read_json(file.path(store, "scoring.json"))
         expect_identical(wire$schema_version, 2L)
         expect_identical(wire$input, file.path(getwd(), "inputs/items.jsonl"))
         expect_identical(wire$execution$grouping, "grouped")
-        expect_identical(read_scoring_run(store)$outcome, "unknown")
+        expect_identical(staged$outcome, "unknown")
+        expect_null(staged$batch)
       } else {
-        expect_identical(args, c("batch", "status", "--run", "007", "--store", store, "--json"))
+        expect_identical(args, c("batch", "status", "--run", run_id, "--store", store, "--json"))
       }
       batch_test_response(args)
     }
@@ -60,7 +66,7 @@ test_that("typed Batch prepare and status keep the exact local identity", {
   expect_identical(prepared$run_status, "submitted")
   expect_identical(prepared$batch$summary$accepted_jobs, 0L)
   expect_identical(prepared$batch$accepted_jobs, list())
-  expect_identical(scoring_status(prepared)$run_id, "007")
+  expect_identical(scoring_status(prepared)$run_id, run_id)
   expect_identical(calls, c("prepare", "status"))
   for (fun in list(resume_scoring, stop_scoring, cancel_scoring)) {
     expect_error(fun(prepared), class = "rubricllm_scoring_batch_unsupported")
@@ -73,11 +79,13 @@ test_that("a lost submit envelope leaves an unresolved claim across calls", {
   submissions <- 0L
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, ...) {
+    run_backend_process = function(executable, args, ..., timeout) {
       if (args[[2L]] == "submit") {
         submissions <<- submissions + 1L
-        expect_identical(args, c("batch", "submit", "--run", "007", "--store", store,
-                                "--config", file.path(store, "scoring.json"), "--json"))
+        expect_identical(args, c("batch", "submit", "--run", prepared$run_id, "--store", store,
+                                "--config", file.path(store, "scoring.json"),
+                                "--deadline-seconds", "90.25", "--max-io-steps", "2048", "--json"))
+        expect_identical(timeout, 125)
         expect_identical(read_scoring_run(store)$outcome, "unknown")
         expect_error(submit_scoring_batch(store), class = "rubricllm_batch_submission_state_error")
         return(list(status = 1L, stdout = "", stderr = "synthetic"))
@@ -87,13 +95,86 @@ test_that("a lost submit envelope leaves an unresolved claim across calls", {
   )
   prepared <- prepare_scoring_batch(batch_test_spec(), store)
   store <- prepared$store
-  lost <- tryCatch(submit_scoring_batch(prepared), error = identity)
+  for (value in list(0, -1, Inf, NA_real_, 1i, c(1, 2), "90")) {
+    expect_error(submit_scoring_batch(prepared, deadline_seconds = value), "deadline_seconds", fixed = TRUE)
+  }
+  for (value in list(0, -1, 1.5, Inf, NA_integer_, 1i, c(1, 2), "2048")) {
+    expect_error(submit_scoring_batch(prepared, max_io_steps = value), "max_io_steps", fixed = TRUE)
+  }
+  expect_error(submit_scoring_batch(prepared, timeout = 34), "five seconds", fixed = TRUE)
+  expect_identical(read_scoring_run(store), prepared)
+  expect_false(file.exists(file.path(store, ".batch-submit-attempted")))
+  lost <- tryCatch(submit_scoring_batch(prepared, timeout = 125, deadline_seconds = 90.25,
+                                       max_io_steps = 2048), error = identity)
   expect_s3_class(lost, "rubricllm_backend_protocol_error")
-  expect_identical(lost$run$run_id, "007")
+  expect_identical(lost$run$run_id, prepared$run_id)
   expect_identical(read_scoring_run(store)$outcome, "unknown")
   expect_identical(scoring_status(store)$data$batch$unresolved_operations, 1L)
   expect_error(submit_scoring_batch(prepared), class = "rubricllm_batch_submission_state_error")
   expect_identical(submissions, 1L)
+})
+
+test_that("status recovers only the exact sealed Batch after a lost prepare response", {
+  root <- withr::local_tempdir()
+  store <- file.path(root, "store")
+  lookup <- "different-run"
+  withr::local_envvar(OPENAI_API_KEY = "synthetic-recovery-key")
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env = backend_process_env(), ...) {
+      if (args[[2L]] == "prepare") {
+        batch_test_response(args)
+        return(list(status = 0L, stdout = "", stderr = ""))
+      }
+      expect_identical(args, c("batch", "status", "--run", staged$run_id,
+                              "--store", staged$store, "--json"))
+      expect_false("OPENAI_API_KEY" %in% names(env))
+      batch_test_response(args, run_id = lookup)
+    }
+  )
+  lost <- tryCatch(prepare_scoring_batch(batch_test_spec(), store), error = identity)
+  expect_s3_class(lost, "rubricllm_backend_protocol_error")
+  staged <- read_scoring_run(store)
+  expect_identical(lost$run, staged)
+  expect_identical(staged$outcome, "unknown")
+  expect_null(staged$batch)
+  expect_error(submit_scoring_batch(staged), class = "rubricllm_batch_submission_state_error")
+  expect_error(scoring_status(store), class = "rubricllm_backend_protocol_error")
+  expect_identical(read_scoring_run(store), staged)
+  another <- tryCatch(prepare_scoring_batch(batch_test_spec(), file.path(root, "another")),
+                      error = identity)
+  expect_false(identical(another$run$run_id, staged$run_id))
+
+  lookup <- staged$run_id
+  expect_identical(scoring_status(store)$run_id, staged$run_id)
+  recovered <- read_scoring_run(store)
+  expect_identical(recovered$run_id, staged$run_id)
+  expect_identical(recovered$outcome, "prepared")
+  expect_identical(recovered$batch$manifest_sha256,
+                   digest::digest(recovered$batch$manifest, algo = "sha256", file = TRUE))
+  expect_identical(scoring_status(staged)$run_id, staged$run_id)
+})
+
+test_that("a late prepare response cannot replace a recovered run's submit receipt", {
+  store <- file.path(withr::local_tempdir(), "store")
+  partial <- NULL
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      if (args[[2L]] == "submit") return(batch_test_response(args, unresolved = 1L, exit = 3L))
+      response <- batch_test_response(args)
+      if (args[[2L]] == "prepare") {
+        scoring_status(store)
+        partial <<- submit_scoring_batch(store)
+      }
+      response
+    }
+  )
+  prepared <- prepare_scoring_batch(batch_test_spec(), store)
+  expect_identical(prepared$run_id, partial$run_id)
+  expect_identical(partial$outcome, "partial")
+  expect_identical(read_scoring_run(store), partial)
+  expect_error(submit_scoring_batch(prepared), class = "rubricllm_batch_submission_state_error")
 })
 
 test_that("partial Batch acknowledgment is saved and provider eligibility fails closed", {
@@ -164,7 +245,7 @@ test_that("OpenAI Batch retains job IDs from its verified public audit cut", {
   audit_fixture <- function(args) {
     run <- read_scoring_run(store)
     directory <- dirname(run$batch$manifest)
-    jobs <- list(schema_version = 1L, preparation = list(run_id = "007", shard_id = "001"),
+    jobs <- list(schema_version = 1L, preparation = list(run_id = run$run_id, shard_id = "001"),
                  submission_id = "002", remote_id = "0003")
     path <- file.path(directory, "jobs.jsonl")
     writeLines(jsonlite::toJSON(jobs, auto_unbox = TRUE), path)
@@ -181,7 +262,7 @@ test_that("OpenAI Batch retains job IDs from its verified public audit cut", {
     response <- jsonlite::parse_json(batch_test_response(args)$stdout)
     response$artifacts <- list(store = store, export = export)
     response$data <- list(manifest_path = export,
-      manifest = list(schema_version = 2L, kind = "native_batch_audit", run_id = "007",
+      manifest = list(schema_version = 2L, kind = "native_batch_audit", run_id = run$run_id,
         bundle_id = id, cut = list(source_manifest_sha256 = run$batch$manifest_sha256),
         files = list(job_entry)))
     list(status = 0L, stdout = rubric_encode_json(response), stderr = "")

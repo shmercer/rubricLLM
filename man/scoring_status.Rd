@@ -57,7 +57,9 @@ interrupted and the receipt lacks an ID, status can show the sole matching
 record in the dedicated store as a candidate. A failed receipt without an ID
 signals \code{rubricllm_run_identity_error} before backend lookup.
 For native Batch, status reads the original preparation's local snapshot
-and reports the backend's counts in \code{data$batch}. See
+and reports the backend's counts in \code{data$batch}. After a lost prepare
+response, it can save a preparation receipt for the exact preassigned ID
+when the backend verifies the seal and reports no submissions. See
 \code{\link[=prepare_scoring_batch]{prepare_scoring_batch()}} for the Batch handle and accepted job IDs.
 
 A candidate is read-only. Resume and stop require the original ID in
