@@ -29,8 +29,16 @@ test_that("live scoring stages the original typed config and dispatches exactly 
   withr::local_dir(root)
   dir.create("inputs")
   writeLines("{}", "inputs/mock fixture.json")
+  fixture_path <- normalizePath("inputs/mock fixture.json", winslash = "/", mustWork = TRUE)
   spec <- live_test_spec()
   original <- scoring_json(spec)
+  # Windows can return an 8.3 alias for the working directory and a long path
+  # for the normalized store. Source paths are relative to the working directory.
+  source_dir <- getwd()
+  expected <- jsonlite::parse_json(original)
+  expected$input$path <- file.path(source_dir, "inputs", "items.jsonl")
+  expected$rubric <- file.path(source_dir, "inputs", "rubric.json")
+  expected$output_path <- file.path(source_dir, "other output")
   checked <- 0L
   runs <- 0L
   withr::local_envvar(OPENAI_API_KEY = "synthetic-unrelated-live-key")
@@ -45,12 +53,11 @@ test_that("live scoring stages the original typed config and dispatches exactly 
       store <- args[[5L]]
       expect_identical(executable, "fixture")
       expect_identical(args, c("run", "--config", file.path(store, "scoring.json"), "--store", store,
-                              "--mock-fixture", file.path(dirname(store), "inputs/mock fixture.json"), "--json"))
+                              "--mock-fixture", fixture_path, "--json"))
       expect_identical(timeout, 42)
       expect_false("OPENAI_API_KEY" %in% names(env))
       expect_identical(read_scoring_run(store)$outcome, "unknown")
       wire <- jsonlite::read_json(args[[3L]])
-      expected <- scoring_rebase_paths(jsonlite::parse_json(original), dirname(store))
       expect_identical(wire, expected)
       live_test_response(store)
     }

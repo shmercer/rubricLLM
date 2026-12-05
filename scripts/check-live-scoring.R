@@ -41,7 +41,12 @@ check_live_scoring <- function(backend, probe) {
             identical(complete$counts$completed_tasks, 4L), identical(complete, read_scoring_run("complete")))
 
   # These inert credentials stay in the parent during a mock run.
-  withr::local_envvar(c(OPENAI_API_KEY = "synthetic-live-parent", GEMINI_API_KEY = "synthetic-live-unrelated"))
+  keys <- Sys.getenv(c("OPENAI_API_KEY", "GEMINI_API_KEY"), unset = NA_character_)
+  on.exit({
+    Sys.unsetenv(names(keys)[is.na(keys)])
+    if (any(!is.na(keys))) do.call(Sys.setenv, as.list(keys[!is.na(keys)]))
+  }, add = TRUE)
+  Sys.setenv(OPENAI_API_KEY = "synthetic-live-parent", GEMINI_API_KEY = "synthetic-live-unrelated")
   writeLines("mock", marker)
   fixture <- "source files/partial fixture.json"
   writeLines('{"fixture_version":1,"members":{"02":{"outcome":"invalid_distribution"}}}', fixture)
