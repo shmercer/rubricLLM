@@ -16,3 +16,10 @@
 * Document the proposed package scope, development milestones, and release
   checks so contributors can follow the plan.
 * Document the pinned JudgmentLLM CLI, export formats, and compatibility limits.
+
+## Offline assessment objects
+
+* Construct and inspect response data, ordinal rubrics with per-trait numeric
+  codes, and optional reference examples with explicit trait selections.
+* Resolve implicit decimal category codes at double precision, including
+  detecting distinct labels that round to the same code.
