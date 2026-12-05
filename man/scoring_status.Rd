@@ -14,11 +14,10 @@ resume_scoring(
   backend = NULL,
   api_key = NULL,
   timeout = 3600,
-  mock_fixture = NULL,
-  confirm_run_id = NULL
+  mock_fixture = NULL
 )
 
-stop_scoring(run, backend = NULL, confirm_run_id = NULL)
+stop_scoring(run, backend = NULL)
 
 cancel_scoring(run)
 }
@@ -37,11 +36,6 @@ context for recovery.}
 
 \item{mock_fixture}{Original synthetic fixture file, if supplied to
 \code{\link[=score_responses]{score_responses()}}.}
-
-\item{confirm_run_id}{Exact character run ID independently verified by the
-owner against evidence from the original launch. If the receipt lacks an ID
-after interruption or an unknown outcome, supply this on each resume or
-stop. Leave it \code{NULL} when the saved receipt already contains the ID.}
 }
 \value{
 For status, resume and local stop, the version-1 CLI control
@@ -63,13 +57,9 @@ interrupted and the receipt lacks an ID, status can show the sole matching
 record in the dedicated store as a candidate. A failed receipt without an ID
 signals \code{rubricllm_run_identity_error} before backend lookup.
 
-Before resuming or stopping a candidate, verify its exact ID using
-independent evidence from the original launch, such as a retained CLI
-receipt. Store membership and a matching route alone cannot establish
-identity. Supply that exact ID as \code{confirm_run_id}. R checks that it still
-identifies the sole matching record in the dedicated store. Without
-independent evidence, use status only. Confirmation never updates the
-saved receipt.
+A candidate is read-only. Resume and stop require the original ID in
+the saved launch receipt. Store membership and a matching route alone
+cannot establish that identity.
 
 \code{resume_scoring()} uses the original ID, store and staged configuration.
 Keep the original source files and pass the same mock fixture again if

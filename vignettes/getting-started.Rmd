@@ -61,10 +61,8 @@ carries the handle in its `run` field. A timeout can leave the outcome unknown.
 Use `read_scoring_run()` to inspect the original launch receipt and
 `scoring_status()` to query current backend state without credentials. If
 interruption left the ID unknown, status can show a sole matching record as
-`candidate_run_id` with its state in `candidate_status`. Before resuming or
-stopping a candidate, verify the ID using independent evidence from the
-original launch, such as a retained CLI receipt, and pass it as
-`confirm_run_id`. With only a candidate, use status to inspect the run.
+`candidate_run_id` with its state in `candidate_status`. Candidates are
+read-only. Resume and stop require the original ID in the saved receipt.
 A failed launch receipt without an ID cannot be used to select a run. Check
 `data$executor_active` and `data$unresolved_submissions` before recovering.
 

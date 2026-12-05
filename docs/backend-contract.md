@@ -98,8 +98,8 @@ store path.
 | `score_responses(spec, run_dir, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Blocking live scoring from the typed specification. Returns a durable completed or partial handle. |
 | `read_scoring_run(run_dir)` | Read the saved handle in a fresh R session without the backend. |
 | `scoring_status(run, backend = NULL)` | Credential-free local status envelope for a saved ID or a read-only candidate with `candidate_run_id` and `candidate_status` after interruption or an unknown outcome. |
-| `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, confirm_run_id = NULL)` | Resume envelope for the original run using the staged `scoring.json` and original source commitments. |
-| `stop_scoring(run, backend = NULL, confirm_run_id = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel`. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
+| `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Resume envelope for the original run using the saved ID, staged `scoring.json` and original source commitments. |
+| `stop_scoring(run, backend = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel` for the saved ID. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
 | `submit_scoring_batch(spec, run_dir, backend = NULL)`, `collect_scoring_batch(run, wait = FALSE, backend = NULL)` | Original run handle and structured outcome; no implicit mode fallback or resubmit. |
 | `scoring_results(run, view = "r", backend = NULL)`, `scoring_audit(run, backend = NULL)` | Normalized result or audit data with export identity and explicit completeness. |
 
@@ -125,12 +125,10 @@ sole record matching the saved scope. Membership in that store and a matching
 route do not prove the record belongs to the original launch. A failed receipt
 without an ID is rejected before any CLI lookup.
 
-For a candidate, independently verify the exact ID from the original launch,
-for example from a retained CLI receipt. Then pass that exact character ID
-as `confirm_run_id` each time you resume or stop. R checks the confirmed ID
-against the current sole candidate and rechecks its scope using local status.
-Without independent evidence, keep the candidate read-only. The confirmation
-applies to one call. Preserve the original store, typed configuration and
+Candidates remain read-only. The pinned CLI provides no public binding from an
+unbound R launch receipt to a discovered record. Without the original ID in
+the saved receipt, resume and stop signal `rubricllm_run_identity_error`
+before any CLI lookup. Preserve the original store, typed configuration and
 source files.
 
 Exit 3 returns a partial handle with the backend's counts and state. A typed

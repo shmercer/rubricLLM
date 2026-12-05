@@ -39,8 +39,8 @@
   child-only credential handoff with sockets blocked.
 * Inspect, resume and stop the original live run with `scoring_status()`,
   `resume_scoring()` and `stop_scoring()`. An unknown launch outcome can show
-  a read-only candidate. Resume and stop require the independently verified
-  original ID, and a failed launch receipt without an ID cannot select a
+  a read-only candidate. Resume and stop require the original ID in the
+  saved receipt, and a failed launch receipt without an ID cannot select a
   run. Preserve backend uncertainty and signal unsupported provider
   cancellation separately.
 

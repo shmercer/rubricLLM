@@ -76,8 +76,8 @@ validation, planning, preview, offline authentication status, V4 mock live
 scoring and Batch CLI handoff boundaries. The live check uses the public R
 entry point for multiple responses with completed, partial and failed outcomes,
 checks the command count and child credential scope, and reopens the saved
-handles in a fresh R session. It checks same-run recovery, explicit candidate
-confirmation using the original CLI receipt, local stop, retained ambiguous
+handles in a fresh R session. It checks same-run recovery and local stop
+with saved IDs, read-only candidate inspection, retained ambiguous
 submission evidence and the scoped environment for a resume rejected before
 provider access. The check also opens prepared native and
 submitted mock Batch stores in a fresh R session and tests refresh separately.

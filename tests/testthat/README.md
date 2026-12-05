@@ -95,11 +95,11 @@ diagnostics. The installed Linux check runs `scripts/check-live-scoring.R`.
 It verifies V4 mock scoring for two synthetic responses and two traits, reads
 completed and partial exports, checks a failure with a durable backend ID,
 and reopens handles in a fresh R session. `test-2001-scoring-lifecycle.R`
-checks same-run targeting, rejected and unconfirmed receipts, local versus
+checks same-run targeting, rejected and unbound receipts, local versus
 remote stop, resume interruption and credential scope. The installed check
 discards an R-side launch receipt after an ambiguous synthetic submission,
-then inspects the candidate in a fresh process and confirms it against the
-original CLI receipt before resuming. Local stop preserves the unresolved
-submission and attempt counts. The startup probe checks a
+then inspects the candidate in a fresh process and checks that resume and stop
+launch no CLI command. A separate fixture with a saved ID verifies that local
+stop preserves the unresolved submission and attempt counts. The startup probe checks a
 synthetic key reaches the real resume command before an absent source rejects
 recovery. The Linux socket filter stays active for the entire check.

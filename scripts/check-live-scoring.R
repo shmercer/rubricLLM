@@ -97,14 +97,12 @@ check_live_scoring <- function(backend, probe) {
 
   # Discard the R-side receipt after a real synthetic command returns. This
   # simulates interruption between the durable backend write and R recording
-  # the response. Keep the CLI's original ID separately as confirmation evidence.
+  # the response.
   lose_receipt <- function() {
     transport <- getFromNamespace("run_backend_credential_process", "rubricLLM")
     assignInNamespace("run_backend_credential_process", function(...) {
       response <- transport(...)
       stopifnot(identical(response$status, 3L))
-      envelope <- jsonlite::parse_json(response$stdout)
-      writeLines(envelope$run_id, "interrupted-cli-id")
       signalCondition(structure(list(), class = c("interrupt", "condition")))
     }, "rubricLLM")
     on.exit(assignInNamespace("run_backend_credential_process", transport, "rubricLLM"))
@@ -112,11 +110,16 @@ check_live_scoring <- function(backend, probe) {
                              mock_fixture = "source files/uncertain fixture.json"),
              interrupt = identity)
   }
-  writeLines('{"fixture_version":1,"transport":"timeout_before"}', "source files/uncertain fixture.json")
+  uncertain_fixture <- "source files/uncertain fixture.json"
+  writeLines('{"fixture_version":1,"transport":"timeout_before"}', uncertain_fixture)
   interrupted <- lose_receipt()
   stopifnot(inherits(interrupted, "rubricllm_scoring_interrupted"),
             is.null(interrupted$run$run_id), identical(interrupted$run$outcome, "unknown"),
             identical(interrupted$run, read_scoring_run("interrupted")))
+
+  uncertain <- score_once(spec, "uncertain", mock_fixture = uncertain_fixture)
+  stopifnot(identical(uncertain$outcome, "partial"), nzchar(uncertain$run_id),
+            uncertain$counts$unresolved_submissions > 0L)
 
   accepted_fixture <- "source files/lost acknowledgement.json"
   writeLines('{"fixture_version":1,"transport":"timeout_after"}', accepted_fixture)
@@ -181,39 +184,40 @@ reopen_live_scoring <- function(backend, probe) {
   interrupted <- read_scoring_run(file.path(root, "interrupted"))
   stopifnot(identical(interrupted$outcome, "unknown"), is.null(interrupted$run_id))
   candidate <- scoring_status(interrupted, backend)
-  original_id <- readLines(file.path(root, "interrupted-cli-id"))
-  stopifnot(identical(candidate$candidate_run_id, original_id))
-  before <- candidate$candidate_status
+  inspection <- candidate$candidate_status
+  stopifnot(identical(candidate$candidate_run_id, inspection$run_id),
+            inspection$data$submission_certainty$unknown > 0L)
   fixture <- file.path(root, "source files", "uncertain fixture.json")
-  stopifnot(nzchar(before$run_id), before$data$submission_certainty$unknown > 0L,
-            before$data$unresolved_submissions > 0L, identical(before$data$results, 0L))
   receipts <- file.path(probe, "launches")
   launches <- length(readLines(receipts))
-  unconfirmed <- tryCatch(resume_scoring(interrupted, backend, mock_fixture = fixture),
-                         error = identity)
-  stopifnot(inherits(unconfirmed, "rubricllm_run_identity_error"),
-            identical(launches, length(readLines(receipts))))
-  recovered <- resume_scoring(interrupted, backend, mock_fixture = fixture,
-                              confirm_run_id = original_id)
-  stopifnot(identical(recovered$status, "partial"), identical(recovered$run_id, before$run_id),
-            identical(recovered$data$attempts, before$data$attempts),
-            identical(recovered$data$submission_certainty, before$data$submission_certainty))
-  stopped <- stop_scoring(interrupted, backend, confirm_run_id = original_id)
+  blocked_resume <- tryCatch(resume_scoring(interrupted, backend, mock_fixture = fixture),
+                             error = identity)
+  blocked_stop <- tryCatch(stop_scoring(interrupted, backend), error = identity)
+  stopifnot(inherits(blocked_resume, "rubricllm_run_identity_error"),
+            inherits(blocked_stop, "rubricllm_run_identity_error"),
+            identical(launches, length(readLines(receipts))),
+            identical(read_scoring_run(interrupted$store), interrupted))
+
+  uncertain <- read_scoring_run(file.path(root, "uncertain"))
+  before <- scoring_status(uncertain, backend)
+  stopifnot(identical(before$run_id, uncertain$run_id),
+            before$data$unresolved_submissions > 0L, identical(before$data$results, 0L))
+  stopped <- stop_scoring(uncertain, backend)
   stopifnot(identical(stopped$command, "runs cancel"), identical(stopped$run_id, before$run_id),
             identical(stopped$run_status, "cancelled"),
             identical(stopped$data$submission_certainty, before$data$submission_certainty))
   # The unsupported live remote operation must never launch the console.
   launches <- length(readLines(receipts))
-  unsupported <- tryCatch(cancel_scoring(interrupted), error = identity)
+  unsupported <- tryCatch(cancel_scoring(uncertain), error = identity)
   stopifnot(inherits(unsupported, "rubricllm_scoring_cancel_unsupported"),
             identical(launches, length(readLines(receipts))))
-  after <- resume_scoring(interrupted, backend, mock_fixture = fixture,
-                          confirm_run_id = original_id)
-  stopifnot(identical(after$run_id, before$run_id), identical(after$run_status, "cancelled"),
+  after <- resume_scoring(uncertain, backend, mock_fixture = fixture)
+  stopifnot(identical(after$status, "partial"), identical(after$run_id, before$run_id),
+            identical(after$run_status, "cancelled"),
             identical(after$data$attempts, before$data$attempts),
             identical(after$data$unresolved_submissions, before$data$unresolved_submissions),
             identical(after$data$results, before$data$results),
-            identical(read_scoring_run(interrupted$store), interrupted))
+            identical(read_scoring_run(uncertain$store), uncertain))
 
   # The startup probe in the actual CLI checks resume only sees the selected
   # explicit key, and each local status command starts with zero provider keys.
@@ -232,5 +236,5 @@ reopen_live_scoring <- function(backend, probe) {
             identical(Sys.getenv("GEMINI_API_KEY"), "synthetic-live-unrelated"),
             !any(grepl("synthetic-live-", capture.output(str(rejected)), fixed = TRUE)))
   check_no_live_sentinels(root)
-  cat("Fresh R process: original accepted results recovered, candidate confirmed from original CLI evidence, unresolved submission preserved through stop and resume, scoped resume rejection.\n")
+  cat("Fresh R process: candidate stayed read-only; saved IDs supported same-run recovery and local stop; scoped resume rejection.\n")
 }
