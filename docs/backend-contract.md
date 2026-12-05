@@ -41,6 +41,31 @@ does not install or call the backend as part of loading or ordinary tests.
   `FALSE`, or null where distinct; do not override defaults, change model or
   endpoint, silently fall back, or repeat uncertain submissions.
 
+### Launcher and cleanup limits
+
+The launch path must resolve to a regular executable file. Use trusted,
+stable installations of both rubricLLM and JudgmentLLM. The launcher screen
+rejects obvious format mismatches before starting a process. On Unix,
+processx starts the package-built launch helper after checking its installation
+fingerprint and R platform. Every Unix source install builds the helper anew
+before recording its fingerprint. The helper uses `execv()` on the absolute
+backend path, with the original arguments and child environment. It performs
+no PATH search or implicit shell fallback and keeps the same process ID on success.
+The helper reports launch rejection separately from the backend's stdout,
+stderr and exit status. Reinstall rubricLLM if the helper is missing or its
+installation check fails. Windows uses the existing direct `.exe` launch.
+
+The runner enables `cleanup = TRUE` and `cleanup_tree = TRUE` as garbage
+collection fallbacks. On timeout, output failure, or R interruption, it calls
+both `kill()` and `kill_tree()` to reach marked descendants after the process
+leader exits. The tree lookup uses the processx environment marker. It can reach orphaned
+descendants on Linux when the marker remains visible, as exercised by the
+offline fixture. On macOS, system restrictions can hide the marker. On Windows,
+processx also registers the child in a Job Object that closes when R exits.
+Tree cleanup is best effort on all platforms because processes can drop the
+marker or be inaccessible. Tree lookup can extend past the subprocess timeout.
+Local cleanup establishes no remote run outcome.
+
 ## Verified offline public entry points
 
 | Operation | Installed command and confirmed result |

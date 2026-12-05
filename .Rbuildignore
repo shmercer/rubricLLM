@@ -16,3 +16,4 @@
 ^.*\.Rcheck$
 ^.*\.tar\.gz$
 ^coverage$
+^src/rubricllm-exec$

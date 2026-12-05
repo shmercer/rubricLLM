@@ -1,0 +1,183 @@
+backend_process_env <- function() {
+  env <- c(PATH = Sys.getenv("PATH"), TMPDIR = tempdir())
+  if (.Platform$OS.type == "windows") {
+    env <- c(env, SystemRoot = Sys.getenv("SystemRoot"), TEMP = tempdir())
+  }
+  env
+}
+
+backend_process_error <- function(message, class, ...) {
+  stop(errorCondition(message, class = c(class, "rubricllm_backend_process_error"), ...))
+}
+
+# Internal transport for a resolved executable. Keep output private to callers
+# and preserve nonzero exits (including partial results) for the CLI layer.
+# A transport failure exposes only a package diagnostic, never partial output.
+# `env` is the complete environment supplied to processx, never an overlay.
+run_backend_process <- function(executable, args, env = backend_process_env(),
+                                timeout = 30, max_output_bytes = 1048576L) {
+  stopifnot(is.character(env), length(env) > 0L, !anyNA(env),
+            !is.null(names(env)), all(nzchar(names(env))), !anyNA(names(env)),
+            is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0,
+            is.numeric(max_output_bytes), length(max_output_bytes) == 1L,
+            is.finite(max_output_bytes), max_output_bytes >= 1,
+            max_output_bytes < .Machine$integer.max,
+            max_output_bytes == floor(max_output_bytes))
+  deadline <- proc.time()[["elapsed"]] + timeout
+  launch_error <- function() {
+    backend_process_error(
+      paste0("Could not start JudgmentLLM. Check the executable and its ",
+             "installation in the reviewed backend environment."),
+      "rubricllm_backend_launch_failed"
+    )
+  }
+  executable <- resolve_backend_file(executable)
+  if (is.null(executable) || !backend_launcher_format(executable)) launch_error()
+  unix <- .Platform$OS.type == "unix"
+  command <- executable
+  if (unix) {
+    command <- backend_exec_helper()
+    if (is.null(command)) {
+      backend_process_error(
+        "The POSIX launch helper is missing or incompatible. Reinstall rubricLLM.",
+        "rubricllm_backend_launch_failed"
+      )
+    }
+    args <- c(executable, args)
+  }
+  process <- NULL
+  completed <- FALSE
+  on.exit(suspendInterrupts({
+    if (!is.null(process)) {
+      suppressWarnings(try(process$kill(grace = 0), silent = TRUE))
+      if (!completed) {
+        # Also look for marked descendants when the original child already exited.
+        suppressWarnings(try(process$kill_tree(), silent = TRUE))
+      }
+    }
+  }))
+  suspendInterrupts({
+    regular <- tryCatch(backend_file_is_executable(executable),
+                        warning = function(w) FALSE, error = function(e) FALSE)
+    if (!regular) launch_error()
+    process <- tryCatch(
+      suppressWarnings(processx::process$new(
+        command, args, env = env, stdout = "|", stderr = "|",
+        poll_connection = if (unix) TRUE else NULL,
+        cleanup = TRUE, cleanup_tree = TRUE, windows_hide_window = TRUE
+      )),
+      error = function(e) launch_error()
+    )
+  })
+  result <- tryCatch(
+    suppressWarnings({
+      if (unix && !backend_exec_started(process, deadline)) launch_error()
+      collect_backend_output(process, deadline, max_output_bytes)
+    }),
+    error = function(e) {
+      if (inherits(e, "rubricllm_backend_process_error")) stop(e)
+      backend_process_error("Could not collect JudgmentLLM process output.",
+                            "rubricllm_backend_io_failed")
+    }
+  )
+  completed <- TRUE
+  result
+}
+
+backend_exec_helper <- function(path = system.file("exec", .Platform$r_arch,
+                                                  "rubricllm-exec", package = "rubricLLM")) {
+  tryCatch({
+    if (!nzchar(path) || !backend_file_is_executable(path)) return(NULL)
+    record <- paste0(path, ".identity")
+    if (!isTRUE(fs::file_info(record, fail = FALSE, follow = FALSE)$type == "file")) {
+      return(NULL)
+    }
+    # Only pass the package-built binary to processx. Reject a foreign or
+    # damaged installation before processx could try to interpret that file.
+    expected <- readLines(record, n = 3L)
+    actual <- c(R.version$platform, unname(tools::md5sum(path)))
+    if (!anyNA(actual) && identical(expected, actual)) path
+  }, warning = function(w) NULL, error = function(e) NULL)
+}
+
+backend_exec_started <- function(process, deadline) {
+  channel <- process$get_poll_connection()
+  status <- raw()
+  while (processx::conn_is_incomplete(channel)) {
+    remaining <- deadline - proc.time()[["elapsed"]]
+    if (remaining <= 0) {
+      backend_process_error("The JudgmentLLM process timed out.",
+                            "rubricllm_backend_timeout")
+    }
+    processx::poll(list(channel), ceiling(min(remaining * 1000, 100)))
+    status <- c(status, processx::conn_read_bytes(channel, 2L - length(status)))
+    if (length(status) >= 2L) return(FALSE)
+  }
+  identical(status, as.raw(1L))
+}
+
+backend_launcher_format <- function(executable) {
+  if (.Platform$OS.type == "windows") {
+    return(grepl("\\.exe$", executable, ignore.case = TRUE))
+  }
+  # This screen rejects obvious format mismatches before the direct OS launch.
+  header <- tryCatch(
+    suppressWarnings(readBin(executable, "raw", 256L)), error = function(e) raw()
+  )
+  if (length(header) < 4L) return(FALSE)
+  magic <- paste0(header[1:4], collapse = "")
+  if (magic %in% c("7f454c46", "feedface", "cefaedfe", "feedfacf", "cffaedfe",
+                   "cafebabe", "bebafeca", "cafebabf", "bfbafeca")) return(TRUE)
+  if (!identical(header[1:2], charToRaw("#!"))) return(FALSE)
+  end <- match(as.raw(10L), header, nomatch = length(header) + 1L)
+  if (end > 256L) return(FALSE)
+  line <- header[seq_len(end - 1L)]
+  !any(line == as.raw(0L)) &&
+    grepl("^#![ \t]*/[^ \t\r]+", rawToChar(line), useBytes = TRUE)
+}
+
+collect_backend_output <- function(process, deadline, limit) {
+  reads <- list(stdout = process$read_output_bytes, stderr = process$read_error_bytes)
+  chunks <- list(stdout = list(), stderr = list())
+  sizes <- c(stdout = 0L, stderr = 0L)
+
+  repeat {
+    pipes_open <- process$is_incomplete_output() || process$is_incomplete_error()
+    if (!pipes_open && !process$is_alive()) break
+    remaining <- deadline - proc.time()[["elapsed"]]
+    if (remaining <= 0) {
+      backend_process_error("The JudgmentLLM process timed out.",
+                            "rubricllm_backend_timeout")
+    }
+    wait_ms <- ceiling(min(remaining * 1000, 100))
+    if (!pipes_open) {
+      process$wait(wait_ms)
+      next
+    }
+    process$poll_io(wait_ms)
+    for (stream in names(reads)) {
+      bytes <- reads[[stream]](min(8192L, limit + 1L - sizes[[stream]]))
+      if (!length(bytes)) next
+      sizes[[stream]] <- sizes[[stream]] + length(bytes)
+      if (sizes[[stream]] > limit) {
+        backend_process_error("JudgmentLLM exceeded its process output limit.",
+                              "rubricllm_backend_output_limit", stream = stream)
+      }
+      chunks[[stream]][[length(chunks[[stream]]) + 1L]] <- bytes
+    }
+  }
+  output <- lapply(chunks, function(parts) {
+    bytes <- do.call(c, parts)
+    if (!length(bytes)) return("")
+    string <- if (!any(bytes == as.raw(0L))) rawToChar(bytes)
+    if (is.null(string) || !validUTF8(string)) {
+      backend_process_error(
+        "JudgmentLLM returned non-text output. Check the selected executable and installation.",
+        "rubricllm_backend_output_invalid"
+      )
+    }
+    Encoding(string) <- "UTF-8"
+    string
+  })
+  c(list(status = process$get_exit_status()), output)
+}
