@@ -60,9 +60,10 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
     regular <- tryCatch(backend_file_is_executable(executable),
                         warning = function(w) FALSE, error = function(e) FALSE)
     if (!regular) launch_error()
+    # Windows polling can decode buffered bytes before the first raw read.
     process <- tryCatch(
       suppressWarnings(processx::process$new(
-        command, args, env = env, stdout = "|", stderr = "|",
+        command, args, env = env, stdout = "|", stderr = "|", encoding = "binary",
         poll_connection = if (unix) TRUE else NULL,
         cleanup = TRUE, cleanup_tree = TRUE, windows_hide_window = TRUE
       )),

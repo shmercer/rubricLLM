@@ -56,6 +56,8 @@ stderr and exit status. Reinstall rubricLLM if the helper is missing or its
 installation check fails. Windows uses the existing direct `.exe` launch.
 The allowlisted child environment sets `PYTHONNOUSERSITE=1` for version
 probes and backend commands.
+The launcher opens both output pipes in binary mode so byte limits and UTF-8
+validation apply to the original stream bytes.
 
 The runner enables `cleanup = TRUE` and `cleanup_tree = TRUE` as garbage
 collection fallbacks. On timeout, output failure, or R interruption, it calls

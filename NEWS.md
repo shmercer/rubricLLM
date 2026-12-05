@@ -26,6 +26,8 @@
   explicitly opted-in `rubricllm_auth_verify()` for the three supported
   providers. An optional per-call key goes only to the backend child.
 * Disable the Python user site for JudgmentLLM version checks and backend commands.
+* Open backend output pipes in binary mode before polling to preserve the
+  first bytes of stdout and stderr on Windows.
 
 ## Repository guidance
 
