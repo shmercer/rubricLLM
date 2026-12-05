@@ -110,6 +110,24 @@ check_scoring_config <- function() {
                        logical(1))))
   cat("V4 mock: exact shared input and two ordered questions, per-trait exemplar selection.\n")
 
+  for (route in list(
+    list(provider = "typesafe", endpoint = "systemone", model = "jev-1.14.0",
+         plan_version = 2L, limit_version = 3L, local_body_bytes = 8388608L),
+    list(provider = "gemini", endpoint = "decisions", model = "gemini-decision-1",
+         plan_version = 3L, limit_version = 4L, local_body_bytes = 262144L)
+  )) {
+    spec <- scoring_spec(route$provider, route$endpoint, route$model,
+      "source files/responses.jsonl", rubric, 4L, execution = decisions$execution)
+    plan <- plan_scoring(spec, backend)$data
+    stopifnot(identical(plan, direct(spec, "plan")$data),
+              identical(plan$plan_version, route$plan_version), plan$run_spec_version == 4L,
+              plan$logical_tasks == 2L, plan$requests == 1L,
+              identical(plan$limits$limit_version, route$limit_version),
+              identical(plan$limits$local_body_bytes, route$local_body_bytes))
+    cat(sprintf("V4 %s: exact plan version %d payload with counts and limits.\n",
+                route$provider, plan$plan_version))
+  }
+
   decisions$execution$request_grouping <- NULL
   decisions$execution$tier <- NULL
   split <- plan_scoring(decisions, backend)$data

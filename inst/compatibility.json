@@ -14,6 +14,8 @@
     "stderr_event": 1,
     "normalized_result": 1,
     "decisions_plan": 1,
+    "typesafe_decisions_plan": 2,
+    "gemini_decisions_plan": 3,
     "decisions_preview": 1,
     "synthetic_decisions_provenance_manifest": 1,
     "native_batch_audit_manifest": 1

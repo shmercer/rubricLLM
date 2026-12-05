@@ -147,9 +147,17 @@ parse_scoring_preflight <- function(process, command, run_spec_version, backend_
   valid_data <- switch(command,
     validate = identical(data[["valid"]], success) && is.list(data[["issues"]]) &&
       result_count(data[["total_issues"]]),
-    plan = result_count(data[["logical_tasks"]]) && result_count(data[["requests"]]) &&
-      (run_spec_version == 3L || (identical(data[["plan_version"]], 1L) &&
-                                  identical(data[["run_spec_version"]], 4L))),
+    plan = {
+      plan_version <- data[["plan_version"]]
+      valid_version <- if (run_spec_version == 3L) {
+        !any(c("plan_version", "run_spec_version") %in% names(data))
+      } else {
+        identical(data[["run_spec_version"]], 4L) && is.integer(plan_version) &&
+          length(plan_version) == 1L && plan_version %in% c(1L, 2L, 3L)
+      }
+      valid_version && !anyDuplicated(names(data)) &&
+        result_count(data[["logical_tasks"]]) && result_count(data[["requests"]])
+    },
     `templates preview` = result_string(data[["text"]]) &&
       if (run_spec_version == 3L) {
         is.list(data[["output_schema"]])

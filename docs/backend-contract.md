@@ -70,7 +70,7 @@ Local cleanup establishes no remote run outcome.
 
 | Operation | Installed command and confirmed result |
 | --- | --- |
-| Input and plan | `validate --config … --json` and `plan --config … --json`; a V3 configuration and V4 Decisions validate/plan offline. The V4 plan records plan version 1 and run-spec version 4. |
+| Input and plan | `validate --config … --json` and `plan --config … --json` support V3 and V4 offline. V3 uses the unversioned plan payload. V4 records run-spec version 4 and a plan version of 1 for the base Decisions plan, 2 for TypeSafe Jev, or 3 for Gemini Decisions. |
 | Exact preview | `templates preview`; revision-2 generative previews expose rendered text and output schema/commitment. V4 preview version 1 exposes shared input and separate named questions. |
 | Run and status | `run`, `runs status` and `runs resume` stay distinct. Incomplete mock live/Decisions attempts yielded inspectable status and export results, not a verified successful resume. |
 | Native Batch | Synthetic `batch prepare`, `batch submit`, `batch collect` and `batch status` succeeded through the installed console. Wait is `batch collect --wait`, not a separate command; remote cancel and retry are route-specific. |

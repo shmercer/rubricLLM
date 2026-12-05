@@ -99,10 +99,42 @@ test_that("preflight rejects malformed, mismatched or incompatible output", {
   for (bad in list(list(status = 1L, stdout = "private config fixture", stderr = ""),
                    preflight_process(envelope, 2L),
                    preflight_process(utils::modifyList(envelope, list(command = "validate"))),
-                   preflight_process(utils::modifyList(envelope, list(schema_version = 2L))),
-                   preflight_process(utils::modifyList(envelope, list(data = list(plan_version = 2L)))))) {
+                   preflight_process(utils::modifyList(envelope, list(schema_version = 2L))))) {
     error <- expect_error(parse(bad), "no compatible control response",
                           class = "rubricllm_backend_protocol_error")
     expect_false(grepl("private config fixture", conditionMessage(error), fixed = TRUE))
   }
+})
+
+test_that("known Decisions plan versions preserve counts and route-specific evidence", {
+  common <- list(run_spec_version = 4L, logical_tasks = 2L, requests = 1L,
+                 estimated_cost = NULL)
+  jev <- c(common, list(plan_version = 2L, transport_protocol = "typesafe-systemone-production-v1",
+    limits = list(limit_version = 3L, max_questions = NULL, local_body_bytes = 8388608L,
+                  request_context_fit = "unverified", question_context_fit = "unverified")))
+  gemini <- c(common, list(plan_version = 3L, transport_protocol = "gemini-decisions-production-v1",
+    limits = list(limit_version = 4L, max_questions = 1000L, max_context_tokens = 262144L,
+                  local_body_bytes = 262144L, context_fit = "unverified"),
+    max_serialized_body_bytes = 876L))
+  parse <- function(data, version) {
+    process <- preflight_process(preflight_envelope("plan", data))
+    parse_scoring_preflight(process, "plan", version, "0.1.0a3")$data
+  }
+  expect_identical(parse(jev, 4L), jev)
+  expect_identical(parse(gemini, 4L), gemini)
+  for (version in list(4L, "2", rubric_token("2.0"), list(2L), NULL)) {
+    bad <- jev
+    bad["plan_version"] <- list(version)
+    expect_error(parse(bad, 4L), class = "rubricllm_backend_protocol_error")
+  }
+  expect_error(parse(c(jev, list(plan_version = 4L)), 4L),
+               class = "rubricllm_backend_protocol_error")
+  gemini$run_spec_version <- 3L
+  expect_error(parse(gemini, 4L), class = "rubricllm_backend_protocol_error")
+
+  v3 <- list(logical_tasks = 2L, requests = 1L, trait_groups = list(list("02", "01")))
+  expect_identical(parse(v3, 3L), v3)
+  expect_error(parse(jev, 3L), class = "rubricllm_backend_protocol_error")
+  v3$requests <- "1"
+  expect_error(parse(v3, 3L), class = "rubricllm_backend_protocol_error")
 })
