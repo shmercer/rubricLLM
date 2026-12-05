@@ -15,8 +15,15 @@ provider execution and durable recovery.
 ``` r
 library(rubricLLM)
 
-trait <- rubric_trait("01", "Evidence", "", c(Absent = 0, Present = 3))
-rubric <- rubric_spec("001", "Writing", list(trait), "Read the whole response.")
+draft <- rubric_template()
+rubric <- edit_rubric(draft, function(table) {
+  table$rubric_name <- "Writing"
+  table$trait_name <- "Evidence"
+  table$label <- c("Absent", "Present")
+  table$numeric_value <- c(0, 3)
+  table$descriptor <- c("No example is given.", "An example supports the claim.")
+  table
+})
 csv <- tempfile(fileext = ".csv")
 markdown <- tempfile(fileext = ".md")
 write_rubric(rubric, csv)
@@ -25,17 +32,18 @@ summary(read_rubric(markdown))
 ```
 
     ##   trait_id   label numeric_value coding_kind
-    ## 1       01  Absent             0    explicit
-    ## 2       01 Present             3    explicit
+    ## 1  trait-1  Absent             0    explicit
+    ## 2  trait-1 Present             3    explicit
 
 ``` r
 unlink(c(csv, markdown))
 ```
 
 The summary shows ordered categories, codes, and the rule used to assign
-codes. See [Creating and Editing
-Rubrics](vignettes/creating-and-editing-rubrics.Rmd) for spreadsheet
-layouts, native YAML/JSON and the Markdown grammar.
+codes. Write a blank draft to CSV for spreadsheet editing or to Markdown
+for a text editor, then use `read_rubric()` to validate the revision.
+See [Creating and Editing
+Rubrics](vignettes/creating-and-editing-rubrics.Rmd).
 
 ## Development plan
 

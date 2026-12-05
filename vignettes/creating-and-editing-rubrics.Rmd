@@ -32,7 +32,33 @@ descriptors. To use one common scale across traits, reuse the same scale or
 list of levels in each trait. Each trait in the analytic example has its own
 scale. Explicit codes are finite and strictly increasing in category order,
 and a trait supplies codes for every category or leaves them all implicit.
-`summary()` shows the resolved codes and their coding rules.
+`print()` shows the rubric name, ID, trait count and category count along
+with the ordered categories. `summary()` returns the category table with
+the resolved codes and their coding rules.
+
+## Start from a blank template
+
+`rubric_template()` starts with one trait and two levels. To create an
+analytic rubric, specify the number of traits and either a common number
+of levels or a count per trait. The template supplies placeholder IDs,
+names and labels, with blank guidance and descriptors. Replace the
+placeholders before using the rubric. The placeholder labels use implicit
+zero-based codes until you supply your own mapping or numeric labels.
+
+```{r}
+draft <- rubric_template(n_traits = 2, n_levels = c(3, 2))
+spreadsheet <- tempfile(fileext = ".csv")
+markdown <- tempfile(fileext = ".md")
+write_rubric(draft, spreadsheet)
+write_rubric(draft, markdown)
+identical(read_rubric(spreadsheet), read_rubric(markdown))
+unlink(c(spreadsheet, markdown))
+```
+
+In a project, choose a path where you want to keep the draft. Edit the CSV
+in a spreadsheet application or the Markdown file in a text editor. Then
+call `read_rubric()` with that path to validate the edited rubric. Use a new
+path to save revisions of rubrics already used in sealed runs.
 
 ## Tables and spreadsheets
 
@@ -92,6 +118,49 @@ orders. The writer exports text cells so Excel retains leading zeros and
 full-precision decimal codes. Use CSV or TSV for content that exceeds Excel's
 cell or worksheet limits. The writer requires `overwrite = TRUE` to replace
 an existing file.
+
+## Edit an existing rubric
+
+For a scripted edit, pass `edit_rubric()` a function that takes a table and
+returns the changed table. Either table layout works. With a long table,
+edit shared fields on every row and trait fields on every row for that trait.
+
+```{r}
+revised <- edit_rubric(analytic, function(table) {
+  is_evidence <- table$trait_id == "01"
+  table$trait_description[is_evidence] <- "Consider relevance and accuracy."
+  table
+})
+```
+
+Calling `edit_rubric(analytic)` in an interactive R session opens a temporary
+Markdown copy in your R editor. Configure R's `editor` option for an editor
+that waits for you to close the file. Save the temporary file before closing
+to accept the edit, or close without changes to cancel. If you want to keep
+an incomplete draft for later editing, use `write_rubric()` to create a file
+at a path you choose and validate it with `read_rubric()` when ready. To save
+a validated revision, pass it and an explicit path to `write_rubric()`.
+Replacing an existing draft requires `overwrite = TRUE`.
+
+## Work with traits by ID
+
+Use `add_rubric_trait()` to append a trait with a new ID. Use
+`update_rubric_trait()` to replace the trait with the same ID in its current
+position. `remove_rubric_traits()` drops selected IDs and
+`subset_rubric_traits()` keeps selected IDs. Both keep the surviving traits
+in their original order, with their original labels and codes. At least
+one trait must remain.
+
+```{r}
+style <- rubric_trait("03", "Style", "", c(Ordinary = 0, Effective = 4))
+extended <- add_rubric_trait(analytic, style)
+extended <- update_rubric_trait(extended, rubric_trait(
+  "03", "Style", "Consider precision of language.", c(Ordinary = 0, Effective = 4)
+))
+selected <- subset_rubric_traits(extended, c("03", "01"))
+unique(summary(selected)$trait_id)
+identical(remove_rubric_traits(extended, "03"), analytic)
+```
 
 ## Native YAML and JSON
 

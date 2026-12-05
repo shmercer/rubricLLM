@@ -54,7 +54,9 @@ unique IDs.}
 \value{
 \code{rubric_level()}, \code{rubric_trait()}, and \code{rubric_spec()} return S3
 lists containing the supplied fields. \code{summary()} on a rubric returns
-the ordered category labels, resolved numeric codes, and coding rules.
+a data frame of ordered trait IDs, category labels, resolved numeric
+codes, and coding rules. \code{print()} displays the rubric ID, name, counts
+and category summary, then returns the rubric invisibly.
 }
 \description{
 Assemble a rubric from ordered traits and ordered levels. Each trait has
