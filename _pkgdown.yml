@@ -21,3 +21,7 @@ reference:
   - rubric_template
   - edit_rubric
   - add_rubric_trait
+- title: Inspect results and provenance
+  contents:
+  - read_rubric_results
+  - read_rubric_audit

@@ -45,3 +45,14 @@
 * Add, update, remove, and subset traits by ID while preserving the order
   and category codes of retained traits. Inspect the rubric with `print()`
   and `summary()`.
+
+## Offline result import
+
+* Read JudgmentLLM schema 1 rubric JSONL and CSV exports with
+  `read_rubric_results()`. Retain all attempts, ordered category mappings,
+  reported scores and probabilities, and optional export completeness metadata.
+* Inspect Decisions and native Batch version 1 provenance with
+  `read_rubric_audit()`. Usage remains attached to the backend's physical
+  submissions or Batch member receipts.
+* Validate native probability summaries, required audit snapshot metadata,
+  and result row counts against the published high-water mark.

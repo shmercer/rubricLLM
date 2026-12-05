@@ -13,3 +13,26 @@ commit `80c89603884483b10935047c26aec6d685d1c01c`. The supplied file matched
 Git blob `958dfb343f1d5219eae642ecee7c567635843e41` and SHA-256
 `ba14a2fbdf515fbba806ed484cbb0c7295f93cc656da3c78706b023ccc4b4d63`.
 Ordinary tests do not require that file.
+
+## Rubric result and audit fixtures
+
+All files used by `test-4001-rubric-results.R` contain synthetic backend
+evidence. The pin is JudgmentLLM 0.1.0a3, commit
+`2e1073becde390151d30232e93cce74d58a67822`, wheel SHA-256
+`78396f54dc1e8791e1eea51b269672e779b762c2ab3c1ba3e2bf572214b4e35b`.
+
+- `inst/extdata/rubric-results-r.csv` and `assessment-contract-r.csv` come
+  from the backend's `examples/export_r.py`. `rubric-results.jsonl` contains the
+  three rubric records from its mixed `normalized_results.jsonl` verbatim.
+- `batch-*` files come from the installed CLI using the R1 mock Batch input
+  `007` and a mock scenario with probabilities and 7 input and 3 output
+  tokens. The partial cut was exported after prepare. The grouped final cut
+  has one receipt and two trait results. CLI result envelopes and audit
+  manifests are preserved verbatim. Their original local paths are metadata.
+- `decisions-*` files come from the pinned installed CLI's R1 synthetic
+  Decisions provenance export before an observation was available. Two
+  questions share one prepared submission with unavailable usage.
+
+The tests restore only the referenced JSONL companions in temporary
+directories, verify the original hashes, and call the public R readers.
+Additional malformed inputs are made locally by the tests.

@@ -77,3 +77,27 @@ demonstrated machine-readable capability inventory or structured template
 listing for the full preview UX; use the verified subset and record a linked
 upstream need rather than parsing human output or duplicating the renderer.
 Refresh the pin only after focused against-artifact compatibility checks.
+
+## Offline rubric results (R4-01)
+
+`read_rubric_results()` accepts schema 1 canonical JSONL, canonical CSV and
+R-compatible rubric CSV. Canonical CSV uses the fixed union header and the
+backend's `\N` null and leading-backslash escape. The R CSV carries the
+`response_id` alias and JSON cells for complete mappings and probabilities.
+Pass the original `--na-string` value when it differs from `NA`.
+
+Keep the JSON control envelope from `results export --json` with the export to
+preserve the export ID, result high-water mark, `incomplete_source` flag and
+artifact fingerprint. Pass the saved envelope as `export` and the local copy of
+the exported artifact as `path`. A bare export has unknown run completeness.
+The source data keeps the backend's score kinds, attempt status and evidence
+references. Attempt selection is a separate analysis step.
+
+`read_rubric_audit()` reads the version 1 Decisions and native Batch manifests
+listed in `inst/compatibility.json`. It verifies and reads the canonical JSONL
+companions using their published paths relative to the run directory. Decisions
+usage stays with the physical submission and Batch usage with the member
+receipt. A grouped request can have several logical score rows and a single
+physical usage record. Other provenance manifest versions require separate
+contract qualification. These readers work on local exports without a backend
+process, and the export schema version alone does not establish wheel identity.
