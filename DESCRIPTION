@@ -2,13 +2,13 @@ Package: rubricLLM
 Title: Ordinal Rubric Scoring of Written Responses with Large Language Models
 Version: 0.0.0.9000
 Authors@R: person("Sterett H.", "Mercer", email = "sterett.mercer@ubc.ca", role = c("aut", "cre", "cph"), comment = c(ORCID = "0000-0002-7940-4221"))
-Description: Tools for creating, importing, and exporting ordinal rubrics and
-    preparing written responses. Planned scoring workflows will use the
+Description: Tools for authoring ordinal rubrics, preparing written responses,
+    and inspecting scoring results. Planned scoring workflows will use the
     external 'JudgmentLLM' command-line interface.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.4)
-Imports: jsonlite, yaml
+Imports: digest, jsonlite, yaml
 Roxygen: list(markdown = TRUE)
 Suggests: testthat (>= 3.0.0), withr, knitr, rmarkdown, openxlsx2 (>= 1.30)
 VignetteBuilder: knitr

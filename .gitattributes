@@ -4,3 +4,7 @@
 *.md text eol=lf
 *.yaml text eol=lf
 *.jsonl text eol=lf
+# Preserve backend fixture bytes for export fingerprint checks.
+inst/extdata/rubric-results-r.csv -text whitespace=cr-at-eol
+tests/testthat/fixtures/** -text
+tests/testthat/fixtures/*.csv whitespace=cr-at-eol

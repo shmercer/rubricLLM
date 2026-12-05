@@ -105,17 +105,17 @@ rubric_file_format <- function(path) {
   list(format = extension, table = extension %in% c("csv", "tsv", "xlsx"))
 }
 
-rubric_read_text <- function(path) {
+rubric_read_text <- function(path, subject = "Rubric") {
   connection <- file(path, open = "rb")
   on.exit(close(connection))
   bytes <- readBin(connection, "raw", n = file.size(path))
   if (any(bytes == as.raw(0))) {
-    stop("Rubric text cannot contain a NUL byte.", call. = FALSE)
+    stop(subject, " text cannot contain a NUL byte.", call. = FALSE)
   }
   text <- rawToChar(bytes)
   Encoding(text) <- "UTF-8"
   if (!validUTF8(text)) {
-    stop("Rubric files must be valid UTF-8.", call. = FALSE)
+    stop(subject, " files must be valid UTF-8.", call. = FALSE)
   }
   sub("^\ufeff", "", text)
 }
@@ -156,7 +156,7 @@ rubric_delimited_write <- function(data, delimiter) {
     do.call(paste, c(lapply(data, quote_cell), list(sep = delimiter))))
 }
 
-rubric_delimited_read <- function(text, delimiter) {
+rubric_delimited_read <- function(text, delimiter, subject = "rubric") {
   # A field is either entirely quoted with doubled quotes, or contains no quote,
   # separator or line break. Match the terminator with the field to retain rows.
   pattern <- paste0('\\G(?:"(?:[^"]++|"")*+"|[^"\r\n', delimiter,
@@ -166,7 +166,7 @@ rubric_delimited_read <- function(text, delimiter) {
   lengths <- lengths[lengths > 0L]
   consumed <- sum(lengths)
   if (!length(lengths) || consumed != nchar(text)) {
-    stop(sprintf("Malformed delimited rubric near character %d.", consumed + 1L),
+    stop(sprintf("Malformed delimited %s near character %d.", subject, consumed + 1L),
          call. = FALSE)
   }
   tokens <- regmatches(text, list(ranges))[[1L]]
@@ -187,7 +187,7 @@ rubric_delimited_read <- function(text, delimiter) {
     assessment_invalid("rows", "must have the same number of fields as the header",
                        sizes != length(header))
   }
-  data <- as.data.frame(matrix(unlist(rows[-1L], use.names = FALSE),
+  data <- as.data.frame(matrix(as.character(unlist(rows[-1L], use.names = FALSE)),
                                ncol = length(header), byrow = TRUE))
   names(data) <- header
   data

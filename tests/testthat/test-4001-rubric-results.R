@@ -1,0 +1,222 @@
+test_that("the backend three-row rubric audit retains every score distinction", {
+  path <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")
+  imported <- read_rubric_results(path)
+  expect_identical(imported, read_rubric_results(test_path("fixtures", "rubric-results.jsonl")))
+  expect_null(imported$export)
+  scores <- imported$results
+
+  expect_identical(scores$item_id, rep("001", 3))
+  expect_identical(scores$trait_id, c("organization", "evidence", "evidence"))
+  expect_identical(scores$attempt_id, c("attempt-1", "attempt-1", "attempt-2"))
+  expect_identical(scores$task_id[2:3], rep("rubric-task-002", 2))
+  expect_identical(scores$category_label, c("Proficient", "2", "3"))
+  expect_identical(scores$numeric_category_value, c(2, 3, 8))
+  expect_identical(scores$modal_category_label, c(NA, "3", NA))
+  expect_identical(scores$modal_numeric_category_value, c(NA, 8, NA))
+  expect_identical(scores$primary_score_kind, c("category_code", "expected", "category_code"))
+  expect_equal(scores$primary_score, c(2, 6.05, 8))
+  expect_equal(scores$expected_value, c(NA, 6.05, NA))
+  expect_identical(scores$provider_expected_index, c(NA, 1.55, NA))
+  expect_identical(scores$resolved_levels[[2L]],
+                   data.frame(label = c("1", "2", "3"), numeric_value = c(1, 3, 8)))
+  expect_identical(scores$probabilities[[2L]], c("1" = 0.1, "2" = 0.25, "3" = 0.65))
+  expect_null(scores$probabilities[[1L]])
+  expect_null(scores$probabilities[[3L]])
+})
+
+test_that("grouped contract failures stay beside successful members", {
+  scores <- read_rubric_results(test_path("fixtures", "assessment-contract-r.csv"))$results
+  partial <- scores[scores$run_id == "contract-partial", ]
+  expect_identical(partial$item_id, c("001", "001"))
+  expect_identical(partial$trait_id, c("001", "002"))
+  expect_length(unique(partial$request_uid), 1L)
+  expect_length(unique(partial$attempt_id), 1L)
+  expect_identical(partial$status, c("complete", "invalid"))
+  expect_identical(partial$error_kind, c(NA, "missing_output"))
+  expect_identical(partial$primary_score, c(3, NA_real_))
+  expect_identical(partial$explanation, c("Assessment for 001.", NA))
+  expect_true(all(is.na(partial$input_tokens)))
+})
+
+test_that("result JSONL rejects ambiguous identities and malformed evidence", {
+  source <- test_path("fixtures", "rubric-results.jsonl")
+  path <- withr::local_tempfile(fileext = ".jsonl")
+  json <- readLines(source)
+  row <- jsonlite::parse_json(json[[2L]])
+  write_row <- function(row) {
+    writeLines(jsonlite::toJSON(row, auto_unbox = TRUE, null = "null", digits = NA), path)
+  }
+
+  writeLines(c(json, json[[1L]]), path)
+  expect_error(read_rubric_results(path), "Duplicate rubric result")
+  writeLines(c(json[[1L]], ""), path)
+  expect_error(read_rubric_results(path), "JSONL line 2")
+  writeLines(sub('"item_id": "001"', '"item_id":1', json[[1L]], fixed = TRUE), path)
+  expect_error(read_rubric_results(path), "item_id")
+  writeLines(sub('"item_id": "001"', '"item_id": "001","item_id":"002"', json[[1L]],
+                 fixed = TRUE), path)
+  expect_error(read_rubric_results(path), "fields do not match")
+  wrong_version <- row
+  wrong_version$schema_version <- 2L
+  write_row(wrong_version)
+  expect_error(read_rubric_results(path), "unsupported normalized result schema_version")
+  reversed <- row
+  reversed$probabilities <- rev(row$probabilities)
+  write_row(reversed)
+  expect_error(read_rubric_results(path), "every level in rubric order")
+  missing <- row
+  missing$probabilities <- row$probabilities[-1L]
+  write_row(missing)
+  expect_error(read_rubric_results(path), "every level in rubric order")
+  inconsistent <- row
+  inconsistent$numeric_category_value <- 2
+  write_row(inconsistent)
+  expect_error(read_rubric_results(path), "must agree with resolved_levels")
+
+  # A failed logical outcome may still carry observed distribution evidence.
+  row$status <- "invalid"
+  row[c("primary_score", "primary_score_kind")] <- list(NULL, NULL)
+  write_row(row)
+  failed <- read_rubric_results(path)$results
+  expect_identical(failed$status, "invalid")
+  expect_identical(failed$probabilities[[1L]], c("1" = 0.1, "2" = 0.25, "3" = 0.65))
+  expect_identical(failed$primary_score, NA_real_)
+})
+
+test_that("the R CSV marker and aliases are explicit", {
+  source <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")
+  path <- withr::local_tempfile(fileext = ".csv")
+  csv <- readLines(source)
+  writeLines(gsub("\\bNA\\b", "MISSING", csv), path)
+  expect_error(read_rubric_results(path), "invalid JSON")
+  expect_identical(read_rubric_results(path, na_string = "MISSING"), read_rubric_results(source))
+
+  writeLines(c(csv[[1L]], sub("^001,", "002,", csv[[2L]])), path)
+  expect_error(read_rubric_results(path), "response_id.*must match")
+  writeLines(c(csv[[1L]], sub("^001,", "NA,", csv[[2L]])), path)
+  expect_error(read_rubric_results(path), "response_id.*must match")
+  writeLines(c(csv[[1L]], paste0(csv[[2L]], ",extra")), path)
+  expect_error(read_rubric_results(path), "same number of fields")
+})
+
+test_that("canonical CSV preserves escaped text, empty strings and reported zeros", {
+  source <- test_path("fixtures", "batch-results-csv.csv")
+  csv <- readLines(source)
+  csv[[2L]] <- sub("Synthetic mock assessment.", "\\\\N", csv[[2L]], fixed = TRUE)
+  csv[[3L]] <- sub("Synthetic mock assessment.", '"Line 1\r\n""Line 2"""',
+                   csv[[3L]], fixed = TRUE)
+  csv[[2L]] <- sub("complete,\\N,\\N,", "complete,\\N,,", csv[[2L]], fixed = TRUE)
+  path <- withr::local_tempfile(fileext = ".csv")
+  writeLines(csv, path, useBytes = TRUE)
+  scores <- read_rubric_results(path)$results
+  expect_identical(scores$explanation, c("\\N", 'Line 1\r\n"Line 2"'))
+  expect_identical(scores$error_message, c("", NA_character_))
+
+  json <- readLines(test_path("fixtures", "rubric-results.jsonl"))[[1L]]
+  json <- sub('"cache_write_tokens": null', '"cache_write_tokens": 0', json, fixed = TRUE)
+  path <- withr::local_tempfile(fileext = ".jsonl")
+  writeLines(json, path)
+  scores <- read_rubric_results(path)$results
+  expect_identical(scores$cache_write_tokens, 0)
+  expect_identical(scores$cache_read_tokens, NA_real_)
+})
+
+test_that("empty exports retain typed results and an unknown cut", {
+  path <- withr::local_tempfile(fileext = ".jsonl")
+  file.create(path)
+  empty <- read_rubric_results(path)
+  expect_identical(nrow(empty$results), 0L)
+  expect_type(empty$results$attempt_id, "character")
+  expect_type(empty$results$expected_value, "double")
+  expect_length(empty$results$probabilities, 0L)
+  expect_null(empty$export)
+
+  original <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")
+  header <- withr::local_tempfile(fileext = ".csv")
+  writeLines(readLines(original, n = 1L), header)
+  expect_identical(read_rubric_results(header), empty)
+})
+
+test_that("the installed CLI formats retain the same grouped audit rows", {
+  fixture <- function(name) test_path("fixtures", paste0("batch-", name))
+  canonical <- read_rubric_results(fixture("results-jsonl.jsonl"),
+                                  export = fixture("results-jsonl-envelope.json"))
+  expect_identical(read_rubric_results(fixture("results-csv.csv"))$results, canonical$results)
+  expect_identical(read_rubric_results(fixture("results-r.csv"))$results, canonical$results)
+  expect_identical(canonical$export$run_id, "007")
+  expect_false(canonical$export$data$incomplete_source)
+  expect_identical(canonical$results$item_id, c("001", "001"))
+  expect_true(all(is.na(canonical$results$input_tokens)))
+  expect_length(unique(canonical$results$attempt_id), 1L)
+  expect_error(read_rubric_results(fixture("results-r.csv"),
+                                   export = fixture("results-jsonl-envelope.json")), "SHA-256")
+
+  partial <- read_rubric_results(fixture("partial.jsonl"),
+                                 export = fixture("partial-envelope.json"))
+  expect_true(partial$export$data$incomplete_source)
+  expect_identical(partial$export$data$result_high_water_mark, 0L)
+  expect_identical(nrow(partial$results), 0L)
+
+  # A valid file fingerprint alone does not establish the claimed cut metadata.
+  path <- withr::local_tempfile(fileext = ".json")
+  envelope <- canonical$export
+  envelope$data$row_count <- 1L
+  jsonlite::write_json(envelope, path, auto_unbox = TRUE, null = "null")
+  expect_error(read_rubric_results(fixture("results-jsonl.jsonl"), export = path), "row count")
+})
+
+copy_audit_fixture <- function(kind, root) {
+  manifest_path <- test_path("fixtures", paste0(kind, "-audit.json"))
+  manifest <- jsonlite::read_json(manifest_path)
+  for (entry in manifest$files) {
+    if (!endsWith(entry$name, ".jsonl")) {
+      next
+    }
+    fixture <- if (entry$name == "results.jsonl") "batch-results-jsonl.jsonl" else
+      paste(kind, entry$name, sep = "-")
+    path <- file.path(root, entry$artifact$relative_path)
+    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+    if (!file.copy(test_path("fixtures", fixture), path)) {
+      stop("Cannot copy audit fixture.")
+    }
+  }
+  manifest_path
+}
+
+test_that("Batch usage stays on one physical member receipt for two traits", {
+  root <- withr::local_tempdir()
+  manifest <- copy_audit_fixture("batch", root)
+  bundle <- read_rubric_audit(manifest, run_dir = root)
+
+  expect_identical(bundle$manifest$run_id, "007")
+  expect_identical(bundle$manifest$cut$member_receipt_count, 1L)
+  expect_identical(bundle$results$trait_id, c("evidence", "clarity"))
+  expect_length(bundle$members, 1L)
+  member <- bundle$members[[1L]]
+  expect_identical(bundle$results$attempt_id, rep(member$preparation$attempt_id, 2))
+  expect_identical(member$evidence$usage$input_tokens, 7L)
+  expect_identical(member$evidence$usage$output_tokens, 3L)
+  expect_null(member$evidence$usage$reported_cost)
+  expect_true(all(is.na(bundle$results$input_tokens)))
+
+  entry <- Filter(function(x) x$name == "members.jsonl", bundle$manifest$files)[[1L]]
+  cat(" ", file = file.path(root, entry$artifact$relative_path), append = TRUE)
+  expect_error(read_rubric_audit(manifest, run_dir = root), "members.jsonl.*SHA-256")
+})
+
+test_that("Decisions question links and unavailable physical usage stay intact", {
+  root <- withr::local_tempdir()
+  manifest <- copy_audit_fixture("decisions", root)
+  bundle <- read_rubric_audit(manifest, run_dir = root)
+
+  expect_length(bundle$questions, 2L)
+  expect_length(bundle$physical, 1L)
+  physical <- bundle$physical[[1L]]
+  expect_identical(lapply(bundle$questions, function(x) x$identity$submission_id),
+                   rep(list(physical$identity$submission_id), 2))
+  expect_identical(bundle$questions[[1L]]$source_record_id, "001")
+  expect_null(bundle$questions[[1L]]$status)
+  expect_null(physical$selected_usage)
+  expect_null(bundle$manifest$totals$input_tokens)
+  expect_identical(bundle$manifest$totals$known_invocations, 0L)
+})
