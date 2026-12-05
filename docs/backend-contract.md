@@ -101,3 +101,19 @@ receipt. A grouped request can have several logical score rows and a single
 physical usage record. Other provenance manifest versions require separate
 contract qualification. These readers work on local exports without a backend
 process, and the export schema version alone does not establish wheel identity.
+
+## Offline analysis views (R4-02)
+
+`as_score_table()` and `as_probability_table()` use the imported schema 1
+result rows. A logical task is keyed by `run_id` and `task_id`, and a caller's
+choice also specifies `attempt_id`. Attempt IDs and export order provide no
+chronology. The views select a task's sole complete attempt when present and
+require an explicit choice for multiple complete attempts. Long scores and
+ordered level probabilities retain all observed unsuccessful attempts.
+
+Wide scores require an explicit field and a unique logical task per
+run/item/trait. Missing values stay missing. All views carry the original
+attempt and request identities, audit references, failure counts per task and
+any supplied export envelope in data-frame attributes. Counts cover only the
+imported rows. Keep the original export and provenance companions for audit
+access and physical usage.

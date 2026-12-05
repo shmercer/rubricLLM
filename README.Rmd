@@ -39,18 +39,26 @@ See [Creating and Editing Rubrics](vignettes/creating-and-editing-rubrics.Rmd).
 
 ```{r}
 path <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")
-scores <- read_rubric_results(path)$results
+results <- read_rubric_results(path)
+choice <- data.frame(run_id = "synthetic-run", task_id = "rubric-task-002",
+                     attempt_id = "attempt-1")
+scores <- as_score_table(results, attempt_ids = choice)
 scores[c("item_id", "trait_id", "attempt_id", "category_label",
-         "modal_category_label", "primary_score", "primary_score_kind")]
-p <- scores$probabilities[[2L]]
-data.frame(category = names(p), probability = unname(p))
+         "modal_category_label", "expected_value")]
+as_score_table(results, "wide", "expected_value", attempt_ids = choice)
+probabilities <- as_probability_table(results, attempt_ids = choice)
+probabilities[probabilities$trait_id == "evidence",
+              c("level_order", "label", "numeric_value", "probability")]
 ```
 
 The bundled JudgmentLLM fixture contains three synthetic attempts for response
-`001`. One Evidence attempt selected category `2`, had modal category `3`,
-and reported a mapped expected score of `6.05` on codes `1`, `3`, and `8`.
-Its provider-reported index expectation is `1.55`. Both categorical attempts
-have `NULL` probability vectors.
+`001`. The Evidence task has two complete attempts, so the analysis needs
+an explicit choice. The chosen attempt selected category `2`, had modal
+category `3`, and reported an expected score of `6.05` on codes `1`, `3`, and
+`8`. Organization has a categorical score, so its expected score is `NA`.
+Use `attr(scores, "attempts")` for every imported attempt's audit links and
+selection flag, and `attr(scores, "attempt_counts")` for counts per task.
+Unsuccessful attempts remain visible in the long tables.
 
 For your own export, supply the JSONL or CSV path to `read_rubric_results()`.
 Pass a saved `judgmentllm results export --json` envelope as `export` to

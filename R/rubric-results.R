@@ -33,6 +33,7 @@
 #'
 #'   Audit paths in the export are retained as text. Import needs only R and
 #'   the local files provided by the caller.
+#' @seealso [as_score_table()] for explicit attempt selection and analysis views.
 #' @export
 #' @examples
 #' path <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")

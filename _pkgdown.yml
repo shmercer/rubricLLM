@@ -24,4 +24,5 @@ reference:
 - title: Inspect results and provenance
   contents:
   - read_rubric_results
+  - as_score_table
   - read_rubric_audit
