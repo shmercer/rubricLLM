@@ -22,13 +22,22 @@ Vignettes (add as milestones land; knitr/rmarkdown; short executable offline por
 10. `results-and-reproducibility.Rmd`: selected/expected/modal score, probability tables, long/wide formats, repetitions, explicit attempt selection, audit/usage exports, pinning, and downstream human-score comparison and limitations.
 11. `study-workflow.Rmd`: practical end-to-end synthetic cross-provider rubric study; describe real calls as optional, retain provenance and show reproducible analysis. Optional design article on rubric measurement/validation after first release.
 
-For human-score comparisons, use `as_score_table()` and, where relevant,
-`as_probability_table()` in a reproducible R script. Match human scores by item
-and trait within the intended run, retain explicit choices for tasks with
-multiple complete attempts, and report failed attempts, missing pairs and the
-number of pairs analyzed. Keep the rubric's category order and distinguish
-selected categories, modal categories and expected scores. Ordinal order alone
-does not imply equal spacing. Record any weighting or missingness rules in the
+For human-score agreement in a reproducible R script, use the long
+`as_score_table()` view and retain explicit `attempt_ids` choices for tasks with
+multiple complete attempts. Form pairs only from rows with `selected_attempt`
+equal to `TRUE` and `status` equal to `"complete"`, where both the chosen score
+field and the matched human score are available. Match by `item_id` and
+`trait_id` within `run_id`, and verify that each intended run/item/trait
+combination contributes at most one pair. Report the number analyzed and
+count missing comparisons against the full intended set of run/item/trait
+combinations.
+Report failed attempts separately using `n_failed` in
+`attr(scores, "attempt_counts")`, which counts all imported non-complete attempts
+per `run_id` and `task_id`. Use `as_probability_table()` only for per-level
+evidence within an attempt (`level_order`, `label`, `numeric_value`,
+`probability`). Keep the rubric's category order and distinguish selected
+categories, modal categories and expected scores. Ordinal order alone does
+not imply equal spacing. Record any weighting or missingness rules in the
 analysis. The views leave unavailable values missing and preserve attempts
 without averaging or imputation.
 
