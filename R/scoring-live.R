@@ -65,23 +65,10 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   env <- backend_credential_env(provider, api_key)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  wire <- scoring_rebase_paths(wire, getwd())
-
-  run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
-  if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
-    stop("Supply a new run directory with an existing parent.", call. = FALSE)
-  }
-  store <- normalizePath(run_dir, winslash = "/", mustWork = TRUE)
+  run <- stage_scoring_run(wire, run_dir, backend)
+  store <- run$store
   config <- file.path(store, "scoring.json")
   handle_path <- file.path(store, "run-handle.json")
-  run <- scoring_run(list(
-    schema_version = 1L, store = store, backend_version = backend$version,
-    provider = wire$provider, endpoint = wire$endpoint, model = wire$model, mode = mode,
-    run_id = NULL, run_status = NULL, outcome = "unknown", exit_status = NULL,
-    category = NULL, retryable = NULL, counts = NULL
-  ))
-  write_live_document(rubric_encode_json(wire), config, run)
-  write_live_handle(run, handle_path)
 
   args <- c("run", "--config", config, "--store", store, fixture_args, "--json")
   process <- tryCatch(
@@ -107,6 +94,27 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
       exit_status = run$exit_status, category = run$category, retryable = run$retryable
     ))
   }
+  run
+}
+
+stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL) {
+  config <- rubric_encode_json(scoring_rebase_paths(wire, getwd()))
+  run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
+  if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
+    stop("Supply a new run directory with an existing parent.", call. = FALSE)
+  }
+  store <- normalizePath(run_dir, winslash = "/", mustWork = TRUE)
+  run <- scoring_run(list(
+    schema_version = 1L, store = store, backend_version = backend$version,
+    provider = wire$provider, endpoint = wire$endpoint, model = wire$model, mode = wire$execution$mode,
+    run_id = run_id, run_status = NULL, outcome = "unknown", exit_status = NULL,
+    category = NULL, retryable = NULL, counts = NULL
+  ))
+  if (identical(run$mode, "batch_native")) {
+    run["batch"] <- list(NULL)
+  }
+  write_live_document(config, file.path(store, "scoring.json"), run)
+  write_live_handle(run, file.path(store, "run-handle.json"))
   run
 }
 
@@ -227,8 +235,14 @@ write_live_document <- function(json, path, run) {
 
 write_live_handle <- function(run, path) {
   json <- jsonlite::toJSON(unclass(run), auto_unbox = TRUE, null = "null", digits = NA)
+  if (nchar(json, type = "bytes") >= scoring_handle_max_bytes) {
+    stop(errorCondition("Scoring metadata exceeds the run handle size limit. Inspect the original store.",
+                        class = "rubricllm_run_storage_error", run = run))
+  }
   write_live_document(json, path, run)
 }
+
+scoring_handle_max_bytes <- 1048576L
 
 #' @rdname score_responses
 #' @export
@@ -239,19 +253,9 @@ read_scoring_run <- function(run_dir) {
   }
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   store <- tryCatch(normalizePath(run_dir, winslash = "/", mustWork = TRUE), error = function(e) invalid())
-  path <- file.path(store, "run-handle.json")
-  info <- fs::file_info(path, follow = FALSE, fail = FALSE)
-  if (!isTRUE(info$type == "file") || !isTRUE(info$size <= 1048576)) invalid()
-  run <- tryCatch(jsonlite::parse_json(rubric_read_text(path, "Run handle")), error = function(e) invalid())
-  fields <- c("schema_version", "store", "backend_version", "provider", "endpoint", "model", "mode",
-              "run_id", "run_status", "outcome", "exit_status", "category", "retryable", "counts")
-  if (!result_has_fields(run, fields) || !identical(run$schema_version, 1L) ||
-      !identical(run$store, store) || !credential_choice(run$mode, live_modes) ||
-      !all(vapply(run[c("backend_version", "provider", "endpoint", "model")],
-                  function(x) result_string(x) && nzchar(x), logical(1))) ||
-      !live_run_identity(run$run_id, run$run_status) ||
-      !identical(run$outcome, live_exit_outcome(run$exit_status)) ||
-      !result_string(run$outcome)) invalid()
+  run <- read_scoring_run_file(file.path(store, "run-handle.json"), store, invalid)
+  if (run$mode == "batch_native") return(read_scoring_batch_handle(run, invalid))
+  if (!identical(run$outcome, live_exit_outcome(run$exit_status))) invalid()
   if (is.null(run$run_status)) {
     if (!is.null(run$counts) || run$outcome %in% c("completed", "partial")) invalid()
   } else if (!live_counts(run$counts)) invalid()
@@ -259,6 +263,22 @@ read_scoring_run <- function(run_dir) {
     if (!is.null(run$category) || !is.null(run$retryable)) invalid()
   } else if (!credential_choice(run$category, live_error_categories) || !live_flag(run$retryable)) invalid()
   scoring_run(run)
+}
+
+read_scoring_run_file <- function(path, store, invalid) {
+  info <- fs::file_info(path, follow = FALSE, fail = FALSE)
+  if (!isTRUE(info$type == "file") || !isTRUE(info$size <= scoring_handle_max_bytes)) invalid()
+  run <- tryCatch(jsonlite::parse_json(rubric_read_text(path, "Run handle")), error = function(e) invalid())
+  fields <- c("schema_version", "store", "backend_version", "provider", "endpoint", "model", "mode",
+              "run_id", "run_status", "outcome", "exit_status", "category", "retryable", "counts")
+  if (is.list(run) && identical(run[["mode"]], "batch_native")) fields <- c(fields, "batch")
+  if (!result_has_fields(run, fields) || !identical(run$schema_version, 1L) ||
+      !identical(run$store, store) || !credential_choice(run$mode, c(live_modes, "batch_native")) ||
+      !all(vapply(run[c("backend_version", "provider", "endpoint", "model")],
+                  function(x) result_string(x) && nzchar(x), logical(1))) ||
+      !live_run_identity(run$run_id, run$run_status) ||
+      !result_string(run$outcome)) invalid()
+  run
 }
 
 #' @rdname score_responses

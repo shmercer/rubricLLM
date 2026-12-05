@@ -84,8 +84,9 @@ Local cleanup establishes no remote run outcome.
 
 ## R API direction
 
-The offline preflight and live lifecycle signatures below are implemented.
-The Batch and export accessor signatures describe planned workflows. `backend`
+The offline preflight, live lifecycle, and Batch preparation, submission and
+status signatures below are implemented. The Batch collection and export
+accessor signatures describe planned workflows. `backend`
 selects the installed executable. `spec` carries typed input and explicit
 provider, endpoint and model. `run` carries the exact character run ID and
 store path.
@@ -101,7 +102,9 @@ store path.
 | `scoring_status(run, backend = NULL)` | Credential-free local status envelope for a saved ID or a read-only candidate with `candidate_run_id` and `candidate_status` after interruption or an unknown outcome. |
 | `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Resume envelope for the original run using the saved ID, staged `scoring.json` and original source commitments. |
 | `stop_scoring(run, backend = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel` for the saved ID. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
-| `submit_scoring_batch(spec, run_dir, backend = NULL)`, `collect_scoring_batch(run, wait = FALSE, backend = NULL)` | Original run handle and structured outcome; no implicit mode fallback or resubmit. |
+| `prepare_scoring_batch(spec, run_dir, backend = NULL, mock_fixture = NULL)` | Local preparation receipt for the exact frozen native Batch run. |
+| `submit_scoring_batch(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L)` | Original Batch handle with the backend acknowledgment and known accepted job identities. The backend bounds are separate from the R subprocess timeout. |
+| `collect_scoring_batch(run, wait = FALSE, backend = NULL)` | Planned collection from the original accepted jobs. |
 | `scoring_results(run, view = "r", backend = NULL)`, `scoring_audit(run, backend = NULL)` | Normalized result or audit data with export identity and explicit completeness. |
 
 ### Live run handle
@@ -199,6 +202,53 @@ provenance with different manifest contracts. Preserve those public bundles
 for analysis and separate R import qualification under
 [#31](https://github.com/shmercer/rubricLLM/issues/31) and
 [JudgmentLLM #115](https://github.com/shmercer/judgmentllm/issues/115).
+
+### Native Batch preparation and submission
+
+The R wrapper stages the original typed configuration, saves a unique run ID
+and invokes `batch prepare --run ID --store STORE --config FILE --json`. The
+preparation receipt binds that ID, the original store and the preparation manifest
+SHA-256. The backend can report `run_status = "submitted"` for a local seal.
+Check `data$batch$accepted_jobs` and `data$batch$unresolved_operations` for
+submission evidence. The V2 mock configuration is an explicit typed subset
+with the built-in prompt and generation controls. Production uses the
+existing V3 configuration.
+
+`scoring_status()` dispatches `batch status --run ID --store STORE --json`
+with a credential-free environment. After a lost prepare response, an exact-ID
+status with a verified seal and zero accepted jobs or unresolved operations can
+save the preparation receipt. That receipt has a separate path so an in-flight
+prepare or recovery cannot overwrite a submission acknowledgment.
+Submit requires the verified receipt and checks this local snapshot.
+It then claims the store once and invokes
+`batch submit --run ID --store STORE --config FILE --deadline-seconds SECONDS --max-io-steps STEPS --json`.
+R validates both backend bounds and requires at least five extra seconds in
+the subprocess timeout before claiming the store. The optional mock
+fixture is passed to prepare and submit only on the synthetic route. The
+handle stays bound to the original run if a submit control response is lost.
+The R claim also excludes concurrent R submitters. It survives process loss
+even if the launch failed before dispatch. Keep the backend files and the R
+receipt together in the dedicated local store.
+
+For an acknowledgment with accepted jobs, R runs local
+`results provenance --run ID --store STORE --json`, checks the export's
+run and preparation identity, and verifies the published byte length,
+SHA-256 and row count of `jobs.jsonl`. The handle keeps the backend's
+`shard_id`, `submission_id` and `remote_id` fields. The accepted jobs reader
+uses the shared version-1 job record under the mock audit v1 and OpenAI
+audit v2 manifests. Exit 3 preserves partial or unresolved work, including
+accepted jobs when present. An export failure leaves the acknowledgment
+saved with job ID evidence unavailable through that handle. Inspect the
+original provenance with the same public CLI command.
+
+The pinned installed console supports mock Batch and V3 OpenAI Responses
+and Chat Completions prepare and submit. The production verification here
+ends at offline preparation. Anthropic Messages V14 and Gemini Developer
+V15 are local preparation and status scopes. Anthropic public remote
+controls are disabled. Gemini V16 sealed remote admission depends on a
+keyring module excluded from the pinned wheel. The pin also lacks the
+study's approved native structured-output contract. These are tracked in
+[JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).
 
 Process discovery and execution are [#4](https://github.com/shmercer/rubricLLM/issues/4).
 Typed configuration, feature discovery and drift detection are

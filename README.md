@@ -3,8 +3,8 @@
 
 # rubricLLM: Score written responses with LLMs
 
-**Development package. Live scoring has been tested offline with the
-mock provider.**
+**Development package. Live and native Batch workflows have been tested
+offline with the mock provider.**
 
 `rubricLLM` is a companion to pairwiseLLM for direct ordinal rubric
 scoring. It uses the standalone JudgmentLLM backend for scoring and
@@ -198,6 +198,22 @@ request. For eligible same-response groups, set
 and inspect the request count with `plan_scoring()` before starting. See
 the [live and bulk scoring guide](vignettes/live-and-bulk-scoring.Rmd)
 for rate limits, recovery and per-request accounting.
+
+## Prepare and submit a native Batch
+
+Use `prepare_scoring_batch()` to freeze a typed native Batch
+configuration locally. Then call `submit_scoring_batch()` explicitly.
+With a real provider, that step can send assessment data and incur
+charges. Reopen the original store with `read_scoring_run()` and read
+local counts with `scoring_status()`. The handle preserves accepted
+remote job IDs from backend provenance. If preparation is interrupted,
+status can recover the verified seal for the recorded run ID. If a
+submit acknowledgment is lost, inspect the original store and keep any
+unresolved operations. Set `deadline_seconds` and `max_io_steps` for the
+backend submission, and leave at least five extra seconds in the R
+`timeout` for startup and reporting. See the [Batch workflows
+guide](vignettes/batch-workflows.Rmd) for a synthetic example and the
+pinned route matrix.
 
 ## Check a local backend
 

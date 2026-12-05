@@ -63,10 +63,10 @@ Setup checks out the public JudgmentLLM source at the exact
 from the backend's committed lockfile. This follows JudgmentLLM's
 [lock-pinned distribution build](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/distribution-policy.md).
 The rebuilt wheel must match the recorded SHA-256 before installation. Setup
-installs that wheel, the locked core dependencies and the OpenAI extra into
-a fresh virtual environment. The pinned backend checks the OpenAI SDK version
-during offline Responses preflight. Build and dependency acquisition occur
-before the offline check.
+installs that wheel, the locked core dependencies, and the OpenAI and
+Anthropic extras into a fresh virtual environment. The pinned backend checks
+SDK versions during offline provider preflight. Build and dependency
+acquisition occur before the offline check.
 
 The check verifies installed wheel contents and the public V3/V4 contract, then
 runs the installed rubricLLM package against the actual console. On Ubuntu 24.04
@@ -83,6 +83,10 @@ provider access. It verifies V4 one-question and shared-input plans, production
 token-limit rejection, and grouped logical rows joined to a single physical
 usage record per backend request. The check also opens prepared native and
 submitted mock Batch stores in a fresh R session and tests refresh separately.
+The R Batch check prepares eligible production routes offline, refuses
+unsupported route and output combinations, and submits a synthetic run.
+It verifies the accepted job against the backend's provenance and checks
+that an unresolved synthetic create prevents repeat submission in fresh R.
 Use the same [test entry point](../tests/testthat/README.md#typed-scoring-configuration)
 on Linux with an already prepared environment.
 

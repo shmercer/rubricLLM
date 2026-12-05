@@ -34,7 +34,8 @@ optional \code{format} (\code{"csv"} or \code{"jsonl"}) and \code{allow_empty_te
 
 \item{rubric}{A \code{\link[=rubric_spec]{rubric_spec()}} object or a JudgmentLLM rubric YAML/JSON path.}
 
-\item{schema_version}{\code{3} for generative scoring or \code{4} for Decisions.}
+\item{schema_version}{\code{3} for generative scoring, \code{4} for Decisions, or
+\code{2} for the synthetic native Batch fixture.}
 
 \item{generation, execution, prompt}{Optional objects from the corresponding
 constructors. V3 requires \code{prompt}; V4 supplies a default question prompt.}

@@ -52,7 +52,7 @@ The [R1 CLI compatibility contract](backend-contract.md) records the pinned wire
 | Data | `read_responses()`, `rubric_trait()`, `rubric_level()`, `rubric_spec()`, `rubric_exemplars()` | Validate and construct portable inputs; no API calls |
 | Configuration | `scoring_spec()`, `validate_scoring()`, `plan_scoring()`, `preview_scoring()` | Backend-validated typed spec, counts, capability messages, exact prompt previews; no paid calls |
 | Run | `score_responses()`, `scoring_status()`, `resume_scoring()`, `stop_scoring()`, `cancel_scoring()` | Explicit mode and durable run identity. Status and resume target the original frozen request. Local stop and provider cancellation are distinct operations. |
-| Batch | `submit_scoring_batch()`, `collect_scoring_batch()` (wait option) | Same run handle; submit only eligible native Batch; collect original jobs safely; no auto-retry or implicit mode fallback |
+| Batch | `prepare_scoring_batch()`, `submit_scoring_batch()`, `collect_scoring_batch()` (planned wait option) | Freeze locally, submit eligible native Batch explicitly, and collect original jobs using the same run handle. |
 | Results | `scoring_results()`, `scoring_audit()`, `scoring_usage()`, `as_score_table()`, `as_probability_table()` | Read normalized outputs, explicit score/attempt selection, distinct failure/usage summaries and lazy/file-based access where appropriate |
 
 The first CRAN release defers package-level human–LLM agreement metrics

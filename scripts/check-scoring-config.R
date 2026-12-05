@@ -198,21 +198,16 @@ run_installed_check <- function(console, probe = NULL, check = check_scoring_con
 
 if (length(args) == 4L) {
   source(args[[3L]], local = TRUE)
-  if (basename(args[[3L]]) == "check-live-scoring.R") {
-    if (args[[4L]] == "reopen") {
-      run_installed_check(args[[1L]], args[[2L]], function(backend) {
-        reopen_live_scoring(backend, args[[2L]])
-      })
-    } else {
-      run_installed_check(args[[1L]], args[[2L]], function(backend) {
-        check_live_scoring(backend, args[[2L]])
-      })
-    }
-  } else {
-    run_installed_check(args[[1L]], args[[2L]], function(backend) {
-      check_credentials(backend, args[[4L]])
-    })
-  }
+  check <- switch(basename(args[[3L]]),
+    "check-live-scoring.R" = function(backend) {
+      if (args[[4L]] == "reopen") reopen_live_scoring(backend, args[[2L]])
+      else check_live_scoring(backend, args[[2L]])
+    },
+    "check-credentials.R" = function(backend) check_credentials(backend, args[[4L]]),
+    "check-batch-scoring.R" = function(backend) check_batch_scoring(backend, args[[4L]]),
+    stop("Unknown installed backend check.", call. = FALSE)
+  )
+  run_installed_check(args[[1L]], args[[2L]], check)
 } else {
   run_installed_check(args[[1L]], if (length(args) == 2L) args[[2L]])
 }

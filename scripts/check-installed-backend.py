@@ -67,3 +67,5 @@ if __name__ == "__main__":
         subprocess.run([*r_check, scripts / "check-credentials.R", phase], check=True)
     for phase in ("score", "reopen"):
         subprocess.run([*r_check, scripts / "check-live-scoring.R", phase], check=True)
+    for phase in ("prepare", "submit", "reopen"):
+        subprocess.run([*r_check, scripts / "check-batch-scoring.R", phase], check=True)
