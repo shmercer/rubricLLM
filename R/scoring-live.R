@@ -37,7 +37,7 @@
 #'   arrives, the saved outcome stays `"unknown"` and the run ID can be `NULL`.
 #'   Inspect the original store before submitting again. A local interruption
 #'   or timeout does not establish a provider outcome.
-#' @seealso [validate_scoring()], [read_rubric_results()]
+#' @seealso [validate_scoring()], [scoring_status()], [read_rubric_results()]
 #' @export
 score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
                             timeout = 3600, mock_fixture = NULL) {
@@ -45,15 +45,8 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   if (!identical(wire$execution$mode, "live")) {
     scoring_invalid("execution.mode", "must be explicitly set to 'live'")
   }
-  if (!result_number(timeout) || timeout <= 0) {
-    stop("`timeout` must be a positive finite number of seconds.", call. = FALSE)
-  }
-  mock <- identical(wire$provider, "mock") && identical(wire$endpoint, "synthetic")
-  if (!is.null(mock_fixture)) {
-    if (!mock) stop("`mock_fixture` requires the mock/synthetic route.", call. = FALSE)
-    mock_fixture <- scoring_value(mock_fixture, "path", "mock_fixture")
-    mock_fixture <- normalizePath(path.expand(mock_fixture), winslash = "/", mustWork = TRUE)
-  }
+  live_timeout(timeout)
+  fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
   env <- backend_credential_env(provider, api_key)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
@@ -76,8 +69,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   write_live_document(rubric_encode_json(wire), config, run)
   write_live_handle(run, handle_path)
 
-  args <- c("run", "--config", config, "--store", store,
-            if (!is.null(mock_fixture)) c("--mock-fixture", mock_fixture), "--json")
+  args <- c("run", "--config", config, "--store", store, fixture_args, "--json")
   process <- tryCatch(
     run_backend_credential_process(backend$executable, args, provider, api_key,
                                    timeout = timeout, env = env),
@@ -111,6 +103,21 @@ live_count_fields <- c("planned_tasks", "completed_tasks", "failed_tasks", "canc
                        "blocked_tasks", "pending_tasks", "attempts", "successful_results",
                        "unsuccessful_results", "unresolved_submissions")
 
+live_timeout <- function(timeout) {
+  if (!result_number(timeout) || timeout <= 0) {
+    stop("`timeout` must be a positive finite number of seconds.", call. = FALSE)
+  }
+}
+
+live_fixture_args <- function(run, mock_fixture) {
+  if (is.null(mock_fixture)) return(character())
+  if (!identical(run$provider, "mock") || !identical(run$endpoint, "synthetic")) {
+    stop("`mock_fixture` requires the mock/synthetic route.", call. = FALSE)
+  }
+  path <- scoring_value(mock_fixture, "path", "mock_fixture")
+  c("--mock-fixture", normalizePath(path.expand(path), winslash = "/", mustWork = TRUE))
+}
+
 live_run_outcome <- function(process, run) {
   invalid <- function() {
     stop(errorCondition("JudgmentLLM run returned no compatible control response. Inspect the original store.",
@@ -143,17 +150,8 @@ live_run_outcome <- function(process, run) {
     if (!result_has_fields(envelope$artifacts, character()) ||
         !result_has_fields(envelope$data, character())) invalid()
   } else {
-    artifacts <- envelope$artifacts
-    data <- envelope$data
-    if (!live_object(artifacts) || !live_object(data)) invalid()
-    store <- artifacts[["store"]]
-    if (.Platform$OS.type == "windows" && result_string(store)) store <- chartr("\\", "/", store)
-    if (!identical(store, run$store) || !identical(data$task_kind, "rubric") ||
-        !all(vapply(c("provider", "endpoint", "model"), function(field) {
-          identical(data[[field]], run[[field]])
-        }, logical(1)))) invalid()
-    counts <- data[intersect(live_count_fields, names(data))]
-    if (!live_counts(counts)) invalid()
+    if (!live_run_scope(envelope$artifacts, envelope$data, run)) invalid()
+    counts <- envelope$data[live_count_fields]
   }
   # Keep typed metadata only. Diagnostic strings and process streams stay private.
   run[c("run_id", "run_status", "outcome", "exit_status", "category", "retryable", "counts")] <-
@@ -169,6 +167,17 @@ live_run_identity <- function(id, status) {
 }
 
 live_object <- function(x) is.list(x) && !is.null(names(x)) && !anyDuplicated(names(x))
+
+live_run_scope <- function(artifacts, data, run) {
+  if (!live_object(artifacts) || !live_object(data)) return(FALSE)
+  store <- artifacts[["store"]]
+  if (.Platform$OS.type == "windows" && result_string(store)) store <- chartr("\\", "/", store)
+  identical(store, run$store) && identical(data[["task_kind"]], "rubric") &&
+    is.null(data[["batch"]]) &&
+    all(vapply(c("provider", "endpoint", "model"), function(field) {
+      identical(data[[field]], run[[field]])
+    }, logical(1))) && live_counts(data[intersect(live_count_fields, names(data))])
+}
 
 live_flag <- function(x) identical(x, TRUE) || identical(x, FALSE)
 

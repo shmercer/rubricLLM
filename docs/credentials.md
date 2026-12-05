@@ -49,9 +49,16 @@ using a configuration rejected before provider access. It also verifies mock
 route isolation, checks that the parent values are unchanged, scans synthetic
 artifacts for sentinels, and opens handles in a fresh credential-free R session.
 
-The remaining acceptance work belongs with the recovery and Batch wrappers
-([#10](https://github.com/shmercer/rubricLLM/issues/10),
-[#11](https://github.com/shmercer/rubricLLM/issues/11),
+`scoring_status()` and `stop_scoring()` use the credential-free launch
+environment. `resume_scoring(run, api_key = key)` checks the original run
+locally and scopes the explicit key to the selected route in the resume
+subprocess. Preserve the original account, project and route context.
+The installed check uses an absent source to stop recovery before provider
+access while verifying the synthetic override and absence of unrelated keys
+at CLI startup.
+
+The remaining Batch acceptance work belongs with the Batch wrappers
+([#11](https://github.com/shmercer/rubricLLM/issues/11),
 [#12](https://github.com/shmercer/rubricLLM/issues/12),
 [#13](https://github.com/shmercer/rubricLLM/issues/13)).
 Verify native submit, refresh of an accepted job, wait/collect, cancel where

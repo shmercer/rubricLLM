@@ -51,7 +51,7 @@ The [R1 CLI compatibility contract](backend-contract.md) records the pinned wire
 | Credentials | `check_llm_api_keys()`, `rubricllm_auth_status()`, `rubricllm_auth_verify()` (when supported) | Presence-only offline check, backend status, explicitly authorized verification; no secret values |
 | Data | `read_responses()`, `rubric_trait()`, `rubric_level()`, `rubric_spec()`, `rubric_exemplars()` | Validate and construct portable inputs; no API calls |
 | Configuration | `scoring_spec()`, `validate_scoring()`, `plan_scoring()`, `preview_scoring()` | Backend-validated typed spec, counts, capability messages, exact prompt previews; no paid calls |
-| Run | `score_responses()`, `scoring_status()`, `resume_scoring()`, `cancel_scoring()` | Explicit mode; run handle identifies durable state; status/resume never recreate or mutate frozen request; define exact cancel/stop semantics |
+| Run | `score_responses()`, `scoring_status()`, `resume_scoring()`, `stop_scoring()`, `cancel_scoring()` | Explicit mode and durable run identity. Status and resume target the original frozen request. Local stop and provider cancellation are distinct operations. |
 | Batch | `submit_scoring_batch()`, `collect_scoring_batch()` (wait option) | Same run handle; submit only eligible native Batch; collect original jobs safely; no auto-retry or implicit mode fallback |
 | Results | `scoring_results()`, `scoring_audit()`, `scoring_usage()`, `as_score_table()`, `as_probability_table()` | Read normalized outputs, explicit score/attempt selection, distinct failure/usage summaries and lazy/file-based access where appropriate |
 

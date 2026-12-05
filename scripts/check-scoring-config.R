@@ -200,7 +200,9 @@ if (length(args) == 4L) {
   source(args[[3L]], local = TRUE)
   if (basename(args[[3L]]) == "check-live-scoring.R") {
     if (args[[4L]] == "reopen") {
-      reopen_live_scoring()
+      run_installed_check(args[[1L]], args[[2L]], function(backend) {
+        reopen_live_scoring(backend, args[[2L]])
+      })
     } else {
       run_installed_check(args[[1L]], args[[2L]], function(backend) {
         check_live_scoring(backend, args[[2L]])

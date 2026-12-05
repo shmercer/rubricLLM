@@ -26,11 +26,11 @@ def verify_startup(expected):
 
 def verify_live_handoff(probe):
     marker = probe / "live-handoff"
-    if sys.argv[1:2] != ["run"] or not marker.exists():
+    if sys.argv[1:2] not in (["run"], ["resume"], ["runs"]) or not marker.exists():
         return
     route = marker.read_text(encoding="utf-8").strip()
     sentinel = "synthetic-live-child-only"
-    expected = {"mock": None, "openai": sentinel}[route]
+    expected = sentinel if route == "openai" and sys.argv[1] in {"run", "resume"} else None
     if (os.environ.get("OPENAI_API_KEY") != expected or "GEMINI_API_KEY" in os.environ
             or any("synthetic-live-" in arg for arg in sys.argv[1:])):
         raise ValueError("The live command did not receive only the scoped credentials.")

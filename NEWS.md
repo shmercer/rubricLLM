@@ -37,6 +37,10 @@
 * Reopen saved live run handles with `read_scoring_run()` without a backend
   or credentials. The installed check exercises synthetic scoring and scoped
   child-only credential handoff with sockets blocked.
+* Inspect, resume and stop the original live run with `scoring_status()`,
+  `resume_scoring()` and `stop_scoring()`. Recover an unknown run ID from a
+  sole matching record in the original store. Preserve backend uncertainty
+  and signal unsupported provider cancellation separately.
 
 ## Repository guidance
 
