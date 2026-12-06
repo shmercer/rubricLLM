@@ -74,6 +74,9 @@ idle run, use `stop_scoring(saved)`. The provider might still have accepted
 work. The pinned CLI offers provider cancellation for supported native Batch
 routes only.
 
+Use [Results and Reproducibility](results-and-reproducibility.html) to inspect
+saved scores, choose attempts, and compare categories with human ratings.
+
 ## Check provider setup from R
 
 Use your personal `.Renviron` for persistent environment settings, or set the
