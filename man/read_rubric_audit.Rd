@@ -35,6 +35,7 @@ referenced files together to reopen a snapshot in a fresh R session.
 
 Decisions usage stays in \code{physical}, once per submission ID, with the
 backend's \code{selected_usage}, evidence state and manifest totals intact.
+Use \code{\link[=scoring_usage]{scoring_usage()}} for a request-level table of Decisions rubric usage.
 Batch evidence stays in the member receipts, once per member attempt,
 including separate retries. Result, question, and member references are
 preserved in their original form. Unknown and unreported evidence remains

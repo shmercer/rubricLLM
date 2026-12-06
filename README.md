@@ -133,7 +133,10 @@ For your own export, supply the JSONL or CSV path to
 `judgmentllm results export --json` envelope as `export` to verify the
 artifact and retain the backend’s completeness flag. Use
 `read_rubric_audit()` to inspect a version 1 Decisions or native Batch
-provenance manifest and its physical request evidence.
+provenance manifest and its physical request evidence. Use
+`scoring_usage()` to report Decisions rubric usage once per submission
+while keeping the associated logical score slots and missing counters
+visible.
 
 Use <span class="pkgdown-hide">[Study
 Workflow](vignettes/study-workflow.Rmd) or open the guide in R with

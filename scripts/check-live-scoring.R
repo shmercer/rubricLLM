@@ -18,6 +18,13 @@ export_live_scoring <- function(run, backend) {
   read_rubric_results(envelope$artifacts$export, export = control)
 }
 
+export_live_audit <- function(run, backend) {
+  result <- rubricLLM:::run_backend_process(backend$executable,
+    c("results", "provenance", "--run", run$run_id, "--store", run$store, "--json"))
+  stopifnot(result$status == 0L)
+  read_rubric_audit(jsonlite::parse_json(result$stdout)$data$manifest_path)
+}
+
 check_live_scoring <- function(backend, probe) {
   force(backend)
   root <- file.path(Sys.getenv("HOME"), "live caf\u00e9 & scope")
@@ -235,11 +242,7 @@ check_bulk_scoring <- function(spec, backend, score_once, export) {
             all(vapply(scores$probabilities[!valid], is.null, logical(1))),
             all(is.na(scores$input_tokens)), all(is.na(scores$output_tokens)))
 
-  process <- rubricLLM:::run_backend_process(backend$executable,
-    c("results", "provenance", "--run", run$run_id, "--store", run$store, "--json"))
-  stopifnot(process$status == 0L)
-  provenance <- jsonlite::parse_json(process$stdout)
-  audit <- read_rubric_audit(provenance$data$manifest_path)
+  audit <- export_live_audit(run, backend)
   physical_ids <- vapply(audit$physical, function(row) row$identity$submission_id, "")
   question_ids <- vapply(audit$questions, function(row) row$identity$submission_id, "")
   source_ids <- vapply(audit$questions, `[[`, "", "source_record_id")
@@ -261,6 +264,15 @@ check_bulk_scoring <- function(spec, backend, score_once, export) {
                 identical(row$selected_usage$output_tokens, 4L)
             }, logical(1))),
             !anyDuplicated(vapply(audit$physical, function(row) row$reservation$event_seq, 0L)))
+  usage <- scoring_usage(audit)
+  stopifnot(nrow(usage) == 2L, identical(usage$submission_id, physical_ids),
+            all(usage$n_score_slots == 2L), all(usage$invocation_evidence == "known"),
+            setequal(unlist(usage$task_ids), scores$task_id),
+            nrow(merge(scores, usage, by = c("run_id", "request_uid", "attempt_id"))) == 4L,
+            sum(usage$input_tokens) == totals$input_tokens,
+            sum(usage$output_tokens) == totals$output_tokens, all(is.na(usage$total_tokens)),
+            all(usage$reported_cost_amount == "0.125"), all(usage$reported_cost_currency == "USD"),
+            sum(as.numeric(usage$reported_cost_amount)) == totals$cost)
   cat("Managed bulk-live: 4 singleton requests planned; 2 grouped physical requests, 4 typed attempts and 2 usage records. Production token caps rejected.\n")
 }
 
@@ -284,6 +296,7 @@ reopen_live_scoring <- function(backend, probe) {
   stopifnot(identical(failed$status, "ok"), identical(failed$run_id, failure$run_id))
 
   accepted <- read_scoring_run(file.path(root, "lost-acknowledgement"))
+  partial_audit <- export_live_audit(accepted, backend)
   recovered <- resume_scoring(accepted, backend,
                               mock_fixture = file.path(root, "source files", "lost acknowledgement.json"))
   stopifnot(identical(recovered$run_id, accepted$run_id),
@@ -291,6 +304,16 @@ reopen_live_scoring <- function(backend, probe) {
             identical(recovered$data$attempts, accepted$counts$attempts),
             identical(recovered$data$unresolved_submissions, 0L),
             identical(recovered$data$successful_results, 4L))
+  full_audit <- export_live_audit(accepted, backend)
+  partial_usage <- scoring_usage(partial_audit)
+  full_usage <- scoring_usage(full_audit)
+  stopifnot(partial_audit$manifest$result_high_water_mark == 0L,
+            full_audit$manifest$result_high_water_mark == 4L,
+            identical(partial_usage$submission_id, full_usage$submission_id),
+            sum(full_usage$n_score_slots) == 4L,
+            all(is.na(full_usage$input_tokens)), all(is.na(full_usage$reported_cost_amount)),
+            inherits(tryCatch(scoring_usage(list(partial_audit, full_audit)), error = identity),
+                     "error"))
 
   interrupted <- read_scoring_run(file.path(root, "interrupted"))
   stopifnot(identical(interrupted$outcome, "unknown"), is.null(interrupted$run_id))
@@ -399,7 +422,10 @@ check_explicit_retry <- function(run, backend, fixture) {
             identical(reject(failed, "006")$retry_operations, 0L),
             identical(reject(completed, "008")$retry_operations, 0L))
   retry <- attempt(selected, "007", FALSE)
+  audit <- export_live_audit(run, backend)
+  usage <- scoring_usage(audit)
   repeated <- attempt(selected, "007", FALSE)
+  repeated_usage <- scoring_usage(export_live_audit(run, backend))
   stopifnot(identical(retry$run_id, run$run_id), identical(retry$status, "partial"),
             identical(retry$data$retry_operation_id, "007"), identical(retry$data$retry_operations, 1L),
             identical(retry$data$attempts, 3L), identical(repeated$data$attempts, retry$data$attempts),
@@ -413,6 +439,14 @@ check_explicit_retry <- function(run, backend, fixture) {
             identical(added$request_uid, before$request_uid[before$task_id == selected]),
             identical(added$status, "invalid"), is.na(added$primary_score),
             is.null(added$probabilities[[1L]]))
+  retry_rows <- usage[usage$request_uid == added$request_uid, ]
+  stopifnot(audit$manifest$totals$physical_requests == 2L,
+            audit$manifest$totals$known_invocations == 3L,
+            nrow(usage) == 3L, nrow(retry_rows) == 2L,
+            !anyDuplicated(usage$submission_id), sum(usage$n_score_slots) == 5L,
+            length(unique(unlist(usage$task_ids))) == 4L,
+            identical(retry_rows$task_ids[[match(added$attempt_id, retry_rows$attempt_id)]], selected),
+            identical(usage[names(usage) != "bundle_id"], repeated_usage[names(usage) != "bundle_id"]))
   authorized <- attempt(completed, "008", TRUE)
   stopifnot(identical(authorized$data$retry_operation_id, "008"),
             identical(authorized$data$retry_operations, 2L), identical(authorized$data$attempts, 4L),

@@ -173,8 +173,27 @@ and keep unavailable usage or cost missing.
 # Substitute the manifest and archive directory for your own Decisions bundle.
 audit <- read_rubric_audit("archive/decisions-manifest.json", run_dir = "archive")
 audit$manifest$totals
-lapply(audit$physical, function(submission) submission$selected_usage)
+usage <- scoring_usage(audit)
+usage[c("submission_id", "n_score_slots", "invocation_evidence", "input_tokens",
+        "output_tokens", "reported_cost_amount", "reported_cost_currency")]
 ```
+
+`scoring_usage()` makes one row per Decisions rubric submission, including
+submissions whose slots still have no result. A retry adds a submission and
+can repeat task IDs. To count distinct logical slots within a run, use
+`length(unique(unlist(usage$task_ids)))` on that run's rows. The manifest's
+`physical_requests` counts planned requests. Match score rows
+within their source run using `request_uid` and `attempt_id`. Keep the usage
+table separate when totaling tokens or cost, since multiple scores can match
+the same usage row. An unknown counter stays `NA`, and the reported cost amount
+retains its decimal text and currency.
+
+Supply a list of audit bundles to make a table across runs. Keep both
+`source_manifest_sha256` and `run_id` in the keys because local IDs can recur
+in different stores. After recovery, replace the earlier bundle with the
+new snapshot. The function rejects multiple snapshots of the same run.
+Use the audit manifest totals for the backend's run-level usage and cost
+evidence states.
 
 Detached native Batch bundles have `verification = "not_verified"` even
 after their companion checks. For backend verification of a registered

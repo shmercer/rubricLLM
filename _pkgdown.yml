@@ -51,4 +51,5 @@ reference:
   - read_rubric_results
   - as_score_table
   - read_rubric_audit
+  - scoring_usage
   - scoring_batch_provenance
