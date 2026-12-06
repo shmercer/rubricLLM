@@ -1,0 +1,186 @@
+---
+title: "Study Workflow"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Study Workflow}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+## Assemble a two-condition direct rubric study offline
+
+Start with the intended assessments so an absent result still has a place in
+the analysis. This example uses the essay ID, ordered trait IDs and grouped
+condition names from the pinned JudgmentLLM #39 fixture. Both conditions score
+the same 12 traits for one essay. Each condition has its own run and one
+grouped request. The run and request IDs, scores, explanations and usage below
+are invented for this guide. The example uses only R and includes no essay text
+or rubric descriptors.
+[Pinned #39 fixture](https://github.com/shmercer/judgmentllm/tree/80c89603884483b10935047c26aec6d685d1c01c/examples/study-native)
+
+```{r intended-assessments}
+library(rubricLLM)
+
+traits <- c(
+  "introductory_sentence", "thesis_statement", "transitional_sentence",
+  "counterargument", "rebuttal", "pro_arguments", "support", "summary_sentence",
+  "rephrasing_of_the_thesis_statement", "closing_sentence", "paragraph_breaks",
+  "linking_words"
+)
+runs <- data.frame(run_id = c("demo-scores", "demo-explanations"),
+                   condition = c("grouped_scores", "grouped_explanations"),
+                   request_uid = c("demo-request-1", "demo-request-2"))
+intended <- expand.grid(trait_id = traits, run_id = runs$run_id,
+                        item_id = "essay_demo_001", stringsAsFactors = FALSE)
+intended$condition <- runs$condition[match(intended$run_id, runs$run_id)]
+intended$slot <- seq_len(nrow(intended))
+```
+
+Create a temporary R-compatible result export for each run. The bundled
+partial export supplies the CSV header. The toy scores use the three ordered
+character labels `"0"`, `"1"`, `"2"` with separate numeric codes `0`, `1`, `2`.
+One scores-only attempt is invalid, and one explanation slot has no exported
+row. The reports have no probability distributions.
+
+```{r synthetic-results}
+header <- names(read.csv(system.file("extdata", "rubric-results-partial-r.csv",
+                                    package = "rubricLLM", mustWork = TRUE),
+                         nrows = 0L))
+recorded <- subset(intended, condition != "grouped_explanations" |
+                     trait_id != "linking_words")
+invalid <- with(recorded, condition == "grouped_scores" & trait_id == "paragraph_breaks")
+code <- ifelse(invalid, NA_integer_, (recorded$slot - 1L) %% 3L)
+fixture <- data.frame(
+  recorded[c("run_id", "item_id", "trait_id")],
+  schema_version = 1L, task_kind = "rubric", response_id = recorded$item_id,
+  task_id = paste0("demo-task-", recorded$slot), attempt_id = "demo-attempt-1",
+  request_uid = runs$request_uid[match(recorded$run_id, runs$run_id)],
+  status = ifelse(invalid, "invalid", "complete"),
+  error_kind = ifelse(invalid, "missing_output", NA_character_),
+  category_label = as.character(code), numeric_category_value = code,
+  primary_score_kind = ifelse(invalid, NA_character_, "category_code"),
+  primary_score = code,
+  explanation = ifelse(recorded$condition == "grouped_explanations",
+                       "This sentence is an illustrative explanation.", NA_character_),
+  resolved_levels_json = jsonlite::toJSON(
+    data.frame(label = as.character(0:2), numeric_value = 0:2)
+  ) |> as.character()
+)
+fixture[setdiff(header, names(fixture))] <- NA
+
+score_tables <- lapply(runs$run_id, function(id) {
+  path <- tempfile(fileext = ".csv")
+  on.exit(unlink(path))
+  write.csv(fixture[fixture$run_id == id, header], path, row.names = FALSE)
+  as_score_table(read_rubric_results(path))
+})
+```
+
+Join to the intended slots using `run_id`, `item_id` and `trait_id` together.
+The run ID keeps the two results for each trait distinct. Here each slot has
+at most one attempt, so the sole complete attempt is selected automatically.
+For runs with retries, save the attempt history and use your recorded selection
+rule before assembling the score table.
+[Results and Reproducibility](results-and-reproducibility.html)
+
+```{r assemble-study}
+keys <- c("run_id", "item_id", "trait_id")
+fields <- c(keys, "task_id", "attempt_id", "request_uid", "status", "error_kind",
+            "selected_attempt", "category_label", "numeric_category_value", "explanation")
+observed <- do.call(rbind, lapply(score_tables, function(x) x[fields]))
+stopifnot(!anyDuplicated(intended[keys]), !anyDuplicated(observed[keys]))
+study <- merge(intended, observed, by = keys, all.x = TRUE)
+study <- study[order(study$slot), ]
+study$scored <- with(study, selected_attempt %in% TRUE & status %in% "complete" &
+                       !is.na(category_label))
+
+attempt_counts <- do.call(rbind, lapply(score_tables, attr, "attempt_counts"))
+c(intended = nrow(study), scored = sum(study$scored), missing_scores = sum(!study$scored),
+  absent_rows = sum(is.na(study$status)), failed_attempts = sum(attempt_counts$n_failed))
+```
+
+The assembled table has 24 intended slots and 22 selected scores. Both missing
+scores stay `NA`. The failure count is one because only the invalid attempt
+has a recorded outcome.
+
+## Count usage at the request level
+
+Keep a separate usage table keyed by physical request. Here each run has one
+request and no retries. In a saved audit, use the physical submission or Batch
+member attempt evidence. Retain retry attempts as separate physical observations.
+Keep unavailable usage and cost missing when aggregating.
+
+```{r physical-usage}
+request_keys <- c("run_id", "request_uid")
+usage <- runs[request_keys]
+usage$input_tokens <- c(100L, 120L)
+usage$output_tokens <- c(18L, NA_integer_)
+stopifnot(!anyDuplicated(usage[request_keys]))
+c(physical_requests = nrow(usage), input_tokens = sum(usage$input_tokens),
+  output_tokens = sum(usage$output_tokens))
+```
+
+This gives two physical requests and 220 illustrative input tokens. Total
+output tokens are unknown because one counter is unavailable. Archive the
+intended slots, run and condition mapping, exact attempt choices, rubric and
+ordered level map, original result and audit exports, and analysis code for
+your own study. Preserve prompt and response commitments subject to the
+run's capture policy.
+
+```{r verify-example, include=FALSE}
+stopifnot(
+  nrow(study) == 24L, length(unique(study$run_id)) == 2L,
+  identical(study$trait_id, rep(traits, 2L)),
+  sum(study$scored) == 22L, all(is.na(study$category_label[!study$scored])),
+  sum(is.na(study$status)) == 1L, sum(attempt_counts$n_failed) == 1L,
+  is.character(study$category_label), is.numeric(study$numeric_category_value),
+  nrow(usage) == 2L, nrow(merge(unique(observed[request_keys]), usage)) == 2L,
+  sum(usage$input_tokens) == 220L, is.na(sum(usage$output_tokens))
+)
+```
+
+## Exact study acceptance
+
+The approved generative design requires **provider-native asynchronous Batch**
+(`batch_native`) with **native structured outputs** for all six model and
+endpoint combinations below. Each combination has four conditions. Group all
+12 traits in one request for scores only and in one request for scores with
+one-sentence explanations. Also run independent single-trait requests for
+scores only and for scores with one-sentence explanations. That makes
+1 + 1 + 12 + 12 requests and 48 intended trait scores per essay per model
+before repetitions. Score-only requests omit explanation instructions and
+fields. Verify omission of optional reasoning effort, temperature and top-p
+in the actual study payloads.
+
+| Generative endpoint | Intended model IDs | Native output mechanism |
+| --- | --- | --- |
+| OpenAI Responses | `gpt-6-luna`, `gpt-6.1-terra` | `text.format` |
+| Anthropic Messages | `claude-haiku-5-5`, `claude-sonnet-5-5` | `output_config.format` |
+| Gemini Developer GenerateContent | `gemini-3.5-flash-lite`, `gemini-3.8-flash` | GenerateContent JSON Schema |
+
+Native Decisions uses live scoring, including managed `bulk_live` where
+supported. Qualify independent single-question and grouped multi-question
+scoring for each route, then confirm the final experimental grouping. Keep
+the original rubric descriptions and level order in the native questions.
+Preserve reported selected categories and any complete distributions, with
+separate modal categories and expected scores. Unavailable probabilities and
+explanations stay missing.
+
+| Native Decisions route | Intended model ID |
+| --- | --- |
+| OpenAI Decisions | `gpt-6-luna` |
+| Gemini Developer Decisions | `gemini-decision-1` |
+| TypeSafe JEV System One | `jev-1.14.0` |
+
+The offline example verifies assembly only. Exact-study acceptance (#17)
+requires the original rubric and prompt and schema commitments, installed R
+and JudgmentLLM lifecycle checks, a bounded synthetic pilot, and evidence for
+each exact model, route, mode and condition. Assess cache eligibility and
+economics for each combination and document the evidence for any OFF
+disposition. Record the R artifact, backend source and wheel SHA-256, SDK and
+export versions, and research and audit outputs. A required condition stays
+open until it is qualified or the study owner approves a design change.
+Student data collection requires the maintainer's written Gate B approval (#18).
+[R study integration](https://github.com/shmercer/rubricLLM/blob/main/docs/study-integration.md) ·
+[Exact study specification](https://github.com/shmercer/judgmentllm/blob/a4cef7bfd240debb5460bfe4df8a485ac556fe0d/docs/study-qualification.md) ·
+[Model Compatibility](model-compatibility.html)

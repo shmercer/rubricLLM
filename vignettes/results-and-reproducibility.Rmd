@@ -190,3 +190,6 @@ JudgmentLLM version, source commit, and wheel SHA-256 used for scoring.
 Export schema 1 describes the file format and can occur in multiple backend
 builds. See [Backend Setup](backend-setup.html) for the package's reviewed
 pin and installation details.
+
+See [Study Workflow](study-workflow.html) to assemble intended assessments
+across scoring conditions and count usage at the physical request level.

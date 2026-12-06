@@ -170,6 +170,8 @@
   exported analysis views for reproducible comparisons in R (#20).
 * Follow the Results and Reproducibility vignette to inspect saved scores,
   account for unsuccessful attempts, and match independent human ratings (#19).
+* Follow the Study Workflow vignette to assemble two grouped rubric conditions,
+  retain missing scores, and count usage once per physical request (#19).
 
 ## Offline scoring configuration
 

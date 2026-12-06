@@ -135,6 +135,12 @@ artifact and retain the backend’s completeness flag. Use
 `read_rubric_audit()` to inspect a version 1 Decisions or native Batch
 provenance manifest and its physical request evidence.
 
+Use <span class="pkgdown-hide">[Study
+Workflow](vignettes/study-workflow.Rmd) or open the guide in R with
+</span>`vignette("study-workflow", package = "rubricLLM")` to assemble
+two grouped conditions offline, count missing scores and physical
+requests, and read the exact study acceptance requirements.
+
 ## Author prompt templates
 
 Create a draft with `prompt_template()` and revise a copy with
