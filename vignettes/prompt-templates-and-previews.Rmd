@@ -1,0 +1,152 @@
+---
+title: "Prompt Templates and Previews"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Prompt Templates and Previews}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Use a prompt template to change the instructions and surrounding layout for
+a rubric assessment. You can author, edit and store drafts in R without Python.
+JudgmentLLM checks and renders a draft against the assessment and the requested
+route when you validate or preview it.
+
+## Create, edit and save a draft
+
+In a simple generative template, use one of `{{ rubric }}`, `{{ trait }}` or
+`{{ criterion }}` for the criteria, `{{ response }}` for the writing, and
+`{{ output_instructions }}` for the generated instructions. Include
+`{{ exemplars }}` if you supply reference examples. Keep each protected block
+whole, include it exactly once and preserve the configured order of exemplars.
+
+```{r}
+library(rubricLLM)
+
+draft <- prompt_template(paste(
+  "Read the entire response and apply the supplied rubric.",
+  "{{ rubric }}", "{{ exemplars }}", "{{ output_instructions }}", "{{ response }}",
+  sep = "\n"
+))
+draft <- edit_prompt_template(draft, function(source) {
+  paste0("Consider evidence across the full response.\n\n", source)
+})
+
+drafts <- prompt_template_registry()
+drafts <- register_prompt_template(drafts, "writing", draft)
+list_prompt_templates(drafts)
+
+registry_path <- tempfile(fileext = ".json")
+save_prompt_templates(drafts, registry_path)
+restored <- load_prompt_templates(registry_path)
+stopifnot(identical(get_prompt_template(restored, "writing"), draft))
+unlink(registry_path)
+```
+
+Use a path in your project to keep the registry across sessions. Register and
+remove return revised registries. Pass `overwrite = TRUE` to replace an entry
+or a file explicitly. In an interactive session, call
+`edit_prompt_template(draft)` to open a temporary copy with R's configured
+editor. Use an editor that waits until you close the file and save the file to
+accept changes.
+
+Use `read_prompt_template(path, kind, mode)` and `write_prompt_template()` for
+ordinary UTF-8 text files, including Markdown or Jinja source. Specify the kind
+and mode when importing plain text. A registry JSON file also retains these
+fields, entry order and a SHA-256 commitment to each source. The R commitment
+identifies the edited source, including line endings and any byte order mark.
+The backend records its own commitments for the configured run and rendered
+request. Keep a separate path for each version used in a run.
+
+## Copy a preset and preview a generative prompt
+
+Use the reviewed installation from [Backend Setup](backend-setup.html).
+`list_prompt_presets()` returns the installed console listing. It includes
+the console's comparative-judgment entry, which is inapplicable to rubric
+scoring. `get_prompt_preset()` returns a draft copy for editing. For direct
+preset selection use `prompt_spec(preset = ...)` with the corresponding
+explanation setting.
+
+This example copies a preset, writes its edited source to a temporary file and
+previews a bundled synthetic response with the pinned JudgmentLLM installation.
+
+```{r, eval = FALSE}
+cat(list_prompt_presets())
+copied <- get_prompt_preset("rubric_scores_only")
+custom <- edit_prompt_template(copied, function(source) paste0("Assess the writing.\n\n", source))
+path <- tempfile(fileext = ".txt")
+input <- tempfile(fileext = ".csv")
+responses <- rubric_responses(read.csv(
+  system.file("extdata", "example-responses.csv", package = "rubricLLM", mustWork = TRUE),
+  colClasses = "character", fileEncoding = "UTF-8"
+))
+write.csv(data.frame(item_id = responses$ID, text = responses$text),
+          input, row.names = FALSE, fileEncoding = "UTF-8")
+rubric <- read_rubric(
+  system.file("extdata", "example-rubric.md", package = "rubricLLM", mustWork = TRUE)
+)
+write_prompt_template(custom, path)
+spec <- scoring_spec(
+  "openai", "responses", "gpt-6-luna", input, rubric,
+  generation = generation_spec(effort = "none"),
+  execution = execution_spec(grouping = "independent", explanations = FALSE),
+  prompt = prompt_spec(file = path, structured_output = "text")
+)
+report <- validate_scoring(spec)
+if (report$data$valid) {
+  preview <- preview_scoring(spec, item_id = "001", trait = "evidence")$data
+  cat(preview$text)
+  preview$output_schema
+} else {
+  report$data$issues
+}
+unlink(c(path, input))
+```
+
+## Advanced templates
+
+Choose `mode = "advanced"` when authoring and pass `advanced = TRUE` with
+the exported file path in `prompt_spec()`. JudgmentLLM applies its sandbox,
+syntax allowlist and limits. This draft uses the documented ordered trait
+and exemplar blocks from the sandbox context.
+
+```{r}
+advanced <- prompt_template(paste(
+  "{% for entry in traits %}{{ entry['block'] }}{% endfor %}",
+  "{% for entry in exemplar_items %}{{ entry['block'] }}{% endfor %}",
+  "{{ output_instructions }}", "{{ response }}",
+  sep = "\n"
+), mode = "advanced")
+validate_prompt_template(advanced)
+```
+
+`validate_prompt_template()` checks the R object and its source commitment.
+Use the installed scoring validator and preview to check the template against
+your scoring configuration. `prompt_spec(limits = ...)` supplies optional
+backend renderer bounds. See the pinned JudgmentLLM syntax and safeguards.
+[JudgmentLLM prompt guidance](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-guidance.md)
+
+## Decisions question templates
+
+Choose `kind = "decisions"` to record the draft's intended use in the registry.
+In a V4 scoring specification, `prompt_spec(file = ...)` supplies a question
+template for each trait. The question receives its rubric, selected exemplars,
+and output instructions. The backend sends the writing once as shared input,
+so omit `{{ response }}` from the question. Set
+`exemplar_ids_by_trait` to an ordered selection for every trait if exemplars
+are supplied, including `character()` for an empty selection. Set
+`output_instructions` separately to replace the backend's default instructions
+with literal text, which is inserted through `{{ output_instructions }}`.
+Decisions uses the route's typed score output.
+
+The reviewed backend can report invalid Decisions question source as a generic
+preview error. Check that the file uses the Decisions variables and that
+`advanced = TRUE` is set for advanced syntax.
+
+`preview_scoring()` returns the exact generative text and output schema or
+the Decisions shared input and ordered questions. Both previews run locally
+through the reviewed console and may display the original writing and exemplar
+text. In Decisions use `data$shared_input` and `data$questions` to inspect the
+individual components. For more about the Decisions inputs and controls, see the
+pinned lifecycle contract.
+[JudgmentLLM Decisions lifecycle](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/decisions-lifecycle.md)

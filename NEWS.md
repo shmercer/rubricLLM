@@ -133,6 +133,12 @@
 
 ## Offline scoring configuration
 
+- Author simple or sandboxed advanced prompt drafts from R strings or UTF-8
+  text files. Edit copies and save named registries explicitly to versioned
+  project JSON with source commitments. The reviewed JudgmentLLM console
+  supplies the installed preset listing and editable copies. Use the existing
+  V3 generative or V4 Decisions configuration to validate and preview drafts.
+
 * Use `scoring_spec()` with typed generation, prompt and execution controls to
   write JudgmentLLM V3 generative and V4 Decisions JSON. Preserve explicit
   sampling values, false, nullable settings and ordered groups and selections.

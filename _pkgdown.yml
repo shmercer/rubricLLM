@@ -26,12 +26,20 @@ reference:
   - rubric_template
   - edit_rubric
   - add_rubric_trait
+- title: Author and preview prompts
+  contents:
+  - prompt_template
+  - edit_prompt_template
+  - read_prompt_template
+  - prompt_template_registry
+  - save_prompt_templates
+  - list_prompt_presets
+  - validate_scoring
 - title: Prepare scoring controls
   contents:
   - scoring_spec
   - generation_spec
   - scoring_coverage
-  - validate_scoring
 - title: Score responses
   contents:
   - score_responses

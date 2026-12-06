@@ -76,6 +76,7 @@ Local cleanup establishes no remote run outcome.
 | Operation | Installed command and confirmed result |
 | --- | --- |
 | Input and plan | `validate --config … --json` and `plan --config … --json` support V3 and V4 offline. V3 uses the unversioned plan payload. V4 records run-spec version 4 and a plan version of 1 for the base Decisions plan, 2 for TypeSafe Jev, or 3 for Gemini Decisions. |
+| Preset authoring | `templates list` supplies the installed catalog as console text. `templates init --preset NAME --output PATH` copies source to a new local file. Both run offline. |
 | Exact preview | `templates preview`; revision-2 generative previews expose rendered text and output schema/commitment. V4 preview version 1 exposes shared input and separate named questions. |
 | Live and managed bulk-live lifecycle | `run` starts the mode set in the configuration. `runs status` and `runs list` inspect local state. `resume` recovers the specified run, and `runs cancel` stops scheduling an idle run locally. |
 | Native Batch | Synthetic `batch prepare`, `batch submit`, `batch collect` and `batch status` succeeded through the installed console. Wait is `batch collect --wait`, not a separate command; remote cancel and retry are route-specific. |
@@ -252,11 +253,10 @@ study's approved native structured-output contract. These are tracked in
 
 Process discovery and execution are [#4](https://github.com/shmercer/rubricLLM/issues/4).
 Typed configuration, feature discovery and drift detection are
-[#29](https://github.com/shmercer/rubricLLM/issues/29). This pin has no
-demonstrated machine-readable capability inventory or structured template
-listing for the full preview UX; use the verified subset and record a linked
-upstream need rather than parsing human output or duplicating the renderer.
-Refresh the pin only after focused against-artifact compatibility checks.
+[#29](https://github.com/shmercer/rubricLLM/issues/29). The pin lacks a
+machine-readable capability inventory. See the template authoring section
+for the installed catalog and the metadata export needed by a structured
+preset picker. Refresh the pin after focused against-artifact checks.
 
 The preflight functions stage one typed configuration temporarily and preserve
 the meaning of its working-directory-relative path references. They use the
@@ -313,3 +313,29 @@ JSON for the pinned CLI. `scoring_coverage()` exposes the versioned mapping and
 verification status. Route/feature validation remains in JudgmentLLM.
 See the [scoring controls guide](scoring-controls.md) for nullable fields,
 installed offline checks, and missing public interfaces.
+
+## Offline prompt template authoring (R1-09)
+
+`list_prompt_presets()` returns the exact `templates list` stdout for display.
+The pinned console emits a tab-separated name and description on each line.
+`get_prompt_preset()` uses `templates init --preset NAME --output PATH` in a
+temporary directory. It imports the source as a custom draft with an R-side
+SHA-256 commitment. `prompt_spec(preset = ...)` delegates preset name and
+applicability checks to JudgmentLLM.
+
+The pin has no versioned catalog or placeholder metadata CLI. The help for
+`templates list` and `templates init` exposes no JSON option, and
+`templates preview --json` requires a run configuration and reports one
+rendered request. The public prompt guidance and Decisions lifecycle docs
+describe each context's variables. For a structured preset picker or
+context-aware authoring diagnostics, the upstream interface needed is a
+versioned catalog with task applicability, preset identity and the supported
+variables by assessment kind and template mode. The R wrapper displays the
+installed listing verbatim and uses configured preflight and preview for
+semantic validation. The pin's V4 preview rejects a question containing
+`{{ response }}`, an advanced loop in simple mode, or a forbidden Jinja
+include with exit 1 and category `internal`. A specific template diagnostic
+for these invalid V4 sources requires an upstream change.
+Track the authoring work in [rubricLLM #27](https://github.com/shmercer/rubricLLM/issues/27).
+See the [pinned CLI templates section](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/cli-spec.md#implemented-milestone-1-template-commands)
+and [Prompt Templates and Previews](../vignettes/prompt-templates-and-previews.Rmd).

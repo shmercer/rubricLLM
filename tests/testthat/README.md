@@ -71,6 +71,15 @@ independent of the test settings.
 Run `python -IB scripts/test-installed-backend.py` for the focused launcher
 and startup checks with synthetic metadata.
 
+## Prompt authoring
+
+`test-0114-prompt-templates.R` checks draft editing, exact UTF-8 source
+commitments, registry round trips and preset dispatch with scoped mocks. The
+installed scoring configuration check verifies preset listing and copying,
+simple and sandboxed advanced source, protected-block and sandbox rejections,
+and Decisions questions with ordered exemplar selection and a literal
+output-instruction override.
+
 ## Credentials and handoff
 
 `test-0113-credentials.R` exercises presence, route isolation, malformed

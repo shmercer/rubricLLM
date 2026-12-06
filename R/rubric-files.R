@@ -105,7 +105,7 @@ rubric_file_format <- function(path) {
   list(format = extension, table = extension %in% c("csv", "tsv", "xlsx"))
 }
 
-rubric_read_text <- function(path, subject = "Rubric") {
+rubric_read_text <- function(path, subject = "Rubric", strip_bom = TRUE) {
   connection <- file(path, open = "rb")
   on.exit(close(connection))
   bytes <- readBin(connection, "raw", n = file.size(path))
@@ -117,7 +117,7 @@ rubric_read_text <- function(path, subject = "Rubric") {
   if (!validUTF8(text)) {
     stop(subject, " files must be valid UTF-8.", call. = FALSE)
   }
-  sub("^\ufeff", "", text)
+  if (strip_bom) sub("^\ufeff", "", text) else text
 }
 
 rubric_write_text <- function(lines, path) {

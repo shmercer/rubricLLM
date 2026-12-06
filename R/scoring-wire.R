@@ -150,7 +150,7 @@ prompt_wire <- function(x) {
     scoring_fields(value, "prompt.limits", list(max_source_bytes = "positive", max_ast_nodes = "positive",
                    max_ast_depth = "positive", max_loop_iterations = "positive", max_output_bytes = "positive"))
   }
-  wire <- scoring_fields(x, "prompt", list(preset = c("?", "rubric_scores_only", "rubric_scores_with_explanations"),
+  wire <- scoring_fields(x, "prompt", list(preset = "?id",
                          file = "?path", advanced = "bool",
                          output_order = c("together", "scores_first", "explanations_first"),
                          structured_output = c("auto", "native", "text"), native_mechanism = mechanisms,

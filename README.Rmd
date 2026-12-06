@@ -105,6 +105,17 @@ stopifnot(
 )
 ```
 
+## Author prompt templates
+
+Create a draft with `prompt_template()` and revise a copy with
+`edit_prompt_template()`. Use `prompt_template_registry()` to manage named
+drafts and `save_prompt_templates()` to keep them in a project file. With the
+reviewed backend installed, use `list_prompt_presets()` to inspect the installed
+listing and `get_prompt_preset()` to copy a preset for editing. The guide
+covers simple substitutions, sandboxed advanced templates, and separate
+Decisions question and output controls.
+[Prompt Templates and Previews](vignettes/prompt-templates-and-previews.Rmd)
+
 ## Prepare scoring controls offline
 
 Use `scoring_spec()` and `scoring_json()` to prepare a JudgmentLLM V3
