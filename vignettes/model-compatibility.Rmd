@@ -56,13 +56,33 @@ wheel SHA-256 to the operation in the installed
 [Backend Setup](backend-setup.html) and the
 [candidate compatibility record](https://github.com/shmercer/rubricLLM/blob/8163e283522ea213cbbfc22b9cf9686cf7ddd6ff/inst/compatibility.json).
 
-| Route or fixture | Implemented or checked offline | Native Batch boundary at the candidate pins |
+| Route or fixture | Implemented or checked offline | Native Batch through R |
 | --- | --- | --- |
-| OpenAI Responses and Chat Completions | V3 live and bulk-live interfaces. Installed R tests cover text Batch preparation. The general pin rejects the explicit native Responses Batch fixture. | OpenAI submit and collection interfaces have scoped eligibility. Local preparation does not establish production job acceptance. |
-| Anthropic Messages and Gemini Developer GenerateContent | V3 live and bulk-live interfaces. Installed R tests cover text Batch preparation. | Anthropic remote operations are gated. Gemini V15 preparation and inspection are local. V16 remote operations need a sealed keyring workflow outside the reviewed wheel. |
+| OpenAI Responses and Chat Completions | V3 live and bulk-live interfaces. Installed R tests cover text Batch preparation. The general pin rejects the explicit native Responses Batch fixture. | Local preparation and status, plus submission and collection for eligible jobs. |
+| Anthropic Messages and Gemini Developer GenerateContent | V3 live and bulk-live interfaces. Installed R tests cover text Batch preparation. | Local preparation and status. R rejects submission and collection for both routes. |
 | Vertex AI Gemini | Separate V3 live and bulk-live route. | Unsupported by the R Batch workflow at these pins. |
 | OpenAI Decisions, Gemini Developer Decisions and TypeSafe Jev | V4 live and bulk-live interfaces. Installed checks cover preflight and use the scoped wheel for exact initial native request previews in selected modes. | Unsupported at these pins. |
 | `mock` / `synthetic` | Installed mock scoring checks cover live and bulk-live, including grouped requests and recovery. | The V2 mock fixture exercises preparation, submission and collection locally. |
+
+- **OpenAI.** The general wheel with the reviewed `openai` extra supports
+  ordinary submission. R collection uses the scoped `batch_wait_backend`
+  console. For a sealed Responses study run, submit through that console's
+  CLI with the original seal.
+  `submit_scoring_batch()` has no seal argument. For an already approved
+  Responses job, `collect_scoring_batch()` accepts the original preparation
+  manifest SHA-256 as `openai_study_seal`. The original owner approval and
+  approved credential still apply.
+  [Pinned OpenAI Responses study admission](https://github.com/shmercer/judgmentllm/blob/22fd18f4b83fba3b29c5043e804644157a0a0ab7/docs/cli-spec.md#openai-responses-study-admission)
+- **Anthropic Messages.** The general wheel supports offline V14 preparation
+  with the reviewed Anthropic SDK 2.3.0 and HTTPX2 2.16.0. Its public CLI
+  disables remote operations, including submission and collection.
+  [Pinned Anthropic Messages Batch contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/native-batch.md#anthropic-messages-batch-m5-pr4)
+- **Gemini Developer.** R uses local V15 preparation and status. The general
+  wheel lacks the sealed V16 keyring runtime. The scoped `batch_wait_backend`
+  wheel provides V16 submit and collect through the CLI with the optional
+  Linux `gemini-batch-keyring` extra. Those operations require the original
+  V16 seal, owner approval and GNOME Secret Service session.
+  [Pinned Gemini Developer Batch execution intent](https://github.com/shmercer/judgmentllm/blob/22fd18f4b83fba3b29c5043e804644157a0a0ab7/docs/cli-spec.md#gemini-developer-batch-execution-intent)
 
 Together AI and Ollama appear in backend configuration or authentication
 guidance. Scoring adapters for those routes remain outside the general pin's
@@ -99,7 +119,13 @@ combination. See [Prompt Templates and Previews](prompt-templates-and-previews.h
 
 ## Check caching, cost and live evidence
 
-New runs default to cache off. The wire behavior depends on the route.
+New runs default to cache off. On the general pin, OpenAI Responses and
+Chat Completions admit cache-off configurations only for `gpt-6-luna` and
+`gpt-6.1-terra` with OpenAI SDK `3.42.1`. Offline validation rejects other
+models and missing or different SDK versions before any provider request,
+even with `structured_output = "text"`.
+
+The wire behavior depends on the route.
 For example, Gemini Developer can still use provider-managed implicit
 caching. The general pin can diagnose explicit V3 cache breakpoints for a
 scoped OpenAI Responses configuration offline, while production explicit
