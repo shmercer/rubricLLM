@@ -84,36 +84,44 @@ work.
 The backend publishes a local provenance export so R can verify accepted
 job IDs. If that export fails, the handle still records the acknowledgment.
 The store's public `judgmentllm results provenance --run RUN_ID --store STORE --json`
-command provides the job evidence once export is available.
+command provides the job evidence once export is available. For a verifiable
+OpenAI Batch audit, use the audit console described below to publish the cut.
 
 ## Inspect a saved OpenAI Batch audit
 
-Keep the original store, the R run receipt and the published audit's
-`bundle_id`. For named verification, install the wheel under
+Keep the original store and R run receipt. Install the wheel under
 `saved_batch_audit_backend` in the package's `compatibility.json` in a
-separate environment and pass its console explicitly. Both reviewed
-wheels report version 0.1.0a3, so check the wheel SHA-256 when installing.
+separate environment and use its console explicitly for both publication and
+reopening. Both reviewed wheels report version 0.1.0a3, so check the wheel
+SHA-256 when installing. The audit console lists `--bundle-id` in
+`results provenance --help`.
 
 ```{r, eval=FALSE}
-saved <- read_scoring_run(run_dir)
-bundle_id <- jsonlite::read_json(manifest_path)$bundle_id
+audit_console <- "/absolute/path/to/audit-venv/bin/judgmentllm"
+saved <- read_scoring_run("/absolute/path/to/original/openai-batch-store")
+published <- processx::run(
+  audit_console,
+  c("results", "provenance", "--run", saved$run_id, "--store", saved$store, "--json")
+)
+publication <- jsonlite::parse_json(published$stdout)
+bundle_id <- publication$data$manifest$bundle_id
 audit <- scoring_batch_provenance(saved, bundle_id, backend = audit_console)
 audit$verification
 audit$manifest$cut
 audit$results
 ```
 
-Verification is local and credential-free. The backend checks the exact
-registered cut in the original store. Committed results after the cut stay
-outside it. Check `members` for null evidence and empty `result_ids` on an
-unresolved member. Existing unsuccessful result rows retain their recorded
-statuses. The control envelope's run status describes the run when reopened.
+Publication captures the current state of the run. Save the returned
+`bundle_id` to reopen that cut later. Both commands are local and require no
+credentials. The backend checks the exact registered cut in the original
+store. Committed results after the cut stay outside it. Check `members` for
+null evidence and empty `result_ids` on an unresolved member. Existing
+unsuccessful result rows retain their recorded statuses. The control
+envelope's run status describes the run when reopened.
 
-Open a copied manifest and its JSONL companions with
-`read_rubric_audit(manifest_path, run_dir)` for file inspection. Its
-`"not_verified"` status also applies to older audits. Named verification
-requires snapshot attestation, which earlier v2 publications lack.
-Publishing a fresh audit captures the current snapshot.
+Use `read_rubric_audit(copied_manifest, copied_run_dir)` for file inspection,
+where `copied_run_dir` contains the referenced JSONL companions. Earlier v2
+publications lack snapshot attestation and remain readable as `"not_verified"`.
 
 ## Check route eligibility
 

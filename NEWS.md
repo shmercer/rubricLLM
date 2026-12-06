@@ -132,8 +132,9 @@
 * Inspect Decisions and native Batch version 1 provenance with
   `read_rubric_audit()`. Usage remains attached to the backend's physical
   submissions or Batch member receipts.
-* Use `scoring_batch_provenance()` with the original OpenAI Batch receipt and
-  a registered v2 bundle ID to verify a saved cut offline. Read detached or
+* Use the reviewed audit console to publish the current OpenAI Batch cut.
+  Pass that console, the original receipt and the returned v2 bundle ID to
+  `scoring_batch_provenance()` to verify the saved cut offline. Read detached or
   older Batch bundles with `read_rubric_audit()` and
   `verification = "not_verified"`. Unresolved members retain null evidence.
 * Validate native probability summaries, required audit snapshot metadata,

@@ -141,8 +141,11 @@ R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
 A package-wide pin upgrade needs separate compatibility review. This wheel
 accepts offline OpenAI Responses native structured-output Batch preparation,
 which the baseline installed check expects to reject. It also changes public
-Batch CLI help fingerprints. The existing installed workflow uses the general
-pin. The scoped check covers named Responses v2 inspection on Linux.
+Batch CLI help fingerprints. The Linux installed backend job retains the
+general-pin suite and builds and hash-verifies the audit wheel separately.
+It installs each wheel in its own environment. The scoped saved-cut check
+uses the audit wheel and exact audit checkout and runs before the baseline
+suite.
 
 ## CRAN-specific design
 

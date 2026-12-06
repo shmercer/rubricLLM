@@ -5,8 +5,10 @@
 #'   must be available.
 #' @param bundle_id The exact `bundle_id` from a published OpenAI Batch v2
 #'   audit manifest.
-#' @param backend `NULL` for [rubricllm_backend()] discovery, the path to the
-#'   reviewed JudgmentLLM console, or a result from [rubricllm_backend()].
+#' @param backend Explicit path to the JudgmentLLM console installed from the
+#'   `saved_batch_audit_backend` wheel in `compatibility.json`, or a result
+#'   from [rubricllm_backend()] for that console. Check the wheel's SHA-256 at
+#'   installation because the general wheel reports the same version.
 #' @return The manifest, records and normalized results described in
 #'   [read_rubric_audit()], with `verification = "verified"` and the backend
 #'   control envelope in `provenance`.
@@ -20,10 +22,11 @@
 #'   Verification requires the reviewed wheel identified in the compatibility
 #'   record and a cut registered with snapshot attestation. Older or detached
 #'   bundles can be read with [read_rubric_audit()] as `"not_verified"`.
-#'   A failed verification raises an error. A newly published audit represents
-#'   the current cut.
+#'   A failed verification raises an error. To publish the current cut, use
+#'   the same console with `results provenance --run ID --store STORE --json`
+#'   and use `data$manifest$bundle_id` from the JSON response to reopen it.
 #' @export
-scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
+scoring_batch_provenance <- function(run, bundle_id, backend) {
   original <- run
   run <- scoring_saved_handle(run)
   if (run$mode != "batch_native" || run$provider != "openai" || !batch_route(run)) {
@@ -38,7 +41,21 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
   }
+  audit_backend_required <- function() {
+    batch_unsupported(paste0(
+      "Set `backend` explicitly to the JudgmentLLM console from the `saved_batch_audit_backend` ",
+      "wheel in `compatibility.json`. Its `results provenance --help` must list `--bundle-id`."
+    ), run)
+  }
+  if (missing(backend) || is.null(backend)) audit_backend_required()
   backend <- scoring_run_backend(run, backend)
+  help <- run_backend_process(
+    backend$executable, c("results", "provenance", "--help"),
+    env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "120"), timeout = 5
+  )
+  if (!identical(help$status, 0L) || !grepl("--bundle-id", help$stdout, fixed = TRUE)) {
+    audit_backend_required()
+  }
   response <- batch_call("provenance", run, backend, c("--bundle-id", bundle_id))
   if (response$status == "error") batch_command_error(response, run)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))

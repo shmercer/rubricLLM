@@ -52,11 +52,12 @@ if (length(args) == 4L) {
   script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
   invisible(processx::run(
     file.path(R.home("bin"), "Rscript"),
-    c("--vanilla", script, console, store, partial$manifest_path, final$manifest_path, "reopen"),
+    c("--vanilla", script, console, store, partial$manifest_path, final$manifest_path,
+      partial$manifest$bundle_id, final$manifest$bundle_id, "reopen"),
     echo = TRUE, timeout = 120000
   ))
 } else {
-  stopifnot(length(args) == 5L, args[[5L]] == "reopen")
+  stopifnot(length(args) == 7L, args[[7L]] == "reopen")
   console <- args[[1L]]
   store <- args[[2L]]
   receipt_path <- file.path(store, "run-handle.json")
@@ -68,8 +69,11 @@ if (length(args) == 4L) {
   final <- read_rubric_audit(args[[4L]])
   audit_dir <- dirname(args[[3L]])
   saved_cuts <- list.files(audit_dir)
-  verified <- scoring_batch_provenance(saved, partial$manifest$bundle_id, console)
-  finished <- scoring_batch_provenance(store, final$manifest$bundle_id, console)
+  unspecified <- tryCatch(scoring_batch_provenance(saved, args[[5L]]), error = identity)
+  stopifnot(inherits(unspecified, "rubricllm_scoring_batch_unsupported"),
+            grepl("saved_batch_audit_backend", conditionMessage(unspecified), fixed = TRUE))
+  verified <- scoring_batch_provenance(saved, args[[5L]], backend = console)
+  finished <- scoring_batch_provenance(store, args[[6L]], backend = rubricllm_backend(console))
   stopifnot(
     identical(partial$verification, "not_verified"), identical(verified$verification, "verified"),
     identical(finished$verification, "verified"),

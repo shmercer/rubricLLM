@@ -21,43 +21,58 @@ jobs:
         with:
           path: rubricllm
           persist-credentials: false
-      - name: Read the reviewed JudgmentLLM commit
+      - name: Read the reviewed JudgmentLLM commits
         id: pin
         run: |
-          commit=$(jq -er '.backend.commit' inst/compatibility.json)
-          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          for pin in backend saved_batch_audit_backend; do
+            commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
+            printf '%s=%s\n' "$pin" "$commit" >> "$GITHUB_OUTPUT"
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: shmercer/judgmentllm
-          ref: ${{ steps.pin.outputs.commit }}
-          path: judgmentllm
+          ref: ${{ steps.pin.outputs.backend }}
+          path: backend
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: shmercer/judgmentllm
+          ref: ${{ steps.pin.outputs.saved_batch_audit_backend }}
+          path: saved_batch_audit_backend
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: '0.13.6'
           enable-cache: false
-      - name: Rebuild, verify and install the pinned JudgmentLLM wheel
+      - name: Rebuild, verify and install both pinned JudgmentLLM wheels
         env:
           UV_PYTHON: '3.11.18'
           UV_MANAGED_PYTHON: 'true'
-          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/judgmentllm-venv
         run: |
           set -euo pipefail
-          commit=$(jq -er '.backend.commit' inst/compatibility.json)
-          wheel="$RUNNER_TEMP/wheel/$(jq -er '.backend.wheel' inst/compatibility.json)"
-          digest=$(jq -er '.backend.wheel_sha256' inst/compatibility.json)
-
-          cd "$GITHUB_WORKSPACE/judgmentllm"
-          test "$(git rev-parse HEAD)" = "$commit"
           uv python install --no-bin "$UV_PYTHON"
-          uv export --locked --only-group dev --no-emit-project -o "$RUNNER_TEMP/build-requirements.txt" >/dev/null
-          uv build --wheel --force-pep517 --build-constraints "$RUNNER_TEMP/build-requirements.txt" \
-            --require-hashes --out-dir "$RUNNER_TEMP/wheel"
-          printf '%s  %s\n' "$digest" "$wheel" | sha256sum --check --strict
-          uv sync --locked --no-default-groups --no-install-project --no-build \
-            --extra openai --extra anthropic
-          uv pip install --offline --no-index --no-deps --python "$UV_PROJECT_ENVIRONMENT/bin/python" "$wheel"
-          uv pip check --python "$UV_PROJECT_ENVIRONMENT/bin/python"
+          for pin in backend saved_batch_audit_backend; do
+            build="$RUNNER_TEMP/$pin"
+            commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
+            wheel_name=$(jq -er --arg pin "$pin" '.[$pin].wheel' inst/compatibility.json)
+            digest=$(jq -er --arg pin "$pin" '.[$pin].wheel_sha256' inst/compatibility.json)
+            wheel="$build/wheel/$wheel_name"
+            mkdir -p "$build"
+            (
+              cd "$GITHUB_WORKSPACE/$pin"
+              test "$(git rev-parse HEAD)" = "$commit"
+              uv export --locked --only-group dev --no-emit-project -o "$build/build-requirements.txt" >/dev/null
+              uv build --wheel --force-pep517 --build-constraints "$build/build-requirements.txt" \
+                --require-hashes --out-dir "$build/wheel"
+              printf '%s  %s\n' "$digest" "$wheel" | sha256sum --check --strict
+              export UV_PROJECT_ENVIRONMENT="$build/venv"
+              uv sync --locked --no-default-groups --no-install-project --no-build \
+                --extra openai --extra anthropic
+              uv pip install --offline --no-index --no-deps --python "$UV_PROJECT_ENVIRONMENT/bin/python" "$wheel"
+              uv pip check --python "$UV_PROJECT_ENVIRONMENT/bin/python"
+            )
+          done
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
@@ -67,11 +82,23 @@ jobs:
           dependencies: 'c("Depends", "Imports", "LinkingTo")'
           install-pandoc: false
           cache: false
-      - name: Install rubricLLM and check the installed CLI offline
+      - name: Install rubricLLM
+        id: r_install
         run: |
           set -euo pipefail
-          wheel="$RUNNER_TEMP/wheel/$(jq -er '.backend.wheel' inst/compatibility.json)"
           mkdir "$RUNNER_TEMP/r-library"
           R CMD INSTALL --clean --library="$RUNNER_TEMP/r-library" .
+      - name: Check saved OpenAI Batch cuts offline
+        run: |
+          set -euo pipefail
+          audit="$RUNNER_TEMP/saved_batch_audit_backend"
+          wheel="$audit/wheel/$(jq -er '.saved_batch_audit_backend.wheel' inst/compatibility.json)"
           R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
-            "$wheel" "$RUNNER_TEMP/judgmentllm-venv"
+            "$wheel" "$audit/venv" "$GITHUB_WORKSPACE/saved_batch_audit_backend"
+      - name: Check the installed CLI offline with the baseline pin
+        if: ${{ !cancelled() && steps.r_install.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          wheel="$RUNNER_TEMP/backend/wheel/$(jq -er '.backend.wheel' inst/compatibility.json)"
+          R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
+            "$wheel" "$RUNNER_TEMP/backend/venv"
