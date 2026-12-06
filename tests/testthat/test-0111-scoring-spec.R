@@ -226,6 +226,48 @@ test_that("typed JSON round trips preserve V3 controls and V4 question intent", 
   expect_false("concurrency" %in% names(imported$execution))
 })
 
+test_that("inline exemplar scores use the V3 and V4 numeric label equivalence", {
+  path <- withr::local_tempfile()
+  tokens <- c("-0", "-0.0", "0.0", "1e16", "900719925474099300", '"01"', '"1.0e+16"')
+  labels <- c("0", "-0.0", "0.0", "1e+16", "900719925474099300", "01", "1.0e+16")
+  rationale <- "  Synthetic rationale.\n"
+  exemplar_json <- function(id, score, rationale_json) {
+    sprintf('{"exemplar_id":"%s","text":"Example","scores":{"t":%s},"rationales":{"t":%s}}',
+            id, score, rationale_json)
+  }
+  read <- function(spec, exemplars) {
+    json <- sub('"INLINE_EXEMPLARS"', paste0("[", paste(exemplars, collapse = ","), "]"),
+                scoring_json(spec), fixed = TRUE)
+    writeLines(json, path, useBytes = TRUE)
+    read_scoring_spec(path)
+  }
+  v3 <- generative_spec(prompt = prompt_spec(structured_output = "text"), exemplars = "INLINE_EXEMPLARS")
+  v4 <- decisions_spec(exemplars = "INLINE_EXEMPLARS")
+  for (spec in list(v3, v4)) {
+    records <- exemplar_json(seq_along(tokens), tokens, jsonlite::toJSON(rationale, auto_unbox = TRUE))
+    imported <- read(spec, records)
+    expect_identical(vapply(imported$exemplars, function(x) x$scores[["t"]], ""), labels)
+    expect_true(all(vapply(imported$exemplars, function(x) identical(x$rationales[["t"]], rationale),
+                           logical(1))))
+    exported <- scoring_document(imported)$exemplars
+    expect_identical(vapply(exported, function(x) x$scores$t, ""), labels)
+    expect_error(read(spec, exemplar_json(1L, "true", '"valid"')), "`scores` must be one character string")
+    expect_error(read(spec, exemplar_json(1L, "1e999", '"valid"')), "`scores` must be finite")
+    expect_error(read(spec, exemplar_json(1L, "0", "0")), "`rationales` must be one character string")
+  }
+})
+
+test_that("malformed scoring JSON identifies the location without exposing source text", {
+  path <- withr::local_tempfile()
+  sentinel <- "SYNTHETIC_CONFIG_SENTINEL"
+  writeLines(sprintf('{"api_key":"%s",}', sentinel), path, useBytes = TRUE)
+  error <- tryCatch(read_scoring_spec(path), error = identity)
+  expect_s3_class(error, "error")
+  expect_match(conditionMessage(error), "^Invalid JSON near byte [0-9]+\\.$")
+  expect_false(grepl(sentinel, conditionMessage(error), fixed = TRUE))
+  expect_null(conditionCall(error))
+})
+
 test_that("import checks exact versions, field names, node shapes and version rules", {
   path <- withr::local_tempfile()
   read <- function(fields = "", version = "4", task = '"rubric"') {

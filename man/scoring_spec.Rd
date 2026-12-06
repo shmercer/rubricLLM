@@ -76,7 +76,9 @@ admission are checked by JudgmentLLM. Optional arguments are omitted when
 unsupplied. Explicit \code{NULL} is allowed only for nullable wire fields and
 is omitted where the backend uses sparse serialization.
 \code{read_scoring_spec()} reads an explicitly versioned V3 or V4 rubric
-configuration without opening referenced files. Relative paths from an
+configuration without opening referenced files. Numeric inline exemplar
+scores become JudgmentLLM category strings. Rationales require strings.
+JSON syntax diagnostics omit source excerpts. Relative paths from an
 imported spec resolve against the source file's directory in R backend
 operations. JSON export keeps the path strings for use in that directory.
 }

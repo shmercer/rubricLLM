@@ -19,11 +19,11 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = (
-    "", "validate", "plan", "templates list", "templates init", "templates preview",
-    "auth", "auth status", "auth verify", "run", "resume",
+    "", "validate", "plan", "templates", "templates list", "templates init", "templates preview",
+    "auth", "auth status", "auth verify", "providers", "providers models", "run", "resume",
     "runs", "runs list", "runs status", "runs resume", "runs cancel",
     "batch", "batch prepare", "batch submit", "batch status", "batch collect",
-    "batch resume", "batch cancel", "results export", "results provenance",
+    "batch resume", "batch cancel", "results", "results export", "results provenance",
 )
 CLI_ENTRY = """\
 import sys

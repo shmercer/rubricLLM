@@ -78,7 +78,7 @@ schema	field	status	r_mapping	scope
 3	prompt.cache_breakpoints[].exemplar_id	supported	prompt_spec(cache_breakpoints)	Only exemplar selectors require an ID.
 4	prompt.exemplar_ids_by_trait	supported	prompt_spec(exemplar_ids_by_trait)	Explicit ordered ID arrays including empty per-trait arrays. May originate from rubric_exemplars().
 4	prompt.output_instructions	supported	prompt_spec(output_instructions)	Literal nonblank UTF-8 replacement. Null or omitted uses backend default.
-CLI	config import and export	supported	read_scoring_spec(), scoring_json()	Offline V3/V4 rubric JSON. Relative references retain the source directory for R commands.
+CLI	config import and export	supported	read_scoring_spec(), scoring_json()	Offline V3/V4 rubric JSON. Numeric inline exemplar scores use canonical category strings. Relative references retain the source directory for R commands.
 CLI	validate/plan/templates preview	supported	validate_scoring(), plan_scoring(), preview_scoring()	R1-04 returns the installed CLI's versioned offline V3 and V4 outputs. Fuller structured previews are tracked in R1-10 (#28).
 CLI	validate --exhaustive-rendering	deferred		The R wrapper uses standard installed validation.
 CLI	templates list/init	supported	list_prompt_presets(), get_prompt_preset()	Installed preset listing as console text and local preset source copy.
@@ -86,6 +86,7 @@ CLI	run/resume/runs list/runs status/runs cancel	supported	score_responses(), re
 CLI	resume retry and frozen snapshot controls	deferred		R resumes the original live run conservatively. Explicit retry and frozen-snapshot authorization remain CLI-only.
 CLI	auth status	supported	rubricllm_auth_status()	Offline status, required-provider exit semantics and logical sources through the installed CLI.
 CLI	auth verify	supported	rubricllm_auth_verify()	Explicit per-call network opt-in for OpenAI, Anthropic and Gemini Developer. OpenAI missing-key response tested through the installed CLI. Live verification untested.
+CLI	providers models	deferred		CLI-only network diagnostic for OpenAI, Anthropic and Gemini Developer. One bounded model-list read with optional exact-model visibility and a version-1 JSON envelope. Scoring support requires separate evidence.
 CLI	batch prepare/status/submit	supported	prepare_scoring_batch(), scoring_status(), submit_scoring_batch()	Local status and preparation as admitted by the pin. Explicit submission for mock and OpenAI. Installed V2 mock submission and V3 OpenAI offline preparation.
 CLI	batch submit invocation bounds	supported	submit_scoring_batch(deadline_seconds, max_io_steps)	Separate from the R subprocess timeout and RunSpec.
 CLI	batch status refresh, collect/wait, resume, cancel	deferred		Backend commands have route-specific admission. R follow-up: https://github.com/shmercer/rubricLLM/issues/13

@@ -33,7 +33,11 @@ file contents and route, model and mode admission.
 
 The round trip preserves assessment data and request intent. JSON formatting,
 canonical backend defaults and sparse fields can change. An inline exemplar
-can include scores, rationales and a JSON metadata object.
+can include scores, rationales and a JSON metadata object. Numeric score labels
+use JudgmentLLM's canonical strings, so `0` becomes `"0"` and `0.0` becomes
+`"0.0"`. Existing string labels are preserved and rationales require strings.
+JSON syntax errors report the parser's byte offset when available and omit
+source excerpts.
 
 Credentials are configured separately from the RunSpec. Use
 `check_llm_api_keys()` for environment presence and
@@ -121,6 +125,12 @@ verified pin, and the scope of the offline evidence. A supported row means R
 can express the field. Route eligibility, provider acceptance and study
 qualification require their own evidence. Native Batch operation support varies
 by manifest and route. The accepted native Batch lifecycle witness uses V2 mock.
+
+The pinned `judgmentllm providers models` command is a CLI-only network
+diagnostic for model visibility on OpenAI, Anthropic and Gemini Developer.
+Its bounded read reports which models are visible. Scoring capability requires
+separate evidence. The offline drift check fingerprints the command's help and
+the `providers`, `templates` and `results` group help pages.
 
 - A versioned CLI export for schemas and capabilities, including
   omission/default rules and route/model/mode admission with qualification

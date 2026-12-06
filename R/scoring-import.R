@@ -82,8 +82,12 @@ scoring_import_exemplar <- function(x) {
   for (field in intersect(c("scores", "rationales"), names(x))) {
     values <- x[[field]]
     if (is.null(names(values))) scoring_invalid(field, "must be a JSON object")
-    x[[field]] <- stats::setNames(vapply(values, assessment_text, character(1),
-                                        field = field, size = 1L), names(values))
+    x[[field]] <- stats::setNames(vapply(values, function(value) {
+      if (field == "scores" && inherits(value, "rubric_number_token")) {
+        return(rubric_source_label(unclass(value), field))
+      }
+      assessment_text(value, field, 1L)
+    }, character(1)), names(values))
   }
   do.call(rubric_exemplar, x[setdiff(names(x), "schema_version")])
 }
