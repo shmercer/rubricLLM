@@ -164,6 +164,12 @@ receipt bytes, the original submission and job IDs, and refusal to submit
 again. The installed launcher checks the scoped artifact before giving its
 console to R.
 
+The socket-isolated check also compares invalid R bounds with the pinned
+console's rejection of those values. A one-step I/O limit leaves two mock
+members pending. A one-row pass then settles one member, and a later wait
+finishes against the same accepted job and receipt. The check covers a short
+pass deadline above 30 seconds and the extended wait's 30-second pass ceiling.
+
 ```sh
 R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
   /tmp/baseline-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/baseline-venv \

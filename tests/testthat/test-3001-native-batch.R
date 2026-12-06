@@ -31,7 +31,7 @@ batch_test_response <- function(args, accepted = 0L, unresolved = 0L,
   list(status = exit, stdout = rubric_encode_json(envelope), stderr = "")
 }
 
-test_that("collection forwards both bounds and keeps the original receipt", {
+test_that("collection forwards wait controls and keeps the original receipt", {
   store <- file.path(withr::local_tempdir(), "store")
   controls <- NULL
   limit <- NULL
@@ -81,6 +81,54 @@ test_that("collection forwards both bounds and keeps the original receipt", {
   }
   expect_error(collect_scoring_batch(store, "fixture", wait_seconds = 86400.01), "86400")
   expect_identical(collections, 3L)
+})
+
+test_that("collection passes exact invocation bounds with mode-specific deadlines", {
+  store <- file.path(withr::local_tempdir(), "store")
+  help <- "--wait --wait-seconds --poll-interval-seconds --deadline-seconds --max-polls --max-io-steps"
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ..., timeout) {
+      if ("--help" %in% args) return(list(status = 0L, stdout = help))
+      if (args[[2L]] == "collect") {
+        controls <<- args[7:length(args)]
+        limit <<- timeout
+      }
+      batch_test_response(args)
+    }
+  )
+  controls <- limit <- NULL
+  run <- prepare_scoring_batch(batch_test_spec(), store)
+  expect_error(collect_scoring_batch(run, "fixture", max_result_rows = 1L),
+               class = "rubricllm_scoring_batch_unsupported")
+  expect_null(controls)
+  help <- paste(help, "--max-result-rows")
+
+  collect_scoring_batch(run, "fixture", deadline_seconds = 45.25, max_polls = 30L,
+                        max_io_steps = 2048, max_result_rows = 1L)
+  expect_identical(controls, c("--wait", "--deadline-seconds", "45.25", "--max-polls", "30",
+                               "--max-io-steps", "2048", "--max-result-rows", "1", "--json"))
+  expect_identical(limit, 75.25)
+  collect_scoring_batch(run, "fixture", wait_seconds = 120, deadline_seconds = 30)
+  expect_identical(controls, c("--wait", "--wait-seconds", "120", "--deadline-seconds", "30", "--json"))
+  expect_identical(limit, 150)
+})
+
+test_that("collection rejects invalid pass bounds before selecting a backend", {
+  local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend selection"))
+  for (field in c("deadline_seconds", "max_polls", "max_io_steps", "max_result_rows")) {
+    for (value in list(0, -1, Inf, NaN, NA_integer_, 1i, c(1, 2), "1", TRUE, matrix(2), Sys.Date())) {
+      expect_error(do.call(collect_scoring_batch, c(list(run = "unread"),
+                   setNames(list(value), field))), field, fixed = TRUE)
+    }
+  }
+  for (field in c("max_polls", "max_io_steps", "max_result_rows")) {
+    expect_error(do.call(collect_scoring_batch, c(list(run = "unread"),
+                 setNames(list(1.5), field))), field, fixed = TRUE)
+  }
+  expect_error(collect_scoring_batch("unread", max_polls = 31L), "max_polls.*30")
+  expect_error(collect_scoring_batch("unread", wait_seconds = 120, deadline_seconds = 30.5),
+               "deadline_seconds.*30")
 })
 
 test_that("collection rejects missing controls and validates pending run and store evidence", {

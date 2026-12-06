@@ -191,7 +191,7 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
   name <- paste(command, collapse = " ")
   args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json")
   process <- tryCatch({
-    if (action == "collect") backend <- batch_wait_backend(run, backend)
+    if (action == "collect") backend <- batch_wait_backend(run, backend, extra)
     if (action %in% c("submit", "collect") && run$provider != "mock") {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      timeout = timeout, env = env)

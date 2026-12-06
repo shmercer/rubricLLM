@@ -11,7 +11,11 @@ collect_scoring_batch(
   poll_interval_seconds = NULL,
   api_key = NULL,
   mock_fixture = NULL,
-  openai_study_seal = NULL
+  openai_study_seal = NULL,
+  deadline_seconds = NULL,
+  max_polls = NULL,
+  max_io_steps = NULL,
+  max_result_rows = NULL
 )
 }
 \arguments{
@@ -39,6 +43,17 @@ the child environment.}
 \item{openai_study_seal}{Optional exact SHA-256 of the original manifest
 for a Responses run already approved through JudgmentLLM. Use the
 original approved credential.}
+
+\item{deadline_seconds}{Optional positive finite deadline in seconds for
+one collection pass. JudgmentLLM defaults to 30 seconds and caps this
+setting at 30 seconds when \code{wait_seconds} is supplied.}
+
+\item{max_polls}{Optional positive whole-number ceiling for polling rounds,
+up to 30. An extended wait uses at most one round per pass.}
+
+\item{max_io_steps, max_result_rows}{Optional positive whole-number limits
+on I/O steps and result rows per pass. \code{NULL} leaves each bound to
+JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.}
 }
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
@@ -53,7 +68,8 @@ Wait for and collect accepted native Batch jobs
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses and Chat Completions routes.
 JudgmentLLM verifies the original scope and retains durable evidence.
-R allows 30 additional seconds for startup, cleanup and reporting.
+R allows 30 additional seconds beyond the overall wait or, for a short
+wait, the pass deadline for startup, cleanup and reporting.
 An earlier backend approval expiry still ends collection.
 
 Backend command errors carry the original run and validated response.
