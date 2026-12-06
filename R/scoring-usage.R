@@ -1,7 +1,7 @@
-#' Report request-level Decisions rubric usage offline
+#' Report request-level synthetic Decisions rubric usage offline
 #'
-#' @param audit A Decisions v1 rubric bundle from [read_rubric_audit()], or a
-#'   list of those bundles with one snapshot per run.
+#' @param audit A `mock/synthetic` Decisions v1 rubric bundle from
+#'   [read_rubric_audit()], or a list of those bundles with one snapshot per run.
 #' @return A data frame with one row per physical submission in audit order.
 #'   `source_manifest_sha256` and `run_id` scope the local IDs, and `bundle_id`
 #'   identifies the selected snapshot. `request_uid` and `attempt_id` link to
@@ -10,7 +10,9 @@
 #'   result yet. Token fields are numeric and unavailable values are `NA`.
 #'   `reported_cost_amount` preserves the backend's decimal string alongside
 #'   its currency and source. Unavailable cost fields are `NA_character_`.
-#' @details A retry with a new `submission_id` contributes its own row. The
+#' @details This view supports the synthetic Decisions v1 format from the
+#'   general JudgmentLLM `0.1.0a3` pin in `compatibility.json`.
+#'   A retry with a new `submission_id` contributes its own row. The
 #'   same logical task can occur in several submissions, so count distinct
 #'   task IDs within each run to reconcile logical slots after retries.
 #'   The manifest's `physical_requests` counts planned requests. The table
@@ -39,7 +41,7 @@ scoring_usage <- function(audit) {
       result_string(bundle$manifest[["run_id"]]) &&
       is.list(bundle$physical) && is.list(bundle$questions)
   }, logical(1)))) {
-    stop("Supply a Decisions v1 rubric audit bundle from read_rubric_audit(), or a list of bundles.",
+    stop("Supply a synthetic (mock/synthetic) Decisions v1 rubric audit bundle from read_rubric_audit(), or a list of bundles.",
          call. = FALSE)
   }
 

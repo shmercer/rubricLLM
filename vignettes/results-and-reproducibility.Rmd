@@ -161,24 +161,28 @@ attempts[c("task_id", "attempt_id", "request_uid", "status", "selected_attempt")
 
 For a supported `judgmentllm results provenance --json` export, keep the
 published manifest and its referenced companions at their original relative
-paths. `read_rubric_audit()` works offline with Decisions v1, native Batch v1,
-and OpenAI Batch v2 bundles. It checks JSONL companions against the manifest's
-SHA-256, byte length, and row count. In Decisions bundles, usage belongs to
+paths. `read_rubric_audit()` works offline with synthetic Decisions v1,
+native Batch v1, and OpenAI Batch v2 bundles. It checks JSONL companions against
+the manifest's SHA-256, byte length, and row count. In synthetic Decisions bundles, usage belongs to
 `physical`, once per submission. In native Batch bundles, evidence belongs
 to the member receipts, including distinct retry attempts. A single grouped
 request can supply several trait scores. Use the physical evidence for usage
-and keep unavailable usage or cost missing.
+and keep unavailable usage or cost missing. Use a stable local archive. The
+manifest is limited to 1 MiB. For synthetic Decisions, each JSONL companion
+must resolve to a regular file inside the run directory and defaults to a
+16 MiB limit. Raise `max_companion_bytes` explicitly for a larger trusted
+synthetic archive when enough memory is available for its files and parsed records.
 
 ```{r saved-audit, eval=FALSE}
-# Substitute the manifest and archive directory for your own Decisions bundle.
-audit <- read_rubric_audit("archive/decisions-manifest.json", run_dir = "archive")
+# Use a mock/synthetic Decisions v1 bundle from the general JudgmentLLM 0.1.0a3 pin.
+audit <- read_rubric_audit("archive/synthetic-decisions-manifest.json", run_dir = "archive")
 audit$manifest$totals
 usage <- scoring_usage(audit)
 usage[c("submission_id", "n_score_slots", "invocation_evidence", "input_tokens",
         "output_tokens", "reported_cost_amount", "reported_cost_currency")]
 ```
 
-`scoring_usage()` makes one row per Decisions rubric submission, including
+`scoring_usage()` makes one row per synthetic Decisions rubric submission, including
 submissions whose slots still have no result. A retry adds a submission and
 can repeat task IDs. To count distinct logical slots within a run, use
 `length(unique(unlist(usage$task_ids)))` on that run's rows. The manifest's
