@@ -28,9 +28,11 @@
 #'   R allows 30 additional seconds for startup, cleanup and reporting.
 #'   An earlier backend approval expiry still ends collection.
 #'
-#'   Backend errors carry the original run and validated response. Local
-#'   interruption raises `rubricllm_scoring_interrupted` with the original
-#'   run. A subprocess timeout raises `rubricllm_backend_timeout`. Inspect
+#'   Backend command errors carry the original run and validated response.
+#'   During backend selection or collection, local interruption raises
+#'   `rubricllm_scoring_interrupted` and a subprocess timeout raises
+#'   `rubricllm_backend_timeout`. Both carry the original run and the
+#'   `"batch collect"` command. Inspect
 #'   [scoring_status()] after either condition and collect again from the
 #'   original store as needed.
 #' @seealso [submit_scoring_batch()], [scoring_status()]
@@ -60,7 +62,6 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   fixture <- live_fixture_args(run, mock_fixture)
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
-  backend <- batch_wait_backend(run, backend)
   args <- c("--wait", duration, interval, fixture,
             if (!is.null(openai_study_seal)) c("--openai-study-seal", openai_study_seal))
   response <- batch_call("collect", run, backend, args, api_key = api_key, env = env,

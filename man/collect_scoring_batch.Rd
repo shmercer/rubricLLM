@@ -56,9 +56,11 @@ JudgmentLLM verifies the original scope and retains durable evidence.
 R allows 30 additional seconds for startup, cleanup and reporting.
 An earlier backend approval expiry still ends collection.
 
-Backend errors carry the original run and validated response. Local
-interruption raises \code{rubricllm_scoring_interrupted} with the original
-run. A subprocess timeout raises \code{rubricllm_backend_timeout}. Inspect
+Backend command errors carry the original run and validated response.
+During backend selection or collection, local interruption raises
+\code{rubricllm_scoring_interrupted} and a subprocess timeout raises
+\code{rubricllm_backend_timeout}. Both carry the original run and the
+\code{"batch collect"} command. Inspect
 \code{\link[=scoring_status]{scoring_status()}} after either condition and collect again from the
 original store as needed.
 }

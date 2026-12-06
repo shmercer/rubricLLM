@@ -190,13 +190,15 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
   command <- if (action == "provenance") c("results", action) else c("batch", action)
   name <- paste(command, collapse = " ")
   args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json")
-  process <- tryCatch(
+  process <- tryCatch({
+    if (action == "collect") backend <- batch_wait_backend(run, backend)
     if (action %in% c("submit", "collect") && run$provider != "mock") {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      timeout = timeout, env = env)
     } else {
       run_backend_process(backend$executable, args, timeout = timeout)
-    },
+    }
+  },
     rubricllm_backend_process_error = function(e) {
       e$command <- name
       e$run <- run

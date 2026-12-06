@@ -86,6 +86,8 @@
   wait for original accepted jobs. Set an optional total wait up to 24 hours
   and a separate poll interval. Pending and interrupted collection retain
   the original receipt, and the backend enforces any earlier approval expiry.
+  Interruptions and timeouts during backend probes also carry the original
+  receipt and collection command.
 
 ## Repository guidance
 

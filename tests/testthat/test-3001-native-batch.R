@@ -169,11 +169,67 @@ test_that("collection distinguishes approval validation, interruption and subpro
   caller <- tryCatch(collect(), rubricllm_scoring_interrupted = identity)
   expect_s3_class(caller, "rubricllm_scoring_interrupted")
   expect_identical(caller$run, run)
+  expect_identical(caller$command, "batch collect")
   expect_null(caller$exit_status)
   exit <- -2L
   timeout <- expect_error(collect(), class = "rubricllm_backend_timeout")
   expect_identical(timeout$run, run)
+  expect_identical(timeout$command, "batch collect")
   expect_identical(read_scoring_run(store), run)
+})
+
+test_that("Batch wait probe failures retain collection context and the original receipt", {
+  store <- file.path(withr::local_tempdir(), "store")
+  version <- "--version"
+  help <- c("batch", "collect", "--help")
+  failed_probe <- NULL
+  failure <- NULL
+  calls <- list()
+  local_mocked_bindings(
+    find_backend_executable = function(executable) executable,
+    run_backend_process = function(executable, args, ...) {
+      calls[[length(calls) + 1L]] <<- args
+      if (identical(args, failed_probe)) stop(failure)
+      if (identical(args, version)) return(list(status = 0L, stdout = "judgmentllm 0.1.0a3\n"))
+      if (identical(args, help)) {
+        return(list(status = 0L, stdout = "--wait --wait-seconds --poll-interval-seconds"))
+      }
+      batch_test_response(args)
+    }
+  )
+  run <- prepare_scoring_batch(batch_test_spec(), store, "fixture")
+  receipt <- file.path(run$store, ".batch-preparation.json")
+  original <- readLines(receipt)
+  collect <- function(condition, probe) {
+    calls <<- list()
+    failed_probe <<- probe
+    failure <<- condition
+    result <- tryCatch(collect_scoring_batch(run$store, "fixture"),
+                       interrupt = identity, error = identity)
+    expect_identical(calls, if (identical(probe, version)) list(version) else list(version, help))
+    expect_identical(readLines(receipt), original)
+    expect_identical(read_scoring_run(store), run)
+    result
+  }
+
+  for (probe in list(version, help)) {
+    interrupted <- collect(errorCondition("fixture interrupt", class = "interrupt"), probe)
+    expect_identical(class(interrupted),
+                     c("rubricllm_scoring_interrupted", "interrupt", "error", "condition"))
+    expect_identical(interrupted$run, run)
+    expect_identical(interrupted$command, "batch collect")
+    expect_null(interrupted$exit_status)
+
+    timeout <- errorCondition("fixture timeout",
+                              class = c("rubricllm_backend_timeout", "rubricllm_backend_process_error"))
+    actual <- collect(timeout, probe)
+    timeout$command <- "batch collect"
+    timeout$run <- run
+    expect_identical(actual, timeout)
+
+    unexpected <- errorCondition("fixture unrelated failure", class = "fixture_other_error")
+    expect_identical(collect(unexpected, probe), unexpected)
+  }
 })
 
 test_that("typed Batch prepare and status keep the exact local identity", {
