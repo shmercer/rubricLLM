@@ -34,9 +34,11 @@ Import or export prompt source as UTF-8 text
 Text files contain only template source. Import with the original
 kind and mode, or use \code{\link[=save_prompt_templates]{save_prompt_templates()}} to store both metadata and
 source commitments. Source files preserve the exact UTF-8 bytes, including
-line endings and any byte order mark. Writes stage a complete file beside
-the destination. Explicit overwrites use an atomic rename to the requested
-path, refuse directory destinations, and preserve the previous file if
-publication fails. A non-overwriting write uses a hard link to publish it
-exclusively and requires a filesystem that supports hard links.
+line endings and any byte order mark. Writes stage a file beside the
+destination. Publication requires both the write and close to finish
+without warnings or errors. Explicit overwrites use an atomic rename to
+the requested path, refuse directory destinations, and preserve the
+previous file if publication fails. A non-overwriting write uses a hard
+link to publish it exclusively and requires a filesystem that supports
+hard links.
 }

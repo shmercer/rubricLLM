@@ -10,11 +10,13 @@
 #' @details Text files contain only template source. Import with the original
 #'   kind and mode, or use [save_prompt_templates()] to store both metadata and
 #'   source commitments. Source files preserve the exact UTF-8 bytes, including
-#'   line endings and any byte order mark. Writes stage a complete file beside
-#'   the destination. Explicit overwrites use an atomic rename to the requested
-#'   path, refuse directory destinations, and preserve the previous file if
-#'   publication fails. A non-overwriting write uses a hard link to publish it
-#'   exclusively and requires a filesystem that supports hard links.
+#'   line endings and any byte order mark. Writes stage a file beside the
+#'   destination. Publication requires both the write and close to finish
+#'   without warnings or errors. Explicit overwrites use an atomic rename to
+#'   the requested path, refuse directory destinations, and preserve the
+#'   previous file if publication fails. A non-overwriting write uses a hard
+#'   link to publish it exclusively and requires a filesystem that supports
+#'   hard links.
 #' @export
 read_prompt_template <- function(path, kind = c("generative", "decisions"),
                                  mode = c("simple", "advanced")) {
@@ -66,8 +68,15 @@ prompt_write_source <- function(source, path, overwrite) {
   directory <- prompt_temp_directory(parent)
   on.exit(unlink(directory, recursive = TRUE))
   staged <- file.path(directory, "source")
-  published <- tryCatch({
+  staged_ok <- tryCatch({
     writeBin(charToRaw(source), staged)
+    TRUE
+  }, warning = function(w) FALSE, error = function(e) FALSE)
+  if (!staged_ok) {
+    stop("Could not write the staged prompt file. Check available disk space and write permissions.",
+         call. = FALSE)
+  }
+  published <- tryCatch({
     if (overwrite) {
       suppressWarnings(file.rename(staged, destination))
     } else {

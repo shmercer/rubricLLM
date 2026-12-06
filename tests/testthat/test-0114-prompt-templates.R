@@ -108,6 +108,62 @@ test_that("failed replacement preserves the prior file and removes the stage", {
   expect_identical(list.files(parent, all.files = TRUE, no.. = TRUE), "draft.txt")
 })
 
+test_that("staging write and close failures abort template and registry publication", {
+  parent <- normalizePath(withr::local_tempdir(), winslash = "/")
+  paths <- file.path(parent, c("draft.txt", "registry.json"))
+  new_path <- file.path(parent, "new")
+  draft <- prompt_template("Synthetic revision")
+  registry <- register_prompt_template(prompt_template_registry(), "draft", draft)
+  writers <- list(
+    function(path, overwrite) write_prompt_template(draft, path, overwrite),
+    function(path, overwrite) save_prompt_templates(registry, path, overwrite)
+  )
+  write_prompt_template(prompt_template("Original\r\n"), paths[[1L]])
+  save_prompt_templates(prompt_template_registry(), paths[[2L]])
+  bytes <- function(path) readBin(path, "raw", n = file.size(path))
+  originals <- lapply(paths, bytes)
+
+  is_staged <- function(path) {
+    is.character(path) && identical(dirname(dirname(path)), parent) &&
+      identical(basename(path), "source")
+  }
+  write_bin <- base::writeBin
+  close_connection <- base::close.connection
+  local_mocked_bindings(
+    writeBin = function(object, con, ...) {
+      if (step == "write" && is_staged(con)) {
+        write_bin(object[1L], con, ...)
+        signal_failure("Synthetic staged write failure")
+        return(invisible(NULL))
+      }
+      write_bin(object, con, ...)
+    },
+    close.connection = function(con, ...) {
+      staged_close <- step == "close" && is_staged(summary(con)$description)
+      result <- close_connection(con, ...)
+      if (staged_close) {
+        signal_failure("Synthetic staged close failure")
+      }
+      invisible(result)
+    },
+    .package = "base"
+  )
+
+  for (step in c("write", "close")) {
+    for (signal_failure in list(warning, stop)) {
+      for (i in seq_along(writers)) {
+        publish <- writers[[i]]
+        expect_error(publish(paths[[i]], overwrite = TRUE),
+                     "Could not write the staged prompt file")
+        expect_identical(bytes(paths[[i]]), originals[[i]])
+        expect_error(publish(new_path, overwrite = FALSE),
+                     "Could not write the staged prompt file")
+        expect_setequal(list.files(parent, all.files = TRUE, no.. = TRUE), basename(paths))
+      }
+    }
+  }
+})
+
 test_that("prompt publication stages and replaces files under the same expanded path", {
   parent <- withr::local_tempdir()
   subdirectory <- basename(parent)
