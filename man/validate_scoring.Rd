@@ -6,7 +6,7 @@
 \alias{preview_scoring}
 \title{Validate, plan, and preview scoring offline}
 \usage{
-validate_scoring(spec, backend = NULL)
+validate_scoring(spec, backend = NULL, exhaustive_rendering = FALSE)
 
 plan_scoring(spec, backend = NULL)
 
@@ -17,6 +17,10 @@ preview_scoring(spec, item_id = NULL, trait = NULL, backend = NULL)
 
 \item{backend}{\code{NULL} for normal \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery, an
 executable path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_backend()}}.}
+
+\item{exhaustive_rendering}{Logical. Use \code{TRUE} to ask JudgmentLLM to
+render every actual request during validation, including grouped requests.
+The backend's default is standard validation (\code{FALSE}).}
 
 \item{item_id}{One exact character response ID, including any leading zeros.
 Omit only to request the redacted report for an explicit-cache configuration.}

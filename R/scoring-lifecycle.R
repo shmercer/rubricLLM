@@ -10,6 +10,17 @@
 #' @param timeout Positive finite time limit in seconds for the resume process.
 #' @param mock_fixture Original synthetic fixture file, if supplied to
 #'   [score_responses()].
+#' @param retry_task_ids Optional character vector of distinct task IDs from
+#'   an explicit results export. Select members of one original request
+#'   on the `mock` / `synthetic` route in ordinary live mode.
+#' @param retry_id Stable retry-operation ID, required with `retry_task_ids`.
+#'   Reuse the same ID and selection to recover that operation.
+#' @param allow_completed Logical. Use `TRUE` to authorize retrying selected
+#'   tasks that already completed. `TRUE` requires `retry_task_ids`.
+#' @param use_frozen_snapshot Logical. Use `TRUE` to authorize the backend to
+#'   restore the sealed configuration from verified original full-capture
+#'   snapshots without loading the staged configuration. Minimal capture
+#'   requires ordinary resume with the unchanged original sources.
 #' @return For status, resume and local stop, the version-1 CLI control
 #'   envelope with `backend_version` and `exit_status` attributes. When the
 #'   saved receipt lacks an ID, `scoring_status()` can return a list with
@@ -33,13 +44,21 @@
 #'   the saved launch receipt. Store membership and a matching route alone
 #'   cannot establish that identity.
 #'
-#'   `resume_scoring()` uses the original ID, store and staged configuration
-#'   with its original mode, grouping and limits.
-#'   Keep the original source files and pass the same mock fixture again if
-#'   one was used. JudgmentLLM verifies frozen commitments and decides which
-#'   work can proceed. Recovery can use the provider and incur charges for
-#'   eligible unfinished work. An uncertain submission alone confers no retry
-#'   authority.
+#'   `resume_scoring()` uses the original ID and store with the original mode,
+#'   grouping and limits. Preserve the staged configuration and source files
+#'   for ordinary resume. Explicit snapshot recovery uses the sealed
+#'   configuration even if the staged file still exists. Pass the same mock
+#'   fixture again if one was used.
+#'   Recovery can use the provider and incur charges for eligible unfinished
+#'   work. For an explicit retry, JudgmentLLM checks request membership,
+#'   eligibility and operation identity, and retains earlier attempts in the
+#'   export. An uncertain submission alone confers no retry authority.
+#'   Explicit production retries, including OpenAI Decisions, require a
+#'   backend check that the credential belongs to the original account.
+#'   The reviewed pin lacks this check and R signals
+#'   `rubricllm_scoring_retry_unsupported` before starting the CLI.
+#'   Explicit managed bulk-live retries signal the same error because the
+#'   pinned backend can stall on a synthetic retry.
 #'
 #'   `stop_scoring()` asks JudgmentLLM to stop scheduling an idle run under
 #'   its ownership lock. For an active foreground call, interrupt the R call
@@ -69,19 +88,61 @@ scoring_status <- function(run, backend = NULL) {
 #' @rdname scoring_status
 #' @export
 resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
-                           mock_fixture = NULL) {
+                           mock_fixture = NULL, retry_task_ids = NULL, retry_id = NULL,
+                           allow_completed = FALSE, use_frozen_snapshot = FALSE) {
   live_timeout(timeout)
-  target <- scoring_lifecycle_target(scoring_saved_handle(run), backend)
+  completed <- if (!missing(allow_completed)) scoring_value(allow_completed, "bool", "allow_completed")
+  retry_args <- scoring_retry_args(retry_task_ids, retry_id, completed)
+  frozen_args <- if (!missing(use_frozen_snapshot)) {
+    if (scoring_value(use_frozen_snapshot, "bool", "use_frozen_snapshot")) {
+      "--use-frozen-snapshot"
+    } else {
+      "--no-use-frozen-snapshot"
+    }
+  }
+  run <- scoring_saved_handle(run)
+  if (identical(run$mode, "bulk_live") && !is.null(retry_task_ids)) {
+    stop(errorCondition("Explicit retry requires an ordinary live run on the reviewed JudgmentLLM pin.",
+                        class = "rubricllm_scoring_retry_unsupported", run = run))
+  }
+  if (identical(run$mode, "live") && !is.null(retry_task_ids) &&
+      !(identical(run$provider, "mock") && identical(run$endpoint, "synthetic"))) {
+    stop(errorCondition("Explicit production retry requires backend verification of the original provider account. See JudgmentLLM #144.",
+                        class = "rubricllm_scoring_retry_unsupported", run = run))
+  }
+  target <- scoring_lifecycle_target(run, backend)
   run <- target$run
-  config <- file.path(run$store, "scoring.json")
-  if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
-    stop(errorCondition("Resume requires the original scoring.json in the run directory.",
-                        class = "rubricllm_run_storage_error", run = run))
+  config_args <- if (!use_frozen_snapshot) {
+    config <- file.path(run$store, "scoring.json")
+    if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
+      stop(errorCondition("Resume requires the original scoring.json in the run directory.",
+                          class = "rubricllm_run_storage_error", run = run))
+    }
+    c("--config", config)
   }
   fixture_args <- live_fixture_args(run, mock_fixture)
   scoring_lifecycle_call("resume", run, target$backend,
-                         extra = c("--config", config, fixture_args),
+                         extra = c(config_args, frozen_args, retry_args, fixture_args),
                          api_key = api_key, timeout = timeout)
+}
+
+scoring_retry_args <- function(task_ids, retry_id, allow_completed) {
+  if (is.null(task_ids)) {
+    if (!is.null(retry_id) || isTRUE(allow_completed)) {
+      scoring_invalid("retry_task_ids", "is required with retry_id or allow_completed = TRUE")
+    }
+  } else {
+    task_ids <- assessment_text(task_ids, "retry_task_ids", kind = "id")
+    if (!length(task_ids)) scoring_invalid("retry_task_ids", "must contain at least one task ID")
+    assessment_unique(task_ids, "retry_task_ids")
+    if (is.null(retry_id)) scoring_invalid("retry_id", "is required with retry_task_ids")
+    retry_id <- scoring_value(retry_id, "id", "retry_id")
+  }
+  c(if (length(task_ids)) paste0("--retry-task=", task_ids),
+    if (!is.null(retry_id)) paste0("--retry-id=", retry_id),
+    if (!is.null(allow_completed)) {
+      if (allow_completed) "--allow-completed" else "--no-allow-completed"
+    })
 }
 
 #' @rdname scoring_status

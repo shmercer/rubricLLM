@@ -95,13 +95,13 @@ store path.
 | Signature | Return contract |
 | --- | --- |
 | `rubricllm_backend(executable = NULL)` | Backend descriptor with explicit executable identity and checked version. |
-| `validate_scoring(spec, backend = NULL)` | Version-1 envelope with structured `data$issues` and `data$valid`. A validation rejection includes the backend exit status 2. |
+| `validate_scoring(spec, backend = NULL, exhaustive_rendering = FALSE)` | Version-1 envelope with structured `data$issues` and `data$valid`. Explicit exhaustive validation renders every scheduled request. A validation rejection includes the backend exit status 2. |
 | `plan_scoring(spec, backend = NULL)` | Version-1 envelope with `data$logical_tasks`, `data$requests` and available grouping and estimate fields. |
 | `preview_scoring(spec, item_id = NULL, trait = NULL, backend = NULL)` | Exact rendered content for the selected item and request. A member trait selects its original request with `--trait`. Omit both selectors to request the redacted explicit-cache report for an explicit-cache spec. |
 | `score_responses(spec, run_dir, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Blocking live or managed bulk-live scoring from the typed specification. Returns a durable completed or partial handle. |
 | `read_scoring_run(run_dir)` | Read the saved handle in a fresh R session without the backend. |
 | `scoring_status(run, backend = NULL)` | Credential-free local status envelope for a saved ID or a read-only candidate with `candidate_run_id` and `candidate_status` after interruption or an unknown outcome. |
-| `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Resume envelope for the original run using the saved ID, staged `scoring.json` and original source commitments. |
+| `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, retry_task_ids = NULL, retry_id = NULL, allow_completed = FALSE, use_frozen_snapshot = FALSE)` | Resume envelope for the original run. Explicit controls authorize an exact mock ordinary-live subset retry or verified original full-capture snapshots. |
 | `stop_scoring(run, backend = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel` for the saved ID. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
 | `prepare_scoring_batch(spec, run_dir, backend = NULL, mock_fixture = NULL)` | Local preparation receipt for the exact frozen native Batch run. |
 | `submit_scoring_batch(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L)` | Original Batch handle with the backend acknowledgment and known accepted job identities. The backend bounds are separate from the R subprocess timeout. |
@@ -147,12 +147,36 @@ is the separate, route-specific native Batch operation tracked for R in
 
 The version-1 control response reports the exact run ID, backend state,
 executor activity, counts and submission certainty.
-`resume_scoring()` passes `--run`, `--store` and the original staged file to
-the CLI's top-level `resume`. Pass the same `mock_fixture` again if one was
+`resume_scoring()` ordinarily passes `--run`, `--store` and the original
+staged file to the CLI's top-level `resume`. Pass the same `mock_fixture` again if one was
 supplied. JudgmentLLM controls recovery, including unfinished work and
-authoritative reconciliation. R sends no retry authorization and retains
-unresolved submissions and partial exit 3 as reported. The original handle
-remains the receipt of `score_responses()`.
+authoritative reconciliation. The default retains unresolved submissions and
+partial exit 3 as reported. The original handle remains the receipt of
+`score_responses()`.
+
+Explicit ordinary-live retry on `mock` / `synthetic` passes one `--retry-task`
+per selected task and the stable `--retry-id`. `allow_completed = TRUE`
+passes `--allow-completed`. The
+backend validates exact membership within one original request, rejects
+incompatible reuse of the ID, and retains earlier attempts.
+R passes `--use-frozen-snapshot` and omits `--config` whenever
+`use_frozen_snapshot = TRUE`. JudgmentLLM restores the sealed configuration
+from verified full-capture snapshots even when the staged file still exists.
+Minimal capture requires ordinary resume with unchanged sources. Omitted
+booleans use the CLI defaults. Explicit `FALSE` uses the corresponding
+negative flag.
+
+R rejects explicit production ordinary-live retries before dispatch. OpenAI
+Decisions seals the declared `account_scope` and resolves the current key
+for a new send. The pin lacks a public check that the credential belongs
+to the original account. [JudgmentLLM #144](https://github.com/shmercer/judgmentllm/issues/144)
+
+On this pin, a socket-isolated V4 managed bulk-live mock retry with two
+questions per original request and an explicit requests-per-minute limit
+committed a retry operation and timed out without a new result. R rejects
+explicit managed bulk-live retry before dispatch. Conservative managed
+bulk-live recovery remains available. The retry path needs backend
+verification under [JudgmentLLM #113](https://github.com/shmercer/judgmentllm/issues/113).
 
 To get the available attempts, run the public offline export separately.
 Save the JSON control response and use its `artifacts.export` path with

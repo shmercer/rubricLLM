@@ -34,6 +34,11 @@ Supply real local input paths before using `validate_scoring()`,
 the installed console. Use `scoring_coverage()` to inspect the exact
 configuration fields and their support.
 
+Set `exhaustive_rendering = TRUE` in `validate_scoring()` to render every
+scheduled request before scoring. The installed backend returns issues for
+the requested route, mode and grouping. This setting belongs to validation.
+`scoring_json()` continues to record the scoring configuration.
+
 ## Credential variables by route
 
 | Provider | Backend credential source |

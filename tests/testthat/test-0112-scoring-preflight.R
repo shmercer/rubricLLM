@@ -71,6 +71,36 @@ test_that("preflight stages only the typed config and preserves paths and select
   expect_error(preview_scoring(spec, backend = backend), "Supply `item_id`")
 })
 
+test_that("exhaustive rendering is an explicit CLI option outside the RunSpec", {
+  spec <- scoring_spec("openai", "responses", "gpt-6-luna",
+    list(path = "items.jsonl", format = NULL, allow_empty_text = FALSE), "rubric.json",
+    generation = generation_spec(temperature = 0L),
+    execution = execution_spec(grouping = "grouped", groups = list(c("02", "01")),
+                               explanations = FALSE, tier = NULL),
+    prompt = prompt_spec(structured_output = "text"))
+  expected <- scoring_json(spec)
+  options <- list()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env) {
+      expect_identical(args[1:2], c("validate", "--config"))
+      options[length(options) + 1L] <<- list(args[-c(1:3, length(args))])
+      wire <- jsonlite::read_json(args[[3L]])
+      wire$input$path <- spec$input$path
+      wire$rubric <- spec$rubric
+      expect_identical(wire, jsonlite::parse_json(expected))
+      preflight_process(preflight_envelope("validate", list(valid = TRUE, issues = list(),
+                                                           total_issues = 0L)))
+    }
+  )
+  expect_true(validate_scoring(spec)$data$valid)
+  expect_true(validate_scoring(spec, exhaustive_rendering = TRUE)$data$valid)
+  expect_true(validate_scoring(spec, exhaustive_rendering = FALSE)$data$valid)
+  expect_error(validate_scoring(spec, exhaustive_rendering = NULL), "exhaustive_rendering")
+  expect_error(validate_scoring(spec, exhaustive_rendering = NA), "exhaustive_rendering")
+  expect_identical(options, list(character(), "--exhaustive-rendering", "--no-exhaustive-rendering"))
+})
+
 test_that("generative preview checks the schema commitment and selected trait", {
   data <- generative_preview()
   parse <- function(data, trait = "02") {

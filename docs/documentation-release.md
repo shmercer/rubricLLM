@@ -74,14 +74,18 @@ the launcher verifies that a Linux seccomp filter blocks network sockets and
 uses a clean environment and home. The current fixtures cover discovery,
 validation, planning, preset listing and copying, simple and sandboxed custom
 prompt previews, offline authentication status, V4 mock live and managed bulk-live
-scoring and Batch CLI handoff boundaries. The live check uses the public R
+scoring and Batch CLI handoff boundaries. Exhaustive validation exercises V3
+grouped rendering and V4 Decisions. The live check uses the public R
 entry point for multiple responses with completed, partial and failed outcomes,
 checks the command count and child credential scope, and reopens the saved
 handles in a fresh R session. It checks same-run recovery and local stop
 with saved IDs, read-only candidate inspection, retained ambiguous
 submission evidence and the scoped environment for a resume rejected before
-provider access. It verifies V4 one-question and shared-input plans, production
-token-limit rejection, and grouped logical rows joined to a single physical
+provider access. It verifies exact subset retry and operation-ID reuse on a
+grouped mock run, rejects explicit OpenAI Decisions retry before any CLI
+launch, and verifies full-capture recovery with the staged configuration
+present and its referenced rubric missing. It verifies V4 one-question and
+shared-input plans, production token-limit rejection, and grouped logical rows joined to a single physical
 usage record per backend request. The check also opens prepared native and
 submitted mock Batch stores in a fresh R session and tests refresh separately.
 The R Batch check prepares eligible production routes offline, refuses

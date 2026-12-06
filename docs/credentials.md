@@ -60,6 +60,10 @@ artifacts for sentinels, and opens handles in a fresh credential-free R session.
 environment. `resume_scoring(run, api_key = key)` checks the original run
 locally and scopes the explicit key to the selected route in the resume
 subprocess. Preserve the original account, project and route context.
+Explicit production retries are deferred until the backend can verify that
+the current credential belongs to the original account.
+[JudgmentLLM #144](https://github.com/shmercer/judgmentllm/issues/144)
+
 The installed check uses an absent source to stop recovery before provider
 access while verifying the synthetic override and absence of unrelated keys
 at CLI startup.

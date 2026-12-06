@@ -19,6 +19,8 @@
 * Validate and plan typed scoring configurations with `validate_scoring()`
   and `plan_scoring()`. Use `preview_scoring()` for the exact local prompt
   and schema or the Decisions shared input and questions.
+* Use `validate_scoring(exhaustive_rendering = TRUE)` to check rendering for
+  every scheduled request with the installed backend.
 * Check the preview's schema commitment and selected trait against the installed
   backend response. With an explicit-cache specification, call `preview_scoring()`
   without selectors to inspect redacted cache markers and pricing guidance.
@@ -52,6 +54,14 @@
   saved receipt, and a failed launch receipt without an ID cannot select a
   run. Preserve backend uncertainty and signal unsupported provider
   cancellation separately.
+* Authorize an explicit ordinary-live subset retry on `mock` / `synthetic`
+  through `resume_scoring()` with exported task IDs and a stable retry ID.
+  JudgmentLLM preserves the original request membership and attempt history.
+  Explicit production retries require backend verification of the original
+  account ([JudgmentLLM #144](https://github.com/shmercer/judgmentllm/issues/144)).
+  Use `use_frozen_snapshot = TRUE` to authorize verified original full-capture
+  recovery from the sealed configuration, including when a source referenced
+  by the staged configuration is missing.
 
 * Use `score_responses()` with explicit `mode = "bulk_live"` to run
   JudgmentLLM's managed live scheduler. Reopen and recover its original run

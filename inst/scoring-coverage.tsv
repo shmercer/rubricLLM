@@ -80,10 +80,13 @@ schema	field	status	r_mapping	scope
 4	prompt.output_instructions	supported	prompt_spec(output_instructions)	Literal nonblank UTF-8 replacement. Null or omitted uses backend default.
 CLI	config import and export	supported	read_scoring_spec(), scoring_json()	Offline V3/V4 rubric JSON. Numeric inline exemplar scores use canonical category strings. Relative references retain the source directory for R commands.
 CLI	validate/plan/templates preview	supported	validate_scoring(), plan_scoring(), preview_scoring()	R1-04 returns the installed CLI's versioned offline V3 and V4 outputs. Fuller structured previews are tracked in R1-10 (#28).
-CLI	validate --exhaustive-rendering	deferred		The R wrapper uses standard installed validation.
+CLI	validate --exhaustive-rendering	supported	validate_scoring(exhaustive_rendering)	Offline rendering of each scheduled request; returns the installed CLI validation issues.
 CLI	templates list/init	supported	list_prompt_presets(), get_prompt_preset()	Installed preset listing as console text and local preset source copy.
 CLI	run/resume/runs list/runs status/runs cancel	supported	score_responses(), resume_scoring(), scoring_status(), stop_scoring()	V4 synthetic live and bulk-live evidence. Listing is used for read-only candidate discovery. Stop uses local runs cancel.
-CLI	resume retry and frozen snapshot controls	deferred		R resumes the original live run conservatively. Explicit retry and frozen-snapshot authorization remain CLI-only.
+CLI	resume retry controls	supported	resume_scoring(retry_task_ids, retry_id, allow_completed)	Exact task subset of one original ordinary-live mock/synthetic request. Backend checks stable operation ID, membership, permission and retry eligibility.
+CLI	production ordinary-live explicit retry	upstream_unavailable		R refuses explicit retry before dispatch pending backend verification of the original provider account, including OpenAI Decisions. Tracker: https://github.com/shmercer/judgmentllm/issues/144
+CLI	managed bulk-live explicit retry	upstream_unavailable		A grouped V4 synthetic retry committed an operation and stalled before recording a result on this pin. R refuses explicit retry before dispatch. Managed bulk-live tracker: https://github.com/shmercer/judgmentllm/issues/113
+CLI	resume --use-frozen-snapshot	supported	resume_scoring(use_frozen_snapshot)	Restore the sealed configuration from verified full capture without loading the staged configuration. Minimal capture requires ordinary resume with unchanged original sources.
 CLI	auth status	supported	rubricllm_auth_status()	Offline status, required-provider exit semantics and logical sources through the installed CLI.
 CLI	auth verify	supported	rubricllm_auth_verify()	Explicit per-call network opt-in for OpenAI, Anthropic and Gemini Developer. OpenAI missing-key response tested through the installed CLI. Live verification untested.
 CLI	providers models	deferred		CLI-only network diagnostic for OpenAI, Anthropic and Gemini Developer. One bounded model-list read with optional exact-model visibility and a version-1 JSON envelope. Scoring support requires separate evidence.

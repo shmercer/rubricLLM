@@ -157,16 +157,17 @@ status. See the [scoring controls guide](docs/scoring-controls.md) for
 examples and offline backend validation.
 
 With the reviewed JudgmentLLM installed, check the configuration and
-local files with `validate_scoring(spec)`. Use `plan_scoring(spec)$data`
-to inspect logical task and physical request counts, and
-`preview_scoring(spec, "001")$data` to inspect the rendered prompt and
-schema or the Decisions shared input and questions for response `001`.
-Pass a trait ID to select the entire request containing that trait. For
-explicit-cache diagnostics, use `preview_scoring(spec)` with an
-explicit-cache specification. These commands use no credentials and make
-no provider calls. A rendered preview can contain the original response
-and exemplar text. [Prompt Templates and
-Previews](vignettes/prompt-templates-and-previews.Rmd)
+local files with `validate_scoring(spec)`. Set
+`exhaustive_rendering = TRUE` to render every scheduled request during
+validation. Use `plan_scoring(spec)$data` to inspect logical task and
+physical request counts, and `preview_scoring(spec, "001")$data` to
+inspect the rendered prompt and schema or the Decisions shared input and
+questions for response `001`. Pass a trait ID to select the entire
+request containing that trait. For explicit-cache diagnostics, use
+`preview_scoring(spec)` with an explicit-cache specification. These
+commands use no credentials and make no provider calls. A rendered
+preview can contain the original response and exemplar text. [Prompt
+Templates and Previews](vignettes/prompt-templates-and-previews.Rmd)
 
 ## Try live scoring with the mock provider
 
@@ -199,12 +200,14 @@ The saved handle identifies the exact run and store for a later session.
 Check `outcome` and the counts before interpreting an export. A partial
 outcome retains unsuccessful or unresolved work. Backend failures carry
 a `run` field once the store is staged. Preserve the original
-configuration and source files for recovery. Interrupt an active
-foreground call in its R session, or use `stop_scoring(saved)` to stop
-scheduling an idle run. Provider cancellation is unavailable for live
-and managed bulk-live runs on this backend pin. If interruption left the
-run ID unknown, status can show a read-only candidate. Resume and stop
-require the original ID in the saved launch receipt. See the [live run
+configuration and source files for ordinary resume. Use
+`use_frozen_snapshot = TRUE` to restore the sealed configuration from
+verified full-capture snapshots. Interrupt an active foreground call in
+its R session, or use `stop_scoring(saved)` to stop scheduling an idle
+run. Provider cancellation is unavailable for live and managed bulk-live
+runs on this backend pin. If interruption left the run ID unknown,
+status can show a read-only candidate. Resume and stop require the
+original ID in the saved launch receipt. See the [live run
 contract](docs/backend-contract.md#live-run-handle).
 
 Use `execution_spec(mode = "bulk_live")` for backend-managed scheduling

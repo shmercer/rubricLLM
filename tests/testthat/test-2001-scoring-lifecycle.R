@@ -83,6 +83,101 @@ test_that("live status, resume and stop use the original identity and distinct C
   expect_identical(scoring_status(run, backend = "fixture")$run_id, "007")
 })
 
+test_that("explicit retry arguments reach the original run as ordered task IDs", {
+  run <- lifecycle_test_run()
+  calls <- list()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      if (args[[1L]] != "resume") return(lifecycle_test_response(run))
+      calls[[length(calls) + 1L]] <<- args
+      lifecycle_test_response(run, "resume", "completed")
+    }
+  )
+  tasks <- c("-002", "001")
+  resume_scoring(run, retry_task_ids = tasks, retry_id = "0007", allow_completed = TRUE)
+  resume_scoring(run, retry_task_ids = tasks[[2L]], retry_id = "0008", allow_completed = FALSE)
+  resume_scoring(run, retry_task_ids = tasks[[1L]], retry_id = "0009")
+  expect_error(resume_scoring(run, retry_task_ids = character()), "at least one")
+  expect_error(resume_scoring(run, retry_task_ids = c("001", "001")), "unique")
+  expect_error(resume_scoring(run, retry_task_ids = 1L), "character vector")
+  expect_error(resume_scoring(run, retry_task_ids = "001"), "retry_id")
+  expect_error(resume_scoring(run, retry_id = "0007"), "retry_task_ids")
+  expect_error(resume_scoring(run, allow_completed = TRUE), "retry_task_ids")
+  expect_error(resume_scoring(run, allow_completed = NULL), "allow_completed")
+  prefix <- c("resume", "--run", "007", "--store", run$store,
+              "--config", file.path(run$store, "scoring.json"))
+  expect_identical(calls, list(
+    c(prefix, "--retry-task=-002", "--retry-task=001", "--retry-id=0007", "--allow-completed", "--json"),
+    c(prefix, "--retry-task=001", "--retry-id=0008", "--no-allow-completed", "--json"),
+    c(prefix, "--retry-task=-002", "--retry-id=0009", "--json")
+  ))
+  expect_identical(read_scoring_run(run$store), run)
+})
+
+test_that("explicit production retries require same-account proof before any backend call", {
+  calls <- character()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) {
+      calls <<- c(calls, "version")
+      list(executable = "fixture", version = "0.1.0a3")
+    },
+    run_backend_process = function(executable, args, ...) {
+      calls <<- c(calls, args[[1L]])
+      run <- read_scoring_run(args[[match("--store", args) + 1L]])
+      if (args[[1L]] == "resume") {
+        lifecycle_test_response(run, "resume", "completed")
+      } else {
+        lifecycle_test_response(run)
+      }
+    }
+  )
+  for (route in list(c("openai", "decisions"), c("openai", "responses"),
+                     c("anthropic", "messages"), c("gemini", "generateContent"),
+                     c("gemini", "decisions"), c("typesafe", "systemone"))) {
+    run <- lifecycle_test_run(route[[1L]], route[[2L]])
+    error <- expect_error(
+      resume_scoring(run, retry_task_ids = "001", retry_id = "007"),
+      class = "rubricllm_scoring_retry_unsupported"
+    )
+    expect_identical(error$run, run)
+  }
+  run <- lifecycle_test_run("openai", "decisions")
+  expect_error(
+    resume_scoring(run, api_key = "synthetic-resume-override", retry_task_ids = "001",
+                   retry_id = "007", allow_completed = TRUE, use_frozen_snapshot = TRUE),
+    class = "rubricllm_scoring_retry_unsupported"
+  )
+  expect_length(calls, 0L)
+})
+
+test_that("frozen snapshot authorization is explicit and keeps original run identity", {
+  run <- lifecycle_test_run()
+  calls <- list()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      if (args[[1L]] != "resume") return(lifecycle_test_response(run))
+      calls[[length(calls) + 1L]] <<- args
+      lifecycle_test_response(run, "resume", "completed")
+    }
+  )
+  config <- file.path(run$store, "scoring.json")
+  resume_scoring(run, use_frozen_snapshot = FALSE, allow_completed = FALSE)
+  resume_scoring(run, use_frozen_snapshot = TRUE)
+  expect_identical(readLines(config), '{"original":true}')
+  unlink(config)
+  expect_error(resume_scoring(run), class = "rubricllm_run_storage_error")
+  expect_error(resume_scoring(run, use_frozen_snapshot = NULL), "use_frozen_snapshot")
+  resume_scoring(run, use_frozen_snapshot = TRUE)
+  prefix <- c("resume", "--run", "007", "--store", run$store)
+  expect_identical(calls, list(
+    c(prefix, "--config", config, "--no-use-frozen-snapshot", "--no-allow-completed", "--json"),
+    c(prefix, "--use-frozen-snapshot", "--json"),
+    c(prefix, "--use-frozen-snapshot", "--json")
+  ))
+})
+
 test_that("a failed receipt without an ID cannot adopt a same-route record", {
   rejected <- lifecycle_test_run(id = NULL)
   rejected[c("outcome", "exit_status", "category", "retryable")] <-
