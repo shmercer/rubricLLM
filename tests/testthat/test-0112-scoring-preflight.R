@@ -23,7 +23,7 @@ generative_preview <- function() {
 test_that("preflight stages only the typed config and preserves paths and selectors", {
   directory <- withr::local_tempdir(pattern = "preflight caf\u00e9 & ")
   withr::local_dir(directory)
-  withr::local_envvar(OPENAI_API_KEY = "inert-fixture-value")
+  withr::local_envvar(OPENAI_API_KEY = "inert-fixture-value", TIKTOKEN_CACHE_DIR = "unused cache")
   spec <- scoring_spec("openai", "responses", "gpt-6-luna",
     input = list(path = "source files/items.jsonl", format = NULL, allow_empty_text = FALSE),
     rubric = "rubric.json", exemplars = "examples.json", output_path = "planned output",
@@ -40,7 +40,7 @@ test_that("preflight stages only the typed config and preserves paths and select
     },
     run_backend_process = function(executable, args, env) {
       config <<- args[[4L]]
-      expect_false(any(c("OPENAI_API_KEY", "HOME", "PYTHONPATH") %in% names(env)))
+      expect_false(any(c("OPENAI_API_KEY", "HOME", "PYTHONPATH", "TIKTOKEN_CACHE_DIR") %in% names(env)))
       expect_identical(args, c("templates", "preview", "--config", config,
                                "--item-id=-007", "--trait=02", "--json"))
       expect_false(identical(dirname(config), getwd()))
@@ -107,6 +107,9 @@ test_that("Decisions preview preserves question order and requires the selected 
 })
 
 test_that("explicit-cache preview uses the redacted selector-free CLI form", {
+  cache_dir <- "local tokenizer cache & assets"
+  withr::local_envvar(TIKTOKEN_CACHE_DIR = cache_dir, OPENAI_API_KEY = "inert-fixture-value",
+                    DATA_GYM_CACHE_DIR = "unused alternate cache", RUBRICLLM_TEST_ENV = "unused")
   spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.jsonl", "rubric.json",
     execution = execution_spec(cache_policy = "explicit"), prompt = prompt_spec(
       structured_output = "native", native_mechanism = "openai.responses.text.format",
@@ -120,13 +123,23 @@ test_that("explicit-cache preview uses the redacted selector-free CLI form", {
       markers = list(list(schema_version = 1L, anchor = "assessment", prefix_bytes = 42L,
         prefix_sha256 = hash, marker_ordinal = 1L, joined_estimate = NULL, block_estimate = NULL,
         warnings = list("unknown"))))))
+  base_env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
+  expected_env <- c(base_env, TIKTOKEN_CACHE_DIR = cache_dir)
+  selectors <- character()
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "placeholder", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env) {
-      expect_identical(args, c("templates", "preview", "--config", args[[4L]], "--json"))
-      expect_identical(jsonlite::read_json(args[[4L]])$execution$cache_policy, "explicit")
+      expect_identical(args, c("templates", "preview", "--config", args[[4L]], selectors, "--json"))
+      wire <- jsonlite::read_json(args[[4L]])
+      expect_identical(wire$execution$cache_policy, "explicit")
+      expect_false(any(grepl(cache_dir, readLines(args[[4L]]), fixed = TRUE)))
+      expect_identical(env, expected_env)
       preflight_process(preflight_envelope("templates preview", data))
     })
+  expect_identical(preview_scoring(spec)$data, data)
+  expect_identical(Sys.getenv("TIKTOKEN_CACHE_DIR"), cache_dir)
+  withr::local_envvar(TIKTOKEN_CACHE_DIR = NA_character_)
+  expected_env <- base_env
   expect_identical(preview_scoring(spec)$data, data)
   expect_error(preview_scoring(spec, trait = "01"), "Omit both selectors")
   data$requests[[1L]]$markers[[1L]]$text <- "private fixture text"
@@ -134,9 +147,13 @@ test_that("explicit-cache preview uses the redacted selector-free CLI form", {
   expect_false(grepl("private fixture text", conditionMessage(error), fixed = TRUE))
   data <- generative_preview()
   expect_error(preview_scoring(spec), class = "rubricllm_backend_protocol_error")
+  withr::local_envvar(TIKTOKEN_CACHE_DIR = cache_dir)
+  selectors <- c("--item-id=007", "--trait=02")
+  expect_identical(preview_scoring(spec, "007", "02")$data, data)
 })
 
 test_that("preflight preserves validation rejection and raises typed command failures", {
+  withr::local_envvar(TIKTOKEN_CACHE_DIR = "unused cache")
   spec <- scoring_spec("mock", "synthetic", "offline", "items.jsonl", "rubric.json", 4L)
   rejection <- list(category = "validation", message = "Input validation failed.", retryable = FALSE)
   issue <- list(code = "invalid_inputs", field = "input", message = "Invalid source.", severity = "error")
@@ -146,6 +163,7 @@ test_that("preflight preserves validation rejection and raises typed command fai
     rubricllm_backend = function(executable) list(executable = "placeholder", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env) {
       config <<- args[[3L]]
+      expect_false("TIKTOKEN_CACHE_DIR" %in% names(env))
       expect_identical(args, c(args[[1L]], "--config", config, "--json"))
       data <- if (args[[1L]] == "validate") invalid else setNames(list(), character())
       preflight_process(preflight_envelope(args[[1L]], data, rejection), 2L)

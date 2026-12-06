@@ -369,8 +369,12 @@ The verified report contains `qualification`, `provider_reference_tokens`,
 entries include ordinal coordinates and marker hashes and estimates. The
 installed CLI rejects the same configuration with item and trait selectors
 (exit 2, category `validation`). This surface omits the rendered content.
-Available marker estimates report local diagnostics. Cache activation and
-usage require provider evidence. [JudgmentLLM #57](https://github.com/shmercer/judgmentllm/issues/57)
+For this selector-free preview, R forwards `TIKTOKEN_CACHE_DIR` to the child
+console. The backend reads the already provisioned local encoding and returns
+`NULL` estimates when it is unavailable. Marker estimates are advisory.
+Cache activation and usage require provider evidence.
+[Pinned tokenizer contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-caching.md#advisory-prefix-estimates)
+[JudgmentLLM #57](https://github.com/shmercer/judgmentllm/issues/57)
 
 The [installed synthetic check](../scripts/check-scoring-config.R) compares
 two selected grouped item prompts with SHA-256 and byte-length-verified
@@ -386,9 +390,10 @@ question keys. These commitments are available once the CLI seals the requests.
 
 | Public boundary on this pin | Evidence and upstream work |
 | --- | --- |
-| Complete redacted provider request, message roles and resolved transport settings | Neither V3 nor V4 `templates preview --json` returns a prepared body or message objects. The OpenAI and Anthropic examples obtain those only from full-capture Batch artifacts after separate offline preparation. Add a versioned, explicitly redacted prepared-request projection for a selected request, including roles and resolved settings, with a public commitment that can be checked at preparation. [JudgmentLLM handoff #115](https://github.com/shmercer/judgmentllm/issues/115) |
-| Decisions category mappings and request splitting | The installed preview reports one selected request and its ordered questions. It has no typed per-question mapping, request partition list or transport commitment. Public mock provenance exposes `question.scale_mapping` and shared-input and question hashes after a run. A complete offline inspection contract needs mappings and selection/partition provenance at preview time. [JudgmentLLM handoff #115](https://github.com/shmercer/judgmentllm/issues/115) |
-| Gemini Developer native Batch preview and native output admission | A V3 text `batch_native` preview for `gemini/models.generate_content` exits 2 with `unsupported_capability`. Ordinary explicit native output for the checked OpenAI Responses model also fails validation. The cache candidate exposes diagnostics only. Native output remains subject to exact route and mode admission. [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114) |
+| Complete redacted provider request, message roles and resolved transport settings | V3 and V4 `templates preview --json` return rendered content and preview metadata. The OpenAI and Anthropic examples obtain the provider request and message roles from full-capture Batch artifacts after separate offline preparation. The versioned redacted request projection and its public preparation commitment are tracked upstream. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
+| Production Decisions category mappings and request partitions | The installed preview reports one selected request and its ordered questions. Public mock provenance exposes `question.scale_mapping` and shared-input and question hashes after a run. Upstream work tracks production mappings and partitions together with evidence that can be checked after preparation. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
+| Gemini Developer native Batch preview | A V3 text `batch_native` preview for `gemini/models.generate_content` exits 2 with `unsupported_capability`. Planning and offline preparation have their own contracts. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
+| Native output admission | Ordinary explicit native output for the checked OpenAI Responses model fails validation. The cache candidate exposes diagnostics only. Native output remains subject to exact route and mode admission. [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114) |
 
 Follow-up requires a reviewed upstream public contract, a new verified wheel
 pin, and repeat offline checks against that pin. The installed evidence above

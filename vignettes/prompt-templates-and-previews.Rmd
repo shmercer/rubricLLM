@@ -185,8 +185,10 @@ For a configuration with `cache_policy = "explicit"`, call
 `preview_scoring(spec)$data` without an item or trait. The installed console
 reports redacted marker locations, prefix hashes, token estimates where
 available, and pricing guidance. It excludes the prompt, response and exemplar
-IDs. This report is an offline candidate diagnostic. Provider eligibility and
-cache activity require separate evidence.
+IDs. For local token estimates, set `TIKTOKEN_CACHE_DIR` in R to the directory
+with the verified encoding file and use the pinned backend tokenizer extra.
+JudgmentLLM reads the encoding locally and reports `NULL` when estimates are
+unavailable. Provider eligibility and cache activity require separate evidence.
 [JudgmentLLM prompt caching](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-caching.md)
 
 All previews run locally without credentials, provider calls, or run creation.
@@ -194,4 +196,6 @@ Handle rendered previews as assessment data because they may contain original
 writing and exemplar text. Provider roles and complete provider payloads are
 outside the installed preview response. The pinned Gemini Developer Batch
 route supports planning and offline preparation, with template preview
-unavailable. [JudgmentLLM native Batch contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/native-batch.md#gemini-developer-batch-offline-preparation-m5-pr5)
+unavailable. Upstream work covers these preview gaps and production Decisions
+category mappings and request partitions.
+[JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141)

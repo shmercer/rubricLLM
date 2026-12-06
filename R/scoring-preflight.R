@@ -28,6 +28,11 @@
 #'   preview result can contain the original response and exemplar text.
 #'   Use care when printing or saving it.
 #'
+#'   The selector-free explicit-cache preview passes `TIKTOKEN_CACHE_DIR`
+#'   from the R session to JudgmentLLM, which uses an already provisioned
+#'   local encoding for advisory token estimates. Unavailable estimates are
+#'   returned as `NULL`.
+#'
 #'   Backend command failures raise a `rubricllm_backend_command_error` with
 #'   the command, process `exit_status`, `category`, and `retryable` flag.
 #'   Missing or incompatible command output raises a
@@ -85,9 +90,13 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     writeLines(enc2utf8(rubric_encode_json(wire)), config, useBytes = TRUE),
     error = function(e) stop("Could not write the temporary scoring configuration.", call. = FALSE)
   )
+  env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
+  if (cache_report) {
+    cache_dir <- Sys.getenv("TIKTOKEN_CACHE_DIR")
+    if (nzchar(cache_dir)) env <- c(env, TIKTOKEN_CACHE_DIR = cache_dir)
+  }
   process <- run_backend_process(
-    backend$executable, c(command, "--config", config, selectors, "--json"),
-    env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
+    backend$executable, c(command, "--config", config, selectors, "--json"), env = env
   )
   parse_scoring_preflight(process, command_name, wire$schema_version, backend$version,
                           cache_report, trait)

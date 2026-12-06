@@ -53,6 +53,11 @@ directory. The temporary configuration is removed after the call. The
 preview result can contain the original response and exemplar text.
 Use care when printing or saving it.
 
+The selector-free explicit-cache preview passes \code{TIKTOKEN_CACHE_DIR}
+from the R session to JudgmentLLM, which uses an already provisioned
+local encoding for advisory token estimates. Unavailable estimates are
+returned as \code{NULL}.
+
 Backend command failures raise a \code{rubricllm_backend_command_error} with
 the command, process \code{exit_status}, \code{category}, and \code{retryable} flag.
 Missing or incompatible command output raises a
