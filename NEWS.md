@@ -112,6 +112,8 @@
   codes, and optional reference examples with explicit trait selections.
 * Resolve implicit decimal category codes at double precision, including
   detecting distinct labels that round to the same code.
+* Follow the Reference Examples and Exemplars guide to author examples and
+  choose which ones appear in each Decisions question.
 
 ## Offline README example
 

@@ -27,7 +27,9 @@ summary(rubric)
 
 Use the same readers for your own rubric and responses. See
 [Creating and Editing Rubrics](creating-and-editing-rubrics.html) to edit a
-spreadsheet or Markdown rubric. To validate a scoring configuration or
+spreadsheet or Markdown rubric. See
+[Reference Examples and Exemplars](reference-examples-and-exemplars.html) to
+add optional reference examples. To validate a scoring configuration or
 preview a prompt, install the reviewed JudgmentLLM console using
 [Backend Setup](backend-setup.html).
 
