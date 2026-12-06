@@ -64,7 +64,7 @@ check_prepared_preview <- function(console) {
   for (route in routes) {
     spec <- do.call(spec_for, as.list(route))
     original <- scoring_json(spec)
-    result <- prepared(spec)
+    result <- prepared(spec, item = c(selected = "007"))
     stopifnot(identical(result$availability, "exact"), identical(result$mode, route[[4L]]),
               length(result$requests) == 2L, identical(scoring_json(spec), original))
     wire <- result

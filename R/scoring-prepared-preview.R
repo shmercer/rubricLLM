@@ -12,7 +12,7 @@ prepared_preview_selection <- function(wire, item_id, trait, backend) {
     ))
   }
   if (is.null(backend)) prepared_preview_backend_required()
-  list(item_id = item_id, trait = trait, provider = wire$provider, endpoint = wire$endpoint,
+  list(item_id = unname(item_id), trait = trait, provider = wire$provider, endpoint = wire$endpoint,
        model = wire$model, mode = mode, wire_format = protocol, capture = wire$capture)
 }
 
@@ -129,6 +129,10 @@ read_prepared_entry <- function(entry, selection) {
       !prepared_bytes_match(body[[input_field]], partition$shared_input) ||
       !valid_prepared_questions(entry$tasks, partition$questions, body[["questions"]],
                                 selection$provider)) return(NULL)
+  # The prepared prompt artifact joins these already rendered strings with two LFs.
+  instructions <- vapply(body[["questions"]], `[[`, "", "instructions")
+  prompt <- paste(c(body[[input_field]], instructions), collapse = "\n\n")
+  if (!prepared_bytes_match(prompt, entry$prompt)) return(NULL)
   entry
 }
 
@@ -153,8 +157,7 @@ valid_prepared_questions <- function(tasks, commitments, native, provider) {
   if (provider == "openai") {
     if (!preview_array(native, is.list) || length(native) != length(keys)) return(FALSE)
   } else {
-    if (!result_has_fields(native, keys)) return(FALSE)
-    native <- native[keys]
+    if (!is.list(native) || !identical(names(native), keys)) return(FALSE)
   }
   for (i in seq_along(tasks)) {
     task <- tasks[[i]]

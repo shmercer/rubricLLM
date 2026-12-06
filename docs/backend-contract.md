@@ -455,12 +455,13 @@ question keys. These commitments are available once the CLI seals the requests.
 and validates envelope and preview version 1. An exact view includes
 the requested route and mode, local wire protocol, ordered physical requests,
 task and question membership, exemplar selections, and byte commitments.
-The wrapper checks UTF-8 body, shared input and question instructions against
-their byte commitments, and checks native question keys and explicit labels
-against the ordered commitments. Gemini criteria can contain both a label
-and its description. R preserves those strings verbatim and uses the
-separate scale mapping for the category codes. It returns the original `payload_text` alongside
-the decoded `body`. For `minimal_capture` and `withheld`, the backend returns
+The wrapper checks the UTF-8 body, shared input, question instructions and
+combined prompt against their byte commitments. It verifies native question
+key order and explicit labels against the ordered commitments. Gemini
+criteria can contain both a label and its description. R preserves those
+strings verbatim and uses the separate scale mapping for the category codes.
+It returns the original `payload_text` alongside the decoded `body`.
+For `minimal_capture` and `withheld`, the backend returns
 empty requests and null preparation and route metadata. Prepared command
 errors expose package guidance and bounded categories without backend text.
 [Prepared request preview v1](https://github.com/shmercer/judgmentllm/blob/6565fcb68140da16508becb24691a26999a83929/docs/data-contracts.md#prepared-request-preview-v1)

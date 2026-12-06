@@ -29,6 +29,8 @@
   to inspect exact initial V4 rubric requests on OpenAI Decisions, Gemini
   Decisions, and TypeSafe Jev. Select an item or a member trait to inspect
   ordered partitions, native bodies, numeric scale mappings, and commitments.
+  Verify the combined prompt and native question order, and accept named
+  response IDs while preserving their exact characters.
 * Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
   and exercises offline preflight through the installed R package and console.
 * Add `check_llm_api_keys()` for R-only presence checks and
