@@ -215,8 +215,15 @@ check_cache_preview <- function(backend, generative, direct, essay, anchor) {
     native_mechanism = "openai.responses.text.format",
     cache_breakpoints = list(list(after = "assessment"), list(after = "exemplar", exemplar_id = "008")))
   inspect <- function(cache_dir) {
-    report <- withr::with_envvar(c(TIKTOKEN_CACHE_DIR = cache_dir),
-                                preview_scoring(cache, backend = backend)$data)
+    previous <- Sys.getenv("TIKTOKEN_CACHE_DIR", unset = NA_character_)
+    report <- tryCatch({
+      if (is.na(cache_dir)) Sys.unsetenv("TIKTOKEN_CACHE_DIR")
+      else Sys.setenv(TIKTOKEN_CACHE_DIR = cache_dir)
+      preview_scoring(cache, backend = backend)$data
+    }, finally = {
+      if (is.na(previous)) Sys.unsetenv("TIKTOKEN_CACHE_DIR")
+      else Sys.setenv(TIKTOKEN_CACHE_DIR = previous)
+    })
     request <- report$requests[[1L]]
     markers <- request$markers
     values <- unlist(report, use.names = FALSE)
