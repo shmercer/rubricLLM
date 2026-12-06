@@ -115,7 +115,10 @@ Whole-number limits serialize as JSON integers. Nullable fields such as
 `account_scope`, cache breakpoints, bulk limits and V4 replacement instructions
 use the pin's sparse serialization. New configurations default to cache off.
 Historical auto caching is a backend reopen behavior. Batch invocation bounds
-and wait/retry controls belong to the CLI operation.
+and wait/retry controls belong to the CLI operation. Set collection pass limits
+with `deadline_seconds`, `max_polls`, `max_io_steps`, or `max_result_rows` in
+`collect_scoring_batch()`. Omitted arguments leave the corresponding CLI
+defaults in effect. The extended wait caps each pass deadline at 30 seconds.
 
 `score_responses()` takes either explicit `live` or explicit `bulk_live`. For
 managed bulk-live, `execution_spec()` accepts concurrency and a request-rate

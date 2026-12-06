@@ -18,6 +18,14 @@
 #' @param openai_study_seal Optional exact SHA-256 of the original manifest
 #'   for a Responses run already approved through JudgmentLLM. Use the
 #'   original approved credential.
+#' @param deadline_seconds Optional positive finite deadline in seconds for
+#'   one collection pass. JudgmentLLM defaults to 30 seconds and caps this
+#'   setting at 30 seconds when `wait_seconds` is supplied.
+#' @param max_polls Optional positive whole-number ceiling for polling rounds,
+#'   up to 30. An extended wait uses at most one round per pass.
+#' @param max_io_steps,max_result_rows Optional positive whole-number limits
+#'   on I/O steps and result rows per pass. `NULL` leaves each bound to
+#'   JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   with the original receipt in `attr(result, "run")`. Inspect `data$batch`
@@ -25,7 +33,8 @@
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses and Chat Completions routes.
 #'   JudgmentLLM verifies the original scope and retains durable evidence.
-#'   R allows 30 additional seconds for startup, cleanup and reporting.
+#'   R allows 30 additional seconds beyond the overall wait or, for a short
+#'   wait, the pass deadline for startup, cleanup and reporting.
 #'   An earlier backend approval expiry still ends collection.
 #'
 #'   Backend command errors carry the original run and validated response.
@@ -39,9 +48,16 @@
 #' @export
 collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
                                   poll_interval_seconds = NULL, api_key = NULL,
-                                  mock_fixture = NULL, openai_study_seal = NULL) {
+                                  mock_fixture = NULL, openai_study_seal = NULL,
+                                  deadline_seconds = NULL, max_polls = NULL,
+                                  max_io_steps = NULL, max_result_rows = NULL) {
   duration <- batch_wait_seconds(wait_seconds, "wait_seconds", maximum = 86400)
   interval <- batch_wait_seconds(poll_interval_seconds, "poll_interval_seconds")
+  deadline <- batch_wait_seconds(deadline_seconds, "deadline_seconds",
+                                 maximum = if (is.null(wait_seconds)) Inf else 30)
+  bounds <- c(deadline, batch_wait_count(max_polls, "max_polls", maximum = 30),
+              batch_wait_count(max_io_steps, "max_io_steps"),
+              batch_wait_count(max_result_rows, "max_result_rows"))
   run <- scoring_saved_handle(run)
   if (run$mode != "batch_native" || !run$provider %in% c("mock", "openai") || !batch_route(run)) {
     batch_unsupported("This run's route has no supported native Batch collector in rubricLLM.", run)
@@ -62,10 +78,10 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   fixture <- live_fixture_args(run, mock_fixture)
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
-  args <- c("--wait", duration, interval, fixture,
+  args <- c("--wait", duration, interval, bounds, fixture,
             if (!is.null(openai_study_seal)) c("--openai-study-seal", openai_study_seal))
   response <- batch_call("collect", run, backend, args, api_key = api_key, env = env,
-                         timeout = (wait_seconds %||% 30) + 30)
+                         timeout = (wait_seconds %||% deadline_seconds %||% 30) + 30)
   if (response$status == "error") batch_command_error(response, run)
   attr(response, "run") <- run
   response
@@ -83,12 +99,23 @@ batch_wait_seconds <- function(value, field, maximum = Inf) {
     trimws(formatC(value, format = "g", digits = 17, decimal.mark = ".")))
 }
 
-batch_wait_backend <- function(run, backend) {
+batch_wait_count <- function(value, field, maximum = Inf) {
+  if (is.null(value)) return(character())
+  if (!scoring_number(value) || value < 1 || value != trunc(value) || value > maximum) {
+    limit <- if (is.finite(maximum)) sprintf(" up to %d", maximum) else ""
+    stop(sprintf("`%s` must be a positive whole number%s.", field, limit), call. = FALSE)
+  }
+  c(paste0("--", chartr("_", "-", field)), sprintf("%.0f", value))
+}
+
+batch_wait_backend <- function(run, backend, args) {
+  flags <- c("--wait", "--wait-seconds", "--poll-interval-seconds",
+             intersect(c("--deadline-seconds", "--max-polls", "--max-io-steps", "--max-result-rows"), args))
   required <- function() {
     batch_unsupported(paste0(
       "Set `backend` to the JudgmentLLM console from the `batch_wait_backend` wheel ",
       "in `compatibility.json`. Its `batch collect --help` must list ",
-      "`--wait`, `--wait-seconds`, and `--poll-interval-seconds`."
+      paste0("`", flags, "`", collapse = ", "), "."
     ), run)
   }
   if (is.null(backend)) required()
@@ -97,7 +124,6 @@ batch_wait_backend <- function(run, backend) {
     backend$executable, c("batch", "collect", "--help"),
     env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"), timeout = 5
   )
-  flags <- c("--wait", "--wait-seconds", "--poll-interval-seconds")
   if (!identical(help$status, 0L) ||
       !all(vapply(flags, function(flag) {
         grepl(paste0("(^|[[:space:]])", flag, "([[:space:]]|$)"), help$stdout, perl = TRUE)

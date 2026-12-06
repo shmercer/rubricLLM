@@ -96,7 +96,9 @@ SHA-256 in `compatibility.json`. Use its installed console explicitly.
 wait_console <- "/absolute/path/to/wait-venv/bin/judgmentllm"
 collected <- collect_scoring_batch(saved, backend = wait_console,
                                    wait_seconds = 120,
-                                   poll_interval_seconds = 35)
+                                   poll_interval_seconds = 35,
+                                   deadline_seconds = 15,
+                                   max_result_rows = 64L)
 collected$status
 collected$data$batch
 ```
@@ -104,11 +106,18 @@ collected$data$batch
 Omit `wait_seconds` for the short 30-second backend wait. Set it to a positive
 duration up to 86,400 seconds for an extended wait. In an extended wait,
 JudgmentLLM uses an interval of at least 30 seconds and can stop sooner when
-the jobs settle or an original approval expires. R allows another 30 seconds
-for process startup, cleanup and reporting.
+the jobs settle or an original approval expires. Use `deadline_seconds` to
+bound one pass. Its default is 30 seconds, and an extended wait accepts a
+pass deadline of at most 30 seconds. Use positive whole numbers for
+`max_polls` (up to 30), `max_io_steps`, and `max_result_rows`. An extended
+wait uses at most one polling round per pass. The CLI defaults to 1,024 I/O
+steps and 128 result rows per pass. Approval-specific caps still apply.
+R allows another 30 seconds beyond the overall wait or the short-wait
+deadline for process startup, cleanup and reporting.
 
 Exit 3 returns a partial envelope with the original receipt in
-`attr(collected, "run")`. Inspect local progress with `scoring_status()`
+`attr(collected, "run")`. A bounded pass can return partial after saving
+some results. Inspect local progress with `scoring_status()`
 and call `collect_scoring_batch()` again on that receipt or store. Use that
 same store after interrupting a wait. An interruption, an expired approval,
 and a local subprocess timeout have distinct R conditions or error evidence.

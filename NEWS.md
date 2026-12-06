@@ -94,6 +94,9 @@
   the original receipt, and the backend enforces any earlier approval expiry.
   Interruptions and timeouts during backend probes also carry the original
   receipt and collection command.
+* Set collection-pass bounds with `deadline_seconds`, `max_polls`,
+  `max_io_steps`, and `max_result_rows` in `collect_scoring_batch()`. A limited
+  pass can return partial progress on the original accepted job.
 
 ## Repository guidance
 

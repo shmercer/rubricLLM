@@ -197,14 +197,45 @@ check_reopened_batch_wait <- function(backend, console, root) {
   sealed <- readLines(receipt)
   old <- tryCatch(collect_scoring_batch(run, backend, wait_seconds = 1), error = identity)
   stopifnot(inherits(old, "rubricllm_scoring_batch_unsupported"))
+
+  invalid <- list(
+    list(r = list(deadline_seconds = 0), cli = c("--deadline-seconds", "0"), category = "validation"),
+    list(r = list(wait_seconds = 1, deadline_seconds = 30.5),
+         cli = c("--wait-seconds", "1", "--deadline-seconds", "30.5"), category = "validation"),
+    list(r = list(max_polls = 31L), cli = c("--max-polls", "31"), category = "validation"),
+    list(r = list(max_io_steps = 0L), cli = c("--max-io-steps", "0"), category = "usage"),
+    list(r = list(max_result_rows = 0L), cli = c("--max-result-rows", "0"), category = "usage")
+  )
+  collect_args <- c("batch", "collect", "--run", run$run_id, "--store", run$store, "--wait")
+  for (probe in invalid) {
+    refused <- tryCatch(do.call(collect_scoring_batch, c(list(run, console), probe$r)), error = identity)
+    direct <- rubricLLM:::run_backend_process(console, c(collect_args, probe$cli, "--json"))
+    stopifnot(inherits(refused, "error"), grepl(tail(names(probe$r), 1L), conditionMessage(refused),
+                                              fixed = TRUE),
+              identical(direct$status, 2L),
+              identical(jsonlite::parse_json(direct$stdout)$error$category, probe$category))
+  }
+  no_rows <- collect_scoring_batch(run, console, deadline_seconds = 45.25, max_polls = 1L,
+                                    max_io_steps = 1L)
+  one_row <- collect_scoring_batch(run, console, deadline_seconds = 5.25, max_polls = 1L,
+                                    max_io_steps = 1024L, max_result_rows = 1L)
+  for (partial in list(no_rows, one_row)) {
+    stopifnot(identical(partial$status, "partial"), identical(attr(partial, "exit_status"), 3L),
+              identical(partial$run_id, run$run_id), identical(attr(partial, "run"), run),
+              identical(partial$data$batch$accepted_jobs, 1L))
+  }
+  stopifnot(identical(no_rows$data$batch$missing_members, 2L),
+            identical(one_row$data$batch$missing_members, 1L), identical(readLines(receipt), sealed))
+  cat("Installed Batch pass bounds refused invalid controls and collected one row on the original job.\n")
+
   result <- collect_scoring_batch(run, console, poll_interval_seconds = 0.25)
   if (identical(result$status, "partial")) result <- collect_scoring_batch(run, console)
   stopifnot(identical(result$status, "ok"), result$data$batch$missing_members == 0L)
-  ceiling <- collect_scoring_batch(run, console, wait_seconds = 86400)
+  ceiling <- collect_scoring_batch(run, console, wait_seconds = 86400, deadline_seconds = 30,
+                                   max_polls = 1L, max_io_steps = 1024L, max_result_rows = 128L)
   stopifnot(identical(ceiling$status, "ok"), identical(ceiling$run_id, run$run_id),
             identical(attr(ceiling, "run"), run), identical(readLines(receipt), sealed))
-  args <- c("batch", "collect", "--run", run$run_id, "--store", run$store, "--wait",
-            "--wait-seconds", "86400.01", "--json")
+  args <- c(collect_args, "--wait-seconds", "86400.01", "--json")
   above_ceiling <- rubricLLM:::run_backend_process(console, args)
   stopifnot(identical(above_ceiling$status, 2L),
             identical(jsonlite::parse_json(above_ceiling$stdout)$error$category, "validation"))
