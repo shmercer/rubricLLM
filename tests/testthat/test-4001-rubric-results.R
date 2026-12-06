@@ -306,7 +306,8 @@ test_that("detached OpenAI Batch v2 retains unresolved and control evidence", {
 })
 
 test_that("named OpenAI Batch inspection binds the exact receipt and cut", {
-  store <- withr::local_tempdir()
+  # Match the canonical store path returned by read_scoring_run().
+  store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
   run_dir <- file.path(store, "runs", strrep("a", 64))
   manifest <- jsonlite::read_json(copy_audit_fixture("openai-batch", run_dir))
   id <- manifest$bundle_id
