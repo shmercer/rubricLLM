@@ -275,6 +275,34 @@ keyring module excluded from the pinned wheel. The pin also lacks the
 study's approved native structured-output contract. These are tracked in
 [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).
 
+#### Saved OpenAI Batch audit inspection
+
+`scoring_batch_provenance(run, bundle_id, backend)` calls
+`results provenance --run ID --store STORE --bundle-id BUNDLE_ID --json`.
+Publish the current OpenAI Batch v2 cut with the same explicitly selected
+audit console and `results provenance --run ID --store STORE --json`.
+Use the returned `data.manifest.bundle_id` and the original R receipt to reopen it.
+JudgmentLLM verifies the named cut, its snapshot attestation, and original
+member, request, attempt, submission and fact identities in the store.
+R binds the response to the original preparation hash, store, run, bundle
+ID and any accepted jobs in the receipt. It reads the JSONL companions
+against the returned manifest and marks the bundle `"verified"`.
+Missing members keep null evidence and empty result ID lists. The envelope
+reports the run's current status and the manifest describes the historical cut.
+[JudgmentLLM #145](https://github.com/shmercer/judgmentllm/pull/145)
+
+`read_rubric_audit()` reads detached Batch v1 and OpenAI Batch v2 files with
+`verification = "not_verified"`. Earlier v2 exports lack the attestation
+required for a named reopen. A command failure leaves the error visible.
+
+The `saved_batch_audit_backend` record in
+[`inst/compatibility.json`](../inst/compatibility.json) pins this operation to
+[8596b51](https://github.com/shmercer/judgmentllm/commit/8596b51567ea76f78876ae1b2ecc0aacc2e4f831).
+Verify the wheel hash before installation. The general wheel reports the same
+version. R requires an explicit console for reopening and checks that its
+public provenance help lists `--bundle-id`. Linux installed testing covers
+the named Responses cut using synthetic transport for setup. [Build and test evidence](documentation-release.md#saved-batch-audit-pin)
+
 Process discovery and execution are [#4](https://github.com/shmercer/rubricLLM/issues/4).
 Typed configuration, feature discovery and drift detection are
 [#29](https://github.com/shmercer/rubricLLM/issues/29). The pin lacks a

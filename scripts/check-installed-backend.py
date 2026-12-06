@@ -1,7 +1,9 @@
 """Run the installed-backend tests with Linux socket creation blocked."""
 
 import errno
+import json
 import os
+import runpy
 import shutil
 import socket
 import subprocess
@@ -48,12 +50,31 @@ def block_sockets():
     print("Linux socket isolation verified.", flush=True)
 
 
+def check_saved_batch_audit(scripts, home, console, wheel, fixture_source):
+    pin = json.loads((scripts.parent / "inst/compatibility.json").read_text())[
+        "saved_batch_audit_backend"
+    ]
+    verify_wheel = runpy.run_path(str(scripts / "check-scoring-contract.py"))["verify_wheel"]
+    verify_wheel(wheel, pin, check_console=True)
+    fixture = home / "openai_batch_fixture.py"
+    fixture.write_bytes(subprocess.check_output([
+        "git", "-C", fixture_source, "show", f"{pin['commit']}:scripts/openai_batch_fixture.py",
+    ]))
+    subprocess.run([
+        "Rscript", "--vanilla", scripts / "check-saved-batch-audit.R", console, sys.executable,
+        fixture, home,
+    ], check=True)
+
+
 if __name__ == "__main__":
     block_sockets()
     home = Path(os.environ["HOME"])
     os.chdir(home)
     scripts = Path(__file__).resolve().parent
     console = Path(sys.executable).with_name("judgmentllm")
+    if len(sys.argv) == 3:
+        check_saved_batch_audit(scripts, home, console, Path(sys.argv[1]), sys.argv[2])
+        sys.exit()
     probe = home / "console-check"
     probe.mkdir()
     shutil.copyfile(scripts / "check-console-startup.py", probe / "sitecustomize.py")

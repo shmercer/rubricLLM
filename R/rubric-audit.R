@@ -9,12 +9,14 @@
 #'   A Decisions bundle has `questions` and `physical` lists of records.
 #'   A native Batch bundle has `jobs`, `members`, `operations` and `controls`
 #'   lists of records and a normalized `results` data frame as in
-#'   [read_rubric_results()].
-#' @details Reads the version 1 Decisions and native Batch provenance manifests
-#'   in the compatibility contract, including the Batch cut or Decisions
-#'   snapshot totals. Each imported JSONL companion must match its published
-#'   SHA-256, byte length and row count. Keep the manifest and its referenced
-#'   files together to reopen a snapshot in a fresh R session.
+#'   [read_rubric_results()]. Native Batch bundles carry
+#'   `verification = "not_verified"`. Use [scoring_batch_provenance()] to
+#'   verify a registered OpenAI Batch v2 cut in its original store.
+#' @details Reads Decisions v1, native Batch v1 and OpenAI Batch v2
+#'   manifests, including the Batch cut or Decisions snapshot totals.
+#'   Each imported JSONL companion must match the SHA-256, byte length and
+#'   row count stated in the supplied manifest. Keep the manifest and its
+#'   referenced files together to reopen a snapshot in a fresh R session.
 #'
 #'   Decisions usage stays in `physical`, once per submission ID, with the
 #'   backend's `selected_usage`, evidence state and manifest totals intact.
@@ -26,19 +28,28 @@
 read_rubric_audit <- function(path, run_dir = NULL) {
   path <- result_file(path)
   manifest <- result_json(rubric_read_text(path, "Audit"), "Audit manifest")
-  batch <- is.list(manifest) && identical(manifest[["kind"]], "native_batch_audit")
-  if (!is.list(manifest) || is.null(names(manifest)) || anyDuplicated(names(manifest)) ||
-      !identical(manifest[["schema_version"]], 1L) ||
+  read_audit_bundle(manifest, path, run_dir)
+}
+
+read_audit_bundle <- function(manifest, path, run_dir = NULL) {
+  batch <- live_object(manifest) && identical(manifest[["kind"]], "native_batch_audit")
+  openai <- batch && identical(manifest[["schema_version"]], 2L)
+  if (!live_object(manifest) ||
+      !(identical(manifest[["schema_version"]], 1L) || openai) ||
       !identical(manifest[["normalized_result_schema"]], 1L) ||
       !identical(manifest[["csv_encoding"]], "json_cells_v1") ||
       (!batch && !identical(manifest[["provenance_manifest_version"]], 1L))) {
-    stop("Expected a version 1 JudgmentLLM Decisions or native Batch audit manifest.",
+    stop("Expected a JudgmentLLM Decisions v1, native Batch v1 or OpenAI Batch v2 audit manifest.",
          call. = FALSE)
   }
   run_id <- assessment_text(manifest[["run_id"]], "run_id", 1L, "id")
   if (batch) {
     cut <- manifest[["cut"]]
     check_batch_audit_cut(cut)
+    if (openai && (!result_sha256(manifest[["bundle_id"]]) ||
+                   !result_sha256(cut[["source_manifest_sha256"]]))) {
+      stop("Invalid OpenAI Batch bundle ID or source manifest SHA-256.", call. = FALSE)
+    }
   } else {
     check_decisions_audit_snapshot(manifest)
   }
@@ -62,7 +73,7 @@ read_rubric_audit <- function(path, run_dir = NULL) {
   }
   file_names <- vapply(files, `[[`, character(1), "name")
   if (anyDuplicated(file_names) || !setequal(file_names, expected)) {
-    stop("Audit manifest companion names do not match the version 1 schema.",
+    stop("Audit manifest companion names do not match its schema.",
          call. = FALSE)
   }
   names(files) <- file_names
@@ -83,6 +94,7 @@ read_rubric_audit <- function(path, run_dir = NULL) {
       stop("Batch result run ID differs from its manifest.", call. = FALSE)
     }
     bundle$results <- results
+    bundle$verification <- "not_verified"
   } else {
     physical <- lapply(bundle$physical, `[[`, "identity")
     questions <- lapply(bundle$questions, `[[`, "identity")
@@ -188,8 +200,15 @@ read_audit_records <- function(entry, run_dir) {
     stop("Invalid JSONL companion entry in the audit manifest.", call. = FALSE)
   }
   path <- result_file(file.path(run_dir, artifact[["relative_path"]]))
-  verify_result_artifact(path, artifact, entry[["name"]])
-  records <- result_jsonl(rubric_read_text(path, "Audit"))
+  byte_length <- artifact[["byte_length"]]
+  mismatch <- function() {
+    stop(entry[["name"]], " does not match its published byte length or SHA-256.", call. = FALSE)
+  }
+  if (!result_count(byte_length) || file.size(path) != byte_length) mismatch()
+  bytes <- readBin(path, "raw", n = byte_length)
+  if (length(bytes) != byte_length ||
+      digest::digest(bytes, algo = "sha256", serialize = FALSE) != artifact[["sha256"]]) mismatch()
+  records <- result_jsonl(rubric_decode_text(bytes, "Audit"))
   objects <- vapply(records, function(x) is.list(x) && !is.null(names(x)) &&
                       !anyDuplicated(names(x)), logical(1))
   if (length(records) != entry[["rows"]] || !all(objects)) {

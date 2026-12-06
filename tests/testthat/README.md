@@ -32,6 +32,11 @@ evidence. The pin is JudgmentLLM 0.1.0a3, commit
 - `decisions-*` files come from the pinned installed CLI's R1 synthetic
   Decisions provenance export before an observation was available. Two
   questions share one prepared submission with unavailable usage.
+- `openai-batch-*` files reuse the synthetic v2 audit from parked rubricLLM
+  commit `a01260c`. The cut records a local stop and two unresolved members.
+  The detached audit remains `"not_verified"`. The named-verification
+  integration uses the separate
+  [saved Batch audit pin](../../docs/documentation-release.md#saved-batch-audit-pin).
 
 The tests restore only the referenced JSONL companions in temporary
 directories, verify the original hashes, and call the public R readers.

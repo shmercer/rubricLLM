@@ -102,6 +102,51 @@ spaces and non-ASCII characters and exercise minimum and current supported
 Python versions alongside the documented R matrix. Expand installed coverage
 to scoring and Batch as their R lifecycle APIs land.
 
+#### Saved Batch audit pin
+
+The scoped `saved_batch_audit_backend` pin uses merged JudgmentLLM commit
+`8596b51567ea76f78876ae1b2ecc0aacc2e4f831`. Two offline PEP 517 builds from
+that committed source produced identical wheels with SHA-256
+`917cd22a03bffcf8e5278c186771fd22b6a0b81a308b443d304986398bdefa8c`.
+Build in a clean checkout or Git archive of that commit. Use uv 0.13.6 and
+CPython 3.11.18 with cached locked artifacts.
+
+```sh
+uv export --offline --locked --only-group dev --no-emit-project -o /tmp/audit-build-requirements.txt
+uv build --offline --wheel --force-pep517 --build-constraints /tmp/audit-build-requirements.txt \
+  --require-hashes --out-dir /tmp/audit-wheel
+printf '%s  %s\n' \
+  917cd22a03bffcf8e5278c186771fd22b6a0b81a308b443d304986398bdefa8c \
+  /tmp/audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl | sha256sum --check --strict
+UV_PROJECT_ENVIRONMENT=/tmp/audit-venv uv sync --offline --locked --no-default-groups \
+  --no-install-project --no-build --extra openai --extra anthropic
+uv pip install --offline --no-index --no-deps --python /tmp/audit-venv/bin/python \
+  /tmp/audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl
+uv pip check --python /tmp/audit-venv/bin/python
+```
+
+From the rubricLLM root, run the existing offline launcher with the scoped
+wheel and a local JudgmentLLM
+checkout containing the pinned commit. The launcher verifies the installed
+wheel and console, then obtains the synthetic fixture helper from that
+commit. The fixture builds a partial and a final Responses audit. A fresh
+installed R session reopens both through the real console with networking
+blocked, then checks refusal of an unknown cut and altered companion bytes.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/audit-venv /path/to/JudgmentLLM
+```
+
+A package-wide pin upgrade needs separate compatibility review. This wheel
+accepts offline OpenAI Responses native structured-output Batch preparation,
+which the baseline installed check expects to reject. It also changes public
+Batch CLI help fingerprints. The Linux installed backend job retains the
+general-pin suite and builds and hash-verifies the audit wheel separately.
+It installs each wheel in its own environment. The scoped saved-cut check
+uses the audit wheel and exact audit checkout and runs before the baseline
+suite.
+
 ## CRAN-specific design
 
 CRAN policies and checklist: https://cran.r-project.org/web/packages/policies.html and https://cran.r-project.org/web/packages/submission_checklist.html. Review again immediately before submission. R strong dependencies must come from CRAN/Bioconductor; JudgmentLLM is external software documented in SystemRequirements, not an R Imports entry. Use CRAN-hosted processx, jsonlite, cli and tibble as initial candidate Imports; add only demonstrated dependencies. testthat, withr, knitr, rmarkdown as Suggests; covr/pkgdown/roxygen2 are development tooling, not runtime imports. Keep R-only functions useful without external backend. No software installation, downloads, provider calls or writes outside permitted locations in load/build/check; use tempdir for tests; explicit user-directed persistent paths for actual scoring. No compulsory external service, key or Python installation during checks. Excel import/export uses optional CRAN Suggests; ordinary checks and authoring examples work without Excel dependencies. Markdown import/export is required and offline. Test complete supported field inventory on each backend pin change. Bound CRAN examples to seconds, check processes to reasonable duration and at most two cores where applicable. Use `\dontrun`/`\donttest` judiciously; demonstrate offline functionality and test live examples separately with approved synthetic fixtures. Network failures during optional execution provide clear diagnostics, not fabricated success.

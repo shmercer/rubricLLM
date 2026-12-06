@@ -234,6 +234,16 @@ backend submission, and leave at least five extra seconds in the R
 guide](vignettes/batch-workflows.Rmd) for a synthetic example and the
 pinned route matrix.
 
+Use the reviewed audit console to publish the current OpenAI Batch v2
+cut, then verify the returned bundle ID in the original store with
+`scoring_batch_provenance(saved, bundle_id, backend = audit_console)`.
+The named offline command uses the saved cut, including unresolved
+members and their missing evidence. `read_rubric_audit()` can inspect
+detached Batch files with `verification = "not_verified"`. See the
+[saved audit
+workflow](vignettes/batch-workflows.Rmd#inspect-a-saved-openai-batch-audit)
+for the audit wheel and original receipt requirements.
+
 ## Check a local backend
 
 Use a separate virtual environment with the reviewed JudgmentLLM 0.1.0a3

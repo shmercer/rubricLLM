@@ -19,17 +19,19 @@ A list with the original parsed \code{manifest} and its JSONL companions.
 A Decisions bundle has \code{questions} and \code{physical} lists of records.
 A native Batch bundle has \code{jobs}, \code{members}, \code{operations} and \code{controls}
 lists of records and a normalized \code{results} data frame as in
-\code{\link[=read_rubric_results]{read_rubric_results()}}.
+\code{\link[=read_rubric_results]{read_rubric_results()}}. Native Batch bundles carry
+\code{verification = "not_verified"}. Use \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} to
+verify a registered OpenAI Batch v2 cut in its original store.
 }
 \description{
 Read a JudgmentLLM provenance bundle offline
 }
 \details{
-Reads the version 1 Decisions and native Batch provenance manifests
-in the compatibility contract, including the Batch cut or Decisions
-snapshot totals. Each imported JSONL companion must match its published
-SHA-256, byte length and row count. Keep the manifest and its referenced
-files together to reopen a snapshot in a fresh R session.
+Reads Decisions v1, native Batch v1 and OpenAI Batch v2
+manifests, including the Batch cut or Decisions snapshot totals.
+Each imported JSONL companion must match the SHA-256, byte length and
+row count stated in the supplied manifest. Keep the manifest and its
+referenced files together to reopen a snapshot in a fresh R session.
 
 Decisions usage stays in \code{physical}, once per submission ID, with the
 backend's \code{selected_usage}, evidence state and manifest totals intact.

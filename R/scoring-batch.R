@@ -419,6 +419,13 @@ batch_accepted_jobs <- function(run, backend) {
   if (length(entry) != 1L) invalid()
   rows <- tryCatch(read_audit_records(entry[[1L]], dirname(run$batch$manifest)),
                    error = function(e) invalid())
+  jobs <- batch_audit_job_ids(rows, run, invalid)
+  if (length(rows) != run$batch$summary$jobs ||
+      length(jobs) != run$batch$summary$accepted_jobs) invalid()
+  jobs
+}
+
+batch_audit_job_ids <- function(rows, run, invalid) {
   if (!all(vapply(rows, function(row) {
     result_has_fields(row, c("schema_version", "preparation", "submission_id", "remote_id")) &&
       identical(row$schema_version, 1L) && live_object(row$preparation) &&
@@ -430,7 +437,6 @@ batch_accepted_jobs <- function(run, backend) {
     list(shard_id = row$preparation$shard_id, submission_id = row$submission_id,
          remote_id = row$remote_id)
   })
-  if (length(rows) != run$batch$summary$jobs ||
-      length(jobs) != run$batch$summary$accepted_jobs || !batch_job_identities(jobs)) invalid()
+  if (!batch_job_identities(jobs)) invalid()
   jobs
 }
