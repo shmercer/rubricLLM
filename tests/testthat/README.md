@@ -137,3 +137,21 @@ submit and reopen. It verifies provider eligibility offline and matches the
 original accepted mock job to the installed CLI's provenance export. A
 synthetic lost create acknowledgment stays unresolved, and a new session
 cannot repeat the submission.
+
+### Original study ledger diagnostic (#17)
+
+The [saved OpenAI Batch audit lane](../../docs/documentation-release.md#saved-batch-audit-pin)
+also checks `grouped_scores` and `grouped_explanations` for `gpt-6-luna` on
+`openai/responses` in `batch_native` mode. It uses the original #39 rubric,
+essay, templates and native preview archive, byte-identical at the existing
+audit pin. The installed R package plans and previews both conditions. The
+existing upstream SDK fixture drives the installed CLI's sealed Batch
+lifecycle, and R imports the resulting audit JSONL and R-compatible CSV.
+
+The fixture uses run ID `001` in each isolated store. The ledger keeps both
+original IDs and uses the preparation manifest SHA-256 to distinguish the runs.
+Both plans contribute 12 slots. The cut with one uncollected request has 12
+missing scores and unknown usage for that request. Both completed cuts yield
+24 scores and 60 synthetic tokens across two physical requests. Cost and
+probabilities stay unknown. This diagnostic covers one model and two conditions
+with synthetic responses. Study qualification and Gate B remain open.

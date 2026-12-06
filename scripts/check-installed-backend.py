@@ -60,9 +60,24 @@ def check_saved_batch_audit(scripts, home, console, wheel, fixture_source):
     fixture.write_bytes(subprocess.check_output([
         "git", "-C", fixture_source, "show", f"{pin['commit']}:scripts/openai_batch_fixture.py",
     ]))
+    # The original #39 sources and archive are unchanged at the audit pin.
+    original = f"{pin['commit']}:examples/study-native"
+    study = home / "original-study"
+    sources = ["responses_demo.csv", "rubric_12_traits.yaml"]
+    for condition in ("all_12_score_only", "all_12_score_explanation"):
+        sources.extend((f"configs/gpt_6_luna__{condition}.yaml", f"prompts/{condition}.txt"))
+    for name in sources:
+        target = study / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(subprocess.check_output([
+            "git", "-C", fixture_source, "show", f"{original}/sources/rubric/{name}",
+        ]))
+    (study / "native-previews.jsonl.gz.base64").write_bytes(subprocess.check_output([
+        "git", "-C", fixture_source, "show", f"{original}/native-previews.jsonl.gz.base64",
+    ]))
     subprocess.run([
         "Rscript", "--vanilla", scripts / "check-saved-batch-audit.R", console, sys.executable,
-        fixture, home,
+        fixture, home, study, scripts / "check-study-ledger.R",
     ], check=True)
 
 
