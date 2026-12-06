@@ -72,7 +72,8 @@ The check verifies installed wheel contents and the public V3/V4 contract, then
 runs the installed rubricLLM package against the actual console. On Ubuntu 24.04
 the launcher verifies that a Linux seccomp filter blocks network sockets and
 uses a clean environment and home. The current fixtures cover discovery,
-validation, planning, preview, offline authentication status, V4 mock live and managed bulk-live
+validation, planning, preset listing and copying, simple and sandboxed custom
+prompt previews, offline authentication status, V4 mock live and managed bulk-live
 scoring and Batch CLI handoff boundaries. The live check uses the public R
 entry point for multiple responses with completed, partial and failed outcomes,
 checks the command count and child credential scope, and reopens the saved

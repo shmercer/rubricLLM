@@ -120,6 +120,8 @@ check_scoring_config <- function(backend) {
                        logical(1))))
   cat("V4 mock: exact shared input and two ordered questions, per-trait exemplar selection.\n")
 
+  check_prompt_authoring(backend, generative, decisions, essay, anchor, instructions)
+
   for (route in list(
     list(provider = "typesafe", endpoint = "systemone", model = "jev-1.14.0",
          plan_version = 2L, limit_version = 3L, local_body_bytes = 8388608L),
@@ -165,6 +167,110 @@ check_scoring_config <- function(backend) {
             bad_plan$exit_status == 1L, identical(bad_plan$category, "execution"),
             identical(list.files(all.files = TRUE, no.. = TRUE), "source files"))
   cat("Offline failures: ambiguous and unknown selectors, missing input and unsupported V3 model. No run artifacts.\n")
+}
+
+check_prompt_authoring <- function(backend, generative, decisions, essay, anchor, instructions) {
+  launch <- function(args) rubricLLM:::run_backend_process(
+    backend$executable, args,
+    env = c(rubricLLM:::backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
+  )
+  listing <- launch(c("templates", "list"))
+  stopifnot(listing$status == 0L, identical(list_prompt_presets(backend), listing$stdout))
+  preset <- "rubric_scores_only"
+  preset_path <- file.path("source files", "installed preset.txt")
+  stopifnot(launch(c("templates", "init", "--preset", preset, "--output", preset_path))$status == 0L)
+  copied <- get_prompt_preset(preset, backend)
+  stopifnot(identical(copied, read_prompt_template(preset_path)),
+            identical(get_prompt_preset(preset, backend), copied))
+  absent <- tryCatch(get_prompt_preset("unknown-preset", backend), error = identity)
+  stopifnot(inherits(absent, "rubricllm_backend_command_error"), absent$exit_status == 2L)
+  revised <- edit_prompt_template(copied, function(x) paste0("Fixture edit.\n", x))
+  stopifnot(!identical(revised$source_sha256, copied$source_sha256),
+            identical(get_prompt_preset(preset, backend), copied))
+  for (name in c("unknown-preset", "pairwise_forced_choice")) {
+    wrong_preset <- generative
+    wrong_preset$prompt <- prompt_spec(preset = name, structured_output = "text")
+    rejected <- tryCatch(preview_scoring(wrong_preset, "007", "02", backend), error = identity)
+    stopifnot(inherits(rejected, "rubricllm_backend_command_error"))
+  }
+  cat("Presets: installed listing, byte-identical preset copy and backend admission.\n")
+
+  advanced <- prompt_template(paste(
+    "  Caf\u00e9 instructions.",
+    "{% for entry in traits %}{{ entry['block'] }}{% endfor %}",
+    "{% for entry in exemplar_items %}{{ entry['block'] }}{% endfor %}",
+    "{{ output_instructions }}", "{{ response }}", sep = "\n"
+  ), mode = "advanced")
+  selection <- prompt_template_registry()
+  selection <- register_prompt_template(selection, "advanced", advanced)
+  registry_path <- file.path("source files", "prompt registry.json")
+  save_prompt_templates(selection, registry_path)
+  draft <- get_prompt_template(load_prompt_templates(registry_path), "advanced")
+  stopifnot(identical(draft, advanced))
+  draft_path <- file.path("source files", "custom caf\u00e9.txt")
+  stage <- function(spec, template) {
+    spec$prompt$file <- write_prompt_template(template, draft_path, overwrite = TRUE)
+    spec$prompt$advanced <- identical(template$mode, "advanced")
+    spec
+  }
+  preview <- function(spec) preview_scoring(spec, "007", "02", backend)$data
+  expect_rejected <- function(spec, status = 2L) {
+    result <- tryCatch(preview(spec), error = identity)
+    stopifnot(inherits(result, "rubricllm_backend_command_error"), result$exit_status == status)
+    result
+  }
+  generative$exemplars <- list(
+    rubric_exemplar("009", "Another exemplar.", scores = c("01" = "Low", "02" = "High")),
+    rubric_exemplar("008", anchor, scores = c("01" = "High", "02" = "Low"))
+  )
+  rendered <- preview(stage(generative, draft))
+  stopifnot(startsWith(rendered$text, "  Caf\u00e9 instructions.\n"),
+            grepl(essay, rendered$text, fixed = TRUE),
+            identical(rendered$exemplar_ids, list("009", "008")))
+
+  simple <- prompt_template("{{ criterion }}\n{{ exemplars }}\n{{ output_instructions }}\n{{ response }}")
+  stopifnot(grepl(essay, preview(stage(generative, simple))$text, fixed = TRUE))
+  for (invalid in c(
+    "{{ rubric }}\n{{ output_instructions }}\n{{ response }}",
+    paste0(simple$source, "\n{{ response }}"),
+    paste0(simple$source, "\n{{ rubric }}"),
+    sub("output_instructions", "output_format", simple$source, fixed = TRUE)
+  )) {
+    expect_rejected(stage(generative, prompt_template(invalid)))
+  }
+  expect_rejected(stage(generative, prompt_template(advanced$source)))
+  expect_rejected(stage(generative, edit_prompt_template(advanced, function(x) {
+    paste0(x, "\n{% include 'absent.txt' %}")
+  })))
+  cat("Generative drafts: exact installed simple/advanced previews, protected blocks and sandbox rejection.\n")
+
+  question <- prompt_template("{{ trait }}\n{{ exemplars }}\n{{ output_instructions }}",
+                              kind = "decisions")
+  advanced_question <- prompt_template(
+    paste("{% for entry in traits %}{{ entry['block'] }}{% endfor %}",
+          "{% for entry in exemplar_items %}{{ entry['block'] }}{% endfor %}",
+          "{{ output_instructions }}", sep = "\n"),
+    kind = "decisions", mode = "advanced"
+  )
+  for (draft in list(question, advanced_question)) {
+    rendered <- preview(stage(decisions, draft))
+    first <- rendered$questions[[1L]]$instructions
+    second <- rendered$questions[[2L]]$instructions
+    stopifnot(identical(rendered$shared_input, essay),
+              grepl(anchor, first, fixed = TRUE), !grepl(anchor, second, fixed = TRUE),
+              grepl(instructions, first, fixed = TRUE), grepl(instructions, second, fixed = TRUE),
+              !grepl(essay, first, fixed = TRUE), !grepl(essay, second, fixed = TRUE))
+  }
+  invalid_questions <- list(
+    prompt_template(paste0(question$source, "\n{{ response }}"), "decisions"),
+    prompt_template(advanced_question$source, "decisions"),
+    edit_prompt_template(advanced_question, function(x) paste0(x, "\n{% include 'absent.txt' %}"))
+  )
+  for (draft in invalid_questions) {
+    rejected <- expect_rejected(stage(decisions, draft), status = 1L)
+    stopifnot(identical(rejected$category, "internal"))
+  }
+  cat("Decisions drafts: separate shared input, per-trait exemplars and literal output override.\n")
 }
 
 run_installed_check <- function(console, probe = NULL, check = check_scoring_config) {

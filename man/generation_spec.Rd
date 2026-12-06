@@ -73,8 +73,9 @@ only in \code{"bulk_live"} mode. JudgmentLLM checks route-specific limits.}
 optional \code{grouping_version = 1}, and \code{max_questions_per_request} (required
 for auto; fixed at 1 for single).}
 
-\item{preset, file}{Optional V3 preset or a custom template file path.
-Supply at most one source. V4 accepts \code{file}.}
+\item{preset, file}{Optional V3 preset name from \code{\link[=list_prompt_presets]{list_prompt_presets()}}
+or a custom template file path. JudgmentLLM checks preset applicability.
+Supply at most one source. In V4, \code{file} supplies the question template.}
 
 \item{advanced}{Optional logical. \code{TRUE} requires a custom template file.}
 

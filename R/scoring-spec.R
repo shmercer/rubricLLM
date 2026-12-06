@@ -77,8 +77,9 @@ scoring_json <- function(spec) {
 #'   only in `"bulk_live"` mode. JudgmentLLM checks route-specific limits.
 #' @param cache_policy Optional `"off"` or V3 `"explicit"` for the scoped
 #'   JudgmentLLM offline candidate. New runs use `"off"` by default.
-#' @param preset,file Optional V3 preset or a custom template file path.
-#'   Supply at most one source. V4 accepts `file`.
+#' @param preset,file Optional V3 preset name from [list_prompt_presets()]
+#'   or a custom template file path. JudgmentLLM checks preset applicability.
+#'   Supply at most one source. In V4, `file` supplies the question template.
 #' @param advanced Optional logical. `TRUE` requires a custom template file.
 #' @param limits Optional named list of positive whole-number limits for
 #'   `max_source_bytes`, `max_ast_nodes`, `max_ast_depth`, `max_loop_iterations`,
