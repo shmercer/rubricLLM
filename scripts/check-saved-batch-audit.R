@@ -2,14 +2,15 @@
 # environment and the synthetic fixture helper from the exact backend source.
 library(rubricLLM)
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) == 4L) {
+if (length(args) == 6L) {
   console <- args[[1L]]
   python <- args[[2L]]
   fixture <- args[[3L]]
   root <- args[[4L]]
-  run_cli <- function(command, arguments, expected = 0L) {
-    reply <- processx::run(command, arguments, error_on_status = FALSE, timeout = 60000)
-    if (reply$status != expected) stop(reply$stderr, call. = FALSE)
+  run_cli <- function(command, arguments, expected = 0L, env = character()) {
+    reply <- processx::run(command, arguments, error_on_status = FALSE, timeout = 60000,
+                           env = c("current", env))
+    if (reply$status != expected) stop(reply$stdout, reply$stderr, call. = FALSE)
     if (nzchar(reply$stdout)) jsonlite::parse_json(reply$stdout)
   }
   run_cli(python, c(fixture, "create", root))
@@ -56,6 +57,8 @@ if (length(args) == 4L) {
       partial$manifest$bundle_id, final$manifest$bundle_id, "reopen"),
     echo = TRUE, timeout = 120000
   ))
+  source(args[[6L]], local = TRUE)
+  check_study_ledger(console, python, fixture, root, args[[5L]], run_cli)
 } else {
   stopifnot(length(args) == 7L, args[[7L]] == "reopen")
   console <- args[[1L]]
