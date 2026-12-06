@@ -230,7 +230,10 @@ status can recover the verified seal for the recorded run ID. If a
 submit acknowledgment is lost, inspect the original store and keep any
 unresolved operations. Set `deadline_seconds` and `max_io_steps` for the
 backend submission, and leave at least five extra seconds in the R
-`timeout` for startup and reporting. See the [Batch workflows
+`timeout` for startup and reporting. Use `collect_scoring_batch()` with
+the verified Batch wait console to wait for the original accepted jobs,
+optionally for up to 24 hours. A partial collection keeps the original
+receipt available for another wait. See the [Batch workflows
 guide](vignettes/batch-workflows.Rmd) for a synthetic example and the
 pinned route matrix.
 

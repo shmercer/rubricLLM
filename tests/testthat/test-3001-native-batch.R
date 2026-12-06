@@ -31,6 +31,207 @@ batch_test_response <- function(args, accepted = 0L, unresolved = 0L,
   list(status = exit, stdout = rubric_encode_json(envelope), stderr = "")
 }
 
+test_that("collection forwards both bounds and keeps the original receipt", {
+  store <- file.path(withr::local_tempdir(), "store")
+  controls <- NULL
+  limit <- NULL
+  collections <- 0L
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ..., timeout) {
+      if ("--help" %in% args) {
+        expect_identical(args, c("batch", "collect", "--help"))
+        return(list(status = 0L, stdout = "--wait --wait-seconds --poll-interval-seconds"))
+      }
+      if (args[[2L]] == "collect") {
+        controls <<- args[7:length(args)]
+        limit <<- timeout
+        collections <<- collections + 1L
+        expect_identical(args[1:6], c("batch", "collect", "--run", prepared$run_id,
+                                       "--store", prepared$store))
+        return(batch_test_response(args, accepted = 1L, exit = 3L))
+      }
+      batch_test_response(args)
+    }
+  )
+  prepared <- prepare_scoring_batch(batch_test_spec(), store)
+  receipt <- file.path(store, "run-handle.json")
+  original <- readLines(receipt)
+  pending <- collect_scoring_batch(prepared, "fixture", wait_seconds = 86400,
+                                   poll_interval_seconds = 42.75)
+  expect_identical(controls, c("--wait", "--wait-seconds", "86400",
+                                "--poll-interval-seconds", "42.75", "--json"))
+  expect_identical(limit, 86430)
+  expect_identical(pending$status, "partial")
+  expect_identical(attr(pending, "exit_status"), 3L)
+  expect_identical(attr(pending, "run"), prepared)
+  expect_identical(pending$run_id, prepared$run_id)
+  expect_identical(pending$data$batch$accepted_jobs, 1L)
+  expect_identical(readLines(receipt), original)
+  collect_scoring_batch(store, "fixture")
+  expect_identical(controls, c("--wait", "--json"))
+  expect_identical(limit, 60)
+  collect_scoring_batch(store, "fixture", poll_interval_seconds = 0.25)
+  expect_identical(controls, c("--wait", "--poll-interval-seconds", "0.25", "--json"))
+  expect_identical(limit, 60)
+  for (value in list(0, -1, Inf, NaN, NA_real_, 1i, c(1, 2), "20", TRUE, matrix(2), Sys.Date())) {
+    expect_error(collect_scoring_batch(store, "fixture", wait_seconds = value), "wait_seconds")
+    expect_error(collect_scoring_batch(store, "fixture", poll_interval_seconds = value),
+                 "poll_interval_seconds")
+  }
+  expect_error(collect_scoring_batch(store, "fixture", wait_seconds = 86400.01), "86400")
+  expect_identical(collections, 3L)
+})
+
+test_that("collection rejects missing controls and validates pending run and store evidence", {
+  store <- file.path(withr::local_tempdir(), "store")
+  help <- "--wait --poll-interval-seconds"
+  change <- identity
+  collections <- 0L
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      if ("--help" %in% args) return(list(status = 0L, stdout = help))
+      if (args[[2L]] != "collect") return(batch_test_response(args))
+      collections <<- collections + 1L
+      change(batch_test_response(args, exit = 3L))
+    }
+  )
+  run <- prepare_scoring_batch(batch_test_spec(), store)
+  for (backend in list(NULL, "fixture")) {
+    expect_error(collect_scoring_batch(run, backend, wait_seconds = 2),
+                 class = "rubricllm_scoring_batch_unsupported")
+  }
+  expect_identical(collections, 0L)
+  help <- paste(help, "--wait-seconds")
+  for (field in c("command", "run_id", "store", "manifest", "batch")) {
+    change <- function(process) {
+      response <- jsonlite::parse_json(process$stdout)
+      if (field %in% c("command", "run_id")) response[[field]] <- "wrong"
+      if (field %in% c("store", "manifest")) response$artifacts[[field]] <- "wrong"
+      if (field == "batch") response$data$batch$accepted_jobs <- 10L
+      process$stdout <- rubric_encode_json(response)
+      process
+    }
+    expect_error(collect_scoring_batch(run, "fixture"), class = "rubricllm_backend_protocol_error")
+  }
+  openai <- prepare_scoring_batch(batch_test_spec("openai", "responses"),
+                                  file.path(dirname(store), "openai"))
+  gemini <- prepare_scoring_batch(batch_test_spec("gemini", "models.generate_content"),
+                                  file.path(dirname(store), "gemini"))
+  expect_error(collect_scoring_batch(gemini, "fixture"),
+               class = "rubricllm_scoring_batch_unsupported")
+  expect_error(collect_scoring_batch(openai, "fixture", openai_study_seal = strrep("a", 64)),
+               "original Responses preparation")
+  expect_identical(collections, 5L)
+  writeLines("changed", run$batch$manifest)
+  expect_error(collect_scoring_batch(run, "fixture"), class = "rubricllm_backend_protocol_error")
+  expect_identical(collections, 5L)
+})
+
+test_that("collection distinguishes approval validation, interruption and subprocess timeout", {
+  store <- file.path(withr::local_tempdir(), "store")
+  exit <- 2L
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env = backend_process_env(), ...) {
+      if ("--help" %in% args) {
+        expect_false("OPENAI_API_KEY" %in% names(env))
+        return(list(status = 0L, stdout = "--wait --wait-seconds --poll-interval-seconds"))
+      }
+      if (args[[2L]] != "collect") return(batch_test_response(args))
+      expect_identical(env[["OPENAI_API_KEY"]], "synthetic-wait-key")
+      expect_false(any(grepl("synthetic-wait-key", args, fixed = TRUE)))
+      expect_identical(tail(args, 3L), c("--openai-study-seal", run$batch$manifest_sha256, "--json"))
+      if (exit == -1L) stop(errorCondition("fixture", class = "interrupt"))
+      if (exit == -2L) backend_process_error("fixture timeout", "rubricllm_backend_timeout")
+      process <- batch_test_response(args, exit = exit)
+      response <- jsonlite::parse_json(process$stdout)
+      response$status <- "error"
+      response$error <- list(category = if (exit == 130L) "interrupted" else "validation",
+                             message = "synthetic diagnostic", retryable = FALSE)
+      process$stdout <- rubric_encode_json(response)
+      process
+    }
+  )
+  run <- prepare_scoring_batch(batch_test_spec("openai", "responses"), store)
+  collect <- function() collect_scoring_batch(run, "fixture", wait_seconds = 3600,
+    api_key = "synthetic-wait-key", openai_study_seal = run$batch$manifest_sha256)
+  expired <- expect_error(collect(), class = "rubricllm_backend_command_error")
+  expect_identical(expired$exit_status, 2L)
+  expect_identical(expired$category, "validation")
+  expect_identical(expired$run, run)
+  exit <- 130L
+  interrupted <- expect_error(collect(), class = "rubricllm_scoring_interrupted")
+  expect_identical(interrupted$exit_status, 130L)
+  expect_identical(interrupted$run, run)
+  exit <- -1L
+  caller <- tryCatch(collect(), rubricllm_scoring_interrupted = identity)
+  expect_s3_class(caller, "rubricllm_scoring_interrupted")
+  expect_identical(caller$run, run)
+  expect_identical(caller$command, "batch collect")
+  expect_null(caller$exit_status)
+  exit <- -2L
+  timeout <- expect_error(collect(), class = "rubricllm_backend_timeout")
+  expect_identical(timeout$run, run)
+  expect_identical(timeout$command, "batch collect")
+  expect_identical(read_scoring_run(store), run)
+})
+
+test_that("Batch wait probe failures retain collection context and the original receipt", {
+  store <- file.path(withr::local_tempdir(), "store")
+  version <- "--version"
+  help <- c("batch", "collect", "--help")
+  failed_probe <- NULL
+  failure <- NULL
+  calls <- list()
+  local_mocked_bindings(
+    find_backend_executable = function(executable) executable,
+    run_backend_process = function(executable, args, ...) {
+      calls[[length(calls) + 1L]] <<- args
+      if (identical(args, failed_probe)) stop(failure)
+      if (identical(args, version)) return(list(status = 0L, stdout = "judgmentllm 0.1.0a3\n"))
+      if (identical(args, help)) {
+        return(list(status = 0L, stdout = "--wait --wait-seconds --poll-interval-seconds"))
+      }
+      batch_test_response(args)
+    }
+  )
+  run <- prepare_scoring_batch(batch_test_spec(), store, "fixture")
+  receipt <- file.path(run$store, ".batch-preparation.json")
+  original <- readLines(receipt)
+  collect <- function(condition, probe) {
+    calls <<- list()
+    failed_probe <<- probe
+    failure <<- condition
+    result <- tryCatch(collect_scoring_batch(run$store, "fixture"),
+                       interrupt = identity, error = identity)
+    expect_identical(calls, if (identical(probe, version)) list(version) else list(version, help))
+    expect_identical(readLines(receipt), original)
+    expect_identical(read_scoring_run(store), run)
+    result
+  }
+
+  for (probe in list(version, help)) {
+    interrupted <- collect(errorCondition("fixture interrupt", class = "interrupt"), probe)
+    expect_identical(class(interrupted),
+                     c("rubricllm_scoring_interrupted", "interrupt", "error", "condition"))
+    expect_identical(interrupted$run, run)
+    expect_identical(interrupted$command, "batch collect")
+    expect_null(interrupted$exit_status)
+
+    timeout <- errorCondition("fixture timeout",
+                              class = c("rubricllm_backend_timeout", "rubricllm_backend_process_error"))
+    actual <- collect(timeout, probe)
+    timeout$command <- "batch collect"
+    timeout$run <- run
+    expect_identical(actual, timeout)
+
+    unexpected <- errorCondition("fixture unrelated failure", class = "fixture_other_error")
+    expect_identical(collect(unexpected, probe), unexpected)
+  }
+})
+
 test_that("typed Batch prepare and status keep the exact local identity", {
   root <- withr::local_tempdir(pattern = "batch caf\u00e9 & ")
   withr::local_dir(root)

@@ -171,7 +171,9 @@ the `providers`, `templates` and `results` group help pages.
   remote acceptance, are unavailable. [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114)
 
 Exact prepared-request inspection depends on [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141).
-R Batch collection and retry depend on [rubricLLM #13](https://github.com/shmercer/rubricLLM/issues/13).
+Use `collect_scoring_batch()` with the scoped Batch wait wheel for collection
+from original accepted jobs. See the [Batch workflows guide](../vignettes/batch-workflows.Rmd).
+Explicit retry remains tracked in [rubricLLM #13](https://github.com/shmercer/rubricLLM/issues/13).
 Offline R preflight covers V3 and V4 rubric configurations.
 Batch preparation also accepts the explicit V2 mock fixture subset. See the
 [Batch workflows guide](../vignettes/batch-workflows.Rmd).

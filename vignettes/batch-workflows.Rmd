@@ -1,8 +1,8 @@
 ---
-title: "Prepare and Submit Native Batch"
+title: "Native Batch Workflows"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Prepare and Submit Native Batch}
+  %\VignetteIndexEntry{Native Batch Workflows}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -87,6 +87,42 @@ The store's public `judgmentllm results provenance --run RUN_ID --store STORE --
 command provides the job evidence once export is available. For a verifiable
 OpenAI Batch audit, use the audit console described below to publish the cut.
 
+## Wait for the original jobs
+
+Build and verify the `batch_wait_backend` wheel from the exact commit and
+SHA-256 in `compatibility.json`. Use its installed console explicitly.
+
+```{r, eval=FALSE}
+wait_console <- "/absolute/path/to/wait-venv/bin/judgmentllm"
+collected <- collect_scoring_batch(saved, backend = wait_console,
+                                   wait_seconds = 120,
+                                   poll_interval_seconds = 35)
+collected$status
+collected$data$batch
+```
+
+Omit `wait_seconds` for the short 30-second backend wait. Set it to a positive
+duration up to 86,400 seconds for an extended wait. In an extended wait,
+JudgmentLLM uses an interval of at least 30 seconds and can stop sooner when
+the jobs settle or an original approval expires. R allows another 30 seconds
+for process startup, cleanup and reporting.
+
+Exit 3 returns a partial envelope with the original receipt in
+`attr(collected, "run")`. Inspect local progress with `scoring_status()`
+and call `collect_scoring_batch()` again on that receipt or store. Use that
+same store after interrupting a wait. An interruption, an expired approval,
+and a local subprocess timeout have distinct R conditions or error evidence.
+Collection uses the backend's original accepted-job scope.
+
+The R collector supports the synthetic mock and eligible OpenAI Responses and
+Chat Completions runs. Keep the original OpenAI account context. For an already
+approved Responses study job, pass its exact `openai_study_seal` and the
+original approved credential. The backend verifies the approval and enforces
+its expiry. Anthropic remote collection is gated. Gemini V16 needs the
+separate sealed keyring CLI workflow, and Gemini V15 provides offline
+preparation and inspection. Vertex and Decisions have no native collector
+in this pin. Production collection qualification remains a separate gate.
+
 ## Inspect a saved OpenAI Batch audit
 
 Keep the original store and R run receipt. Install the wheel under
@@ -142,5 +178,5 @@ exact provider models is tracked in
 
 An OpenAI submission can transfer assessment text and incur charges. Provide
 the original account context and use the backend's credential setup or an
-explicit `api_key` scoped to that subprocess. Batch collection, waiting and
-cancellation are tracked in [rubricLLM #13](https://github.com/shmercer/rubricLLM/issues/13).
+explicit `api_key` scoped to that subprocess. Broader Batch audit, cancellation
+and explicit retry remain tracked in [rubricLLM #13](https://github.com/shmercer/rubricLLM/issues/13).

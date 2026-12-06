@@ -147,6 +147,29 @@ It installs each wheel in its own environment. The scoped saved-cut check
 uses the audit wheel and exact audit checkout and runs before the baseline
 suite.
 
+#### Batch wait pin
+
+The scoped `batch_wait_backend` pin uses merged JudgmentLLM commit
+`22fd18f4b83fba3b29c5043e804644157a0a0ab7`. Two offline PEP 517 builds
+using uv 0.13.6 and managed CPython 3.11.18 produced SHA-256
+`826d8c2af4ce39601170b6cce7f76c6aac5a7c836b0071d9e5c5dad3e4bdeb27`.
+Use the hash-checked build and install procedure above with a Git archive of
+this commit and a separate wait environment. Local verification used
+OpenAI 3.42.1, Anthropic 2.3.0, google-genai 3.5.0 and HTTPX2 2.16.0.
+
+The existing Batch integration reuses its original synthetic job across
+timed collection, interruption and fresh-session recovery. The CLI must
+accept 86,400 seconds on a settled run and reject larger waits. It checks
+receipt bytes, the original submission and job IDs, and refusal to submit
+again. The installed launcher checks the scoped artifact before giving its
+console to R.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/baseline-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/baseline-venv \
+  /tmp/wait-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/wait-venv
+```
+
 ## CRAN-specific design
 
 CRAN policies and checklist: https://cran.r-project.org/web/packages/policies.html and https://cran.r-project.org/web/packages/submission_checklist.html. Review again immediately before submission. R strong dependencies must come from CRAN/Bioconductor; JudgmentLLM is external software documented in SystemRequirements, not an R Imports entry. Use CRAN-hosted processx, jsonlite, cli and tibble as initial candidate Imports; add only demonstrated dependencies. testthat, withr, knitr, rmarkdown as Suggests; covr/pkgdown/roxygen2 are development tooling, not runtime imports. Keep R-only functions useful without external backend. No software installation, downloads, provider calls or writes outside permitted locations in load/build/check; use tempdir for tests; explicit user-directed persistent paths for actual scoring. No compulsory external service, key or Python installation during checks. Excel import/export uses optional CRAN Suggests; ordinary checks and authoring examples work without Excel dependencies. Markdown import/export is required and offline. Test complete supported field inventory on each backend pin change. Bound CRAN examples to seconds, check processes to reasonable duration and at most two cores where applicable. Use `\dontrun`/`\donttest` judiciously; demonstrate offline functionality and test live examples separately with approved synthetic fixtures. Network failures during optional execution provide clear diagnostics, not fabricated success.

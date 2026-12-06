@@ -142,3 +142,81 @@ check_batch_scoring <- function(backend, phase) {
   }
   cat("Fresh R verified the original Batch handles and refused repeated or unsupported dispatch.\n")
 }
+
+check_pending_batch_wait <- function(run, console, root) {
+  fixture <- file.path(root, "delayed-collection.json")
+  writeLines('{"schema_version":1,"delay_seconds":15}', fixture)
+  receipt <- file.path(run$store, "run-handle.json")
+  sealed <- readLines(receipt)
+  started <- proc.time()[["elapsed"]]
+  pending <- collect_scoring_batch(run, console, wait_seconds = 1.5,
+                                   poll_interval_seconds = 37.25, mock_fixture = fixture)
+  stopifnot(proc.time()[["elapsed"]] - started >= 1.5,
+            identical(pending$status, "partial"), identical(attr(pending, "exit_status"), 3L),
+            identical(attr(pending, "run"), run), identical(pending$run_id, run$run_id),
+            pending$data$batch$accepted_jobs == 1L, pending$data$batch$missing_members == 2L,
+            identical(readLines(receipt), sealed))
+
+  script <- file.path(root, "interrupt-collection.R")
+  writeLines(c(
+    "library(rubricLLM)",
+    "args <- commandArgs(TRUE)",
+    "run <- read_scoring_run(args[[1L]])",
+    "interrupted <- tryCatch(collect_scoring_batch(run, args[[2L]], wait_seconds = 300,",
+    "  mock_fixture = args[[3L]]), rubricllm_scoring_interrupted = identity)",
+    "stopifnot(inherits(interrupted, 'rubricllm_scoring_interrupted'),",
+    "  identical(interrupted$command, 'batch collect'), identical(interrupted$run, run))"
+  ), script)
+  caller <- processx::process$new(file.path(R.home("bin"), "Rscript"),
+    c("--vanilla", script, run$store, console, fixture), stdout = "|", stderr = "|",
+    cleanup_tree = TRUE)
+  on.exit(caller$kill_tree())
+  deadline <- proc.time()[["elapsed"]] + 15
+  collecting <- FALSE
+  while (caller$is_alive() && proc.time()[["elapsed"]] < deadline) {
+    children <- ps::ps_children(ps::ps_handle(caller$get_pid()), recursive = TRUE)
+    collecting <- any(vapply(children, function(child) {
+      args <- tryCatch(ps::ps_cmdline(child), error = function(e) character())
+      all(c(console, "collect", "--wait", "--wait-seconds", "300") %in% args) &&
+        !("--help" %in% args)
+    }, logical(1)))
+    if (collecting) break
+    Sys.sleep(0.05)
+  }
+  stopifnot(collecting, caller$signal(2L))
+  caller$wait(10000)
+  stopifnot(!caller$is_alive())
+  if (!identical(caller$get_exit_status(), 0L)) stop(caller$read_all_error())
+  stopifnot(identical(readLines(receipt), sealed))
+  cat("Installed Batch wait returned pending and preserved its receipt on R interruption.\n")
+}
+
+check_reopened_batch_wait <- function(backend, console, root) {
+  run <- read_scoring_run(file.path(root, "mock"))
+  receipt <- file.path(run$store, "run-handle.json")
+  sealed <- readLines(receipt)
+  old <- tryCatch(collect_scoring_batch(run, backend, wait_seconds = 1), error = identity)
+  stopifnot(inherits(old, "rubricllm_scoring_batch_unsupported"))
+  result <- collect_scoring_batch(run, console, poll_interval_seconds = 0.25)
+  if (identical(result$status, "partial")) result <- collect_scoring_batch(run, console)
+  stopifnot(identical(result$status, "ok"), result$data$batch$missing_members == 0L)
+  ceiling <- collect_scoring_batch(run, console, wait_seconds = 86400)
+  stopifnot(identical(ceiling$status, "ok"), identical(ceiling$run_id, run$run_id),
+            identical(attr(ceiling, "run"), run), identical(readLines(receipt), sealed))
+  args <- c("batch", "collect", "--run", run$run_id, "--store", run$store, "--wait",
+            "--wait-seconds", "86400.01", "--json")
+  above_ceiling <- rubricLLM:::run_backend_process(console, args)
+  stopifnot(identical(above_ceiling$status, 2L),
+            identical(jsonlite::parse_json(above_ceiling$stdout)$error$category, "validation"))
+
+  audit <- rubricLLM:::run_backend_process(console,
+    c("results", "provenance", "--run", run$run_id, "--store", run$store, "--json"))
+  stopifnot(audit$status == 0L)
+  jobs <- read_rubric_audit(jsonlite::parse_json(audit$stdout)$data$manifest_path)$jobs
+  stopifnot(length(jobs) == 1L,
+            identical(jobs[[1L]]$remote_id, run$batch$accepted_jobs[[1L]]$remote_id),
+            identical(jobs[[1L]]$submission_id, run$batch$accepted_jobs[[1L]]$submission_id))
+  refused <- tryCatch(submit_scoring_batch(run, backend), error = identity)
+  stopifnot(inherits(refused, "rubricllm_batch_submission_state_error"))
+  cat("Fresh R collected the original job, verified the 24-hour bound and refused duplicate submit.\n")
+}

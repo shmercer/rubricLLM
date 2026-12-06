@@ -85,9 +85,9 @@ Local cleanup establishes no remote run outcome.
 
 ## R API direction
 
-The offline preflight, live lifecycle, and Batch preparation, submission and
-status signatures below are implemented. The Batch collection and export
-accessor signatures describe planned workflows. `backend`
+The offline preflight, live lifecycle, and Batch preparation, submission,
+status and wait signatures below are implemented. The export accessor
+signatures describe planned workflows. `backend`
 selects the installed executable. `spec` carries typed input and explicit
 provider, endpoint and model. `run` carries the exact character run ID and
 store path.
@@ -105,7 +105,7 @@ store path.
 | `stop_scoring(run, backend = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel` for the saved ID. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
 | `prepare_scoring_batch(spec, run_dir, backend = NULL, mock_fixture = NULL)` | Local preparation receipt for the exact frozen native Batch run. |
 | `submit_scoring_batch(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L)` | Original Batch handle with the backend acknowledgment and known accepted job identities. The backend bounds are separate from the R subprocess timeout. |
-| `collect_scoring_batch(run, wait = FALSE, backend = NULL)` | Planned collection from the original accepted jobs. |
+| `collect_scoring_batch(run, backend = NULL, wait_seconds = NULL, poll_interval_seconds = NULL, api_key = NULL, mock_fixture = NULL, openai_study_seal = NULL)` | One `batch collect --wait` invocation against the original receipt. Requires the explicit scoped Batch wait wheel. Returns the validated envelope, including pending exit 3, and the original handle. |
 | `scoring_results(run, view = "r", backend = NULL)`, `scoring_audit(run, backend = NULL)` | Normalized result or audit data with export identity and explicit completeness. |
 
 ### Live run handle

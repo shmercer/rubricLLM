@@ -563,6 +563,15 @@ if (length(args) == 4L) {
     stop("Unknown installed backend check.", call. = FALSE)
   )
   run_installed_check(args[[1L]], args[[2L]], check)
+  wait_console <- Sys.getenv("RUBRICLLM_TEST_BATCH_WAIT_CONSOLE")
+  if (basename(args[[3L]]) == "check-batch-scoring.R" && nzchar(wait_console)) {
+    root <- file.path(Sys.getenv("HOME"), "native batch-é")
+    if (args[[4L]] == "submit") {
+      check_pending_batch_wait(read_scoring_run(file.path(root, "mock")), wait_console, root)
+    } else if (args[[4L]] == "reopen") {
+      check_reopened_batch_wait(rubricllm_backend(args[[1L]]), wait_console, root)
+    }
+  }
 } else {
   run_installed_check(args[[1L]], if (length(args) == 2L) args[[2L]])
 }

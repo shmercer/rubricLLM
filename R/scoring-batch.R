@@ -190,13 +190,15 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
   command <- if (action == "provenance") c("results", action) else c("batch", action)
   name <- paste(command, collapse = " ")
   args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json")
-  process <- tryCatch(
-    if (action == "submit" && run$provider != "mock") {
+  process <- tryCatch({
+    if (action == "collect") backend <- batch_wait_backend(run, backend)
+    if (action %in% c("submit", "collect") && run$provider != "mock") {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      timeout = timeout, env = env)
     } else {
       run_backend_process(backend$executable, args, timeout = timeout)
-    },
+    }
+  },
     rubricllm_backend_process_error = function(e) {
       e$command <- name
       e$run <- run
@@ -223,7 +225,7 @@ batch_response <- function(process, command, run) {
       !result_has_fields(response, fields) || !identical(response$schema_version, 1L) ||
       !identical(response$command, command) ||
       !identical(response$status, switch(outcome, completed = "ok", partial = "partial", "error")) ||
-      (outcome == "partial" && command != "batch submit") ||
+      (outcome == "partial" && !command %in% c("batch submit", "batch collect")) ||
       !live_run_identity(response$run_id, response$run_status) ||
       (!is.null(run$run_id) && !is.null(response$run_id) &&
        !identical(response$run_id, run$run_id)) ||

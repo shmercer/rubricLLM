@@ -75,6 +75,20 @@ if __name__ == "__main__":
     if len(sys.argv) == 3:
         check_saved_batch_audit(scripts, home, console, Path(sys.argv[1]), sys.argv[2])
         sys.exit()
+    wait_backend = {}
+    if len(sys.argv) == 4:
+        wait_wheel, wait_venv = map(Path, sys.argv[2:])
+        pin = json.loads((scripts.parent / "inst/compatibility.json").read_text())[
+            "batch_wait_backend"
+        ]
+        subprocess.run([
+            wait_venv / "bin/python", "-IB", "-c",
+            "import json, runpy, sys; from pathlib import Path; "
+            "runpy.run_path(sys.argv[1])['verify_wheel']("
+            "Path(sys.argv[2]), json.loads(sys.argv[3]), check_console=True)",
+            scripts / "check-scoring-contract.py", wait_wheel, json.dumps(pin),
+        ], check=True)
+        wait_backend["RUBRICLLM_TEST_BATCH_WAIT_CONSOLE"] = str(wait_venv / "bin/judgmentllm")
     probe = home / "console-check"
     probe.mkdir()
     shutil.copyfile(scripts / "check-console-startup.py", probe / "sitecustomize.py")
@@ -89,4 +103,5 @@ if __name__ == "__main__":
     for phase in ("score", "reopen"):
         subprocess.run([*r_check, scripts / "check-live-scoring.R", phase], check=True)
     for phase in ("prepare", "submit", "reopen"):
-        subprocess.run([*r_check, scripts / "check-batch-scoring.R", phase], check=True)
+        subprocess.run([*r_check, scripts / "check-batch-scoring.R", phase],
+                       env={**os.environ, **wait_backend}, check=True)
