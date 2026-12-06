@@ -109,6 +109,10 @@ rubric_read_text <- function(path, subject = "Rubric", strip_bom = TRUE) {
   connection <- file(path, open = "rb")
   on.exit(close(connection))
   bytes <- readBin(connection, "raw", n = file.size(path))
+  rubric_decode_text(bytes, subject, strip_bom)
+}
+
+rubric_decode_text <- function(bytes, subject, strip_bom = TRUE) {
   if (any(bytes == as.raw(0))) {
     stop(subject, " text cannot contain a NUL byte.", call. = FALSE)
   }

@@ -42,6 +42,12 @@ Set `options(rubricllm.backend = "/absolute/path/to/judgmentllm")` for the
 session or set `RUBRICLLM_BACKEND` to the console path. Discovery tries the
 explicit path, then the option, then the environment variable, then `PATH`.
 
+For named OpenAI Batch audit verification, install the
+`saved_batch_audit_backend` wheel in a separate virtual environment and pass
+its console to `scoring_batch_provenance(backend = ...)`. Verify the matching
+SHA-256 in the compatibility record. The two wheels have the same public
+version string. Named inspection requires no provider credentials.
+
 ## Set up credentials in R
 
 For persistent setup, edit your personal `.Renviron` with an ordinary editor

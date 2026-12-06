@@ -257,11 +257,11 @@ copy_audit_fixture <- function(kind, root) {
     if (!endsWith(entry$name, ".jsonl")) {
       next
     }
-    fixture <- if (entry$name == "results.jsonl") "batch-results-jsonl.jsonl" else
+    fixture <- if (kind == "batch" && entry$name == "results.jsonl") "batch-results-jsonl.jsonl" else
       paste(kind, entry$name, sep = "-")
     path <- file.path(root, entry$artifact$relative_path)
     dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-    if (!file.copy(test_path("fixtures", fixture), path)) {
+    if (!file.copy(test_path("fixtures", fixture), path, overwrite = TRUE)) {
       stop("Cannot copy audit fixture.")
     }
   }
@@ -273,6 +273,7 @@ test_that("Batch usage stays on one physical member receipt for two traits", {
   manifest <- copy_audit_fixture("batch", root)
   bundle <- read_rubric_audit(manifest, run_dir = root)
 
+  expect_identical(bundle$verification, "not_verified")
   expect_identical(bundle$manifest$run_id, "007")
   expect_identical(bundle$manifest$cut$member_receipt_count, 1L)
   expect_identical(bundle$results$trait_id, c("evidence", "clarity"))
@@ -287,6 +288,83 @@ test_that("Batch usage stays on one physical member receipt for two traits", {
   entry <- Filter(function(x) x$name == "members.jsonl", bundle$manifest$files)[[1L]]
   cat(" ", file = file.path(root, entry$artifact$relative_path), append = TRUE)
   expect_error(read_rubric_audit(manifest, run_dir = root), "members.jsonl.*SHA-256")
+})
+
+test_that("detached OpenAI Batch v2 retains unresolved and control evidence", {
+  root <- withr::local_tempdir()
+  path <- copy_audit_fixture("openai-batch", root)
+  audit <- read_rubric_audit(path, root)
+  expect_identical(audit$verification, "not_verified")
+  expect_identical(audit$manifest$run_id, "007")
+  expect_identical(audit$manifest$cut$member_receipt_count, 0L)
+  expect_length(audit$members, 2L)
+  expect_true(all(vapply(audit$members, function(member) {
+    is.null(member$evidence) && identical(member$result_ids, list())
+  }, logical(1))))
+  expect_identical(audit$controls[[1L]]$kind, "stop")
+  expect_equal(nrow(audit$results), 0L)
+})
+
+test_that("named OpenAI Batch inspection binds the exact receipt and cut", {
+  store <- withr::local_tempdir()
+  run_dir <- file.path(store, "runs", strrep("a", 64))
+  manifest <- jsonlite::read_json(copy_audit_fixture("openai-batch", run_dir))
+  id <- manifest$bundle_id
+  path <- file.path(run_dir, "batch", "audits", paste0(id, ".json"))
+  run <- structure(list(store = store, run_id = "007", provider = "openai",
+                        endpoint = "responses", mode = "batch_native",
+                        batch = list(manifest = file.path(run_dir, "manifest.json"),
+                                     manifest_sha256 = manifest$cut$source_manifest_sha256,
+                                     accepted_jobs = list())), class = "rubricllm_run")
+  original <- run
+  envelope <- list(schema_version = 1L, command = "results provenance", status = "ok",
+                   run_id = run$run_id, run_status = "submitted",
+                   artifacts = list(store = store, export = path),
+                   data = list(manifest_path = path, manifest = manifest), error = NULL)
+  returned <- envelope
+  exit <- 0L
+  calls <- 0L
+  local_mocked_bindings(
+    scoring_saved_handle = function(...) run,
+    scoring_run_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env = backend_process_env(), ...) {
+      calls <<- calls + 1L
+      expect_identical(args, c("results", "provenance", "--run", "007", "--store", store,
+                              "--bundle-id", id, "--json"))
+      expect_false("OPENAI_API_KEY" %in% names(env))
+      list(status = exit, stdout = rubric_encode_json(returned))
+    }
+  )
+  withr::local_envvar(OPENAI_API_KEY = "synthetic-inspection-key")
+  audit <- scoring_batch_provenance(original, id)
+  expect_identical(audit$verification, "verified")
+  expect_identical(audit$manifest$cut, manifest$cut)
+  expect_identical(audit$manifest$bundle_id, id)
+
+  invalid <- "rubricllm_backend_protocol_error"
+  returned$data$manifest$bundle_id <- strrep("b", 64)
+  expect_error(scoring_batch_provenance(original, id), class = invalid)
+  returned <- envelope
+  returned$data$manifest$cut$source_manifest_sha256 <- strrep("c", 64)
+  expect_error(scoring_batch_provenance(original, id), class = invalid)
+  returned <- envelope
+  returned$artifacts$store <- dirname(store)
+  expect_error(scoring_batch_provenance(original, id), class = invalid)
+  returned <- envelope
+  returned$run_id <- "008"
+  expect_error(scoring_batch_provenance(original, id), class = invalid)
+  returned <- envelope
+  run$batch$accepted_jobs <- list(list(shard_id = "shard", submission_id = "job", remote_id = "remote"))
+  expect_error(scoring_batch_provenance(store, id), class = invalid)
+  count <- calls
+  expect_error(scoring_batch_provenance(original, id), class = "rubricllm_run_identity_error")
+  expect_error(scoring_batch_provenance(store, "../other"), "bundle_id")
+  expect_identical(calls, count)
+
+  exit <- 1L
+  returned$status <- "error"
+  returned$error <- list(category = "execution", message = "Synthetic unattested cut", retryable = FALSE)
+  expect_error(scoring_batch_provenance(store, id), class = "rubricllm_backend_command_error")
 })
 
 test_that("Decisions question links and unavailable physical usage stay intact", {

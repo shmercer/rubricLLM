@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 ]]; then
-  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV" >&2
+if [[ $# != 2 && $# != 3 ]]; then
+  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [JUDGMENTLLM_CHECKOUT_FOR_SAVED_AUDIT]" >&2
   exit 2
 fi
 if [[ ! -f "$1" ]]; then
@@ -17,6 +17,10 @@ fi
 wheel=$(realpath -- "$1")
 venv=$(realpath -- "$2")
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+fixture_source=()
+if [[ $# == 3 ]]; then
+  fixture_source=("$(realpath -- "$3")")
+fi
 test_home=$(mktemp -d)
 trap 'rm -rf -- "$test_home"' EXIT
 
@@ -24,4 +28,4 @@ trap 'rm -rf -- "$test_home"' EXIT
 env -i \
   HOME="$test_home" TMPDIR="$test_home" PATH="$PATH" LANG=C.UTF-8 \
   R_LIBS="${R_LIBS-}" R_LIBS_USER="${R_LIBS_USER-}" R_LIBS_SITE="${R_LIBS_SITE-}" \
-  "$venv/bin/python" -IB "$root/scripts/check-installed-backend.py" "$wheel"
+  "$venv/bin/python" -IB "$root/scripts/check-installed-backend.py" "$wheel" "${fixture_source[@]}"
