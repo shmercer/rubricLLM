@@ -20,6 +20,81 @@ generative_preview <- function() {
          contract = list(task_kind = "rubric", traits = list(list(trait_id = "02")))))
 }
 
+test_that("prepared preview requires explicit selectors and a capable reviewed console", {
+  spec <- scoring_spec("gemini", "decisions", "gemini-decision-1", "items.jsonl", "rubric.json", 4L)
+  console <- "fixture-console"
+  local_mocked_bindings(
+    rubricllm_backend = function(executable) {
+      expect_identical(executable, console)
+      list(executable = console, version = "0.1.0a3")
+    },
+    run_backend_process = function(executable, args, env, timeout) {
+      expect_identical(args, c("templates", "preview", "--help"))
+      list(status = 0L, stdout = " --prepared-other  Private diagnostic")
+    }
+  )
+  expect_error(preview_scoring(spec, prepared = TRUE), "Supply `item_id`")
+  expect_error(preview_scoring(spec, "007", prepared = NA), "prepared")
+  expect_error(preview_scoring(spec, "007", prepared = TRUE), "Set `backend` explicitly")
+  error <- expect_error(preview_scoring(spec, "007", backend = console, prepared = TRUE),
+                        "prepared_preview_backend", class = "rubricllm_backend_command_error")
+  expect_identical(error$category, "unsupported_capability")
+  expect_false(grepl("Private diagnostic", conditionMessage(error), fixed = TRUE))
+  spec$provider <- "mock"
+  spec$endpoint <- "synthetic"
+  expect_error(preview_scoring(spec, "007", backend = console, prepared = TRUE),
+               "requires V4 rubric scoring", class = "rubricllm_backend_command_error")
+})
+
+test_that("prepared preview stages exact arguments and keeps failures and unavailable views private", {
+  spec <- scoring_spec("gemini", "decisions", "gemini-decision-1", "items.jsonl", "rubric.json", 4L)
+  marker <- "private fixture marker"
+  withr::local_envvar(GEMINI_API_KEY = marker, TIKTOKEN_CACHE_DIR = marker)
+  data <- list(prepared_request_preview_version = 1L, availability = "minimal_capture",
+               preparation_run_id = NULL, provider = NULL, endpoint = NULL, model = NULL,
+               mode = NULL, task_kind = NULL, wire_format = NULL, requests = list())
+  envelope <- preflight_envelope("templates preview", data)
+  status <- 0L
+  config <- NULL
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
+      expect_false(any(c("GEMINI_API_KEY", "TIKTOKEN_CACHE_DIR") %in% names(env)))
+      if (identical(args, c("templates", "preview", "--help"))) {
+        return(list(status = 0L, stdout = "  --prepared  Inspect offline."))
+      }
+      config <<- args[[4L]]
+      expect_true(file.exists(config))
+      expect_identical(args, c("templates", "preview", "--config", config,
+                               "--item-id=-007", "--trait=02", "--prepared", "--json"))
+      expect_false("prepared" %in% names(jsonlite::read_json(config)))
+      preflight_process(envelope, status)
+    }
+  )
+  preview <- function() preview_scoring(spec, "-007", "02", backend = "fixture", prepared = TRUE)
+  expect_identical(preview()$data, data)
+  expect_false(dir.exists(dirname(config)))
+  envelope$data$availability <- "withheld"
+  expect_identical(preview()$data$availability, "withheld")
+  envelope$data$requests <- list(list(payload_text = marker))
+  expect_error(preview(), class = "rubricllm_backend_protocol_error")
+  envelope$data <- data
+  envelope$data$prepared_request_preview_version <- 2L
+  expect_error(preview(), class = "rubricllm_backend_protocol_error")
+  envelope <- preflight_envelope("templates preview", setNames(list(), character()),
+    list(category = "not_found", message = marker, retryable = FALSE))
+  status <- 2L
+  error <- expect_error(preview(), class = "rubricllm_backend_command_error")
+  expect_identical(error$category, "not_found")
+  expect_identical(error$exit_status, 2L)
+  expect_false(grepl(marker, paste(capture.output(str(error)), collapse = "\n"), fixed = TRUE))
+  expect_false(dir.exists(dirname(config)))
+
+  spec[[marker]] <- TRUE
+  error <- expect_error(preview(), "requires a valid scoring_spec")
+  expect_false(grepl(marker, conditionMessage(error), fixed = TRUE))
+})
+
 test_that("preflight stages only the typed config and preserves paths and selectors", {
   directory <- withr::local_tempdir(pattern = "preflight caf\u00e9 & ")
   withr::local_dir(directory)

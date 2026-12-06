@@ -25,6 +25,10 @@
   backend response. With an explicit-cache specification, call `preview_scoring()`
   without selectors to inspect redacted cache markers and pricing guidance.
   This diagnostic uses `TIKTOKEN_CACHE_DIR` for locally provisioned token estimates.
+* Use `preview_scoring(prepared = TRUE)` with the scoped JudgmentLLM wheel
+  to inspect exact initial V4 rubric requests on OpenAI Decisions, Gemini
+  Decisions, and TypeSafe Jev. Select an item or a member trait to inspect
+  ordered partitions, native bodies, numeric scale mappings, and commitments.
 * Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
   and exercises offline preflight through the installed R package and console.
 * Add `check_llm_api_keys()` for R-only presence checks and

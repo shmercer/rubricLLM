@@ -447,7 +447,32 @@ question keys. These commitments are available once the CLI seals the requests.
 | Gemini Developer native Batch preview | A V3 text `batch_native` preview for `gemini/models.generate_content` exits 2 with `unsupported_capability`. Planning and offline preparation have their own contracts. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
 | Native output admission | Ordinary explicit native output for the checked OpenAI Responses model fails validation. The cache candidate exposes diagnostics only. Native output remains subject to exact route and mode admission. [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114) |
 
-Follow-up requires a reviewed upstream public contract, a new verified wheel
-pin, and repeat offline checks against that pin. The installed evidence above
-covers offline rendering and preparation. Provider serving, authentication and
-cache operation are outside that evidence.
+### Scoped exact prepared preview for direct Decisions scoring
+
+`preview_scoring(..., prepared = TRUE)` calls the public
+`templates preview --item-id ID [--trait ID] --prepared --json` on the separate
+`prepared_preview_backend` pin. The wrapper checks for the advertised flag
+and validates envelope and preview version 1. An exact view includes
+the requested route and mode, local wire protocol, ordered physical requests,
+task and question membership, exemplar selections, and byte commitments.
+The wrapper checks UTF-8 body, shared input and question instructions against
+their byte commitments, and checks native question keys and explicit labels
+against the ordered commitments. Gemini criteria can contain both a label
+and its description. R preserves those strings verbatim and uses the
+separate scale mapping for the category codes. It returns the original `payload_text` alongside
+the decoded `body`. For `minimal_capture` and `withheld`, the backend returns
+empty requests and null preparation and route metadata. Prepared command
+errors expose package guidance and bounded categories without backend text.
+[Prepared request preview v1](https://github.com/shmercer/judgmentllm/blob/6565fcb68140da16508becb24691a26999a83929/docs/data-contracts.md#prepared-request-preview-v1)
+
+The [installed R check](../scripts/check-prepared-preview.R) compares all
+reported commitments and body bytes with the installed console, verifies
+the rendered prompt against the prepared prompt hash, and checks native
+schemas, nonuniform codes, scoped exemplars and literal instructions on
+synthetic OpenAI, Gemini and Jev configurations. The pinned JudgmentLLM
+regression compares the public CLI's report with independently prepared
+synthetic artifacts. These checks cover local initial V4 Decisions
+preparation only. Generative transport, native Batch prepared preview,
+comparative scoring, retry inspection, cache activity and provider serving
+are outside the scope of this R change.
+[JudgmentLLM #149](https://github.com/shmercer/judgmentllm/pull/149)

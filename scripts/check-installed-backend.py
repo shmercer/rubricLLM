@@ -66,6 +66,17 @@ def check_saved_batch_audit(scripts, home, console, wheel, fixture_source):
     ], check=True)
 
 
+def check_prepared_preview(scripts, console, wheel):
+    pin = json.loads((scripts.parent / "inst/compatibility.json").read_text())[
+        "prepared_preview_backend"
+    ]
+    verify_wheel = runpy.run_path(str(scripts / "check-scoring-contract.py"))["verify_wheel"]
+    verify_wheel(wheel, pin, check_console=True)
+    subprocess.run([
+        "Rscript", "--vanilla", scripts / "check-prepared-preview.R", console,
+    ], check=True)
+
+
 if __name__ == "__main__":
     block_sockets()
     home = Path(os.environ["HOME"])
@@ -73,7 +84,10 @@ if __name__ == "__main__":
     scripts = Path(__file__).resolve().parent
     console = Path(sys.executable).with_name("judgmentllm")
     if len(sys.argv) == 3:
-        check_saved_batch_audit(scripts, home, console, Path(sys.argv[1]), sys.argv[2])
+        if sys.argv[2] == "--prepared-preview":
+            check_prepared_preview(scripts, console, Path(sys.argv[1]))
+        else:
+            check_saved_batch_audit(scripts, home, console, Path(sys.argv[1]), sys.argv[2])
         sys.exit()
     wait_backend = {}
     if len(sys.argv) == 4:

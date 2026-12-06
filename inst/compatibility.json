@@ -25,6 +25,14 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "826d8c2af4ce39601170b6cce7f76c6aac5a7c836b0071d9e5c5dad3e4bdeb27"
   },
+  "prepared_preview_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "commit": "6565fcb68140da16508becb24691a26999a83929",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "f652e503eed5781d778e91e9ed80a958f082525becff202c6cf81f3b7ea2890a"
+  },
   "schemas": {
     "control_envelope": 1,
     "stderr_event": 1,
@@ -33,6 +41,7 @@
     "typesafe_decisions_plan": 2,
     "gemini_decisions_plan": 3,
     "decisions_preview": 1,
+    "prepared_request_preview": 1,
     "synthetic_decisions_provenance_manifest": 1,
     "native_batch_audit_manifest": 1,
     "openai_batch_audit_manifest": 2

@@ -170,6 +170,24 @@ R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
   /tmp/wait-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/wait-venv
 ```
 
+#### Prepared preview pin
+
+The `prepared_preview_backend` pin is merged JudgmentLLM commit
+`6565fcb68140da16508becb24691a26999a83929`. Two offline PEP 517 builds from
+separate archives used uv 0.13.6, managed CPython 3.11.18, and the committed
+lockfile's hash-checked constraints. Both produced SHA-256
+`f652e503eed5781d778e91e9ed80a958f082525becff202c6cf81f3b7ea2890a`.
+Follow the hash-checked build and install procedure above for this commit.
+Use a dedicated environment with the locked `openai`, `typesafe`, and
+`google` extras. The Linux check verifies the wheel, installed package
+files and console launcher, then calls the installed R entry point under
+socket isolation.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/preview-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/preview-venv --prepared-preview
+```
+
 ## CRAN-specific design
 
 CRAN policies and checklist: https://cran.r-project.org/web/packages/policies.html and https://cran.r-project.org/web/packages/submission_checklist.html. Review again immediately before submission. R strong dependencies must come from CRAN/Bioconductor; JudgmentLLM is external software documented in SystemRequirements, not an R Imports entry. Use CRAN-hosted processx, jsonlite, cli and tibble as initial candidate Imports; add only demonstrated dependencies. testthat, withr, knitr, rmarkdown as Suggests; covr/pkgdown/roxygen2 are development tooling, not runtime imports. Keep R-only functions useful without external backend. No software installation, downloads, provider calls or writes outside permitted locations in load/build/check; use tempdir for tests; explicit user-directed persistent paths for actual scoring. No compulsory external service, key or Python installation during checks. Excel import/export uses optional CRAN Suggests; ordinary checks and authoring examples work without Excel dependencies. Markdown import/export is required and offline. Test complete supported field inventory on each backend pin change. Bound CRAN examples to seconds, check processes to reasonable duration and at most two cores where applicable. Use `\dontrun`/`\donttest` judiciously; demonstrate offline functionality and test live examples separately with approved synthetic fixtures. Network failures during optional execution provide clear diagnostics, not fabricated success.
