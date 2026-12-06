@@ -11,7 +11,9 @@
 #'   kind and mode, or use [save_prompt_templates()] to store both metadata and
 #'   source commitments. Source files preserve the exact UTF-8 bytes, including
 #'   line endings and any byte order mark. Writes stage a complete file beside
-#'   the destination. A non-overwriting write uses a hard link to publish it
+#'   the destination. Explicit overwrites use an atomic rename to the requested
+#'   path, refuse directory destinations, and preserve the previous file if
+#'   publication fails. A non-overwriting write uses a hard link to publish it
 #'   exclusively and requires a filesystem that supports hard links.
 #' @export
 read_prompt_template <- function(path, kind = c("generative", "decisions"),
@@ -51,23 +53,31 @@ prompt_overwrite <- function(overwrite) {
 prompt_write_source <- function(source, path, overwrite) {
   path <- unname(assessment_text(path, "path", 1L, "id"))
   prompt_overwrite(overwrite)
-  type <- fs::file_info(path, fail = FALSE, follow = FALSE)$type
+  destination <- as.character(fs::path_expand(path))
+  type <- fs::file_info(destination, fail = FALSE, follow = FALSE)$type
   if (!is.na(type) && !(overwrite && type == "file")) {
     stop("Prompt output path already exists. Use a new path or explicitly replace a regular file.", call. = FALSE)
   }
-  directory <- prompt_temp_directory(dirname(path))
+  parent <- fs::path_dir(destination)
+  if (.Platform$OS.type == "windows" && grepl("^[A-Za-z]:[^/]+$", destination)) {
+    # A drive-relative filename uses that drive's current directory.
+    parent <- paste0(substr(destination, 1L, 2L), ".")
+  }
+  directory <- prompt_temp_directory(parent)
   on.exit(unlink(directory, recursive = TRUE))
   staged <- file.path(directory, "source")
-  tryCatch({
+  published <- tryCatch({
     writeBin(charToRaw(source), staged)
     if (overwrite) {
-      fs::file_move(staged, path)
+      suppressWarnings(file.rename(staged, destination))
     } else {
-      fs::link_create(staged, path, symbolic = FALSE)
+      fs::link_create(staged, destination, symbolic = FALSE)
+      TRUE
     }
-  }, error = function(e) {
+  }, error = function(e) FALSE)
+  if (!published) {
     stop("Could not publish the prompt file. Check the destination and filesystem hard-link support for non-overwriting writes.",
          call. = FALSE)
-  })
+  }
   invisible(path)
 }

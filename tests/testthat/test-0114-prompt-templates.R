@@ -50,6 +50,77 @@ test_that("text import and export preserve bytes and require explicit replacemen
   expect_error(read_prompt_template(directory), "existing local file")
 })
 
+test_that("template and registry publication refuse destinations created during staging", {
+  draft <- prompt_template("Synthetic draft")
+  registry <- register_prompt_template(prompt_template_registry(), "draft", draft)
+  writers <- list(
+    function(path, overwrite) write_prompt_template(draft, path, overwrite),
+    function(path, overwrite) save_prompt_templates(registry, path, overwrite)
+  )
+  original <- charToRaw("Existing bytes\r\n")
+  create_stage <- prompt_temp_directory
+  local_mocked_bindings(prompt_temp_directory = function(parent) {
+    before_staging()
+    create_stage(parent)
+  })
+
+  for (publish in writers) {
+    parent <- withr::local_tempdir()
+    directory <- file.path(parent, "directory")
+    child <- file.path(directory, "source")
+    before_staging <- function() {
+      dir.create(directory)
+      writeBin(original, child)
+    }
+    expect_error(publish(directory, overwrite = TRUE), "Could not publish")
+    expect_error(publish(directory, overwrite = TRUE), "already exists")
+    expect_identical(list.files(directory, all.files = TRUE, no.. = TRUE), "source")
+    expect_identical(readBin(child, "raw", n = file.size(child)), original)
+
+    path <- file.path(parent, "occupied")
+    before_staging <- function() writeBin(original, path)
+    expect_error(publish(path, overwrite = FALSE), "Could not publish")
+    expect_identical(readBin(path, "raw", n = file.size(path)), original)
+    expect_setequal(list.files(parent, all.files = TRUE, no.. = TRUE),
+                    c("directory", "occupied"))
+  }
+})
+
+test_that("failed replacement preserves the prior file and removes the stage", {
+  parent <- withr::local_tempdir()
+  path <- file.path(parent, "draft.txt")
+  original <- prompt_template("Original\r\n")
+  write_prompt_template(original, path)
+  destination <- as.character(fs::path_expand(path))
+  rename <- base::file.rename
+  local_mocked_bindings(
+    file.rename = function(from, to) {
+      if (identical(to, destination)) {
+        return(rename(file.path(from, "missing"), to))
+      }
+      rename(from, to)
+    },
+    .package = "base"
+  )
+  expect_error(write_prompt_template(prompt_template("Revision"), path, overwrite = TRUE),
+               "Could not publish")
+  expect_identical(read_prompt_template(path), original)
+  expect_identical(list.files(parent, all.files = TRUE, no.. = TRUE), "draft.txt")
+})
+
+test_that("prompt publication stages and replaces files under the same expanded path", {
+  parent <- withr::local_tempdir()
+  subdirectory <- basename(parent)
+  dir.create(file.path(parent, subdirectory))
+  withr::local_envvar(R_FS_HOME = parent)
+  path <- file.path("~", subdirectory, "draft.txt")
+  destination <- file.path(parent, subdirectory, "draft.txt")
+  write_prompt_template(prompt_template("Original"), destination)
+  revised <- prompt_template("Revision")
+  expect_identical(write_prompt_template(revised, path, overwrite = TRUE), path)
+  expect_identical(read_prompt_template(destination), revised)
+})
+
 test_that("interactive editing uses the configured editor and cleans up its copy", {
   draft <- prompt_template("Original\r\n", mode = "advanced")
   paths <- character()

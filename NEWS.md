@@ -138,6 +138,8 @@
   project JSON with source commitments. The reviewed JudgmentLLM console
   supplies the installed preset listing and editable copies. Use the existing
   V3 generative or V4 Decisions configuration to validate and preview drafts.
+* Replace template and registry files atomically at the requested path when
+  explicitly overwriting. Directory destinations are refused.
 
 * Use `scoring_spec()` with typed generation, prompt and execution controls to
   write JudgmentLLM V3 generative and V4 Decisions JSON. Preserve explicit
