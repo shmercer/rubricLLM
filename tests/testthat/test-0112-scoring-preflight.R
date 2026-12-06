@@ -9,6 +9,17 @@ preflight_process <- function(envelope, status = 0L) {
   list(status = status, stdout = rubric_encode_json(envelope), stderr = "private stderr fixture")
 }
 
+generative_preview <- function() {
+  schema_text <- '{"type":"object"}'
+  list(renderer_version = 3L, text = " Caf\u00e9.\r\nTwo lines. \n", exemplar_ids = list("008"),
+       output_schema = jsonlite::parse_json(schema_text),
+       output_commitment = list(schema_version = 1L, renderer_version = 3L,
+         schema_text = schema_text,
+         schema_sha256 = digest::digest(charToRaw(schema_text), algo = "sha256", serialize = FALSE),
+         selection = list(mechanism = "text"),
+         contract = list(task_kind = "rubric", traits = list(list(trait_id = "02")))))
+}
+
 test_that("preflight stages only the typed config and preserves paths and selectors", {
   directory <- withr::local_tempdir(pattern = "preflight caf\u00e9 & ")
   withr::local_dir(directory)
@@ -45,9 +56,7 @@ test_that("preflight stages only the typed config and preserves paths and select
       wire$output_path <- spec$output_path
       wire$prompt$file <- spec$prompt$file
       expect_identical(wire, jsonlite::parse_json(original))
-      preflight_process(preflight_envelope("templates preview", list(
-        text = " Caf\u00e9.\r\nTwo lines. \n", output_schema = list(type = "object")
-      )))
+      preflight_process(preflight_envelope("templates preview", generative_preview()))
     }
   )
   result <- preview_scoring(spec, "-007", "02", backend)
@@ -59,6 +68,72 @@ test_that("preflight stages only the typed config and preserves paths and select
   expect_identical(Sys.getenv("OPENAI_API_KEY"), "inert-fixture-value")
   expect_error(preview_scoring(spec, 7, backend = backend), "item_id")
   expect_error(preview_scoring(spec, "007", NA_character_, backend), "trait")
+  expect_error(preview_scoring(spec, backend = backend), "Supply `item_id`")
+})
+
+test_that("generative preview checks the schema commitment and selected trait", {
+  data <- generative_preview()
+  parse <- function(data, trait = "02") {
+    process <- preflight_process(preflight_envelope("templates preview", data))
+    parse_scoring_preflight(process, "templates preview", 3L, "0.1.0a3", trait = trait)$data
+  }
+  expect_identical(parse(data), data)
+  expect_error(parse(data, "01"), class = "rubricllm_backend_protocol_error")
+  data$output_schema$type <- "array"
+  expect_error(parse(data), class = "rubricllm_backend_protocol_error")
+  data <- generative_preview()
+  data$output_commitment$schema_text <- paste0(data$output_commitment$schema_text, " ")
+  expect_error(parse(data), class = "rubricllm_backend_protocol_error")
+  data <- generative_preview()
+  data$output_commitment$selection <- "text"
+  expect_error(parse(data), class = "rubricllm_backend_protocol_error")
+})
+
+test_that("Decisions preview preserves question order and requires the selected trait", {
+  data <- list(decisions_preview_version = 1L, text = "Display fixture", shared_input = " caf\u00e9\n ",
+               exemplar_ids = list(), questions = list(
+                 list(key = "q_1", task_id = "task-1", trait_id = "02", instructions = " First.\n"),
+                 list(key = "q_2", task_id = "task-2", trait_id = "01", instructions = "Second. ")))
+  parse <- function(data, trait = "01") {
+    process <- preflight_process(preflight_envelope("templates preview", data))
+    parse_scoring_preflight(process, "templates preview", 4L, "0.1.0a3", trait = trait)$data
+  }
+  expect_identical(parse(data), data)
+  expect_error(parse(data, "03"), class = "rubricllm_backend_protocol_error")
+  data$questions[[2L]]$key <- "q_1"
+  expect_error(parse(data), class = "rubricllm_backend_protocol_error")
+  data$questions[[2L]]$instructions <- NULL
+  expect_error(parse(data), class = "rubricllm_backend_protocol_error")
+})
+
+test_that("explicit-cache preview uses the redacted selector-free CLI form", {
+  spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.jsonl", "rubric.json",
+    execution = execution_spec(cache_policy = "explicit"), prompt = prompt_spec(
+      structured_output = "native", native_mechanism = "openai.responses.text.format",
+      cache_breakpoints = list(list(after = "assessment"))))
+  hash <- strrep("a", 64L)
+  data <- list(qualification = "offline_candidate", provider_reference_tokens = 1024L,
+    physical_requests = 1L, truncated = FALSE, pricing_guidance = "Pricing fixture.",
+    requests = list(list(schema_version = 1L, estimator_version = 2L, tokenizer_version = "0.14.0",
+      encoding = "o200k_base", encoding_sha256 = hash, asset_status = "asset_unavailable",
+      cohort_ordinal = 1L, request_ordinal = 1L, attempt_number = 1L,
+      markers = list(list(schema_version = 1L, anchor = "assessment", prefix_bytes = 42L,
+        prefix_sha256 = hash, marker_ordinal = 1L, joined_estimate = NULL, block_estimate = NULL,
+        warnings = list("unknown"))))))
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "placeholder", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env) {
+      expect_identical(args, c("templates", "preview", "--config", args[[4L]], "--json"))
+      expect_identical(jsonlite::read_json(args[[4L]])$execution$cache_policy, "explicit")
+      preflight_process(preflight_envelope("templates preview", data))
+    })
+  expect_identical(preview_scoring(spec)$data, data)
+  expect_error(preview_scoring(spec, trait = "01"), "Omit both selectors")
+  data$requests[[1L]]$markers[[1L]]$text <- "private fixture text"
+  error <- expect_error(preview_scoring(spec), class = "rubricllm_backend_protocol_error")
+  expect_false(grepl("private fixture text", conditionMessage(error), fixed = TRUE))
+  data <- generative_preview()
+  expect_error(preview_scoring(spec), class = "rubricllm_backend_protocol_error")
 })
 
 test_that("preflight preserves validation rejection and raises typed command failures", {

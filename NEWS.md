@@ -19,6 +19,9 @@
 * Validate and plan typed scoring configurations with `validate_scoring()`
   and `plan_scoring()`. Use `preview_scoring()` for the exact local prompt
   and schema or the Decisions shared input and questions.
+* Check the preview's schema commitment and selected trait against the installed
+  backend response. With an explicit-cache specification, call `preview_scoring()`
+  without selectors to inspect redacted cache markers and pricing guidance.
 * Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
   and exercises offline preflight through the installed R package and console.
 * Add `check_llm_api_keys()` for R-only presence checks and

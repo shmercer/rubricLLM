@@ -90,6 +90,10 @@ spec <- scoring_spec(
   "openai", "responses", "gpt-6-luna", input, rubric,
   generation = generation_spec(effort = "none"),
   execution = execution_spec(grouping = "independent", explanations = FALSE),
+  exemplars = list(rubric_exemplar(
+    "reference", "I saw that the shaded soil stayed damp after the rest dried.",
+    scores = c(organization = "Developing", evidence = "2")
+  )),
   prompt = prompt_spec(file = path, structured_output = "text")
 )
 report <- validate_scoring(spec)
@@ -97,11 +101,24 @@ if (report$data$valid) {
   preview <- preview_scoring(spec, item_id = "001", trait = "evidence")$data
   cat(preview$text)
   preview$output_schema
+  preview$output_commitment$selection$mechanism
 } else {
   report$data$issues
 }
-unlink(c(path, input))
+unlink(path)
 ```
+
+Keep IDs as character strings, including leading zeros. In a grouped
+configuration, a member trait ID selects the entire original group. For an
+item with multiple generative requests, supply a trait. If you omit the trait
+for Decisions, the pinned console selects the item's first planned request.
+Use `plan_scoring()` to see request counts and available grouping metadata.
+
+The generative `text` includes the backend-rendered rubric, selected exemplars,
+response and output instructions. `output_commitment` includes the schema's
+original JSON text and SHA-256, presentation revision, selected output mechanism
+and any route policy metadata the console supplies. R checks that the schema
+matches its commitment before returning the console's output.
 
 ## Advanced templates
 
@@ -143,10 +160,38 @@ The reviewed backend can report invalid Decisions question source as a generic
 preview error. Check that the file uses the Decisions variables and that
 `advanced = TRUE` is set for advanced syntax.
 
-`preview_scoring()` returns the exact generative text and output schema or
-the Decisions shared input and ordered questions. Both previews run locally
-through the reviewed console and may display the original writing and exemplar
-text. In Decisions use `data$shared_input` and `data$questions` to inspect the
-individual components. For more about the Decisions inputs and controls, see the
-pinned lifecycle contract.
+With the same synthetic `input` and `rubric` as above, preview a grouped
+Decisions request and inspect its components separately.
+
+```{r, eval = FALSE}
+decisions <- scoring_spec(
+  "mock", "synthetic", "offline-preview", input, rubric, schema_version = 4L,
+  execution = execution_spec(request_grouping = list(mode = "auto", max_questions_per_request = 2L))
+)
+preview <- preview_scoring(decisions, "001", "evidence")$data
+cat(preview$shared_input)
+preview$questions
+unlink(input)
+```
+
+The backend's `text` is a combined display. Each entry in `questions` carries
+the backend question key, task and trait IDs, and rendered instructions.
+Category mappings are available in Decisions provenance after a run.
 [JudgmentLLM Decisions lifecycle](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/decisions-lifecycle.md)
+
+## Inspect explicit-cache diagnostics
+
+For a configuration with `cache_policy = "explicit"`, call
+`preview_scoring(spec)$data` without an item or trait. The installed console
+reports redacted marker locations, prefix hashes, token estimates where
+available, and pricing guidance. It excludes the prompt, response and exemplar
+IDs. This report is an offline candidate diagnostic. Provider eligibility and
+cache activity require separate evidence.
+[JudgmentLLM prompt caching](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-caching.md)
+
+All previews run locally without credentials, provider calls, or run creation.
+Handle rendered previews as assessment data because they may contain original
+writing and exemplar text. Provider roles and complete provider payloads are
+outside the installed preview response. The pinned Gemini Developer Batch
+route supports planning and offline preparation, with template preview
+unavailable. [JudgmentLLM native Batch contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/native-batch.md#gemini-developer-batch-offline-preparation-m5-pr5)

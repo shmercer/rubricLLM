@@ -10,7 +10,7 @@ validate_scoring(spec, backend = NULL)
 
 plan_scoring(spec, backend = NULL)
 
-preview_scoring(spec, item_id, trait = NULL, backend = NULL)
+preview_scoring(spec, item_id = NULL, trait = NULL, backend = NULL)
 }
 \arguments{
 \item{spec}{A typed \code{\link[=scoring_spec]{scoring_spec()}} configuration.}
@@ -18,7 +18,8 @@ preview_scoring(spec, item_id, trait = NULL, backend = NULL)
 \item{backend}{\code{NULL} for normal \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery, an
 executable path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_backend()}}.}
 
-\item{item_id}{One exact character response ID, including any leading zeros.}
+\item{item_id}{One exact character response ID, including any leading zeros.
+Omit only to request the redacted report for an explicit-cache configuration.}
 
 \item{trait}{One exact character trait ID. A trait selects its original
 complete request. Supply it to select a request when an item has several.}
@@ -34,8 +35,10 @@ A rejected configuration returns \code{valid = FALSE} and exit status 2.
 the grouping metadata available for the configuration. Unknown estimates
 retain their backend \code{NULL} values.
 \item \code{preview_scoring()} provides the backend's exact rendered generative
-\code{text} and output schema, or Decisions \code{shared_input} and ordered
-\code{questions}. Decisions also returns combined display text.
+\code{text}, \code{output_schema} and \code{output_commitment}, or Decisions
+\code{shared_input} and ordered \code{questions} with their keys and instructions.
+Decisions also returns combined display text. With explicit caching,
+the selector-free report contains redacted marker and pricing diagnostics.
 }
 }
 \description{
@@ -55,10 +58,13 @@ the command, process \code{exit_status}, \code{category}, and \code{retryable} f
 Missing or incompatible command output raises a
 \code{rubricllm_backend_protocol_error}. Consult validation issues for file,
 template, and capability diagnostics. Preview availability depends on the
-route and execution mode in the pinned backend. For multiple generative
+route and execution mode in the pinned backend. Supply a member trait ID
+to select a whole group. For multiple generative
 requests, the backend requires a trait. Decisions defaults to the first
 planned request when the trait is omitted. The local launcher bounds each
-command to 30 seconds and 1 MiB of output per stream.
+command to 30 seconds and 1 MiB of output per stream. The preview carries
+the installed CLI's rendering and available metadata. Provider roles and
+a complete prepared provider payload are outside this CLI preview contract.
 }
 \seealso{
 \code{\link[=scoring_json]{scoring_json()}}, \code{\link[=scoring_coverage]{scoring_coverage()}}

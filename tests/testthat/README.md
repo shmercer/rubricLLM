@@ -80,6 +80,13 @@ simple and sandboxed advanced source, protected-block and sandbox rejections,
 and Decisions questions with ordered exemplar selection and a literal
 output-instruction override.
 
+The same installed check compares selected V3 text and schemas with public
+OpenAI Responses and Anthropic Messages Batch prompt and payload artifacts.
+No Batch is submitted. It compares V4 shared-input, question and display
+hashes against a local mock run's public provenance, checks the explicit-cache
+report's redaction, and verifies the pinned Gemini Batch preview refusal.
+[Exact preview evidence](../../docs/backend-contract.md#r1-exact-preview-evidence)
+
 ## Credentials and handoff
 
 `test-0113-credentials.R` exercises presence, route isolation, malformed
