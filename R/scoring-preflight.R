@@ -3,6 +3,9 @@
 #' @param spec A typed [scoring_spec()] configuration.
 #' @param backend `NULL` for normal [rubricllm_backend()] discovery, an
 #'   executable path, or a descriptor returned by [rubricllm_backend()].
+#' @param exhaustive_rendering Logical. Use `TRUE` to ask JudgmentLLM to
+#'   render every actual request during validation, including grouped requests.
+#'   The backend's default is standard validation (`FALSE`).
 #' @param item_id One exact character response ID, including any leading zeros.
 #'   Omit only to request the redacted report for an explicit-cache configuration.
 #' @param trait One exact character trait ID. A trait selects its original
@@ -47,8 +50,15 @@
 #'   a complete prepared provider payload are outside this CLI preview contract.
 #' @seealso [scoring_json()], [scoring_coverage()]
 #' @export
-validate_scoring <- function(spec, backend = NULL) {
-  run_scoring_preflight(spec, backend, "validate")
+validate_scoring <- function(spec, backend = NULL, exhaustive_rendering = FALSE) {
+  options <- if (!missing(exhaustive_rendering)) {
+    if (scoring_value(exhaustive_rendering, "bool", "exhaustive_rendering")) {
+      "--exhaustive-rendering"
+    } else {
+      "--no-exhaustive-rendering"
+    }
+  }
+  run_scoring_preflight(spec, backend, "validate", options = options)
 }
 
 #' @rdname validate_scoring
@@ -65,7 +75,8 @@ preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL) 
   run_scoring_preflight(spec, backend, c("templates", "preview"), item_id, trait)
 }
 
-run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait = NULL) {
+run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait = NULL,
+                                  options = character()) {
   wire <- scoring_wire(spec, rebase = TRUE)
   command_name <- paste(command, collapse = " ")
   cache_report <- command_name == "templates preview" && is.null(item_id)
@@ -96,7 +107,7 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     if (nzchar(cache_dir)) env <- c(env, TIKTOKEN_CACHE_DIR = cache_dir)
   }
   process <- run_backend_process(
-    backend$executable, c(command, "--config", config, selectors, "--json"), env = env
+    backend$executable, c(command, "--config", config, selectors, options, "--json"), env = env
   )
   parse_scoring_preflight(process, command_name, wire$schema_version, backend$version,
                           cache_report, trait)

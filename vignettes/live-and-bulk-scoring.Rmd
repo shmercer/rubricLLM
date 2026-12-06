@@ -45,7 +45,7 @@ make_spec <- function(request_grouping = list(mode = "single")) {
 }
 independent <- make_spec()
 grouped <- make_spec(list(mode = "auto", max_questions_per_request = 2L))
-validate_scoring(grouped)$data$valid
+validate_scoring(grouped, exhaustive_rendering = TRUE)$data$valid
 plan_scoring(independent)$data[c("logical_tasks", "requests")]
 plan_scoring(grouped)$data[c("logical_tasks", "requests")]
 ```
@@ -77,6 +77,31 @@ session. Use `stop_scoring(saved)` for an idle run to stop local scheduling.
 Inspect the original run's status after a timeout or interruption. Local
 interruption leaves provider outcomes to subsequent reconciliation. If the
 saved receipt lacks a run ID, status may show a read-only candidate.
+
+If a source or the staged configuration for a full-capture run is missing,
+`resume_scoring(saved, use_frozen_snapshot = TRUE)` authorizes JudgmentLLM
+to verify and use its original snapshots. Minimal capture still requires the
+unchanged sources.
+
+### Retry selected tasks
+
+For ordinary live runs, find task IDs in the original run's results export.
+Select tasks from one original request. Supply a stable retry ID and reuse it with the same
+selection and permission to recover that retry after interruption.
+JudgmentLLM checks eligibility and retains earlier attempts. An unresolved
+submission does not authorize another attempt.
+
+```{r, eval=FALSE}
+retried <- resume_scoring(saved, retry_task_ids = failed_task_id, retry_id = "retry-001")
+retried$data$retry_operations
+```
+
+Set `allow_completed = TRUE` only to authorize selected tasks that already
+completed. The backend may contact the provider again for a retry.
+If a task has several successful attempts, select the intended attempt
+explicitly when constructing the analysis table.
+The pinned integration leaves explicit managed bulk-live retry unavailable.
+Use ordinary resume for recovery of the original managed bulk-live work.
 
 ## Count physical usage
 

@@ -14,7 +14,11 @@ resume_scoring(
   backend = NULL,
   api_key = NULL,
   timeout = 3600,
-  mock_fixture = NULL
+  mock_fixture = NULL,
+  retry_task_ids = NULL,
+  retry_id = NULL,
+  allow_completed = FALSE,
+  use_frozen_snapshot = FALSE
 )
 
 stop_scoring(run, backend = NULL)
@@ -36,6 +40,20 @@ context for recovery.}
 
 \item{mock_fixture}{Original synthetic fixture file, if supplied to
 \code{\link[=score_responses]{score_responses()}}.}
+
+\item{retry_task_ids}{Optional character vector of distinct task IDs from
+an explicit results export. Select members of one original request
+in ordinary live mode.}
+
+\item{retry_id}{Stable retry-operation ID, required with \code{retry_task_ids}.
+Reuse the same ID and selection to recover that operation.}
+
+\item{allow_completed}{Logical. Use \code{TRUE} to authorize retrying selected
+tasks that already completed. \code{TRUE} requires \code{retry_task_ids}.}
+
+\item{use_frozen_snapshot}{Logical. Use \code{TRUE} to authorize the backend to
+recover from verified original full-capture snapshots. Minimal capture
+requires the unchanged original sources.}
 }
 \value{
 For status, resume and local stop, the version-1 CLI control
@@ -66,13 +84,17 @@ A candidate is read-only. Resume and stop require the original ID in
 the saved launch receipt. Store membership and a matching route alone
 cannot establish that identity.
 
-\code{resume_scoring()} uses the original ID, store and staged configuration
-with its original mode, grouping and limits.
-Keep the original source files and pass the same mock fixture again if
-one was used. JudgmentLLM verifies frozen commitments and decides which
-work can proceed. Recovery can use the provider and incur charges for
-eligible unfinished work. An uncertain submission alone confers no retry
-authority.
+\code{resume_scoring()} uses the original ID and store with the original mode,
+grouping and limits. Preserve the staged configuration and source files
+for ordinary resume. Explicit snapshot recovery can use verified original
+snapshots if those files are missing. Pass the same mock fixture again if
+one was used.
+Recovery can use the provider and incur charges for eligible unfinished
+work. For an explicit retry, JudgmentLLM checks request membership,
+eligibility and operation identity, and retains earlier attempts in the
+export. An uncertain submission alone confers no retry authority.
+Explicit managed bulk-live retry signals
+\code{rubricllm_scoring_retry_unsupported} on the reviewed pin.
 
 \code{stop_scoring()} asks JudgmentLLM to stop scheduling an idle run under
 its ownership lock. For an active foreground call, interrupt the R call

@@ -157,16 +157,17 @@ status. See the [scoring controls guide](docs/scoring-controls.md) for
 examples and offline backend validation.
 
 With the reviewed JudgmentLLM installed, check the configuration and
-local files with `validate_scoring(spec)`. Use `plan_scoring(spec)$data`
-to inspect logical task and physical request counts, and
-`preview_scoring(spec, "001")$data` to inspect the rendered prompt and
-schema or the Decisions shared input and questions for response `001`.
-Pass a trait ID to select the entire request containing that trait. For
-explicit-cache diagnostics, use `preview_scoring(spec)` with an
-explicit-cache specification. These commands use no credentials and make
-no provider calls. A rendered preview can contain the original response
-and exemplar text. [Prompt Templates and
-Previews](vignettes/prompt-templates-and-previews.Rmd)
+local files with `validate_scoring(spec)`. Set
+`exhaustive_rendering = TRUE` to render every scheduled request during
+validation. Use `plan_scoring(spec)$data` to inspect logical task and
+physical request counts, and `preview_scoring(spec, "001")$data` to
+inspect the rendered prompt and schema or the Decisions shared input and
+questions for response `001`. Pass a trait ID to select the entire
+request containing that trait. For explicit-cache diagnostics, use
+`preview_scoring(spec)` with an explicit-cache specification. These
+commands use no credentials and make no provider calls. A rendered
+preview can contain the original response and exemplar text. [Prompt
+Templates and Previews](vignettes/prompt-templates-and-previews.Rmd)
 
 ## Try live scoring with the mock provider
 

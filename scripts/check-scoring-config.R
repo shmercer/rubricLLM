@@ -73,6 +73,27 @@ check_scoring_config <- function(backend) {
                                  explanations = FALSE, tier = NULL))
   }
   generative <- v3()
+  # Exercise two scheduled requests with the same explicit trait order.
+  bounded <- generative
+  bounded$input$path <- "source files/render limits.jsonl"
+  bounded$prompt$limits <- list(max_output_bytes = 15000L)
+  writeLines(c(
+    readLines(generative$input$path),
+    jsonlite::toJSON(list(schema_version = 1L, item_id = "009", text = strrep("long text ", 1000L)),
+                     auto_unbox = TRUE)
+  ), bounded$input$path, useBytes = TRUE)
+  exhaustive <- validate_scoring(bounded, backend, exhaustive_rendering = TRUE)
+  stopifnot(isTRUE(exhaustive$data$valid), identical(exhaustive$data$response_count, 2L),
+            identical(exhaustive$data, direct(bounded, "validate", "--exhaustive-rendering")$data),
+            identical(validate_scoring(bounded, backend, exhaustive_rendering = FALSE)$data,
+                      validate_scoring(bounded, backend)$data))
+  bounded$prompt$limits$max_output_bytes <- 8000L
+  rejected_render <- tryCatch(validate_scoring(bounded, backend, exhaustive_rendering = TRUE),
+                              error = identity)
+  stopifnot(inherits(rejected_render, "rubricllm_backend_command_error"),
+            identical(rejected_render$exit_status, 1L), identical(rejected_render$category, "execution"))
+  cat("V3 exhaustive validation matches the installed CLI for two scheduled requests and preserves render failure.\n")
+
   missing <- tryCatch(
     plan_scoring(generative, backend = file.path(directory, "missing-judgmentllm")),
     rubricllm_backend_not_found = identity
@@ -126,6 +147,9 @@ check_scoring_config <- function(backend) {
     execution = execution_spec(explanations = FALSE, tier = NULL,
       request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
   validated <- validate_scoring(decisions, backend)$data
+  exhaustive_decisions <- validate_scoring(decisions, backend, exhaustive_rendering = TRUE)$data
+  stopifnot(isTRUE(exhaustive_decisions$valid),
+            identical(exhaustive_decisions, direct(decisions, "validate", "--exhaustive-rendering")$data))
   check_import(decisions, validated)
   cat("V3/V4 typed JSON import: validation and rejection agree with the original spec from another directory.\n")
   plan <- plan_scoring(decisions, backend)$data
