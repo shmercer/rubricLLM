@@ -17,6 +17,14 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "917cd22a03bffcf8e5278c186771fd22b6a0b81a308b443d304986398bdefa8c"
   },
+  "batch_wait_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "commit": "22fd18f4b83fba3b29c5043e804644157a0a0ab7",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "826d8c2af4ce39601170b6cce7f76c6aac5a7c836b0071d9e5c5dad3e4bdeb27"
+  },
   "schemas": {
     "control_envelope": 1,
     "stderr_event": 1,

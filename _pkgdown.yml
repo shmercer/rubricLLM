@@ -44,6 +44,7 @@ reference:
   contents:
   - score_responses
   - prepare_scoring_batch
+  - collect_scoring_batch
   - scoring_status
 - title: Inspect results and provenance
   contents:

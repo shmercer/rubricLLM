@@ -82,6 +82,10 @@
 * Exercise the OpenAI Batch submit and refresh credential handoff offline.
   The installed fixture confirms a changed account is rejected at submit
   and verifies key-free local status in a fresh R session.
+* Use `collect_scoring_batch()` with the verified Batch wait console to
+  wait for original accepted jobs. Set an optional total wait up to 24 hours
+  and a separate poll interval. Pending and interrupted collection retain
+  the original receipt, and the backend enforces any earlier approval expiry.
 
 ## Repository guidance
 
