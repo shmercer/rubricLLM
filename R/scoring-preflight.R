@@ -4,6 +4,7 @@
 #' @param backend `NULL` for normal [rubricllm_backend()] discovery, an
 #'   executable path, or a descriptor returned by [rubricllm_backend()].
 #' @param item_id One exact character response ID, including any leading zeros.
+#'   Omit only to request the redacted report for an explicit-cache configuration.
 #' @param trait One exact character trait ID. A trait selects its original
 #'   complete request. Supply it to select a request when an item has several.
 #' @return The versioned JudgmentLLM control envelope as a list, with
@@ -15,8 +16,10 @@
 #'     the grouping metadata available for the configuration. Unknown estimates
 #'     retain their backend `NULL` values.
 #'   * `preview_scoring()` provides the backend's exact rendered generative
-#'     `text` and output schema, or Decisions `shared_input` and ordered
-#'     `questions`. Decisions also returns combined display text.
+#'     `text`, `output_schema` and `output_commitment`, or Decisions
+#'     `shared_input` and ordered `questions` with their keys and instructions.
+#'     Decisions also returns combined display text. With explicit caching,
+#'     the selector-free report contains redacted marker and pricing diagnostics.
 #' @details All three commands require the reviewed installed backend. They
 #'   operate locally without credentials, provider requests, or run creation.
 #'   Relative response, rubric, exemplar, template, and output paths refer to
@@ -25,15 +28,23 @@
 #'   preview result can contain the original response and exemplar text.
 #'   Use care when printing or saving it.
 #'
+#'   The selector-free explicit-cache preview passes `TIKTOKEN_CACHE_DIR`
+#'   from the R session to JudgmentLLM, which uses an already provisioned
+#'   local encoding for advisory token estimates. Unavailable estimates are
+#'   returned as `NULL`.
+#'
 #'   Backend command failures raise a `rubricllm_backend_command_error` with
 #'   the command, process `exit_status`, `category`, and `retryable` flag.
 #'   Missing or incompatible command output raises a
 #'   `rubricllm_backend_protocol_error`. Consult validation issues for file,
 #'   template, and capability diagnostics. Preview availability depends on the
-#'   route and execution mode in the pinned backend. For multiple generative
+#'   route and execution mode in the pinned backend. Supply a member trait ID
+#'   to select a whole group. For multiple generative
 #'   requests, the backend requires a trait. Decisions defaults to the first
 #'   planned request when the trait is omitted. The local launcher bounds each
-#'   command to 30 seconds and 1 MiB of output per stream.
+#'   command to 30 seconds and 1 MiB of output per stream. The preview carries
+#'   the installed CLI's rendering and available metadata. Provider roles and
+#'   a complete prepared provider payload are outside this CLI preview contract.
 #' @seealso [scoring_json()], [scoring_coverage()]
 #' @export
 validate_scoring <- function(spec, backend = NULL) {
@@ -48,18 +59,22 @@ plan_scoring <- function(spec, backend = NULL) {
 
 #' @rdname validate_scoring
 #' @export
-preview_scoring <- function(spec, item_id, trait = NULL, backend = NULL) {
-  item_id <- assessment_text(item_id, "item_id", 1L, "id")
-  selectors <- paste0("--item-id=", item_id)
-  if (!is.null(trait)) {
-    trait <- assessment_text(trait, "trait", 1L, "id")
-    selectors <- c(selectors, paste0("--trait=", trait))
-  }
-  run_scoring_preflight(spec, backend, c("templates", "preview"), selectors)
+preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL) {
+  if (!is.null(item_id)) item_id <- assessment_text(item_id, "item_id", 1L, "id")
+  if (!is.null(trait)) trait <- assessment_text(trait, "trait", 1L, "id")
+  run_scoring_preflight(spec, backend, c("templates", "preview"), item_id, trait)
 }
 
-run_scoring_preflight <- function(spec, backend, command, selectors = character()) {
+run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait = NULL) {
   wire <- scoring_wire(spec, rebase = TRUE)
+  command_name <- paste(command, collapse = " ")
+  cache_report <- command_name == "templates preview" && is.null(item_id)
+  if (cache_report && (!is.null(trait) || !identical(wire$execution$cache_policy, "explicit"))) {
+    stop("Supply `item_id` for a prompt preview. Omit both selectors only for the explicit-cache report.",
+         call. = FALSE)
+  }
+  selectors <- c(if (!is.null(item_id)) paste0("--item-id=", item_id),
+                 if (!is.null(trait)) paste0("--trait=", trait))
   if (is.list(backend) && result_string(backend[["executable"]])) {
     backend <- backend[["executable"]]
   }
@@ -75,12 +90,16 @@ run_scoring_preflight <- function(spec, backend, command, selectors = character(
     writeLines(enc2utf8(rubric_encode_json(wire)), config, useBytes = TRUE),
     error = function(e) stop("Could not write the temporary scoring configuration.", call. = FALSE)
   )
+  env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
+  if (cache_report) {
+    cache_dir <- Sys.getenv("TIKTOKEN_CACHE_DIR")
+    if (nzchar(cache_dir)) env <- c(env, TIKTOKEN_CACHE_DIR = cache_dir)
+  }
   process <- run_backend_process(
-    backend$executable, c(command, "--config", config, selectors, "--json"),
-    env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
+    backend$executable, c(command, "--config", config, selectors, "--json"), env = env
   )
-  parse_scoring_preflight(process, paste(command, collapse = " "),
-                          wire$schema_version, backend$version)
+  parse_scoring_preflight(process, command_name, wire$schema_version, backend$version,
+                          cache_report, trait)
 }
 
 scoring_rebase_paths <- function(wire, base) {
@@ -112,7 +131,8 @@ scoring_rebase_paths <- function(wire, base) {
   wire
 }
 
-parse_scoring_preflight <- function(process, command, run_spec_version, backend_version) {
+parse_scoring_preflight <- function(process, command, run_spec_version, backend_version,
+                                    cache_report = FALSE, trait = NULL) {
   protocol_error <- function() {
     stop(errorCondition(
       sprintf("JudgmentLLM %s returned no compatible control response. Check the reviewed backend installation.",
@@ -156,13 +176,11 @@ parse_scoring_preflight <- function(process, command, run_spec_version, backend_
       valid_version && !anyDuplicated(names(data)) &&
         result_count(data[["logical_tasks"]]) && result_count(data[["requests"]])
     },
-    `templates preview` = result_string(data[["text"]]) &&
-      if (run_spec_version == 3L) {
-        is.list(data[["output_schema"]])
-      } else {
-        identical(data[["decisions_preview_version"]], 1L) &&
-          result_string(data[["shared_input"]]) && is.list(data[["questions"]])
-      }
+    `templates preview` = if (cache_report) {
+      valid_cache_preview(data)
+    } else {
+      valid_scoring_preview(data, run_spec_version, trait)
+    }
   )
   if (!valid_data) protocol_error()
   attr(envelope, "backend_version") <- backend_version
@@ -170,11 +188,87 @@ parse_scoring_preflight <- function(process, command, run_spec_version, backend_
   envelope
 }
 
+preview_array <- function(x, valid_element) {
+  is.list(x) && is.null(names(x)) && all(vapply(x, valid_element, logical(1)))
+}
+
+valid_scoring_preview <- function(data, run_spec_version, trait) {
+  if (!result_string(data[["text"]]) ||
+      !preview_array(data[["exemplar_ids"]], result_string)) return(FALSE)
+
+  if (identical(run_spec_version, 4L)) {
+    fields <- c("decisions_preview_version", "text", "shared_input", "exemplar_ids", "questions")
+    questions <- data[["questions"]]
+    if (!result_has_fields(data, fields) ||
+        !identical(data[["decisions_preview_version"]], 1L) ||
+        !result_string(data[["shared_input"]]) || !length(questions) ||
+        !preview_array(questions, function(question) {
+          result_has_fields(question, c("key", "task_id", "trait_id", "instructions")) &&
+            all(vapply(question, result_string, logical(1)))
+        })) return(FALSE)
+    traits <- vapply(questions, `[[`, character(1), "trait_id")
+    return(!anyDuplicated(vapply(questions, `[[`, character(1), "key")) &&
+           !anyDuplicated(traits) && (is.null(trait) || trait %in% traits))
+  }
+
+  fields <- c("renderer_version", "text", "exemplar_ids", "output_schema", "output_commitment")
+  if (!identical(run_spec_version, 3L) || !result_has_fields(data, fields)) return(FALSE)
+  commitment <- data[["output_commitment"]]
+  if (!is.list(commitment) || is.null(names(commitment)) || anyDuplicated(names(commitment))) return(FALSE)
+  selection <- commitment[["selection"]]
+  if (!identical(commitment[["schema_version"]], 1L) ||
+      !result_count(data[["renderer_version"]]) ||
+      !identical(commitment[["renderer_version"]], data[["renderer_version"]]) ||
+      !is.list(selection) || !result_string(selection[["mechanism"]]) ||
+      !result_string(commitment[["schema_text"]]) ||
+      !result_sha256(commitment[["schema_sha256"]])) return(FALSE)
+  schema_text <- commitment[["schema_text"]]
+  schema <- data[["output_schema"]]
+  if (!is.list(schema) || is.null(names(schema)) ||
+      !identical(tryCatch(jsonlite::parse_json(schema_text), error = function(e) NULL), schema) ||
+      !identical(digest::digest(charToRaw(enc2utf8(schema_text)), algo = "sha256", serialize = FALSE),
+                 commitment[["schema_sha256"]])) return(FALSE)
+  contract <- commitment[["contract"]]
+  if (!is.list(contract) || !identical(contract[["task_kind"]], "rubric")) return(FALSE)
+  traits <- contract[["traits"]]
+  length(traits) > 0L && preview_array(traits, function(entry) {
+    is.list(entry) && result_string(entry[["trait_id"]])
+  }) && (is.null(trait) || trait %in% vapply(traits, `[[`, character(1), "trait_id"))
+}
+
+valid_cache_preview <- function(data) {
+  # Only the pinned redacted shape may pass through without an item selector.
+  nullable_count <- function(x) is.null(x) || result_count(x)
+  marker <- function(x) {
+    counts <- c("prefix_bytes", "marker_ordinal")
+    estimates <- c("joined_estimate", "block_estimate")
+    result_has_fields(x, c("schema_version", "anchor", "prefix_sha256", counts, estimates, "warnings")) &&
+      identical(x$schema_version, 1L) && result_string(x$anchor) && result_sha256(x$prefix_sha256) &&
+      all(vapply(x[counts], result_count, logical(1))) &&
+      all(vapply(x[estimates], nullable_count, logical(1))) && preview_array(x$warnings, result_string)
+  }
+  request <- function(x) {
+    counts <- c("estimator_version", "cohort_ordinal", "request_ordinal", "attempt_number")
+    labels <- c("tokenizer_version", "encoding", "asset_status")
+    result_has_fields(x, c("schema_version", "encoding_sha256", counts, labels, "markers")) &&
+      identical(x$schema_version, 1L) && result_sha256(x$encoding_sha256) &&
+      all(vapply(x[counts], result_count, logical(1))) &&
+      all(vapply(x[labels], result_string, logical(1))) && preview_array(x$markers, marker)
+  }
+  fields <- c("qualification", "provider_reference_tokens", "physical_requests", "truncated",
+              "requests", "pricing_guidance")
+  result_has_fields(data, fields) && identical(data$qualification, "offline_candidate") &&
+    result_count(data$provider_reference_tokens) && result_count(data$physical_requests) &&
+    (identical(data$truncated, TRUE) || identical(data$truncated, FALSE)) &&
+    result_string(data$pricing_guidance) && preview_array(data$requests, request)
+}
+
 scoring_command_error <- function(command, exit_status, error) {
   hint <- switch(command,
     validate = " Check that the local configuration sources are readable.",
     plan = " Check local source paths and run validate_scoring() for configuration diagnostics.",
     `templates preview` = paste0(" Check the item and trait IDs and the route's preview support.",
+                                 " For explicit-cache diagnostics, omit both selectors.",
                                  " Use plan_scoring() to inspect the planned requests."),
     ""
   )

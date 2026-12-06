@@ -17,8 +17,8 @@ check_scoring_config <- function(backend) {
   })
   dir.create("source files")
   rubric <- rubric_spec("001", "Writing", list(
-    rubric_trait("01", "Clarity", "", c(Low = 0, High = 3)),
-    rubric_trait("02", "Evidence", "", c(Low = 0, High = 7))))
+    rubric_trait("01", "Clarity", "Synthetic clarity guidance.", c(Low = 0, High = 3)),
+    rubric_trait("02", "Evidence", "Synthetic evidence guidance.", c(Low = 0, High = 7))))
   write_rubric(rubric, "source files/rubric.json")
   essay <- "  A synthetic caf\u00e9 example.\nSecond line.  "
   anchor <- "Inert exemplar text."
@@ -46,16 +46,20 @@ check_scoring_config <- function(backend) {
 
   # Compare the R return with direct CLI output from the same typed JSON, in
   # the directory where its relative paths were authored.
-  direct <- function(spec, command, selectors = character()) {
-    config <- file.path(directory, "direct.json")
-    on.exit(unlink(config))
-    writeLines(enc2utf8(scoring_json(spec)), config, useBytes = TRUE)
+  invoke <- function(args, cache_dir = NA_character_) {
+    env <- c(rubricLLM:::backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
+    if (!is.na(cache_dir)) env <- c(env, TIKTOKEN_CACHE_DIR = cache_dir)
     result <- rubricLLM:::run_backend_process(
-      backend$executable, c(command, "--config", config, selectors, "--json"),
-      env = c(rubricLLM:::backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
+      backend$executable, c(args, "--json"), env = env
     )
     stopifnot(result$status == 0L)
     jsonlite::parse_json(result$stdout)
+  }
+  direct <- function(spec, command, selectors = character(), cache_dir = NA_character_) {
+    config <- file.path(directory, "direct.json")
+    on.exit(unlink(config))
+    writeLines(enc2utf8(scoring_json(spec)), config, useBytes = TRUE)
+    invoke(c(command, "--config", config, selectors), cache_dir)
   }
 
   v3 <- function(model = "gpt-6-luna", generation = generation_spec(temperature = 0L, effort = "none")) {
@@ -91,9 +95,12 @@ check_scoring_config <- function(backend) {
                                       c("--item-id=007", "--trait=01"))$data),
             identical(preview, preview_scoring(generative, "007", backend = backend)$data),
             grepl(essay, preview$text, fixed = TRUE), grepl(anchor, preview$text, fixed = TRUE),
+            grepl("Synthetic evidence guidance.", preview$text, fixed = TRUE),
+            grepl(preview$output_commitment$schema_text, preview$text, fixed = TRUE),
             identical(preview$exemplar_ids, list("008")),
             identical(preview$output_schema$type, "object"),
             identical(preview$output_commitment$selection$mechanism, "text"),
+            identical(preview$output_commitment$reasoning_policy$requested$effort, "none"),
             identical(vapply(preview$output_commitment$contract$traits, `[[`, "", "trait_id"),
                       c("02", "01")),
             identical(preview$output_commitment$contract$explanations, FALSE))
@@ -152,6 +159,11 @@ check_scoring_config <- function(backend) {
               plan$logical_tasks == 2L, plan$requests == 1L,
               identical(plan$limits$limit_version, route$limit_version),
               identical(plan$limits$local_body_bytes, route$local_body_bytes))
+    rendered <- preview_scoring(spec, "007", "02", backend)$data
+    stopifnot(identical(rendered, direct(spec, c("templates", "preview"),
+                                        c("--item-id=007", "--trait=02"))$data),
+              identical(rendered$shared_input, essay),
+              identical(vapply(rendered$questions, `[[`, "", "trait_id"), c("01", "02")))
     cat(sprintf("V4 %s: exact plan version %d payload with counts and limits.\n",
                 route$provider, plan$plan_version))
   }
@@ -166,6 +178,9 @@ check_scoring_config <- function(backend) {
             identical(first_question$questions[[1L]]$trait_id, "01"))
   independent <- generative
   independent$execution <- execution_spec(grouping = "independent", explanations = FALSE)
+  independent_view <- preview_scoring(independent, "007", "01", backend)$data
+  stopifnot(identical(vapply(independent_view$output_commitment$contract$traits, `[[`, "", "trait_id"),
+                      "01"))
   ambiguity <- tryCatch(preview_scoring(independent, "007", backend = backend), error = identity)
   missing_item <- tryCatch(preview_scoring(decisions, "999", "02", backend), error = identity)
   rejected <- validate_scoring(v3("gpt-4.1-mini"), backend)
@@ -183,6 +198,199 @@ check_scoring_config <- function(backend) {
             bad_plan$exit_status == 1L, identical(bad_plan$category, "execution"),
             identical(list.files(all.files = TRUE, no.. = TRUE), "source files"))
   cat("Offline failures: ambiguous and unknown selectors, missing input and unsupported V3 model. No run artifacts.\n")
+
+  check_cache_preview(backend, generative, direct, essay, anchor)
+
+  # These separate offline operations produce the evidence to compare with the
+  # non-mutating preview. Both use synthetic sources in this private directory.
+  decisions$execution <- execution_spec(mode = "live",
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L))
+  check_preview_commitments(backend, generative, decisions, direct, invoke, essay)
+}
+
+check_cache_preview <- function(backend, generative, direct, essay, anchor) {
+  cache <- generative
+  cache$execution <- execution_spec(mode = "live", grouping = "grouped", cache_policy = "explicit")
+  cache$prompt <- prompt_spec(file = generative$prompt$file, structured_output = "native",
+    native_mechanism = "openai.responses.text.format",
+    cache_breakpoints = list(list(after = "assessment"), list(after = "exemplar", exemplar_id = "008")))
+  inspect <- function(cache_dir) {
+    previous <- Sys.getenv("TIKTOKEN_CACHE_DIR", unset = NA_character_)
+    report <- tryCatch({
+      if (is.na(cache_dir)) Sys.unsetenv("TIKTOKEN_CACHE_DIR")
+      else Sys.setenv(TIKTOKEN_CACHE_DIR = cache_dir)
+      preview_scoring(cache, backend = backend)$data
+    }, finally = {
+      if (is.na(previous)) Sys.unsetenv("TIKTOKEN_CACHE_DIR")
+      else Sys.setenv(TIKTOKEN_CACHE_DIR = previous)
+    })
+    request <- report$requests[[1L]]
+    markers <- request$markers
+    values <- unlist(report, use.names = FALSE)
+    stopifnot(identical(report, direct(cache, c("templates", "preview"), cache_dir = cache_dir)$data),
+              identical(report$qualification, "offline_candidate"), report$physical_requests == 1L,
+              identical(vapply(markers, `[[`, "", "anchor"), c("assessment", "exemplar")),
+              markers[[1L]]$prefix_bytes < markers[[2L]]$prefix_bytes,
+              all(vapply(markers, function(x) rubricLLM:::result_sha256(x$prefix_sha256), logical(1))),
+              !any(c("007", "008") %in% values),
+              !any(grepl(essay, values, fixed = TRUE)), !any(grepl(anchor, values, fixed = TRUE)),
+              identical(list.files(all.files = TRUE, no.. = TRUE), "source files"))
+    request
+  }
+  unavailable <- inspect(NA_character_)
+  stopifnot(identical(unavailable$asset_status, "asset_unavailable"),
+            all(vapply(unavailable$markers, function(x) {
+              is.null(x$joined_estimate) && is.null(x$block_estimate) &&
+                identical(x$warnings, list("unknown"))
+            }, logical(1))))
+  cat("Explicit-cache preview matches the CLI without an asset: estimates are unavailable.\n")
+
+  # The default installed lane starts with an empty environment. A focused
+  # offline run can supply an already verified asset and the pinned tokenizer.
+  cache_dir <- Sys.getenv("TIKTOKEN_CACHE_DIR")
+  if (nzchar(cache_dir)) {
+    ready <- inspect(cache_dir)
+    stopifnot(identical(ready$asset_status, "ready"),
+              identical(ready$encoding_sha256,
+                        "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d"))
+    estimates <- vapply(ready$markers, function(x) c(x$joined_estimate, x$block_estimate), integer(2L))
+    stopifnot(all(estimates > 0L))
+    cat("Explicit-cache preview matches the CLI with the verified asset.",
+        "Joined/block estimates:", paste(estimates[1L, ], estimates[2L, ], sep = "/"), "\n")
+  }
+  refusal <- tryCatch(preview_scoring(cache, "007", "02", backend), error = identity)
+  stopifnot(inherits(refusal, "rubricllm_backend_command_error"), refusal$exit_status == 2L)
+}
+
+check_preview_commitments <- function(backend, generative, decisions, direct, invoke, essay) {
+  sha <- function(x) digest::digest(charToRaw(enc2utf8(x)), algo = "sha256", serialize = FALSE)
+  provenance <- function(run) {
+    invoke(c("results", "provenance", "--run", run$run_id, "--store", run$store))$data
+  }
+  read_artifact <- function(directory, artifact) {
+    hash <- artifact$sha256
+    stopifnot(rubricLLM:::result_sha256(hash), identical(artifact$relative_path,
+      paste0("objects/", substr(hash, 1L, 2L), "/", hash)))
+    path <- file.path(directory, artifact$relative_path)
+    rubricLLM:::verify_result_artifact(path, artifact, "Preview comparison artifact")
+    rubricLLM:::rubric_read_text(path, "Preview comparison artifact", strip_bom = FALSE)
+  }
+
+  native <- generative
+  native$prompt <- prompt_spec(file = generative$prompt$file, structured_output = "native",
+    native_mechanism = "openai.responses.text.format")
+  refusal <- tryCatch(preview_scoring(native, "007", "02", backend), error = identity)
+  stopifnot(inherits(refusal, "rubricllm_backend_command_error"), refusal$exit_status == 2L,
+            identical(refusal$category, "validation"))
+  cat("Ordinary explicit native preview fails admission for OpenAI Responses on this pin.\n")
+
+  responses <- file.path("source files", "preview responses.jsonl")
+  second <- " Different synthetic response.\nSecond item. "
+  ids <- c("007", "009")
+  writeLines(vapply(seq_along(ids), function(i) {
+    jsonlite::toJSON(list(schema_version = 1L, item_id = ids[[i]], text = c(essay, second)[[i]]),
+                     auto_unbox = TRUE)
+  }, character(1)), responses, useBytes = TRUE)
+
+  for (route in list(c("openai", "responses", "gpt-6-luna"),
+                     c("anthropic", "messages", "claude-sonnet-4-6"))) {
+    batch <- scoring_spec(route[[1L]], route[[2L]], route[[3L]], responses, generative$rubric,
+      generation = generation_spec(max_output_tokens = 600L), prompt = generative$prompt,
+      exemplars = generative$exemplars, capture = "full", execution = execution_spec(
+        mode = "batch_native", grouping = "grouped", groups = list(c("02", "01")),
+        explanations = route[[1L]] == "anthropic"))
+    views <- lapply(ids, function(id) preview_scoring(batch, id, "01", backend)$data)
+    stopifnot(grepl(essay, views[[1L]]$text, fixed = TRUE),
+              grepl(second, views[[2L]]$text, fixed = TRUE),
+              !grepl(second, views[[1L]]$text, fixed = TRUE),
+              identical(views[[1L]], preview_scoring(batch, "007", "02", backend)$data),
+              identical(views[[1L]]$output_commitment$contract$explanations, route[[1L]] == "anthropic"))
+    run <- prepare_scoring_batch(batch, route[[1L]], backend)
+    stopifnot(run$batch$summary$accepted_jobs == 0L)
+    manifest <- provenance(run)$manifest
+    audit_version <- if (route[[1L]] == "openai") 2L else 3L
+    stopifnot(identical(manifest$schema_version, audit_version),
+              identical(manifest$cut$source_manifest_sha256, run$batch$manifest_sha256))
+    file <- Filter(function(entry) identical(entry$name, "members.jsonl"), manifest$files)[[1L]]
+    directory <- dirname(run$batch$manifest)
+    members <- lapply(strsplit(read_artifact(directory, file$artifact), "\n", fixed = TRUE)[[1L]],
+                      function(row) jsonlite::parse_json(row)$preparation)
+    stopifnot(length(members) == file$rows, length(members) == length(views))
+    for (view in views) {
+      member <- Filter(function(x) identical(x$prompt$sha256, sha(view$text)), members)
+      stopifnot(length(member) == 1L, identical(read_artifact(directory, member[[1L]]$prompt), view$text),
+                grepl(view$output_commitment$schema_text, view$text, fixed = TRUE))
+      body <- jsonlite::parse_json(read_artifact(directory, member[[1L]]$payload))
+      stopifnot(identical(body$model, route[[3L]]))
+      if (route[[1L]] == "openai") {
+        stopifnot(identical(body$input, list(list(role = "user",
+          content = list(list(type = "input_text", text = view$text))))),
+          identical(body$max_output_tokens, 600L), !"text" %in% names(body))
+      } else {
+        stopifnot(identical(body$messages, list(list(role = "user", content = view$text))),
+                  identical(body$max_tokens, 600L), !"output_config" %in% names(body))
+      }
+    }
+    cat(sprintf("Two %s Batch item previews match hash-verified prepared prompts and provider user messages.\n",
+                route[[1L]]))
+  }
+
+  gemini <- batch
+  gemini$provider <- "gemini"
+  gemini$endpoint <- "models.generate_content"
+  gemini$model <- "gemini-3.5-flash-lite"
+  gemini$execution$explanations <- FALSE
+  failure <- tryCatch(preview_scoring(gemini, "007", "01", backend), error = identity)
+  stopifnot(inherits(failure, "rubricllm_backend_command_error"), failure$exit_status == 2L,
+            identical(failure$category, "unsupported_capability"))
+  cat("The installed Gemini Batch CLI explicitly refuses template preview.\n")
+
+  decisions$input <- responses
+  decisions$capture <- "minimal"
+  views <- lapply(ids, function(id) preview_scoring(decisions, id, "02", backend)$data)
+  openai <- decisions
+  openai$provider <- "openai"
+  openai$endpoint <- "decisions"
+  openai$model <- "gpt-6-luna"
+  rendered <- preview_scoring(openai, "007", "02", backend)$data
+  stopifnot(identical(rendered, direct(openai, c("templates", "preview"),
+                                      c("--item-id=007", "--trait=02"))$data),
+            identical(rendered$shared_input, essay),
+            identical(vapply(rendered$questions, `[[`, "", "trait_id"), c("01", "02")))
+  # The pinned CLI enters the synthetic scheduler after sealing Decisions.
+  # The public provenance is available at the prepared cut, even if that
+  # scheduler has yet to finish when the bounded local process stops.
+  run <- tryCatch(score_responses(decisions, "mock-decisions", backend, timeout = 15),
+                  rubricllm_backend_timeout = function(error) error$run)
+  if (is.null(run$run_id)) {
+    runs <- invoke(c("runs", "list", "--store", run$store))$data$runs
+    stopifnot(length(runs) == 1L)
+    run$run_id <- runs[[1L]]$run_id
+  }
+  stopifnot(rubricLLM:::result_string(run$run_id))
+  audit <- read_rubric_audit(provenance(run)$manifest_path)
+  stopifnot(length(audit$questions) == 4L, length(audit$physical) == 2L)
+  for (i in seq_along(ids)) {
+    view <- views[[i]]
+    stopifnot(identical(view$shared_input, c(essay, second)[[i]]))
+    rows <- Filter(function(row) identical(row$source_record_id, ids[[i]]), audit$questions)
+    stopifnot(length(rows) == 2L)
+    for (question in view$questions) {
+      matches <- Filter(function(row) identical(row$question$key, question$key), rows)
+      stopifnot(length(matches) == 1L)
+      row <- matches[[1L]]
+      request <- Filter(function(x) identical(x$identity, row$identity), audit$physical)
+      stopifnot(length(request) == 1L,
+                identical(row$question$task_id, question$task_id),
+                identical(row$question$trait_id, question$trait_id),
+                identical(row$question$question_sha256, sha(question$instructions)),
+                identical(row$shared_input_sha256, sha(view$shared_input)),
+                identical(request[[1L]]$shared_input_sha256, row$shared_input_sha256),
+                identical(request[[1L]]$prompt_sha256, sha(view$text)),
+                is.null(request[[1L]]$provider_remote_id))
+    }
+  }
+  cat("Two mock Decisions shared inputs, four named questions and two displays match public run commitments.\n")
 }
 
 check_prompt_authoring <- function(backend, generative, decisions, essay, anchor, instructions) {
@@ -250,6 +458,7 @@ check_prompt_authoring <- function(backend, generative, decisions, essay, anchor
     "{{ rubric }}\n{{ output_instructions }}\n{{ response }}",
     paste0(simple$source, "\n{{ response }}"),
     paste0(simple$source, "\n{{ rubric }}"),
+    paste0(simple$source, "\n{{ output_instructions }}"),
     sub("output_instructions", "output_format", simple$source, fixed = TRUE)
   )) {
     expect_rejected(stage(generative, prompt_template(invalid)))

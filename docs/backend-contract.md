@@ -97,7 +97,7 @@ store path.
 | `rubricllm_backend(executable = NULL)` | Backend descriptor with explicit executable identity and checked version. |
 | `validate_scoring(spec, backend = NULL)` | Version-1 envelope with structured `data$issues` and `data$valid`. A validation rejection includes the backend exit status 2. |
 | `plan_scoring(spec, backend = NULL)` | Version-1 envelope with `data$logical_tasks`, `data$requests` and available grouping and estimate fields. |
-| `preview_scoring(spec, item_id, trait = NULL, backend = NULL)` | Exact rendered content and schema for the selected response and trait or group. Pass the original spec and character ID to `--item-id`; a trait selects its original request with `--trait`, without rewriting the group. Decisions returns separate shared input and named questions. |
+| `preview_scoring(spec, item_id = NULL, trait = NULL, backend = NULL)` | Exact rendered content for the selected item and request. A member trait selects its original request with `--trait`. Omit both selectors to request the redacted explicit-cache report for an explicit-cache spec. |
 | `score_responses(spec, run_dir, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Blocking live or managed bulk-live scoring from the typed specification. Returns a durable completed or partial handle. |
 | `read_scoring_run(run_dir)` | Read the saved handle in a fresh R session without the backend. |
 | `scoring_status(run, backend = NULL)` | Credential-free local status envelope for a saved ID or a read-only candidate with `candidate_run_id` and `candidate_status` after interruption or an unknown outcome. |
@@ -341,3 +341,61 @@ for these invalid V4 sources requires an upstream change.
 Track the authoring work in [rubricLLM #27](https://github.com/shmercer/rubricLLM/issues/27).
 See the [pinned CLI templates section](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/cli-spec.md#implemented-milestone-1-template-commands)
 and [Prompt Templates and Previews](../vignettes/prompt-templates-and-previews.Rmd).
+
+### R1 exact preview evidence
+
+`templates preview --json` returns one control envelope with no run identity
+or artifacts. The R wrapper returns the installed `data` object and checks
+its shape. A V3 generative preview supplies `renderer_version`, `text`,
+`exemplar_ids`, `output_schema` and `output_commitment`. R verifies that the
+original UTF-8 schema text matches its SHA-256 and parses to the returned
+schema. R checks that the selected trait belongs to the returned request.
+The commitment preserves the already-resolved output mechanism and applicable
+reasoning, service, capability and projection metadata supplied by the backend.
+Its neutral schema and any native projection serve different purposes.
+
+The V4 version 1 preview supplies `text`, `shared_input`, `exemplar_ids`,
+and ordered `questions` with `key`, `task_id`, `trait_id` and `instructions`.
+The wrapper checks the selected trait against these question records. A trait
+identifies an original request in both versions, including every question in
+a group. Use `plan_scoring()` for request counts and plan-level information.
+The CLI takes one item ID and an optional member trait ID.
+[Pinned CLI preview](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/cli-spec.md#implemented-milestone-1-template-commands)
+
+For the explicit-cache candidate, the installed `--help` describes the
+redacted report. Omit both selectors to obtain it.
+The verified report contains `qualification`, `provider_reference_tokens`,
+`physical_requests`, `truncated`, `requests` and `pricing_guidance`. Request
+entries include ordinal coordinates and marker hashes and estimates. The
+installed CLI rejects the same configuration with item and trait selectors
+(exit 2, category `validation`). This surface omits the rendered content.
+For this selector-free preview, R forwards `TIKTOKEN_CACHE_DIR` to the child
+console. The backend reads the already provisioned local encoding and returns
+`NULL` estimates when it is unavailable. Marker estimates are advisory.
+Cache activation and usage require provider evidence.
+[Pinned tokenizer contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-caching.md#advisory-prefix-estimates)
+[JudgmentLLM #57](https://github.com/shmercer/judgmentllm/issues/57)
+
+The [installed synthetic check](../scripts/check-scoring-config.R) compares
+two selected grouped item prompts with SHA-256 and byte-length-verified
+`members.jsonl`, prompt and payload artifacts from `batch prepare` and
+`results provenance`. OpenAI Responses (audit v2) covers score-only text.
+Anthropic Messages (audit v3) covers explanations. The prepared provider user
+message text matches the preview byte for byte. The checks also verify the
+prepared model, output token cap and omission of the native schema field in
+text mode. Both preparations have zero accepted jobs. A bounded synthetic
+V4 mock run matches the shared input, question instructions and combined
+display to the hashes in public Decisions provenance using item IDs and
+question keys. These commitments are available once the CLI seals the requests.
+
+| Public boundary on this pin | Evidence and upstream work |
+| --- | --- |
+| Complete redacted provider request, message roles and resolved transport settings | V3 and V4 `templates preview --json` return rendered content and preview metadata. The OpenAI and Anthropic examples obtain the provider request and message roles from full-capture Batch artifacts after separate offline preparation. The versioned redacted request projection and its public preparation commitment are tracked upstream. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
+| Production Decisions category mappings and request partitions | The installed preview reports one selected request and its ordered questions. Public mock provenance exposes `question.scale_mapping` and shared-input and question hashes after a run. Upstream work tracks production mappings and partitions together with evidence that can be checked after preparation. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
+| Gemini Developer native Batch preview | A V3 text `batch_native` preview for `gemini/models.generate_content` exits 2 with `unsupported_capability`. Planning and offline preparation have their own contracts. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
+| Native output admission | Ordinary explicit native output for the checked OpenAI Responses model fails validation. The cache candidate exposes diagnostics only. Native output remains subject to exact route and mode admission. [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114) |
+
+Follow-up requires a reviewed upstream public contract, a new verified wheel
+pin, and repeat offline checks against that pin. The installed evidence above
+covers offline rendering and preparation. Provider serving, authentication and
+cache operation are outside that evidence.
