@@ -1,0 +1,137 @@
+---
+title: "Reference Examples and Exemplars"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Reference Examples and Exemplars}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Exemplars are optional references you can supply alongside a rubric. This
+guide uses invented examples about a classroom plant experiment. All chunks
+run in R without Python, credentials, or a scoring call.
+
+## Write and annotate references
+
+Use `rubric_exemplar()` to supply an ID and a `text` string. Use `text = ""`
+for an annotation without reference text. The constructor preserves line
+breaks and whitespace. Scores and rationales are independently optional.
+Name both vectors with exact trait IDs. A score uses the rubric's exact
+category label, such as `"Direct"`, even when the category has a numeric code.
+A rationale is a note you supply about the reference for that trait.
+
+```{r author-references}
+library(rubricLLM)
+
+rubric <- rubric_spec("plant-writing", "Plant experiment explanation", list(
+  rubric_trait("01", "Clarity", "State the comparison clearly.",
+               c(Vague = 0, Direct = 4)),
+  rubric_trait("02", "Evidence", "Use observations to support the claim.",
+               c(Absent = 0, Specific = 2))
+))
+
+reference_text <- "  Both pots received the same water.\nOnly the light differed."
+scored <- rubric_exemplar("007", reference_text, scores = c("01" = "Direct"))
+note <- rubric_exemplar("7", "", rationales = c("01" = "Name what changed."))
+text_only <- rubric_exemplar("008", "The shaded plant grew two centimetres.")
+
+stopifnot(identical(scored$text, reference_text))
+```
+
+## Check IDs and collection order
+
+Give `rubric_exemplars()` the records in the order you authored them. Supply
+`responses` to check for overlapping IDs with the responses to be scored.
+Here, `summary()` shows collection order and counts of annotations without
+displaying their contents.
+
+```{r check-collection}
+responses <- rubric_responses(data.frame(
+  ID = "109", text = "The plant by the window grew taller."
+))
+records <- list(scored, note, text_only)
+references <- rubric_exemplars(records, rubric, responses = responses)
+summary(references)
+```
+
+Use unique, nonempty character IDs without surrounding whitespace or ASCII
+control characters. Leading zeros matter. `"007"` and `"7"` identify different
+references, and trait `"01"` must be keyed as `"01"`. The collection rejects
+duplicate exemplar IDs, unknown annotation trait IDs, and category labels
+that do not exist for the annotated trait. The overlap check compares IDs
+and runs only when you supply `responses`.
+
+## Choose exemplars for Decisions questions
+
+With a nonempty collection, Decisions (schema version 4) requires an explicit
+`exemplar_ids_by_trait` entry for every rubric trait. Give each trait an
+ordered character vector of known exemplar IDs. Use `character()` for a
+trait that should receive no examples. Here Clarity receives `"008"`, `"7"`,
+and `"007"` in that order, while Evidence receives none. The collection
+keeps its original order.
+
+```{r choose-exemplars}
+selection <- list("01" = c("008", "7", "007"), "02" = character())
+selected <- rubric_exemplars(records, rubric, responses = responses,
+                             exemplar_ids_by_trait = selection)
+selected$exemplar_ids_by_trait
+stopifnot(identical(selected$exemplars, references$exemplars))
+```
+
+Within a trait, each ID can appear only once. A text-only exemplar can be
+selected for any trait and reused across traits. An annotated exemplar can
+only be selected for traits named in its scores or rationales. For example,
+the collection would reject `"7"` under `"02"` because its rationale names
+only `"01"`.
+
+```{r reject-an-ineligible-exemplar}
+tryCatch(
+  rubric_exemplars(records, rubric,
+                   exemplar_ids_by_trait = list("01" = character(), "02" = "7")),
+  error = conditionMessage
+)
+```
+
+If you have no references, omit `exemplars` from `scoring_spec()`. You can
+also author an empty collection with `rubric_exemplars(rubric = rubric)`.
+With references on hand, omitting `exemplar_ids_by_trait` leaves selection
+unspecified, as in `references` above. To keep a nonempty collection and
+explicitly select nothing for any trait in Decisions, give each trait its
+own `character()` entry.
+
+```{r empty-selections}
+no_references <- rubric_exemplars(rubric = rubric)
+none_selected <- rubric_exemplars(records, rubric,
+  exemplar_ids_by_trait = list("01" = character(), "02" = character()))
+
+length(no_references$exemplars)
+references$exemplar_ids_by_trait
+none_selected$exemplar_ids_by_trait
+```
+
+## Inspect the Decisions configuration offline
+
+Pass the selected collection to `scoring_spec()`. The JSON stores the
+ordered reference records in `exemplars` and the trait selections in
+`prompt.exemplar_ids_by_trait`. The empty vector for Evidence becomes a
+JSON array `[]`. This example serializes a configuration with a placeholder
+input path.
+
+```{r decisions-configuration}
+spec <- scoring_spec("mock", "synthetic", "offline-demo",
+                     input = "responses.csv", rubric = rubric,
+                     schema_version = 4L, exemplars = selected)
+config <- jsonlite::fromJSON(scoring_json(spec), simplifyVector = FALSE)
+str(config$prompt$exemplar_ids_by_trait)
+stopifnot(
+  identical(vapply(config$exemplars, `[[`, "", "exemplar_id"), c("007", "7", "008")),
+  identical(config$prompt$exemplar_ids_by_trait, lapply(selection, as.list))
+)
+```
+
+You can also supply the selection in `prompt_spec()` when the collection
+leaves it unspecified. Supply it in one place. The per-trait selection is
+specific to Decisions. For a generative scoring specification, supply the
+collection without a trait selection. When you have the installed backend,
+see [Prompt Templates and Previews](prompt-templates-and-previews.html) for
+how to inspect the rendered prompt or Decisions questions.
