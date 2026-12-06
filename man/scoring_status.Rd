@@ -43,7 +43,7 @@ context for recovery.}
 
 \item{retry_task_ids}{Optional character vector of distinct task IDs from
 an explicit results export. Select members of one original request
-in ordinary live mode.}
+on the \code{mock} / \code{synthetic} route in ordinary live mode.}
 
 \item{retry_id}{Stable retry-operation ID, required with \code{retry_task_ids}.
 Reuse the same ID and selection to recover that operation.}
@@ -52,8 +52,9 @@ Reuse the same ID and selection to recover that operation.}
 tasks that already completed. \code{TRUE} requires \code{retry_task_ids}.}
 
 \item{use_frozen_snapshot}{Logical. Use \code{TRUE} to authorize the backend to
-recover from verified original full-capture snapshots. Minimal capture
-requires the unchanged original sources.}
+restore the sealed configuration from verified original full-capture
+snapshots without loading the staged configuration. Minimal capture
+requires ordinary resume with the unchanged original sources.}
 }
 \value{
 For status, resume and local stop, the version-1 CLI control
@@ -86,15 +87,19 @@ cannot establish that identity.
 
 \code{resume_scoring()} uses the original ID and store with the original mode,
 grouping and limits. Preserve the staged configuration and source files
-for ordinary resume. Explicit snapshot recovery can use verified original
-snapshots if those files are missing. Pass the same mock fixture again if
-one was used.
+for ordinary resume. Explicit snapshot recovery uses the sealed
+configuration even if the staged file still exists. Pass the same mock
+fixture again if one was used.
 Recovery can use the provider and incur charges for eligible unfinished
 work. For an explicit retry, JudgmentLLM checks request membership,
 eligibility and operation identity, and retains earlier attempts in the
 export. An uncertain submission alone confers no retry authority.
-Explicit managed bulk-live retry signals
-\code{rubricllm_scoring_retry_unsupported} on the reviewed pin.
+Explicit production retries, including OpenAI Decisions, require a
+backend check that the credential belongs to the original account.
+The reviewed pin lacks this check and R signals
+\code{rubricllm_scoring_retry_unsupported} before starting the CLI.
+Explicit managed bulk-live retries signal the same error because the
+pinned backend can stall on a synthetic retry.
 
 \code{stop_scoring()} asks JudgmentLLM to stop scheduling an idle run under
 its ownership lock. For an active foreground call, interrupt the R call

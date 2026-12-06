@@ -124,15 +124,22 @@ production token limits. JudgmentLLM applies capabilities for the exact
 route, model and mode without switching execution modes. See the
 [live and bulk scoring guide](../vignettes/live-and-bulk-scoring.Rmd).
 
-For an explicit ordinary-live retry, pass exported task IDs from
-one original request to `resume_scoring(retry_task_ids = ..., retry_id = ...)`.
+For an explicit ordinary-live retry on `mock` / `synthetic`, pass exported
+task IDs from one original request to
+`resume_scoring(retry_task_ids = ..., retry_id = ...)`.
 Reuse the same retry ID and selection to recover the same operation.
 `allow_completed = TRUE` authorizes selected tasks that already completed.
 JudgmentLLM checks eligibility and retains the earlier attempts. These
 arguments apply to the invocation and are absent from RunSpec JSON.
-`resume_scoring(use_frozen_snapshot = TRUE)` authorizes recovery from verified
-original full-capture snapshots when the original staged file or sources are
-missing. Minimal capture requires unchanged original sources.
+`resume_scoring(use_frozen_snapshot = TRUE)` authorizes the backend to
+restore the sealed configuration from verified full-capture snapshots,
+including when a source referenced by the staged file is missing. Minimal
+capture requires ordinary resume with unchanged original sources.
+
+R rejects explicit production ordinary-live retries, including OpenAI
+Decisions, before dispatch until the backend can verify the original account.
+Use ordinary resume for recovery of the original work. [JudgmentLLM #144](https://github.com/shmercer/judgmentllm/issues/144)
+
 Managed bulk-live explicit retry is unavailable through R at this pin. The
 installed synthetic retry can commit an operation and stall before recording
 a result. [JudgmentLLM managed bulk-live](https://github.com/shmercer/judgmentllm/issues/113)

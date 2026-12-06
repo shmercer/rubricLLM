@@ -12,14 +12,15 @@
 #'   [score_responses()].
 #' @param retry_task_ids Optional character vector of distinct task IDs from
 #'   an explicit results export. Select members of one original request
-#'   in ordinary live mode.
+#'   on the `mock` / `synthetic` route in ordinary live mode.
 #' @param retry_id Stable retry-operation ID, required with `retry_task_ids`.
 #'   Reuse the same ID and selection to recover that operation.
 #' @param allow_completed Logical. Use `TRUE` to authorize retrying selected
 #'   tasks that already completed. `TRUE` requires `retry_task_ids`.
 #' @param use_frozen_snapshot Logical. Use `TRUE` to authorize the backend to
-#'   recover from verified original full-capture snapshots. Minimal capture
-#'   requires the unchanged original sources.
+#'   restore the sealed configuration from verified original full-capture
+#'   snapshots without loading the staged configuration. Minimal capture
+#'   requires ordinary resume with the unchanged original sources.
 #' @return For status, resume and local stop, the version-1 CLI control
 #'   envelope with `backend_version` and `exit_status` attributes. When the
 #'   saved receipt lacks an ID, `scoring_status()` can return a list with
@@ -45,15 +46,19 @@
 #'
 #'   `resume_scoring()` uses the original ID and store with the original mode,
 #'   grouping and limits. Preserve the staged configuration and source files
-#'   for ordinary resume. Explicit snapshot recovery can use verified original
-#'   snapshots if those files are missing. Pass the same mock fixture again if
-#'   one was used.
+#'   for ordinary resume. Explicit snapshot recovery uses the sealed
+#'   configuration even if the staged file still exists. Pass the same mock
+#'   fixture again if one was used.
 #'   Recovery can use the provider and incur charges for eligible unfinished
 #'   work. For an explicit retry, JudgmentLLM checks request membership,
 #'   eligibility and operation identity, and retains earlier attempts in the
 #'   export. An uncertain submission alone confers no retry authority.
-#'   Explicit managed bulk-live retry signals
-#'   `rubricllm_scoring_retry_unsupported` on the reviewed pin.
+#'   Explicit production retries, including OpenAI Decisions, require a
+#'   backend check that the credential belongs to the original account.
+#'   The reviewed pin lacks this check and R signals
+#'   `rubricllm_scoring_retry_unsupported` before starting the CLI.
+#'   Explicit managed bulk-live retries signal the same error because the
+#'   pinned backend can stall on a synthetic retry.
 #'
 #'   `stop_scoring()` asks JudgmentLLM to stop scheduling an idle run under
 #'   its ownership lock. For an active foreground call, interrupt the R call
@@ -100,15 +105,20 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
     stop(errorCondition("Explicit retry requires an ordinary live run on the reviewed JudgmentLLM pin.",
                         class = "rubricllm_scoring_retry_unsupported", run = run))
   }
+  if (identical(run$mode, "live") && !is.null(retry_task_ids) &&
+      !(identical(run$provider, "mock") && identical(run$endpoint, "synthetic"))) {
+    stop(errorCondition("Explicit production retry requires backend verification of the original provider account. See JudgmentLLM #144.",
+                        class = "rubricllm_scoring_retry_unsupported", run = run))
+  }
   target <- scoring_lifecycle_target(run, backend)
   run <- target$run
-  config <- file.path(run$store, "scoring.json")
-  config_type <- fs::file_info(config, follow = FALSE, fail = FALSE)$type
-  config_args <- if (isTRUE(config_type == "file")) {
+  config_args <- if (!use_frozen_snapshot) {
+    config <- file.path(run$store, "scoring.json")
+    if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
+      stop(errorCondition("Resume requires the original scoring.json in the run directory.",
+                          class = "rubricllm_run_storage_error", run = run))
+    }
     c("--config", config)
-  } else if (!use_frozen_snapshot || !is.na(config_type)) {
-    stop(errorCondition("Resume requires the original scoring.json in the run directory.",
-                        class = "rubricllm_run_storage_error", run = run))
   }
   fixture_args <- live_fixture_args(run, mock_fixture)
   scoring_lifecycle_call("resume", run, target$backend,

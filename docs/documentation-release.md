@@ -82,9 +82,10 @@ handles in a fresh R session. It checks same-run recovery and local stop
 with saved IDs, read-only candidate inspection, retained ambiguous
 submission evidence and the scoped environment for a resume rejected before
 provider access. It verifies exact subset retry and operation-ID reuse on a
-grouped mock run, and explicit full-capture recovery with the original files
-missing. It verifies V4 one-question and shared-input plans, production
-token-limit rejection, and grouped logical rows joined to a single physical
+grouped mock run, rejects explicit OpenAI Decisions retry before any CLI
+launch, and verifies full-capture recovery with the staged configuration
+present and its referenced rubric missing. It verifies V4 one-question and
+shared-input plans, production token-limit rejection, and grouped logical rows joined to a single physical
 usage record per backend request. The check also opens prepared native and
 submitted mock Batch stores in a fresh R session and tests refresh separately.
 The R Batch check prepares eligible production routes offline, refuses

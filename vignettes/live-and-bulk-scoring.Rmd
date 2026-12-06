@@ -80,14 +80,16 @@ saved receipt lacks a run ID, status may show a read-only candidate.
 
 If a source or the staged configuration for a full-capture run is missing,
 `resume_scoring(saved, use_frozen_snapshot = TRUE)` authorizes JudgmentLLM
-to verify and use its original snapshots. Minimal capture still requires the
-unchanged sources.
+to verify and restore its sealed configuration from the original snapshots,
+even when the staged configuration still exists. Minimal capture requires
+ordinary resume with the unchanged sources.
 
 ### Retry selected tasks
 
-For ordinary live runs, find task IDs in the original run's results export.
-Select tasks from one original request. Supply a stable retry ID and reuse it with the same
-selection and permission to recover that retry after interruption.
+For ordinary live runs on `mock` / `synthetic`, find task IDs in the original
+run's results export. Select tasks from one original request. Supply a stable
+retry ID and reuse it with the same selection and permission to recover that
+retry after interruption.
 JudgmentLLM checks eligibility and retains earlier attempts. An unresolved
 submission does not authorize another attempt.
 
@@ -97,11 +99,16 @@ retried$data$retry_operations
 ```
 
 Set `allow_completed = TRUE` only to authorize selected tasks that already
-completed. The backend may contact the provider again for a retry.
+completed.
 If a task has several successful attempts, select the intended attempt
 explicitly when constructing the analysis table.
-The pinned integration leaves explicit managed bulk-live retry unavailable.
-Use ordinary resume for recovery of the original managed bulk-live work.
+
+Explicit production ordinary-live retry, including OpenAI Decisions, is
+deferred pending backend verification of the original account. Explicit
+managed bulk-live retry is deferred because the pinned backend can stall on
+a synthetic retry. Use ordinary resume to recover original work.
+[Production account verification](https://github.com/shmercer/judgmentllm/issues/144)
+· [Managed bulk-live](https://github.com/shmercer/judgmentllm/issues/113)
 
 ## Count physical usage
 
