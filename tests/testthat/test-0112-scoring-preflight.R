@@ -20,6 +20,152 @@ generative_preview <- function() {
          contract = list(task_kind = "rubric", traits = list(list(trait_id = "02")))))
 }
 
+test_that("prepared preview requires explicit selectors and a capable reviewed console", {
+  spec <- scoring_spec("gemini", "decisions", "gemini-decision-1", "items.jsonl", "rubric.json", 4L)
+  console <- "fixture-console"
+  local_mocked_bindings(
+    rubricllm_backend = function(executable) {
+      expect_identical(executable, console)
+      list(executable = console, version = "0.1.0a3")
+    },
+    run_backend_process = function(executable, args, env, timeout) {
+      expect_identical(args, c("templates", "preview", "--help"))
+      list(status = 0L, stdout = " --prepared-other  Private diagnostic")
+    }
+  )
+  expect_error(preview_scoring(spec, prepared = TRUE), "Supply `item_id`")
+  expect_error(preview_scoring(spec, "007", prepared = NA), "prepared")
+  expect_error(preview_scoring(spec, "007", prepared = TRUE), "Set `backend` explicitly")
+  error <- expect_error(preview_scoring(spec, "007", backend = console, prepared = TRUE),
+                        "prepared_preview_backend", class = "rubricllm_backend_command_error")
+  expect_identical(error$category, "unsupported_capability")
+  expect_false(grepl("Private diagnostic", conditionMessage(error), fixed = TRUE))
+  spec$provider <- "mock"
+  spec$endpoint <- "synthetic"
+  expect_error(preview_scoring(spec, "007", backend = console, prepared = TRUE),
+               "requires V4 rubric scoring", class = "rubricllm_backend_command_error")
+})
+
+test_that("prepared preview stages exact arguments and keeps failures and unavailable views private", {
+  spec <- scoring_spec("gemini", "decisions", "gemini-decision-1", "items.jsonl", "rubric.json", 4L)
+  marker <- "private fixture marker"
+  withr::local_envvar(GEMINI_API_KEY = marker, TIKTOKEN_CACHE_DIR = marker)
+  data <- list(prepared_request_preview_version = 1L, availability = "minimal_capture",
+               preparation_run_id = NULL, provider = NULL, endpoint = NULL, model = NULL,
+               mode = NULL, task_kind = NULL, wire_format = NULL, requests = list())
+  envelope <- preflight_envelope("templates preview", data)
+  status <- 0L
+  config <- NULL
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
+      expect_false(any(c("GEMINI_API_KEY", "TIKTOKEN_CACHE_DIR") %in% names(env)))
+      if (identical(args, c("templates", "preview", "--help"))) {
+        return(list(status = 0L, stdout = "  --prepared  Inspect offline."))
+      }
+      config <<- args[[4L]]
+      expect_true(file.exists(config))
+      expect_identical(args, c("templates", "preview", "--config", config,
+                               "--item-id=-007", "--trait=02", "--prepared", "--json"))
+      expect_false("prepared" %in% names(jsonlite::read_json(config)))
+      preflight_process(envelope, status)
+    }
+  )
+  preview <- function() preview_scoring(spec, "-007", "02", backend = "fixture", prepared = TRUE)
+  expect_identical(preview()$data, data)
+  expect_false(dir.exists(dirname(config)))
+  envelope$data$availability <- "withheld"
+  expect_identical(preview()$data$availability, "withheld")
+  envelope$data$requests <- list(list(payload_text = marker))
+  expect_error(preview(), class = "rubricllm_backend_protocol_error")
+  envelope$data <- data
+  envelope$data$prepared_request_preview_version <- 2L
+  expect_error(preview(), class = "rubricllm_backend_protocol_error")
+  envelope <- preflight_envelope("templates preview", setNames(list(), character()),
+    list(category = "not_found", message = marker, retryable = FALSE))
+  status <- 2L
+  error <- expect_error(preview(), class = "rubricllm_backend_command_error")
+  expect_identical(error$category, "not_found")
+  expect_identical(error$exit_status, 2L)
+  expect_false(grepl(marker, paste(capture.output(str(error)), collapse = "\n"), fixed = TRUE))
+  expect_false(dir.exists(dirname(config)))
+
+  spec[[marker]] <- TRUE
+  error <- expect_error(preview(), "requires a valid scoring_spec")
+  expect_false(grepl(marker, conditionMessage(error), fixed = TRUE))
+})
+
+test_that("prepared preview verifies the combined prompt and the original native key order", {
+  spec <- scoring_spec("gemini", "decisions", "gemini-decision-1", "items.jsonl", "rubric.json", 4L)
+  commitment <- function(text) {
+    bytes <- charToRaw(enc2utf8(text))
+    list(sha256 = digest::digest(bytes, algo = "sha256", serialize = FALSE), byte_length = length(bytes))
+  }
+  input <- "  Synthetic caf\u00e9.\r\nSecond line. "
+  instructions <- c("First instruction.\n ", "Second instruction with \u96ea.")
+  keys <- paste0("q_", strrep(c("b", "a"), 60L))
+  levels <- list(list(label = "00", numeric_value = 1L), list(label = "01", numeric_value = 7L))
+  tasks <- lapply(c("01", "02"), function(trait) {
+    list(schema_version = 1L, task_id = paste0("task-", trait), trait_id = trait,
+         item_id = "007", pair_uid = NULL, pair_id = NULL)
+  })
+  shared <- commitment(input)
+  questions <- lapply(seq_along(tasks), function(i) {
+    text <- commitment(instructions[[i]])
+    list(schema_version = 1L, task_id = tasks[[i]]$task_id, trait_id = tasks[[i]]$trait_id,
+         key = keys[[i]], ordinal = i - 1L, kind = "score", question_sha256 = text$sha256,
+         question_byte_length = text$byte_length, semantics_sha256 = text$sha256,
+         exemplar_ids = list(), scale_mapping = levels, pair = NULL)
+  })
+  body <- list(input = input, model = spec$model, questions = setNames(lapply(instructions, function(text) {
+    list(type = "score", instructions = text, criteria = list("00: Basic", "01: Strong"))
+  }), keys))
+  payload_text <- rubric_encode_json(body)
+  entry <- list(request_uid = "request", attempt_id = "attempt", dependency_sha256 = shared$sha256,
+    membership_sha256 = shared$sha256, response_sha256 = shared$sha256, left_response_sha256 = NULL,
+    right_response_sha256 = NULL, tasks = tasks, exemplar_ids = list(),
+    prompt = commitment(paste(c(input, instructions), collapse = "\n\n")),
+    payload = commitment(payload_text), payload_text = payload_text, output_format = "native_questions",
+    batch_member = NULL, decisions = list(commitment_version = 4L, commitment_sha256 = shared$sha256,
+      shared_input = shared, questions = questions, choice_aliases = NULL,
+      source_presentation_id = NULL, presentation_id = NULL))
+  data <- list(prepared_request_preview_version = 1L, availability = "exact",
+               preparation_run_id = "preview", provider = spec$provider, endpoint = spec$endpoint,
+               model = spec$model, mode = "live", task_kind = "rubric",
+               wire_format = "gemini-decisions-production-v1", requests = list(entry))
+  envelope <- preflight_envelope("templates preview", data)
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      if (identical(args, c("templates", "preview", "--help"))) {
+        return(list(status = 0L, stdout = "  --prepared  Inspect offline."))
+      }
+      expect_true("--item-id=007" %in% args)
+      preflight_process(envelope)
+    }
+  )
+  preview <- function(item_id = "007") {
+    preview_scoring(spec, item_id, backend = "fixture", prepared = TRUE)$data
+  }
+  expect_identical(names(preview()$requests[[1L]]$body$questions), keys)
+  expect_identical(preview(c(selected = "007")), preview())
+
+  envelope$data$requests[[1L]]$prompt$sha256 <- strrep("0", 64L)
+  error <- expect_error(preview(), class = "rubricllm_backend_protocol_error")
+  expect_false(grepl(input, conditionMessage(error), fixed = TRUE))
+  envelope$data$requests[[1L]] <- entry
+  envelope$data$requests[[1L]]$prompt$byte_length <- entry$prompt$byte_length - 1L
+  expect_error(preview(), class = "rubricllm_backend_protocol_error")
+
+  body$questions <- rev(body$questions)
+  expect_false(valid_prepared_questions(tasks, questions, body$questions, spec$provider))
+  swapped <- rubric_encode_json(body)
+  envelope$data$requests[[1L]] <- entry
+  envelope$data$requests[[1L]]$payload_text <- swapped
+  envelope$data$requests[[1L]]$payload <- commitment(swapped)
+  expect_error(preview(), class = "rubricllm_backend_protocol_error")
+})
+
 test_that("preflight stages only the typed config and preserves paths and selectors", {
   directory <- withr::local_tempdir(pattern = "preflight caf\u00e9 & ")
   withr::local_dir(directory)

@@ -169,6 +169,12 @@ commands use no credentials and make no provider calls. A rendered
 preview can contain the original response and exemplar text. [Prompt
 Templates and Previews](vignettes/prompt-templates-and-previews.Rmd)
 
+Use `preview_scoring(spec, "001", backend = console, prepared = TRUE)`
+for the initial native requests of a V4 rubric item on OpenAI Decisions,
+Gemini Decisions, or TypeSafe Jev. Select `console` from the separately
+pinned prepared-preview wheel. [Exact prepared Decisions
+requests](vignettes/prompt-templates-and-previews.Rmd#exact-prepared-decisions-requests)
+
 ## Try live scoring with the mock provider
 
 With the reviewed backend installed, this runs the bundled synthetic

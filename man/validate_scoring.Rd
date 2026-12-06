@@ -10,7 +10,13 @@ validate_scoring(spec, backend = NULL, exhaustive_rendering = FALSE)
 
 plan_scoring(spec, backend = NULL)
 
-preview_scoring(spec, item_id = NULL, trait = NULL, backend = NULL)
+preview_scoring(
+  spec,
+  item_id = NULL,
+  trait = NULL,
+  backend = NULL,
+  prepared = FALSE
+)
 }
 \arguments{
 \item{spec}{A typed \code{\link[=scoring_spec]{scoring_spec()}} configuration.}
@@ -27,6 +33,13 @@ Omit only to request the redacted report for an explicit-cache configuration.}
 
 \item{trait}{One exact character trait ID. A trait selects its original
 complete request. Supply it to select a request when an item has several.}
+
+\item{prepared}{Logical. Use \code{TRUE} for the exact initial prepared requests
+of a V4 rubric item on OpenAI Decisions, Gemini Decisions, or TypeSafe
+Jev in live or managed bulk-live mode. Supply \code{item_id} and an explicit
+\code{backend} from the \code{prepared_preview_backend} wheel in
+\code{compatibility.json}. Verify its SHA-256 at installation because other
+reviewed wheels report the same version.}
 }
 \value{
 The versioned JudgmentLLM control envelope as a list, with
@@ -43,6 +56,15 @@ retain their backend \code{NULL} values.
 \code{shared_input} and ordered \code{questions} with their keys and instructions.
 Decisions also returns combined display text. With explicit caching,
 the selector-free report contains redacted marker and pricing diagnostics.
+\item With \code{prepared = TRUE}, \code{data$availability} is \code{"exact"},
+\code{"minimal_capture"}, or \code{"withheld"}. An exact view has route and wire
+protocol metadata and ordered \code{requests}. Each entry has its ordered
+tasks and question commitments (including category labels and numeric
+mappings), exemplar IDs, and prompt and payload commitments. Use
+\code{payload_text} for byte comparisons and \code{body} to inspect the decoded
+native request, including shared input, rubric and instructions in the
+questions, and any settings present in the body. The other availability
+states have empty requests and null route and preparation metadata.
 }
 }
 \description{
@@ -50,7 +72,7 @@ Validate, plan, and preview scoring offline
 }
 \details{
 All three commands require the reviewed installed backend. They
-operate locally without credentials, provider requests, or run creation.
+operate locally without credentials, provider requests, or durable runs.
 Relative response, rubric, exemplar, template, and output paths refer to
 the working directory or, for \code{\link[=read_scoring_spec]{read_scoring_spec()}}, the source file's
 directory. The temporary configuration is removed after the call. The
@@ -68,12 +90,21 @@ Missing or incompatible command output raises a
 \code{rubricllm_backend_protocol_error}. Consult validation issues for file,
 template, and capability diagnostics. Preview availability depends on the
 route and execution mode in the pinned backend. Supply a member trait ID
-to select a whole group. For multiple generative
-requests, the backend requires a trait. Decisions defaults to the first
-planned request when the trait is omitted. The local launcher bounds each
-command to 30 seconds and 1 MiB of output per stream. The preview carries
+to select a whole group. For multiple generative requests, the backend
+requires a trait. In rendered mode Decisions defaults to the first
+planned request when the trait is omitted. The local launcher allows 30
+seconds per command and 1 MiB of output per stream for ordinary preflight.
+The rendered preview carries
 the installed CLI's rendering and available metadata. Provider roles and
-a complete prepared provider payload are outside this CLI preview contract.
+a complete prepared provider payload are outside the rendered preview.
+Prepared preview uses a disposable local preparation. Omit \code{trait} to
+see all initial partitions for the item in preparation order. A member
+trait selects its whole partition. Prepared preview has a 16 MiB output
+limit per stream and a separate backend report budget. Narrow the
+selection by trait if needed. The local body may contain assessment text.
+Runtime headers, credentials, SDK and remote envelopes, and cache
+activation or usage are outside this view. Backend error text is omitted
+in prepared mode. Use \code{\link[=plan_scoring]{plan_scoring()}} for the available plan diagnostics.
 }
 \seealso{
 \code{\link[=scoring_json]{scoring_json()}}, \code{\link[=scoring_coverage]{scoring_coverage()}}

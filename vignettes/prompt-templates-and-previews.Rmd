@@ -191,11 +191,58 @@ JudgmentLLM reads the encoding locally and reports `NULL` when estimates are
 unavailable. Provider eligibility and cache activity require separate evidence.
 [JudgmentLLM prompt caching](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-caching.md)
 
-All previews run locally without credentials, provider calls, or run creation.
 Handle rendered previews as assessment data because they may contain original
-writing and exemplar text. Provider roles and complete provider payloads are
-outside the installed preview response. The pinned Gemini Developer Batch
-route supports planning and offline preparation, with template preview
-unavailable. Upstream work covers these preview gaps and production Decisions
-category mappings and request partitions.
-[JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141)
+writing and exemplar text.
+
+## Exact prepared Decisions requests
+
+For V4 direct rubric scoring on OpenAI Decisions, Gemini Decisions, and
+TypeSafe Jev, use `prepared = TRUE` with the installed console from the
+separate `prepared_preview_backend` pin. Check the wheel hash before installation.
+The same version string is used by other JudgmentLLM wheels. This preview works
+offline for supported live and managed bulk-live configurations. JudgmentLLM
+prepares the configuration in a temporary store and removes it when finished.
+[Wheel and verification procedure](../docs/documentation-release.md#prepared-preview-pin)
+
+```{r, eval = FALSE}
+# Build from the synthetic input and rubric used earlier in this guide.
+decisions <- scoring_spec(
+  "gemini", "decisions", "gemini-decision-1", input, rubric, schema_version = 4L,
+  capture = "full",
+  execution = execution_spec(request_grouping = list(mode = "auto",
+                                                    max_questions_per_request = 2L))
+)
+report <- preview_scoring(decisions, "001", backend = console, prepared = TRUE)$data
+if (identical(report$availability, "exact")) {
+  request <- report$requests[[1L]]
+  request$decisions$questions[[1L]]$scale_mapping
+  request$body$questions
+}
+```
+
+Omit `trait` to inspect all initial partitions for the item, in preparation
+order. A member trait selects its whole partition. Use the ordered question
+commitments to match task and trait IDs to native question keys and obtain
+category codes. OpenAI uses a named question array; Gemini and Jev use keyed
+objects. Read the shared input under `body$input` for OpenAI and Gemini or
+`body$state` for Jev. Question instructions include the protected rubric
+content, selected exemplars and configured output instructions.
+
+`payload_text` contains the exact UTF-8 body for comparison with the payload
+commitment. The decoded `body` exposes actual native question structure and
+settings, including cache options where the backend includes them. Cache
+activation, usage and provider-side settings require provider evidence.
+Inspect the requested configuration with `scoring_json()` and the available
+route and grouping diagnostics with `plan_scoring()`. The preview budget may
+require narrowing the selection to one partition.
+
+`minimal_capture` and `withheld` return no requests or route identities.
+The backend screens for recognizable credential formats and private paths.
+Inspect successful previews as sensitive assessment data. The prepared option
+covers initial V4 production Decisions only. Generative requests, native Batch,
+mock Decisions, comparative scoring, saved runs and retries are outside this
+R contract. Use the ordinary rendered preview or the existing selector-free
+explicit-cache report where supported by the general wheel. Gemini Developer
+Batch rendered preview is available upstream on the scoped wheel, while its
+prepared body and the R rendered Batch view remain outside this slice.
+[JudgmentLLM #149](https://github.com/shmercer/judgmentllm/pull/149)

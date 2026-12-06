@@ -10,6 +10,12 @@
 #'   Omit only to request the redacted report for an explicit-cache configuration.
 #' @param trait One exact character trait ID. A trait selects its original
 #'   complete request. Supply it to select a request when an item has several.
+#' @param prepared Logical. Use `TRUE` for the exact initial prepared requests
+#'   of a V4 rubric item on OpenAI Decisions, Gemini Decisions, or TypeSafe
+#'   Jev in live or managed bulk-live mode. Supply `item_id` and an explicit
+#'   `backend` from the `prepared_preview_backend` wheel in
+#'   `compatibility.json`. Verify its SHA-256 at installation because other
+#'   reviewed wheels report the same version.
 #' @return The versioned JudgmentLLM control envelope as a list, with
 #'   `backend_version` and `exit_status` attributes. The `data` member has
 #'   these command-specific fields.
@@ -23,8 +29,17 @@
 #'     `shared_input` and ordered `questions` with their keys and instructions.
 #'     Decisions also returns combined display text. With explicit caching,
 #'     the selector-free report contains redacted marker and pricing diagnostics.
+#'   * With `prepared = TRUE`, `data$availability` is `"exact"`,
+#'     `"minimal_capture"`, or `"withheld"`. An exact view has route and wire
+#'     protocol metadata and ordered `requests`. Each entry has its ordered
+#'     tasks and question commitments (including category labels and numeric
+#'     mappings), exemplar IDs, and prompt and payload commitments. Use
+#'     `payload_text` for byte comparisons and `body` to inspect the decoded
+#'     native request, including shared input, rubric and instructions in the
+#'     questions, and any settings present in the body. The other availability
+#'     states have empty requests and null route and preparation metadata.
 #' @details All three commands require the reviewed installed backend. They
-#'   operate locally without credentials, provider requests, or run creation.
+#'   operate locally without credentials, provider requests, or durable runs.
 #'   Relative response, rubric, exemplar, template, and output paths refer to
 #'   the working directory or, for [read_scoring_spec()], the source file's
 #'   directory. The temporary configuration is removed after the call. The
@@ -42,12 +57,21 @@
 #'   `rubricllm_backend_protocol_error`. Consult validation issues for file,
 #'   template, and capability diagnostics. Preview availability depends on the
 #'   route and execution mode in the pinned backend. Supply a member trait ID
-#'   to select a whole group. For multiple generative
-#'   requests, the backend requires a trait. Decisions defaults to the first
-#'   planned request when the trait is omitted. The local launcher bounds each
-#'   command to 30 seconds and 1 MiB of output per stream. The preview carries
+#'   to select a whole group. For multiple generative requests, the backend
+#'   requires a trait. In rendered mode Decisions defaults to the first
+#'   planned request when the trait is omitted. The local launcher allows 30
+#'   seconds per command and 1 MiB of output per stream for ordinary preflight.
+#'   The rendered preview carries
 #'   the installed CLI's rendering and available metadata. Provider roles and
-#'   a complete prepared provider payload are outside this CLI preview contract.
+#'   a complete prepared provider payload are outside the rendered preview.
+#'   Prepared preview uses a disposable local preparation. Omit `trait` to
+#'   see all initial partitions for the item in preparation order. A member
+#'   trait selects its whole partition. Prepared preview has a 16 MiB output
+#'   limit per stream and a separate backend report budget. Narrow the
+#'   selection by trait if needed. The local body may contain assessment text.
+#'   Runtime headers, credentials, SDK and remote envelopes, and cache
+#'   activation or usage are outside this view. Backend error text is omitted
+#'   in prepared mode. Use [plan_scoring()] for the available plan diagnostics.
 #' @seealso [scoring_json()], [scoring_coverage()]
 #' @export
 validate_scoring <- function(spec, backend = NULL, exhaustive_rendering = FALSE) {
@@ -69,16 +93,30 @@ plan_scoring <- function(spec, backend = NULL) {
 
 #' @rdname validate_scoring
 #' @export
-preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL) {
+preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL,
+                            prepared = FALSE) {
   if (!is.null(item_id)) item_id <- assessment_text(item_id, "item_id", 1L, "id")
   if (!is.null(trait)) trait <- assessment_text(trait, "trait", 1L, "id")
-  run_scoring_preflight(spec, backend, c("templates", "preview"), item_id, trait)
+  prepared <- scoring_value(prepared, "bool", "prepared")
+  if (prepared && is.null(item_id)) {
+    stop("Supply `item_id` for a prepared request preview.", call. = FALSE)
+  }
+  run_scoring_preflight(spec, backend, c("templates", "preview"), item_id, trait,
+                        prepared = prepared)
 }
 
 run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait = NULL,
-                                  options = character()) {
-  wire <- scoring_wire(spec, rebase = TRUE)
+                                  options = character(), prepared = FALSE) {
+  wire <- if (prepared) {
+    invalid_spec <- function(e) {
+      stop("Prepared preview requires a valid scoring_spec configuration.", call. = FALSE)
+    }
+    tryCatch(scoring_wire(spec, rebase = TRUE), warning = invalid_spec, error = invalid_spec)
+  } else {
+    scoring_wire(spec, rebase = TRUE)
+  }
   command_name <- paste(command, collapse = " ")
+  selection <- if (prepared) prepared_preview_selection(wire, item_id, trait, backend)
   cache_report <- command_name == "templates preview" && is.null(item_id)
   if (cache_report && (!is.null(trait) || !identical(wire$execution$cache_policy, "explicit"))) {
     stop("Supply `item_id` for a prompt preview. Omit both selectors only for the explicit-cache report.",
@@ -90,6 +128,10 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     backend <- backend[["executable"]]
   }
   backend <- rubricllm_backend(backend)
+  if (prepared) {
+    check_prepared_preview_backend(backend)
+    options <- c(options, "--prepared")
+  }
 
   directory <- tempfile("rubricllm-preflight-")
   if (!dir.create(directory, mode = "0700", showWarnings = FALSE)) {
@@ -97,20 +139,26 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
   }
   on.exit(unlink(directory, recursive = TRUE), add = TRUE)
   config <- file.path(directory, "scoring.json")
+  write_failed <- function(e) {
+    stop("Could not write the temporary scoring configuration.", call. = FALSE)
+  }
   tryCatch(
     writeLines(enc2utf8(rubric_encode_json(wire)), config, useBytes = TRUE),
-    error = function(e) stop("Could not write the temporary scoring configuration.", call. = FALSE)
+    warning = write_failed, error = write_failed
   )
   env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
   if (cache_report) {
     cache_dir <- Sys.getenv("TIKTOKEN_CACHE_DIR")
     if (nzchar(cache_dir)) env <- c(env, TIKTOKEN_CACHE_DIR = cache_dir)
   }
-  process <- run_backend_process(
-    backend$executable, c(command, "--config", config, selectors, options, "--json"), env = env
-  )
+  args <- c(command, "--config", config, selectors, options, "--json")
+  process <- if (prepared) {
+    run_backend_process(backend$executable, args, env = env, max_output_bytes = 16L * 1024L^2)
+  } else {
+    run_backend_process(backend$executable, args, env = env)
+  }
   parse_scoring_preflight(process, command_name, wire$schema_version, backend$version,
-                          cache_report, trait)
+                          cache_report, trait, selection)
 }
 
 scoring_rebase_paths <- function(wire, base) {
@@ -143,7 +191,7 @@ scoring_rebase_paths <- function(wire, base) {
 }
 
 parse_scoring_preflight <- function(process, command, run_spec_version, backend_version,
-                                    cache_report = FALSE, trait = NULL) {
+                                    cache_report = FALSE, trait = NULL, selection = NULL) {
   protocol_error <- function() {
     stop(errorCondition(
       sprintf("JudgmentLLM %s returned no compatible control response. Check the reviewed backend installation.",
@@ -157,6 +205,8 @@ parse_scoring_preflight <- function(process, command, run_spec_version, backend_
       !identical(envelope$command, command) || !is.null(envelope$run_id) ||
       !is.null(envelope$run_status) || !result_has_fields(envelope$artifacts, character()) ||
       !is.list(envelope$data) || is.null(names(envelope$data))) protocol_error()
+  if (!is.null(selection) &&
+      (!result_has_fields(envelope, fields) || length(envelope$artifacts))) protocol_error()
 
   success <- isTRUE(process$status == 0L)
   if (success) {
@@ -168,6 +218,7 @@ parse_scoring_preflight <- function(process, command, run_spec_version, backend_
         !result_string(error$category) || !result_string(error$message) ||
         (!identical(error$retryable, TRUE) && !identical(error$retryable, FALSE))) protocol_error()
     if (!(command == "validate" && isTRUE(process$status == 2L) && error$category == "validation")) {
+      if (!is.null(selection)) prepared_preview_error(command, process$status, error)
       scoring_command_error(command, process$status, error)
     }
   }
@@ -187,7 +238,10 @@ parse_scoring_preflight <- function(process, command, run_spec_version, backend_
       valid_version && !anyDuplicated(names(data)) &&
         result_count(data[["logical_tasks"]]) && result_count(data[["requests"]])
     },
-    `templates preview` = if (cache_report) {
+    `templates preview` = if (!is.null(selection)) {
+      envelope$data <- read_prepared_preview(data, selection)
+      !is.null(envelope$data)
+    } else if (cache_report) {
       valid_cache_preview(data)
     } else {
       valid_scoring_preview(data, run_spec_version, trait)
