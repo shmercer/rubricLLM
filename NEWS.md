@@ -164,6 +164,8 @@
   an error, and unavailable scores and probabilities stay missing.
 * The first CRAN release defers built-in human–LLM agreement metrics. Use the
   exported analysis views for reproducible comparisons in R (#20).
+* Follow the Results and Reproducibility vignette to inspect saved scores,
+  account for unsuccessful attempts, and match independent human ratings (#19).
 
 ## Offline scoring configuration
 

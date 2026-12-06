@@ -14,7 +14,13 @@ It demonstrates result interpretation with the same response ID and category
 scales. It was supplied independently of the sample response text. Its
 original export bytes are preserved.
 
-## JudgmentLLM license for the result fixture
+`rubric-results-partial-r.csv` contains the header and two `contract-partial`
+rows from rubricLLM's local `tests/testthat/fixtures/assessment-contract-r.csv`
+fixture, with LF line endings. JudgmentLLM's pinned export example writes
+the corresponding export as `assessment_contract_rubric_r.csv`. The subset
+preserves the synthetic grouped request's complete and invalid outcomes. It is distributed under the JudgmentLLM license below.
+
+## JudgmentLLM license for the result fixtures
 
 MIT License
 

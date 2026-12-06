@@ -1,0 +1,192 @@
+---
+title: "Results and Reproducibility"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Results and Reproducibility}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Use `read_rubric_results()` to open a saved JudgmentLLM rubric export in
+canonical JSONL, canonical CSV, or R-compatible CSV. The examples use bundled
+synthetic exports and run entirely in R.
+
+```{r import-results}
+library(rubricLLM)
+
+example_file <- function(name) {
+  system.file("extdata", name, package = "rubricLLM", mustWork = TRUE)
+}
+results <- read_rubric_results(example_file("rubric-results-r.csv"))
+results$results[c("item_id", "trait_id", "task_id", "attempt_id", "status")]
+```
+
+## Choose an attempt and a score field
+
+A task is keyed by `run_id` and `task_id`. Both evidence attempts in this
+export are complete, so the analysis views require an explicit choice.
+Use the attempt specified by your analysis plan or recorded run metadata.
+Attempt IDs and row order carry no timestamp meaning. Here we choose the
+attempt with the distribution to illustrate the three score fields. For an
+independent repetition with its own run ID, retain that ID in the analysis
+and apply the same selection rule within each run.
+
+```{r choose-attempt}
+choice <- data.frame(run_id = "synthetic-run", task_id = "rubric-task-002",
+                     attempt_id = "attempt-1")
+scores <- as_score_table(results, attempt_ids = choice)
+scores[c("trait_id", "category_label", "modal_category_label",
+         "expected_value", "primary_score_kind")]
+```
+
+For evidence, the reported **selected** label is `"2"` (code 3). The
+**modal** label is `"3"` (code 8), the level with the largest reported
+probability. The **expected** value is 6.05, the probability-weighted sum
+of the rubric's mapped codes 1, 3, and 8. The export also carries a provider
+expected index of 1.55 on its zero-based level scale. Use the category fields
+for labels and `primary_score_kind` to interpret `primary_score`, which can
+hold a category code or an expectation across different rows.
+
+The long scores keep attempts as rows. A wide table has one row per observed
+run and item, with a column for each observed trait. Choose the exact field for
+its cells. More than one task per run, item, and trait makes a wide cell
+ambiguous and raises an error.
+
+```{r wide-scores}
+as_score_table(results, layout = "wide", value = "category_label",
+               attempt_ids = choice)
+as_score_table(results, layout = "wide", value = "expected_value",
+               attempt_ids = choice)
+```
+
+The organization result has a selected category and no reported distribution
+or expectation. The probability view lists the resolved levels in rubric
+order. `NA` marks an unavailable probability. A reported zero stays zero.
+
+```{r probability-view}
+probabilities <- as_probability_table(results, attempt_ids = choice)
+probabilities[c("trait_id", "level_order", "label", "numeric_value", "probability")]
+```
+
+## Count unsuccessful attempts and check completeness
+
+The bundled partial example is a separate synthetic grouped request. One
+trait completed and the other has `status = "invalid"` with
+`error_kind = "missing_output"`. The long view keeps both rows. Where there
+is no explicit choice, a task's sole complete attempt is selected and a
+task with only unsuccessful attempts has no default selection. An explicit
+choice can point to an unsuccessful attempt, so check status even for
+selected rows.
+
+```{r partial-counts}
+partial <- read_rubric_results(example_file("rubric-results-partial-r.csv"))
+partial_scores <- as_score_table(partial)
+partial_scores[c("item_id", "trait_id", "status", "error_kind", "selected_attempt")]
+
+counts <- attr(partial_scores, "attempt_counts")
+counts[c("trait_id", "n_attempts", "n_complete", "n_failed")]
+sum(counts$n_failed)
+```
+
+`n_failed` counts every imported status other than `"complete"` per run and
+task. Here it counts one unsuccessful logical attempt. An unfinished task
+can have no exported row at all. To tell whether the backend marked the
+source incomplete when it published an export, keep the control JSON from
+`judgmentllm results export --json` with the result file. Pass both local files
+to the reader. The reader checks the file's fingerprint, view, row count, and
+run ID against that envelope.
+
+```{r saved-export, eval=FALSE}
+# Substitute paths to your own saved files.
+saved <- read_rubric_results("archive/results.jsonl", export = "archive/export.json")
+saved$export$data[c("export_id", "result_high_water_mark", "incomplete_source")]
+```
+
+The bundled CSVs have no control envelope, so full run completeness is
+unknown for these examples. Use the planned assessments to count missing
+comparisons even when the export has zero recorded failures.
+
+## Compare with independently recorded human ratings
+
+Define the intended run, response IDs, and traits from the study plan. This
+toy plan expects both traits for both responses. The human labels below are
+independently specified synthetic ratings and use the same rubric labels.
+The first export has model rows for `001` only. The comparison uses reported
+selected categories and checks for exact label agreement within each trait.
+
+```{r human-comparison}
+keys <- c("run_id", "item_id", "trait_id")
+intended <- expand.grid(run_id = "synthetic-run", item_id = c("001", "002"),
+                        trait_id = c("organization", "evidence"),
+                        stringsAsFactors = FALSE)
+human <- data.frame(item_id = c("002", "001", "001"),
+                    trait_id = c("evidence", "evidence", "organization"),
+                    human_category = c("1", "3", "Proficient"))
+chosen <- scores[scores$selected_attempt & scores$status == "complete",
+                 c(keys, "category_label")]
+stopifnot(!anyDuplicated(intended[keys]), !anyDuplicated(chosen[keys]),
+          !anyDuplicated(human[c("item_id", "trait_id")]))
+
+comparison <- merge(intended, chosen, by = keys, all.x = TRUE)
+comparison <- merge(comparison, human, by = c("item_id", "trait_id"), all.x = TRUE)
+stopifnot(nrow(comparison) == nrow(intended))
+
+paired <- with(comparison, !is.na(category_label) & !is.na(human_category))
+comparison$exact_match <- with(comparison, category_label == human_category)
+comparison[c(keys, "category_label", "human_category", "exact_match")]
+c(intended = nrow(intended), paired = sum(paired), missing = sum(!paired),
+  exact_matches = sum(comparison$exact_match[paired]))
+```
+
+One of two available pairs agrees, and two of four intended comparisons are
+missing. Report both denominators and keep failed-attempt counts separate.
+Exact agreement uses category identity without assuming equally spaced ordinal
+levels or averaging scores across traits. When comparing category tables,
+use each trait's rubric level order. The synthetic agreement count illustrates
+the calculation only.
+
+## Keep the evidence needed to reproduce the analysis
+
+The analysis views retain all imported attempt keys in `attr(x, "attempts")`,
+including complete alternatives omitted from the score view. Keep the
+run, task, and attempt keys for normalized rows and the `request_uid` for
+tracing the underlying request. Capture can also supply a manifest SHA-256
+and prompt or raw-response references. The reader preserves those references
+without opening their targets.
+
+```{r attempt-audit}
+attempts <- attr(scores, "attempts")
+attempts[c("task_id", "attempt_id", "request_uid", "status", "selected_attempt")]
+```
+
+For a supported `judgmentllm results provenance --json` export, keep the
+published manifest and its referenced companions at their original relative
+paths. `read_rubric_audit()` works offline with Decisions v1, native Batch v1,
+and OpenAI Batch v2 bundles. It checks JSONL companions against the manifest's
+SHA-256, byte length, and row count. In Decisions bundles, usage belongs to
+`physical`, once per submission. In native Batch bundles, evidence belongs
+to the member receipts, including distinct retry attempts. A single grouped
+request can supply several trait scores. Use the physical evidence for usage
+and keep unavailable usage or cost missing.
+
+```{r saved-audit, eval=FALSE}
+# Substitute the manifest and archive directory for your own Decisions bundle.
+audit <- read_rubric_audit("archive/decisions-manifest.json", run_dir = "archive")
+audit$manifest$totals
+lapply(audit$physical, function(submission) submission$selected_usage)
+```
+
+Detached native Batch bundles have `verification = "not_verified"` even
+after their companion checks. For backend verification of a registered
+OpenAI Batch v2 cut in its original store, see
+[Native Batch Workflows](batch-workflows.html).
+
+Archive the original exports and run receipt, the rubric and ordered level
+mappings, the scoring configuration and input versions, and any retained
+provenance allowed by your capture policy. Save the intended assessment set,
+the human ratings, the exact attempt choices, the score field, and the
+analysis script. Record the R and rubricLLM versions and the actual
+JudgmentLLM version, source commit, and wheel SHA-256 used for scoring.
+Export schema 1 describes the file format and can occur in multiple backend
+builds. See [Backend Setup](backend-setup.html) for the package's reviewed
+pin and installation details.
