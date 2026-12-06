@@ -32,6 +32,8 @@ spreadsheet or Markdown rubric. See
 add optional reference examples. To validate a scoring configuration or
 preview a prompt, install the reviewed JudgmentLLM console using
 [Backend Setup](backend-setup.html).
+Use [Model Compatibility](model-compatibility.html) to choose a route,
+execution mode and output contract.
 
 ## Score the synthetic responses
 
