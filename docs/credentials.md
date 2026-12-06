@@ -29,6 +29,13 @@ result. A per-call key can be checked offline by supplying `provider` and
 unit tests check the R dispatch and response handling. The socket-isolated
 installed credential check uses `auth status --json`.
 
+Scoring and authentication verification reject process output that echoes an
+explicit key. The check covers raw text, the complete stdout JSON document
+even when it spans several lines, and each stderr JSONL record. An unsafe
+response raises `rubricllm_backend_output_invalid` without attaching the
+output. Offline authentication status returns validated labels and replaces
+free-form error messages with a package diagnostic.
+
 The [installed check](documentation-release.md#installed-backend-integration)
 uses JudgmentLLM 0.1.0a3 at commit
 `2e1073becde390151d30232e93cce74d58a67822` and the exact reviewed wheel in
@@ -60,10 +67,12 @@ at CLI startup.
 `submit_scoring_batch(run, api_key = key)` passes the key only to the pinned
 OpenAI submit subprocess. Preparation, local status, and the provenance
 export used for accepted job IDs use the credential-free environment.
-The installed check verifies the child-only key and the rejection of a changed
-account in the staged configuration. It scans the synthetic artifacts for
-sentinels. The saved Batch handle retains the original store and acknowledged
-job IDs.
+The installed check verifies the child-only key, an execution error (exit 1)
+after changing `account_scope` in the staged configuration, and preservation
+of the original Batch snapshot. The pinned CLI exposes a generic execution
+diagnostic, so this check cannot establish the specific reason for refusal.
+It scans the synthetic artifacts for sentinels. The saved Batch handle retains
+the original store and acknowledged job IDs.
 
 After [#13](https://github.com/shmercer/rubricLLM/issues/13), verify credential
 handoff for each supported remote operation against an accepted native job.

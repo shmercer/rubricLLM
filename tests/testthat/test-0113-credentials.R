@@ -133,22 +133,25 @@ test_that("credential transport withholds echoed process output and survives int
 })
 
 test_that("credential transport catches JSON encodings of an echoed override", {
+  stderr <- paste0('{"event":"diagnostic"}\n',
+                   '{"message":"scoped-credential-\\u00e9\\/key"}\n')
   local_mocked_bindings(run_backend_process = function(...) {
-    list(status = 1L, stdout = "", stderr = paste0(
-      '{"event":"diagnostic"}\n',
-      '{"message":"scoped-credential-\\u00e9\\/key"}\n'
-    ))
+    list(status = 1L, stdout = "", stderr = stderr)
   })
   key <- "scoped-credential-\u00e9/key"
-  failure <- tryCatch(run_backend_credential_process("synthetic-console", "resume", "openai", key),
-                      error = identity)
-  expect_s3_class(failure, "rubricllm_backend_output_invalid")
-  expect_false(any(grepl("scoped-credential", capture.output(str(failure)), fixed = TRUE)))
+  for (output in c(stderr, '{"message":"prefix\\u0000scoped-credential-\\u00e9\\/key"}')) {
+    stderr <- output
+    failure <- tryCatch(run_backend_credential_process("synthetic-console", "resume", "openai", key),
+                        error = identity)
+    expect_s3_class(failure, "rubricllm_backend_output_invalid")
+    expect_false(any(grepl("scoped-credential", capture.output(str(failure)), fixed = TRUE)))
+  }
 })
 
 test_that("verification requires separate consent and limits the public CLI route", {
   local_credential_fixture(OPENAI_API_KEY = "synthetic-unrelated-key")
   calls <- 0L
+  stderr <- "synthetic-private-stderr"
   local_mocked_bindings(
     rubricllm_backend = function(executable) {
       calls <<- calls + 1L
@@ -165,7 +168,7 @@ test_that("verification requires separate consent and limits the public CLI rout
                     verification_status = "inconclusive", diagnostic_code = "inconclusive_response"),
         error = list(category = "partial_completion", message = "synthetic-private-sdk-text",
                      retryable = FALSE),
-        stderr = "synthetic-private-stderr")
+        stderr = stderr)
     }
   )
   expect_error(rubricllm_auth_verify("gemini"), "explicit")
@@ -178,6 +181,17 @@ test_that("verification requires separate consent and limits the public CLI rout
   expect_identical(answer$data$verification_status, "inconclusive")
   expect_identical(attr(answer, "exit_status"), 3L)
   expect_false(any(grepl("synthetic-private", capture.output(str(answer)))))
+
+  stderr <- paste0('{"event":"progress"}\r\n',
+                   '{"message":"synthetic-\\u0076erification-key"}\r\n',
+                   'synthetic-private-stderr\r\n')
+  failure <- tryCatch(
+    rubricllm_auth_verify("gemini", "synthetic-console", "synthetic-verification-key",
+                          allow_network = TRUE),
+    error = identity
+  )
+  expect_s3_class(failure, "rubricllm_backend_output_invalid")
+  expect_false(any(grepl("synthetic-(verification|private)", capture.output(str(failure)))))
 })
 
 test_that("status rejects invalid inputs and incompatible output without echoing it", {

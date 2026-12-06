@@ -26,7 +26,8 @@
   explicitly opted-in `rubricllm_auth_verify()` for the three supported
   providers. An optional per-call key goes only to the backend child.
 * Check explicit auth inputs before backend discovery. Withhold process
-  output that echoes an explicit scoring key, including JSON-escaped echoes.
+  output that echoes an explicit key, including JSON-escaped echoes in a
+  multiline stdout response or stderr diagnostic record.
   Offline auth status validates and returns the pinned credential codes even
   when a safe status label has the same spelling as a supplied key.
 * Disable the Python user site for JudgmentLLM version checks and backend commands.
