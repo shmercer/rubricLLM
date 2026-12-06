@@ -37,7 +37,15 @@ check_credentials <- function(backend, phase, probe) {
     launches <- file.path(probe, "credential-launches")
     writeLines(action, marker)
     on.exit(unlink(c(marker, launches)))
-    withr::local_envvar(c(GEMINI_API_KEY = sentinels[["alias"]]))
+    previous_alias <- Sys.getenv("GEMINI_API_KEY", unset = NA_character_)
+    on.exit({
+      if (is.na(previous_alias)) {
+        Sys.unsetenv("GEMINI_API_KEY")
+      } else {
+        Sys.setenv(GEMINI_API_KEY = previous_alias)
+      }
+    }, add = TRUE)
+    Sys.setenv(GEMINI_API_KEY = sentinels[["alias"]])
     result <- force(code)
     stopifnot(identical(readLines(launches), action))
     result
