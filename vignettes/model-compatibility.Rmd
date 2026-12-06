@@ -1,0 +1,121 @@
+---
+title: "Model Compatibility"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Model Compatibility}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Choose an exact provider, endpoint and model in `scoring_spec()`. A **route**
+is the provider and endpoint together. The same model name can appear on
+different routes with different capabilities. OpenAI Responses and OpenAI
+Decisions are separate routes. Gemini Developer and Vertex AI also use
+different routes and account contexts, even when the endpoint and model
+strings match. See [Generation and Provider Controls](generation-and-provider-controls.html).
+
+## Choose an execution mode and an output contract
+
+- **Live** (`live`) sends ordinary scoring requests. **Managed bulk-live**
+  (`bulk_live`) schedules ordinary live requests with concurrency and
+  route-specific rate controls. It uses live pricing. The general pin
+  rejects production token-per-minute limits. See
+  [Live and Bulk Scoring](live-and-bulk-scoring.html).
+- **Native Batch** (`batch_native`) uses a provider's asynchronous job
+  service. Local preparation freezes the requests. Submission and
+  collection are separate operations with their own route eligibility.
+  See [Native Batch Workflows](batch-workflows.html).
+- **Generative scoring** (RunSpec V3) can request text or a provider's
+  native structured output through `prompt_spec()`. Native structured
+  output applies a provider-specific schema to generated scores and, where
+  supported, explanations. `"native"` and `"auto"` require a named
+  `native_mechanism`. A listed mechanism still needs admission for the
+  exact model, mode and schema.
+- **Native Decisions** (RunSpec V4) sends typed score questions on routes
+  such as OpenAI Decisions, Gemini Developer Decisions and TypeSafe Jev.
+  Each request has one question by default or can group eligible questions
+  over one shared response. Use `execution_spec(request_grouping = ...)`
+  to request grouping. V4 uses its own question prompt, requires cache off
+  and accepts neither generative controls nor explanation requests.
+  Preserve reported categories and any supplied probability distributions.
+  See [Results and Reproducibility](results-and-reproducibility.html).
+
+An unsupported explicit setting is rejected. The workflow never substitutes
+a different provider, endpoint, model or execution mode. An explicit V3
+`structured_output = "auto"` lets JudgmentLLM resolve the output during
+preflight, which can select text with a diagnostic. Check the resolved
+output before running. Use `"native"` when native enforcement is required.
+
+## What the pinned interfaces cover
+
+This snapshot is dated **2026-12-06**. The general JudgmentLLM wheel is
+**0.1.0a3**, commit `2e1073becde3`. The scoped wheels for prepared Decisions
+previews, Batch waits and saved Batch audits also report 0.1.0a3. Match the
+wheel SHA-256 to the operation in the installed
+`system.file("compatibility.json", package = "rubricLLM")` record. See
+[Backend Setup](backend-setup.html) and the
+[candidate compatibility record](https://github.com/shmercer/rubricLLM/blob/8163e283522ea213cbbfc22b9cf9686cf7ddd6ff/inst/compatibility.json).
+
+| Route or fixture | Implemented or checked offline | Native Batch boundary at the candidate pins |
+| --- | --- | --- |
+| OpenAI Responses and Chat Completions | V3 live and bulk-live interfaces. Installed R tests cover text Batch preparation. The general pin rejects the explicit native Responses Batch fixture. | OpenAI submit and collection interfaces have scoped eligibility. Local preparation does not establish production job acceptance. |
+| Anthropic Messages and Gemini Developer GenerateContent | V3 live and bulk-live interfaces. Installed R tests cover text Batch preparation. | Anthropic remote operations are gated. Gemini V15 preparation and inspection are local. V16 remote operations need a sealed keyring workflow outside the reviewed wheel. |
+| Vertex AI Gemini | Separate V3 live and bulk-live route. | Unsupported by the R Batch workflow at these pins. |
+| OpenAI Decisions, Gemini Developer Decisions and TypeSafe Jev | V4 live and bulk-live interfaces. Installed checks cover preflight and use the scoped wheel for exact initial native request previews in selected modes. | Unsupported at these pins. |
+| `mock` / `synthetic` | Installed mock scoring checks cover live and bulk-live, including grouped requests and recovery. | The V2 mock fixture exercises preparation, submission and collection locally. |
+
+Together AI and Ollama appear in backend configuration or authentication
+guidance. Scoring adapters for those routes remain outside the general pin's
+implemented live routes. The pinned backend matrix records implementation,
+synthetic fixture tests and dated live evidence by scope.
+[JudgmentLLM provider matrix](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/provider-matrix.md)
+
+## Check a specification offline
+
+This R-only example records a requested route, model and mode. It serializes
+the specification without opening the named input files.
+
+```{r}
+library(rubricLLM)
+
+spec <- scoring_spec(
+  "openai", "responses", "gpt-6-luna",
+  input = "responses.jsonl", rubric = "rubric.json",
+  execution = execution_spec(mode = "live", cache_policy = "off"),
+  prompt = prompt_spec(structured_output = "text")
+)
+cat(scoring_json(spec))
+```
+
+With real local input paths and the reviewed console installed, use
+`validate_scoring()` for route, model and control diagnostics,
+`plan_scoring()` for logical task and physical request counts, and
+`preview_scoring()` to inspect the rendered assessment. For exact initial
+V4 bodies on the three production Decisions routes, use
+`preview_scoring(prepared = TRUE)` with the scoped preview wheel. These
+operations run without credentials or provider calls. `scoring_coverage()`
+describes R field support, so use the backend diagnostics to check a specific
+combination. See [Prompt Templates and Previews](prompt-templates-and-previews.html).
+
+## Check caching, cost and live evidence
+
+New runs default to cache off. The wire behavior depends on the route.
+For example, Gemini Developer can still use provider-managed implicit
+caching. The general pin can diagnose explicit V3 cache breakpoints for a
+scoped OpenAI Responses configuration offline, while production explicit
+caching remains blocked. A cache setting in a prepared body records the
+request. Cache reads, writes and savings require observed usage and
+applicable prices. Leave unknown token and cost estimates as `NULL`, and
+keep unavailable costs missing in analysis. Count observed usage once per
+physical request, even when it scores several traits.
+[JudgmentLLM prompt caching](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-caching.md)
+
+Live qualification applies to a dated, exact combination of route, model,
+execution mode, backend and SDK, account scope, and requested features.
+Check the presentation revision, output mechanism, grouping, explanations,
+reasoning and sampling controls, tier and cache policy against that evidence.
+A model-list entry, valid local plan or synthetic result establishes only
+its own scope. The exact study grid still requires installed R acceptance
+and matching live evidence before a study go/no-go decision. See the
+[study qualification specification](https://github.com/shmercer/judgmentllm/blob/a4cef7bfd240debb5460bfe4df8a485ac556fe0d/docs/study-qualification.md)
+and [R study acceptance criteria](https://github.com/shmercer/rubricLLM/blob/8163e283522ea213cbbfc22b9cf9686cf7ddd6ff/docs/study-integration.md).

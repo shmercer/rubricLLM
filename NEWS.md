@@ -103,6 +103,8 @@
 * Document the proposed package scope, development milestones, and release
   checks so contributors can follow the plan.
 * Document the pinned JudgmentLLM CLI, export formats, and compatibility limits.
+* Add the Model Compatibility guide for scoring routes, available modes,
+  and the scope of offline and live evidence.
 * Document the R acceptance criteria for study integration and link them from
   the roadmap.
 
