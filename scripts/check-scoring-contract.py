@@ -19,9 +19,11 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = (
-    "", "validate", "plan", "templates list", "templates preview",
-    "auth", "run", "runs", "runs resume", "batch", "batch prepare",
-    "batch submit", "batch status", "batch collect", "batch resume", "batch cancel",
+    "", "validate", "plan", "templates list", "templates init", "templates preview",
+    "auth", "auth status", "auth verify", "run", "resume",
+    "runs", "runs list", "runs status", "runs resume", "runs cancel",
+    "batch", "batch prepare", "batch submit", "batch status", "batch collect",
+    "batch resume", "batch cancel", "results export", "results provenance",
 )
 CLI_ENTRY = """\
 import sys
@@ -116,7 +118,8 @@ def verify_wheel(wheel, pin, check_console=False):
 
 def cli(origin, target, *args):
     # Typer's TERMINAL_WIDTH overrides COLUMNS when rendering Rich help.
-    env = dict(os.environ, TERM="dumb", TERMINAL_WIDTH="80", COLUMNS="80", LINES="25", NO_COLOR="1",
+    # Keep long options such as --poll-interval-seconds visible in the snapshot.
+    env = dict(os.environ, TERM="dumb", TERMINAL_WIDTH="160", COLUMNS="160", LINES="25", NO_COLOR="1",
                TTY_COMPATIBLE="0", TTY_INTERACTIVE="0")
     return subprocess.check_output(
         [sys.executable, "-IB", "-X", f"pycache_prefix={sys.pycache_prefix}", "-X", "utf8",
@@ -132,10 +135,8 @@ def field_paths(schema, node, prefix=""):
     for key, value in node.get("properties", {}).items():
         path = f"{prefix}.{key}" if prefix else key
         yield path
-        if path not in {"rubric", "criteria", "pairs", "pair_presentations", "exemplars"}:
+        if path not in {"rubric", "criteria", "pairs", "pair_presentations"}:
             yield from field_paths(schema, value, path)
-        if path == "exemplars" and "metadata" in schema["$defs"]["Exemplar"]["properties"]:
-            yield "exemplars[].metadata"
     for union in ("anyOf", "oneOf"):
         for branch in node.get(union, []):
             yield from field_paths(schema, branch, prefix)

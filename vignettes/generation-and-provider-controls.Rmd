@@ -24,6 +24,11 @@ spec <- scoring_spec(
 scoring_json(spec)
 ```
 
+Use `read_scoring_spec("scoring.json")` to import an existing V3 or V4
+rubric configuration as the same typed R object. Relative paths in imported
+configurations resolve against the JSON file's directory. Exported JSON
+retains the original path strings.
+
 Supply real local input paths before using `validate_scoring()`,
 `plan_scoring()` or `preview_scoring()`. These operations work offline using
 the installed console. Use `scoring_coverage()` to inspect the exact

@@ -1,7 +1,8 @@
 # Offline scoring controls
 
-Construct a typed rubric RunSpec with `scoring_spec()` and export JudgmentLLM
-JSON with `scoring_json()`. Both work in R without Python or credentials.
+Construct a typed rubric RunSpec with `scoring_spec()` or load a JudgmentLLM
+JSON file with `read_scoring_spec()`. Use `scoring_json()` to export it.
+All three functions work in R without Python or credentials.
 The accepted JudgmentLLM pin is 0.1.0a3, commit `2e1073becde3`. The exact wheel
 fingerprint is recorded in the [compatibility manifest](../inst/compatibility.json).
 
@@ -22,6 +23,18 @@ which relative input, rubric, template, exemplar and output paths should resolve
 Use an existing native rubric document or pass a `rubric_spec()` object to
 inline it.
 
+The reader accepts UTF-8 JSON with an explicit rubric RunSpec version of 3
+or 4. It rejects duplicate and unknown keys and checks the same typed controls
+as the constructors. Backend operations on imported specs resolve relative
+references against the original JSON directory, even when R is working
+elsewhere. The exported JSON keeps the path strings for use in that directory.
+The reader opens only the configuration itself. Use `validate_scoring()` for
+file contents and route, model and mode admission.
+
+The round trip preserves assessment data and request intent. JSON formatting,
+canonical backend defaults and sparse fields can change. An inline exemplar
+can include scores, rationales and a JSON metadata object.
+
 Credentials are configured separately from the RunSpec. Use
 `check_llm_api_keys()` for environment presence and
 `rubricllm_auth_status()` for the backend's offline source selection. See the
@@ -31,8 +44,9 @@ for route-specific settings and per-operation credentials.
 ## Validate, plan, and preview with the installed backend
 
 Use the pinned backend to check your local sources, route, model and controls.
-When you call these functions from R, relative paths in `spec` refer to your
-working directory. The commands operate locally without credentials and create
+When you construct a spec in R, relative paths refer to your working directory.
+For an imported spec they refer to the source file's directory.
+The commands operate locally without credentials and create
 no run. The returned results preserve the backend's versioned envelope, with
 command-specific fields under `data`.
 
@@ -108,22 +122,20 @@ can express the field. Route eligibility, provider acceptance and study
 qualification require their own evidence. Native Batch operation support varies
 by manifest and route. The accepted native Batch lifecycle witness uses V2 mock.
 
-The [#29 work item](https://github.com/shmercer/rubricLLM/issues/29) tracks
-these missing public interfaces for follow-up in JudgmentLLM:
-
 - A versioned CLI export for schemas and capabilities, including
   omission/default rules and route/model/mode admission with qualification
-  provenance. The installed CLI has no schema command. The public library
-  model schemas provide field and enum drift evidence.
+  provenance, is unavailable. The public library model schemas provide field
+  and enum drift evidence. [JudgmentLLM study readiness](https://github.com/shmercer/judgmentllm/issues/112)
 - Machine-readable template listings and preview metadata for requested and
   resolved settings, transport and group membership. `templates list` has
   no JSON option, and Gemini Batch preview is unavailable at the pin.
+  [rubricLLM #28](https://github.com/shmercer/rubricLLM/issues/28)
 - Route- and manifest-specific Batch readiness and reasons for each lifecycle
   operation, with an explicit distinction between local intent and observed
-  remote acceptance.
+  remote acceptance, are unavailable. [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114)
 
-Typed config import, full structured previews and Batch collection remain
-follow-up work. Offline R preflight covers V3 and V4 rubric configurations.
+Full structured previews and R Batch collection remain follow-up work.
+Offline R preflight covers V3 and V4 rubric configurations.
 Batch preparation also accepts the explicit V2 mock fixture subset. See the
 [Batch workflows guide](../vignettes/batch-workflows.Rmd).
 
@@ -150,4 +162,5 @@ defaults before updating the snapshots. The second command checks synthetic R
 configurations with offline validation, planning, and preview. It compares
 generative and Decisions renderings with the installed console, exercises fixed
 and automatic grouping and per-trait exemplar selection, distinguishes explicit
-zero from omitted sampling, and checks command diagnostics.
+zero from omitted sampling, and checks imported configurations and their
+diagnostics through the installed console.

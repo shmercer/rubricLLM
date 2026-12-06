@@ -11,7 +11,8 @@ rubric_exemplar(
   exemplar_id,
   text,
   scores = character(),
-  rationales = character()
+  rationales = character(),
+  metadata = NULL
 )
 
 rubric_exemplars(
@@ -36,6 +37,9 @@ labels. Use \code{character()} for no scores.}
 
 \item{rationales}{A named character vector mapping trait IDs to rationale
 text. Use \code{character()} for no rationales.}
+
+\item{metadata}{Optional named list of JSON data stored with the reference
+example. Use named lists for objects and unnamed lists for arrays.}
 
 \item{exemplars}{An ordered list of \code{rubric_exemplar} objects. The list may
 be empty.}

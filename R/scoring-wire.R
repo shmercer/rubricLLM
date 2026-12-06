@@ -39,23 +39,43 @@ scoring_value <- function(x, rule, field) {
       unname(x)
     },
     positive = {
+      if (inherits(x, "rubric_number_token")) {
+        token <- scoring_number_token(x, field)
+        if (!grepl("^[0-9]+$", token)) scoring_invalid(field, "must be a positive integer")
+        x <- as.numeric(token)
+      }
       if (!scoring_number(x) || x < 1 || x != trunc(x) || x > 2^53 - 1) {
         scoring_invalid(field, "must be a positive whole number within R's exact integer range")
       }
       rubric_token(sprintf("%.0f", x))
     },
     temperature = , top_p = , tolerance = {
+      token <- if (inherits(x, "rubric_number_token")) scoring_number_token(x, field)
+      if (!is.null(token)) x <- as.numeric(token)
       if (!scoring_number(x) || x < 0 || (rule == "top_p" && x > 1) ||
           (rule == "tolerance" && x >= 1)) {
         bound <- switch(rule, temperature = "nonnegative", top_p = "in [0, 1]", tolerance = "in [0, 1)")
         scoring_invalid(field, paste("must be a finite number", bound))
       }
-      text <- if (is.integer(x)) as.character(x) else rubric_number_text(x)
-      if (is.double(x) && x == 0 && 1 / x < 0) text <- "-0.0"
-      rubric_token(text)
+      if (!is.null(token)) return(rubric_token(token))
+      scoring_number_wire(x)
     },
     stop("Unknown scoring field rule.", call. = FALSE)
   )
+}
+
+scoring_number_wire <- function(x) {
+  if (is.integer(x)) return(rubric_token(as.character(x)))
+  if (x == 0 && 1 / x < 0) return(rubric_token("-0.0"))
+  rubric_token(rubric_number_text(x))
+}
+
+scoring_number_token <- function(x, field) {
+  token <- assessment_text(unclass(x), field, 1L)
+  if (!grepl(rubric_decimal_pattern, token, perl = TRUE)) {
+    scoring_invalid(field, "must be a JSON number")
+  }
+  token
 }
 
 scoring_keys <- function(x, field, allowed, required = character()) {

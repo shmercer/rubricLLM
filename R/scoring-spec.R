@@ -17,14 +17,19 @@
 #' @param strict_capabilities Optional logical capability strictness.
 #' @param probability_sum_tolerance Optional finite number in `[0, 1)`.
 #' @param spec A `scoring_spec` object.
-#' @return `scoring_spec()` returns a typed S3 configuration. `scoring_json()`
-#'   revalidates it and returns one UTF-8 JSON document as a character string.
+#' @return `scoring_spec()` and `read_scoring_spec()` return typed S3
+#'   configurations. `scoring_json()` revalidates the configuration and
+#'   returns one UTF-8 JSON document as a character string.
 #' @details Write the JSON next to its relative source paths. JudgmentLLM
 #'   resolves them relative to the configuration file. These functions perform
 #'   offline shape checks. File contents, template semantics and route/feature
 #'   admission are checked by JudgmentLLM. Optional arguments are omitted when
 #'   unsupplied. Explicit `NULL` is allowed only for nullable wire fields and
 #'   is omitted where the backend uses sparse serialization.
+#'   `read_scoring_spec()` reads an explicitly versioned V3 or V4 rubric
+#'   configuration without opening referenced files. Relative paths from an
+#'   imported spec resolve against the source file's directory in R backend
+#'   operations. JSON export keeps the path strings for use in that directory.
 #' @seealso [generation_spec()], [scoring_coverage()]
 #' @examples
 #' spec <- scoring_spec("openai", "responses", "gpt-6-luna",
@@ -51,6 +56,17 @@ scoring_spec <- function(provider, endpoint, model, input, rubric, schema_versio
 #' @export
 scoring_json <- function(spec) {
   rubric_encode_json(scoring_wire(spec))
+}
+
+#' @rdname scoring_spec
+#' @param path Path to a UTF-8 JudgmentLLM V3 or V4 rubric-scoring JSON file.
+#' @export
+read_scoring_spec <- function(path) {
+  path <- normalizePath(scoring_value(path, "path", "path"), winslash = "/", mustWork = TRUE)
+  document <- rubric_json_read(rubric_read_text(path, "Scoring configuration"))
+  spec <- scoring_from_document(document)
+  attr(spec, "config_dir") <- dirname(path)
+  spec
 }
 
 #' Construct typed scoring controls
@@ -138,10 +154,11 @@ scoring_section <- function(fields, name, validate) {
   structure(fields, class = paste0("rubricllm_", name, "_spec"))
 }
 
-scoring_wire <- function(spec) {
+scoring_wire <- function(spec, rebase = FALSE) {
   if (!inherits(spec, "scoring_spec")) {
     stop("`spec` must be a scoring_spec object.", call. = FALSE)
   }
+  config_dir <- attr(spec, "config_dir", exact = TRUE)
   spec <- unclass(spec)
   rubric_fields(spec, c("schema_version", "provider", "endpoint", "model", "input", "rubric"),
                 c("generation", "execution", "prompt", "exemplars", "account_scope", "capture",
@@ -208,8 +225,9 @@ scoring_wire <- function(spec) {
   }
   controls <- list(account_scope = "?id", capture = c("full", "minimal"), output_path = "path",
                    strict_capabilities = "bool")
-  c(wire, scoring_fields(spec[intersect(names(controls), names(spec))], "", controls,
-                          sparse = "account_scope"))
+  wire <- c(wire, scoring_fields(spec[intersect(names(controls), names(spec))], "", controls,
+                                  sparse = "account_scope"))
+  if (rebase) scoring_rebase_paths(wire, if (is.null(config_dir)) getwd() else config_dir) else wire
 }
 
 scoring_version_rules <- function(version, generation, execution, prompt, prompt_fields) {
@@ -249,9 +267,13 @@ scoring_exemplars <- function(x) {
   if (is.character(x)) return(scoring_value(x, "path", "exemplars"))
   assessment_objects(x, "rubric_exemplar", "exemplars")
   lapply(unname(x), function(example) {
-    rubric_fields(example, c("exemplar_id", "text", "scores", "rationales"), character(), "Exemplar")
+    rubric_fields(example, c("exemplar_id", "text", "scores", "rationales"), "metadata", "Exemplar")
     record <- do.call(rubric_exemplar, unclass(example))
-    list(schema_version = 1L, exemplar_id = record$exemplar_id, text = record$text,
-         scores = scoring_map(as.list(record$scores)), rationales = scoring_map(as.list(record$rationales)))
+    wire <- list(schema_version = 1L, exemplar_id = record$exemplar_id, text = record$text,
+                 scores = scoring_map(as.list(record$scores)), rationales = scoring_map(as.list(record$rationales)))
+    if ("metadata" %in% names(record)) {
+      wire$metadata <- exemplar_json_value(record$metadata, "exemplar.metadata", encode = TRUE)
+    }
+    wire
   })
 }

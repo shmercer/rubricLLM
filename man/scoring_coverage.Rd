@@ -8,14 +8,15 @@ scoring_coverage()
 }
 \value{
 A data frame with schema versions, JudgmentLLM field or operation,
-coverage status, R mapping, and scope/evidence. The verified backend pin
+coverage status, R mapping, and scope/evidence. The reviewed backend pin
 and inventory version are attached as attributes.
 }
 \description{
 Inspect coverage of the pinned scoring configuration
 }
 \details{
-\code{supported} means typed R serialization is available.
+\code{supported} means the mapped R field or operation is available
+within the scope recorded in that row.
 \code{deferred} identifies remaining R work, \code{inapplicable} identifies fields
 outside this rubric contract, \code{unverified} identifies missing evidence,
 and \code{upstream_unavailable} identifies missing public interfaces or

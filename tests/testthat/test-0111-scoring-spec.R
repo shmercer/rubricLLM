@@ -141,6 +141,8 @@ test_that("coverage marks mapped wire paths for both schemas and keeps evidence 
   limits <- list(max_source_bytes = 1000L, max_ast_nodes = 50L, max_ast_depth = 8L,
                  max_loop_iterations = 100L, max_output_bytes = 10000L)
   input <- list(path = "responses.jsonl", format = "jsonl", allow_empty_text = FALSE)
+  examples <- list(rubric_exemplar("001", "Example", scores = c("01" = "High"),
+                                   metadata = list(source = "synthetic")))
   v3 <- scoring_document(scoring_spec("openai", "responses", "gpt-6-luna", input, "rubric.json",
     generation = generation_spec(0L, 0, 512L, "none", "standard"),
     execution = execution_spec(mode = "bulk_live", grouping = "grouped", groups = list("01"),
@@ -149,7 +151,7 @@ test_that("coverage marks mapped wire paths for both schemas and keeps evidence 
     prompt = prompt_spec(file = "p.txt", advanced = FALSE, limits = limits, output_order = "explanations_first",
       structured_output = "native", native_mechanism = "openai.responses.text.format",
       cache_breakpoints = list(list(after = "exemplar", exemplar_id = "a"))),
-    exemplars = "examples.json", account_scope = "scope", capture = "minimal",
+    exemplars = examples, account_scope = "scope", capture = "minimal",
     output_path = "out", strict_capabilities = FALSE, probability_sum_tolerance = 0))
   preset <- scoring_document(generative_spec(prompt = prompt_spec(preset = "rubric_scores_only",
                                                                     structured_output = "text")))$prompt
@@ -160,13 +162,18 @@ test_that("coverage marks mapped wire paths for both schemas and keeps evidence 
       bulk_limits = list(requests_per_minute = 1, tokens_per_minute = 2)),
     prompt = prompt_spec(file = "p.txt", advanced = FALSE, limits = limits, output_instructions = "Score.",
                          exemplar_ids_by_trait = list("01" = character())),
-    exemplars = "examples.json", account_scope = "scope", capture = "minimal",
+    exemplars = examples, account_scope = "scope", capture = "minimal",
     output_path = "out", strict_capabilities = FALSE, probability_sum_tolerance = 0))
   paths <- function(wire, prefix = "") {
     fields <- paste0(prefix, names(wire))
     children <- Map(function(value, field) {
       if (field == "prompt.exemplar_ids_by_trait") return(character())
-      if (field == "prompt.cache_breakpoints") return(paths(value[[1L]], paste0(field, "[].")))
+      if (field %in% c("prompt.cache_breakpoints", "exemplars")) {
+        return(paths(value[[1L]], paste0(field, "[].")))
+      }
+      if (field %in% c("exemplars[].scores", "exemplars[].rationales", "exemplars[].metadata")) {
+        return(character())
+      }
       if (length(names(value))) paths(value, paste0(field, "."))
     }, wire, fields)
     c(fields, unlist(children, use.names = FALSE))
@@ -181,4 +188,78 @@ test_that("coverage marks mapped wire paths for both schemas and keeps evidence 
   expect_true(all(c("deferred", "unverified", "upstream_unavailable", "inapplicable") %in% inventory$status))
   expect_identical(attr(inventory, "inventory_version"), 1L)
   expect_identical(attr(inventory, "backend")$version, "0.1.0a3")
+})
+
+test_that("typed JSON round trips preserve V3 controls and V4 question intent", {
+  path <- withr::local_tempfile()
+  v3 <- generative_spec(
+    generation = generation_spec(temperature = 0L, top_p = -0.0, effort = "none"),
+    execution = execution_spec(grouping = "grouped", groups = list(c("02", "01")),
+                               explanations = FALSE, tier = NULL),
+    prompt = prompt_spec(file = NULL, structured_output = "text", advanced = FALSE),
+    probability_sum_tolerance = 0
+  )
+  rubric <- rubric_spec("001", "Writing", list(
+    rubric_trait("01", "Evidence", "", c(Low = 0, High = 7))
+  ))
+  example <- rubric_exemplar("007", "  Reference caf\u00e9\n",
+    rationales = c("01" = "Rationale."),
+    metadata = list(origin = NULL, enabled = FALSE, values = list(0L, 0, -2.5, list()),
+                    empty_object = stats::setNames(list(), character())))
+  v4 <- decisions_spec(exemplars = list(example),
+    execution = execution_spec(request_grouping = list(mode = "auto", max_questions_per_request = 1L)),
+    prompt = prompt_spec(exemplar_ids_by_trait = list("01" = character()), output_instructions = "  Score.\n"))
+  v4$rubric <- rubric
+  for (spec in list(v3, v4, decisions_spec())) {
+    writeLines(scoring_json(spec), path, useBytes = TRUE)
+    imported <- read_scoring_spec(path)
+    expect_s3_class(imported, "scoring_spec")
+    expect_identical(scoring_json(imported), scoring_json(spec))
+  }
+  writeLines(scoring_json(v3), path)
+  imported <- read_scoring_spec(path)
+  expect_s3_class(imported$generation, "rubricllm_generation_spec")
+  expect_identical(imported$generation$temperature, 0L)
+  expect_identical(1 / imported$generation$top_p, -Inf)
+  expect_true("tier" %in% names(imported$execution))
+  expect_null(imported$execution$tier)
+  expect_false("concurrency" %in% names(imported$execution))
+})
+
+test_that("import checks exact versions, field names, node shapes and version rules", {
+  path <- withr::local_tempfile()
+  read <- function(fields = "", version = "4", task = '"rubric"') {
+    writeLines(paste0('{"schema_version":', version, ',"task_kind":', task,
+                      ',"provider":"mock","endpoint":"synthetic","model":"m",',
+                      '"input":"in.jsonl","rubric":"rubric.json"', fields, '}'), path)
+    read_scoring_spec(path)
+  }
+  expect_error(read(version = "4.0"), "integer 3 or 4")
+  expect_error(read(task = '"pairwise"'), "task_kind")
+  expect_error(read(',"seed":0'), "inapplicable")
+  expect_error(read(',"strict_capabilities":false,"strict_capabilities":true'), "unique keys")
+  expect_error(read(',"execution":{"tier":null,"tier":null}'), "unique keys")
+  expect_error(read(',"prompt":{"native_mechanism":null}'), "generative controls")
+  expect_error(read(',"prompt":{"exemplar_ids_by_trait":{"01":"007"}}'), "sequence")
+  expect_error(read(',"prompt":{"exemplar_ids_by_trait":[]}'), "JSON object")
+  expect_error(read(',"generation":{"reasoning":[]}'), "generation.reasoning")
+  expect_error(read(',"generation":{"new_field":null}'), "Unknown fields: new_field")
+  expect_error(read(',"execution":{"mode":"bulk_live","bulk_limits":[]}'), "execution.bulk_limits")
+  expect_error(read(',"execution":{"concurrency":1.0}'), "positive integer")
+  expect_error(read(',"execution":{"cache_policy":null}'), "Decisions requires")
+  expect_error(read(',"normalization":{"temperature":0}'), "Unknown fields: temperature")
+  expect_error(read(',"exemplars":[{"exemplar_id":"007","text":"Example","metadata":[]} ]'),
+               "exemplar.metadata")
+  expect_error(read(',"exemplars":[{"exemplar_id":"007","text":"Example","metadata":{"a":0,"a":1}}]'),
+               "unique keys")
+
+  canonical <- read(paste0(',"criteria":[],"pairs":null,"pair_presentations":null,',
+    '"seed":null,"allow_ties":false,"generation":{"temperature":null},"normalization":{},',
+    '"prompt":{"exemplar_ids_by_trait":{}},"exemplars":[{"exemplar_id":"007","text":"Example",',
+    '"metadata":{"integer":9223372036854775807}}]'))
+  json <- scoring_json(canonical)
+  expect_match(json, '"integer": 9223372036854775807', fixed = TRUE)
+  expect_match(json, '"exemplar_ids_by_trait": {}', fixed = TRUE)
+  expect_false(any(c("criteria", "pairs", "pair_presentations", "seed", "allow_ties",
+                     "generation", "normalization") %in% names(scoring_document(canonical))))
 })

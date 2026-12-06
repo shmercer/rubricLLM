@@ -45,9 +45,10 @@ Validate, plan, and preview scoring offline
 All three commands require the reviewed installed backend. They
 operate locally without credentials, provider requests, or run creation.
 Relative response, rubric, exemplar, template, and output paths refer to
-the working directory at the time of the call. The temporary configuration
-is removed after the call. The preview result can contain the original
-response and exemplar text. Use care when printing or saving it.
+the working directory or, for \code{\link[=read_scoring_spec]{read_scoring_spec()}}, the source file's
+directory. The temporary configuration is removed after the call. The
+preview result can contain the original response and exemplar text.
+Use care when printing or saving it.
 
 Backend command failures raise a \code{rubricllm_backend_command_error} with
 the command, process \code{exit_status}, \code{category}, and \code{retryable} flag.

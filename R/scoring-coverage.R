@@ -1,9 +1,10 @@
 #' Inspect coverage of the pinned scoring configuration
 #'
 #' @return A data frame with schema versions, JudgmentLLM field or operation,
-#'   coverage status, R mapping, and scope/evidence. The verified backend pin
+#'   coverage status, R mapping, and scope/evidence. The reviewed backend pin
 #'   and inventory version are attached as attributes.
-#' @details `supported` means typed R serialization is available.
+#' @details `supported` means the mapped R field or operation is available
+#'   within the scope recorded in that row.
 #'   `deferred` identifies remaining R work, `inapplicable` identifies fields
 #'   outside this rubric contract, `unverified` identifies missing evidence,
 #'   and `upstream_unavailable` identifies missing public interfaces or

@@ -20,9 +20,10 @@
 #' @details All three commands require the reviewed installed backend. They
 #'   operate locally without credentials, provider requests, or run creation.
 #'   Relative response, rubric, exemplar, template, and output paths refer to
-#'   the working directory at the time of the call. The temporary configuration
-#'   is removed after the call. The preview result can contain the original
-#'   response and exemplar text. Use care when printing or saving it.
+#'   the working directory or, for [read_scoring_spec()], the source file's
+#'   directory. The temporary configuration is removed after the call. The
+#'   preview result can contain the original response and exemplar text.
+#'   Use care when printing or saving it.
 #'
 #'   Backend command failures raise a `rubricllm_backend_command_error` with
 #'   the command, process `exit_status`, `category`, and `retryable` flag.
@@ -58,15 +59,12 @@ preview_scoring <- function(spec, item_id, trait = NULL, backend = NULL) {
 }
 
 run_scoring_preflight <- function(spec, backend, command, selectors = character()) {
-  wire <- scoring_wire(spec)
+  wire <- scoring_wire(spec, rebase = TRUE)
   if (is.list(backend) && result_string(backend[["executable"]])) {
     backend <- backend[["executable"]]
   }
   backend <- rubricllm_backend(backend)
 
-  # JudgmentLLM resolves relative paths against the config's parent. Rebase
-  # only paths while staging the typed wire object in a private directory.
-  wire <- scoring_rebase_paths(wire, getwd())
   directory <- tempfile("rubricllm-preflight-")
   if (!dir.create(directory, mode = "0700", showWarnings = FALSE)) {
     stop("Could not create a temporary scoring configuration directory.", call. = FALSE)
