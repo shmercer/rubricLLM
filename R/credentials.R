@@ -65,9 +65,11 @@ check_llm_api_keys <- function(verbose = TRUE) {
 #'   verification status and diagnostic code with its exit status.
 #'   Diagnostics without a compatible report raise a package error.
 #' @details Configure keys in your R environment, for example through a private
-#'   user `.Renviron` file or `Sys.setenv()`. `.Renviron` is plaintext. Keep it
-#'   outside repositories and shared or synchronized directories. The package
-#'   does not write startup files or store keys in options or run configuration.
+#'   user `.Renviron` file or `Sys.setenv()` in your session or `.Rprofile`.
+#'   Edit `.Renviron` yourself and restart R to load it. The file is plaintext.
+#'   Keep it private and outside repositories and shared or synchronized
+#'   directories. Use the environment for session setup and `api_key` for a
+#'   single supported call.
 #'
 #'   Inherited keys retain JudgmentLLM's precedence. An explicit Gemini
 #'   Developer key uses `GOOGLE_API_KEY` in the child. Vertex key mode requires
@@ -106,10 +108,13 @@ rubricllm_auth_verify <- function(provider, executable = NULL, api_key = NULL,
 }
 
 run_auth_command <- function(args, executable, provider, api_key, offline_status) {
+  env <- backend_credential_env(provider, api_key, offline_status)
   backend <- rubricllm_backend(executable)
   process <- run_backend_credential_process(
-    backend$executable, args, provider, api_key, offline_status
+    backend$executable, args, provider, api_key, offline_status, env = env
   )
+  # Validate every status field before returning it. Safe labels can coincide
+  # with a supplied key, and free-form diagnostics are discarded below.
   parse_auth_response(process, args[[2L]], backend$version, provider)
 }
 

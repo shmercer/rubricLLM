@@ -203,7 +203,8 @@ Keep provider keys in your R environment. You can edit your personal
 `.Renviron` with a text editor or `usethis::edit_r_environ()`, then restart R.
 The file is plaintext, so keep it private and outside repositories and shared
 or synchronized directories. For a temporary setting, use `Sys.setenv()` in
-the current R session with a key obtained privately.
+the current R session with a key obtained privately. A personal `.Rprofile`
+can also set the same environment variable from your own credential source.
 
 ```{r, eval = FALSE}
 check_llm_api_keys()  # Variable names and presence only. No backend required.

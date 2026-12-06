@@ -77,8 +77,10 @@ routes only.
 ## Check provider setup from R
 
 Use your personal `.Renviron` for persistent environment settings, or set the
-variable with `Sys.setenv()` for the current session. The setup guide explains
-where to edit the file and how to protect its plaintext contents.
+variable with `Sys.setenv()` for the current session. If you manage your own
+`.Rprofile`, you can set the same variable there using your private credential
+source. The [backend setup guide](backend-setup.html) explains how to protect
+the plaintext `.Renviron` file and use a key for a single call.
 
 ```{r, eval=FALSE}
 check_llm_api_keys(verbose = FALSE)

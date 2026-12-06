@@ -27,12 +27,32 @@ test_that("presence-only checks show aliases and never print key values", {
   expect_error(check_llm_api_keys(NA), "TRUE or FALSE")
 })
 
+test_that("credential checks leave user startup files under user control", {
+  local_credential_fixture()
+  startup <- withr::local_tempdir()
+  envfile <- file.path(startup, ".Renviron")
+  profile <- file.path(startup, ".Rprofile")
+  env_line <- "OPENAI_API_KEY=synthetic-startup-file-only"
+  profile_line <- 'stop("Unexpected startup profile evaluation.")'
+  writeLines(env_line, envfile)
+  writeLines(profile_line, profile)
+  withr::local_envvar(c(R_ENVIRON_USER = envfile, R_PROFILE_USER = profile))
+
+  expect_false(any(check_llm_api_keys(FALSE)$has_key))
+  env <- backend_credential_env("openai", "synthetic-child-only")
+  expect_false(any(c("R_ENVIRON_USER", "R_PROFILE_USER") %in% names(env)))
+  expect_identical(readLines(envfile), env_line)
+  expect_identical(readLines(profile), profile_line)
+  expect_true(is.na(Sys.getenv("OPENAI_API_KEY", unset = NA_character_)))
+})
+
 test_that("the credential child gets unchanged selected keys and scope only", {
   local_credential_fixture(
     OPENAI_API_KEY = "synthetic-unrelated-provider",
     GOOGLE_API_KEY = "synthetic-higher-priority",
     GEMINI_API_KEY = "synthetic-alias",
-    JUDGMENTLLM_VERTEX_API_KEY = "synthetic-vertex"
+    JUDGMENTLLM_VERTEX_API_KEY = "synthetic-vertex",
+    DBUS_SESSION_BUS_ADDRESS = "synthetic-keyring-context"
   )
   rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
   args <- c("--vanilla", "-e", paste(
@@ -51,7 +71,9 @@ test_that("the credential child gets unchanged selected keys and scope only", {
   expect_identical(env[c("GOOGLE_API_KEY", "GEMINI_API_KEY")],
                    c(GOOGLE_API_KEY = "synthetic-higher-priority", GEMINI_API_KEY = "synthetic-alias"))
   expect_false("OPENAI_API_KEY" %in% names(env))
+  expect_identical(env[["DBUS_SESSION_BUS_ADDRESS"]], "synthetic-keyring-context")
   expect_false(any(unlist(backend_key_variables) %in% names(backend_process_env())))
+  expect_false("DBUS_SESSION_BUS_ADDRESS" %in% names(backend_credential_env(NULL, NULL)))
   withr::local_envvar(c(GOOGLE_API_KEY = NA, GEMINI_API_KEY = "synthetic-session-update"))
   expect_identical(backend_credential_env("gemini", NULL)[["GEMINI_API_KEY"]],
                    "synthetic-session-update")
@@ -110,6 +132,20 @@ test_that("credential transport withholds echoed process output and survives int
   expect_identical(Sys.getenv("OPENAI_API_KEY"), "synthetic-parent-key")
 })
 
+test_that("credential transport catches JSON encodings of an echoed override", {
+  local_mocked_bindings(run_backend_process = function(...) {
+    list(status = 1L, stdout = "", stderr = paste0(
+      '{"event":"diagnostic"}\n',
+      '{"message":"scoped-credential-\\u00e9\\/key"}\n'
+    ))
+  })
+  key <- "scoped-credential-\u00e9/key"
+  failure <- tryCatch(run_backend_credential_process("synthetic-console", "resume", "openai", key),
+                      error = identity)
+  expect_s3_class(failure, "rubricllm_backend_output_invalid")
+  expect_false(any(grepl("scoped-credential", capture.output(str(failure)), fixed = TRUE)))
+})
+
 test_that("verification requires separate consent and limits the public CLI route", {
   local_credential_fixture(OPENAI_API_KEY = "synthetic-unrelated-key")
   calls <- 0L
@@ -146,13 +182,17 @@ test_that("verification requires separate consent and limits the public CLI rout
 
 test_that("status rejects invalid inputs and incompatible output without echoing it", {
   local_credential_fixture()
+  calls <- 0L
   local_mocked_bindings(rubricllm_backend = function(executable) {
+    calls <<- calls + 1L
     list(executable = executable, version = "0.1.0a3")
   }, run_backend_process = function(...) {
     list(status = 0L, stdout = '["synthetic-sensitive-response"]', stderr = "synthetic-sensitive-stderr")
   })
   expect_error(rubricllm_auth_status(require = "--secret"), "exact JudgmentLLM")
   expect_error(rubricllm_auth_status(api_key = "synthetic"), "together")
+  expect_error(rubricllm_auth_status(provider = "gemini", api_key = "synthetic\n"), "one nonempty string")
+  expect_identical(calls, 0L)
   error <- expect_error(rubricllm_auth_status(), class = "rubricllm_backend_protocol_error")
   expect_false(any(grepl("synthetic-sensitive", capture.output(str(error)))))
 })

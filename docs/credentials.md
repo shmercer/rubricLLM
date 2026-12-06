@@ -26,20 +26,20 @@ and exit status. It retains the logical source, diagnostic code and requirement
 result. A per-call key can be checked offline by supplying `provider` and
 `api_key` together. `rubricllm_auth_verify()` requires per-call
 `allow_network = TRUE` for OpenAI, Anthropic or Gemini Developer. Its offline
-tests check the R dispatch and response handling. The socket-isolated
-installed test checks verification help and the OpenAI missing-key response.
+unit tests check the R dispatch and response handling. The socket-isolated
+installed credential check uses `auth status --json`.
 
 The [installed check](documentation-release.md#installed-backend-integration)
 uses JudgmentLLM 0.1.0a3 at commit
 `2e1073becde390151d30232e93cce74d58a67822` and the exact reviewed wheel in
 the [compatibility record](../inst/compatibility.json). It tests status with
-synthetic credentials, then reads existing native and submitted mock Batch
-stores in a fresh, credential-free R session. The mock CLI fixtures exercise
+synthetic credentials and separately reads existing native and submitted mock
+Batch stores in a fresh, credential-free R session. The mock CLI fixtures exercise
 submit, refresh, collect, cancel and resume. OpenAI Responses
 `batch status --refresh` also runs through the scoped handoff with a
-synthetic key against a prepared store with zero accepted jobs. This proves
-dispatch, local state preservation and the absence of key material in the
-fixture artifacts. An accepted job is needed to observe credential use for
+synthetic key against a prepared store with zero accepted jobs. The startup
+probe checks the selected synthetic key is present only in the refresh
+subprocess. An accepted job is needed to observe credential use for
 authenticated polling.
 
 `score_responses(spec, run_dir, api_key = key)` uses the selected route's
@@ -60,16 +60,17 @@ at CLI startup.
 `submit_scoring_batch(run, api_key = key)` passes the key only to the pinned
 OpenAI submit subprocess. Preparation, local status, and the provenance
 export used for accepted job IDs use the credential-free environment.
-The saved Batch handle retains the original store and acknowledged job IDs.
+The installed check verifies the child-only key and the rejection of a changed
+account in the staged configuration. It scans the synthetic artifacts for
+sentinels. The saved Batch handle retains the original store and acknowledged
+job IDs.
 
-The remaining Batch acceptance work belongs with the Batch wrappers
-([#11](https://github.com/shmercer/rubricLLM/issues/11),
-[#12](https://github.com/shmercer/rubricLLM/issues/12),
-[#13](https://github.com/shmercer/rubricLLM/issues/13)).
-Verify native submit, refresh of an accepted job, wait/collect, cancel where
-supported and fresh-session resume with the original account and receipt.
-In particular, verify that changing credential or account cannot authorize
-another submission or recover an unrelated job. The installed public CLI
+After [#13](https://github.com/shmercer/rubricLLM/issues/13), verify credential
+handoff for each supported remote operation against an accepted native job.
+Cover submit, refresh, wait/collect, supported cancellation and fresh-session
+resume using the original account and receipt. Verify that the backend still
+rejects resubmission and unrelated jobs with a replacement credential or
+account. The installed public CLI
 has mock flags for the mock route. Its OpenAI Responses fixture for an
 accepted native job requires a checkout-only synthetic transport seam.
 The Anthropic V14 remote controls are disabled in the public wheel. Gemini

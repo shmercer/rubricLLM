@@ -53,10 +53,11 @@ selected route's backend credential resolution. An explicit `api_key` is
 scoped to the scoring subprocess and absent from the saved run handle. Use
 the mock route to exercise scoring locally without provider access.
 
-Future R lifecycle operations will use the original run's route when reopening
-a store. The pinned CLI's plain `batch status` reads the local store without
-credentials. `batch status --refresh` can contact the provider for an accepted
-job and must retain the original account and scope. A replacement credential
-does not authorize resubmission. The reviewed wheel supports plain local
+`resume_scoring()` and `submit_scoring_batch()` use the original run's route
+and read credentials for each invocation. OpenAI native Batch submission
+accepts a per-call key. `scoring_status()` reads the local Batch store without
+credentials. The CLI's `batch status --refresh` can contact the provider for an
+accepted job and uses the original account and scope. Backend recovery stays
+bound to the original receipt. The reviewed wheel supports plain local
 `batch status` for Gemini Developer V16. It excludes the keyring module
 required for sealed remote operations.

@@ -59,9 +59,11 @@ non-generative read for OpenAI, Anthropic or Gemini Developer. It requires
 Verification does not establish model, scoring endpoint or Batch access.
 
 Configure keys in your R environment, for example through a private
-user \code{.Renviron} file or \code{Sys.setenv()}. \code{.Renviron} is plaintext. Keep it
-outside repositories and shared or synchronized directories. The package
-does not write startup files or store keys in options or run configuration.
+user \code{.Renviron} file or \code{Sys.setenv()} in your session or \code{.Rprofile}.
+Edit \code{.Renviron} yourself and restart R to load it. The file is plaintext.
+Keep it private and outside repositories and shared or synchronized
+directories. Use the environment for session setup and \code{api_key} for a
+single supported call.
 
 Inherited keys retain JudgmentLLM's precedence. An explicit Gemini
 Developer key uses \code{GOOGLE_API_KEY} in the child. Vertex key mode requires

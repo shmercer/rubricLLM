@@ -81,7 +81,11 @@ That opt-in command can contact OpenAI, Anthropic or Gemini Developer and
 requires the corresponding SDK. A successful check establishes authentication
 for the read. Scoring and Batch eligibility require separate evidence.
 
-For an explicitly selected live scoring route, use
+For live or managed bulk-live scoring, use
 `score_responses(spec, run_dir, api_key = key)` to supply an ephemeral key.
-The version probe and subsequent handle reads are credential-free. Scoring
-with a real provider can send response text and incur charges.
+Use `resume_scoring(saved, api_key = key)` for a supported live route and
+`submit_scoring_batch(prepared, api_key = key)` for OpenAI native Batch.
+Discovery and local status use credential-free subprocesses. After reopening
+a saved handle, configure credentials in the fresh session or supply a key
+again for an operation that accepts it. Retain the original provider account
+and scope. Scoring with a real provider can send response text and incur charges.

@@ -79,8 +79,10 @@ The same Linux installed-backend entry point runs
 `scripts/check-credentials.R` under the verified console probe and socket
 filter. A fresh R process reopens the prepared OpenAI Responses and
 submitted mock Batch runs without credentials. The fixture exercises
-OpenAI refresh before any remote job exists, plus the full CLI mock
-submission, inspection, collection, cancellation and resume paths.
+OpenAI refresh before any remote job exists and checks that OpenAI submit
+rejects a changed account. The console startup probe checks both child
+environments. The mock CLI fixture exercises submission, inspection,
+collection, cancellation and resume.
 It checks the public R auth status against the real installed CLI and
 scans returned output and synthetic artifacts for sentinel values. See the
 [credential contract](../../docs/credentials.md#r1-implementation-and-remaining-lifecycle-evidence)
