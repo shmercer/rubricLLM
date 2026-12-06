@@ -217,3 +217,35 @@ test_that("resume scopes credentials and preserves interruption and failure evid
                    c("synthetic-parent-primary", "synthetic-parent-alias"))
   expect_identical(read_scoring_run(run$store), run)
 })
+
+test_that("resume withholds keys decoded from a complete multiline response", {
+  run <- lifecycle_test_run("gemini", "decisions")
+  key <- "synthetic-resume-\u00e9/key"
+  escaped_key <- "synthetic-resume-\\u00e9\\/key"
+  fixture <- lifecycle_test_response(run, "resume", "completed")
+  response <- jsonlite::parse_json(fixture$stdout)
+  response$data$extra <- list(list("placeholder"))
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      if (args[[1L]] == "resume") fixture else lifecycle_test_response(run)
+    }
+  )
+
+  # Literal backslashes in a decoded JSON string do not form another escape.
+  response$data$extra[[1L]][[1L]] <- escaped_key
+  fixture$stdout <- jsonlite::prettify(rubric_encode_json(response))
+  resumed <- resume_scoring(run, api_key = key)
+  expect_identical(resumed$data$extra, response$data$extra)
+  expect_identical(resumed$run_status, "completed")
+
+  for (extra in list(list(list("placeholder")), list(list(placeholder = "safe")))) {
+    response$data$extra <- extra
+    fixture$stdout <- sub("placeholder", escaped_key,
+                          jsonlite::prettify(rubric_encode_json(response)), fixed = TRUE)
+    failure <- tryCatch(resume_scoring(run, api_key = key), error = identity)
+    expect_s3_class(failure, "rubricllm_backend_output_invalid")
+    expect_identical(failure$run, run)
+    expect_false(any(grepl("synthetic-resume-", capture.output(str(failure)), fixed = TRUE)))
+  }
+})

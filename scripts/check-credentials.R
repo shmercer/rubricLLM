@@ -1,20 +1,6 @@
-# Sourced only by the installed-backend lane. These are public CLI operations,
-# not R lifecycle wrappers. The launcher runs preparation and recovery in
-# separate clean R processes, each under the inherited socket filter.
-check_missing_auth_verify <- function(backend) {
-  result <- rubricllm_auth_verify("openai", executable = backend$executable, allow_network = TRUE)
-  stopifnot(identical(result$schema_version, 1L), identical(result$command, "auth verify"),
-            identical(result$status, "partial"), identical(attr(result, "exit_status"), 3L),
-            identical(result$error$category, "partial_completion"),
-            identical(result$data$schema_version, 1L),
-            identical(result$data$operation, "openai.models.list"),
-            identical(result$data$verification_status, "inconclusive"),
-            identical(result$data$diagnostic_code, "missing_api_key"),
-            is.null(result$data$source))
-  cat("Installed OpenAI auth verify returned the missing-key diagnostic without provider access.\n")
-}
-
-check_credentials <- function(backend, phase) {
+# Sourced only by the installed-backend lane, which separates preparation and
+# recovery into fresh R processes under the inherited socket filter.
+check_credentials <- function(backend, phase, probe) {
   root <- file.path(Sys.getenv("HOME"), "credential-fixture")
   key_vars <- c(unlist(rubricLLM:::backend_key_variables, use.names = FALSE),
                 "JUDGMENTLLM_VERTEX_AUTH_MODE")
@@ -46,6 +32,24 @@ check_credentials <- function(backend, phase) {
               identical(result$command, paste(head(args, 2L), collapse = " ")))
     result
   }
+  with_batch_handoff <- function(action, code) {
+    marker <- file.path(probe, "credential-handoff")
+    launches <- file.path(probe, "credential-launches")
+    writeLines(action, marker)
+    on.exit(unlink(c(marker, launches)))
+    previous_alias <- Sys.getenv("GEMINI_API_KEY", unset = NA_character_)
+    on.exit({
+      if (is.na(previous_alias)) {
+        Sys.unsetenv("GEMINI_API_KEY")
+      } else {
+        Sys.setenv(GEMINI_API_KEY = previous_alias)
+      }
+    }, add = TRUE)
+    Sys.setenv(GEMINI_API_KEY = sentinels[["alias"]])
+    result <- force(code)
+    stopifnot(identical(readLines(launches), action))
+    result
+  }
 
   if (phase == "prepare") {
     stopifnot(dir.create(root, mode = "0700"))
@@ -57,10 +61,9 @@ check_credentials <- function(backend, phase) {
       execution = execution_spec(mode = "batch_native"),
       prompt = prompt_spec(structured_output = "text")
     )
-    config <- file.path(root, "native.json")
-    writeLines(scoring_json(native), config)
-    native_prepared <- run_cli(c(args_for("prepare", "native"), "--config", config))
-    stopifnot(native_prepared$data$batch$jobs == 1L, native_prepared$data$batch$accepted_jobs == 0L)
+    native_prepared <- prepare_scoring_batch(native, file.path(root, "native"), backend)
+    stopifnot(native_prepared$batch$summary$jobs == 1L,
+              native_prepared$batch$summary$accepted_jobs == 0L)
 
     mock <- jsonlite::parse_json(scoring_json(native))
     mock$schema_version <- 2L
@@ -81,23 +84,46 @@ check_credentials <- function(backend, phase) {
   }
 
   stopifnot(identical(phase, "recover"))
-  native <- run_cli(args_for("status", "native"))
+  original <- read_scoring_run(file.path(root, "native"))
+  native <- scoring_status(original, backend)
   mock <- run_cli(args_for("status", "mock-collect"))
-  stopifnot(identical(native$run_id, "native"), native$data$batch$accepted_jobs == 0L,
+  stopifnot(identical(native$command, "batch status"), identical(native$run_id, original$run_id),
+            native$data$batch$accepted_jobs == 0L,
             identical(mock$run_id, "mock-collect"), mock$data$batch$accepted_jobs == 1L)
   cat("Fresh key-free R process read the original native and submitted mock stores.\n")
 
   manifest <- native$artifacts$manifest
   stopifnot(file.exists(manifest))
   sealed <- digest::digest(file = manifest, algo = "sha256")
-  refreshed <- run_cli(c(args_for("status", "native"), "--refresh"),
-                       provider = "openai", key = sentinels[["openai"]])
+  refreshed <- with_batch_handoff("refresh", run_cli(
+    c("batch", "status", "--run", original$run_id, "--store", original$store, "--refresh"),
+    provider = "openai", key = sentinels[["openai"]]
+  ))
   stopifnot(identical(refreshed$run_id, native$run_id),
             identical(refreshed$artifacts$manifest, manifest),
             identical(digest::digest(file = manifest, algo = "sha256"), sealed),
             refreshed$data$batch$accepted_jobs == 0L,
             is.na(Sys.getenv("OPENAI_API_KEY", unset = NA_character_)))
   cat("OpenAI Responses refresh dispatched on the original prepared run with no accepted remote jobs.\n")
+
+  # The sealed configuration binds the original account. Confirm the explicit
+  # key reaches submit while the backend refuses a changed account locally.
+  config <- file.path(original$store, "scoring.json")
+  committed <- readLines(config, encoding = "UTF-8")
+  changed <- sub('"synthetic-account"', '"different-synthetic-account"', committed, fixed = TRUE)
+  stopifnot(identical(jsonlite::parse_json(paste(changed, collapse = "\n"))$account_scope,
+                      "different-synthetic-account"))
+  writeLines(changed, config, useBytes = TRUE)
+  refusal <- with_batch_handoff("submit", tryCatch(
+    submit_scoring_batch(original, backend, api_key = sentinels[["openai"]]),
+    rubricllm_backend_command_error = identity
+  ))
+  stopifnot(inherits(refusal, "rubricllm_backend_command_error"), refusal$exit_status == 1L,
+            identical(refusal$category, "execution"), identical(refusal$run$run_id, original$run_id),
+            is.na(Sys.getenv("OPENAI_API_KEY", unset = NA_character_)),
+            identical(scoring_status(original, backend)$data$batch, native$data$batch))
+  no_credentials(refusal)
+  cat("OpenAI Responses submit received the scoped key and rejected a changed account (execution, exit 1).\n")
 
   run_cli(c(args_for("status", "mock-collect"), "--refresh"))
   collected <- run_cli(args_for("collect", "mock-collect"))
@@ -122,14 +148,16 @@ check_credentials <- function(backend, phase) {
             identical(status(initial, "openai")$diagnostic_code, "missing_api_key"),
             identical(missing$data$required_providers, list("openai", "vertex", "ollama")),
             identical(missing$data$requirements_met, FALSE), attr(missing, "exit_status") == 2L)
-  # The clean R session has no provider keys here, and sockets are blocked.
-  check_missing_auth_verify(backend)
   on.exit(Sys.unsetenv(key_vars))
   Sys.setenv(OPENAI_API_KEY = sentinels[["openai"]], GEMINI_API_KEY = sentinels[["alias"]])
   inherited <- offline(require = c("openai", "gemini"))
   stopifnot(inherited$data$requirements_met,
             identical(status(inherited, "openai")$source, "OPENAI_API_KEY"),
             identical(status(inherited, "gemini")$source, "GEMINI_API_KEY"))
+  Sys.setenv(GOOGLE_API_KEY = "  ")
+  blank <- offline(require = "gemini")
+  stopifnot(blank$data$requirements_met,
+            identical(status(blank, "gemini")$source, "GEMINI_API_KEY"))
   Sys.setenv(GOOGLE_API_KEY = paste0(sentinels[["preferred"]], " "))
   malformed <- offline(require = "gemini")
   stopifnot(!malformed$data$requirements_met, is.null(status(malformed, "gemini")$source),
@@ -139,17 +167,24 @@ check_credentials <- function(backend, phase) {
             identical(status(override, "gemini")$source, "GOOGLE_API_KEY"),
             identical(Sys.getenv("GOOGLE_API_KEY"), paste0(sentinels[["preferred"]], " ")),
             identical(Sys.getenv("GEMINI_API_KEY"), sentinels[["alias"]]))
+  labeled <- offline(require = "openai", provider = "openai", api_key = "configured")
+  stopifnot(labeled$data$requirements_met,
+            identical(status(labeled, "openai")$status, "configured"))
   Sys.setenv(JUDGMENTLLM_VERTEX_AUTH_MODE = "api_key")
+  vertex_missing <- offline(require = "vertex")
   vertex <- offline(require = "vertex", provider = "vertex", api_key = sentinels[["override"]])
-  stopifnot(vertex$data$requirements_met,
+  stopifnot(!vertex_missing$data$requirements_met,
+            identical(status(vertex_missing, "vertex")$diagnostic_code, "missing_api_key"),
+            vertex$data$requirements_met,
             identical(status(vertex, "vertex")$source, "JUDGMENTLLM_VERTEX_API_KEY"),
             identical(status(vertex, "vertex")$status_version, 2L),
             is.na(Sys.getenv("JUDGMENTLLM_VERTEX_API_KEY", unset = NA_character_)))
-  for (result in list(initial, missing, inherited, malformed, override, vertex)) no_credentials(result)
-  help <- run_cli(c("auth", "verify", "--help"))
-  stopifnot(grepl("--provider", help$data$help, fixed = TRUE),
+  for (result in list(initial, missing, inherited, blank, malformed, override, labeled,
+                      vertex_missing, vertex)) no_credentials(result)
+  help <- run_cli(c("auth", "status", "--help"))
+  stopifnot(grepl("--require", help$data$help, fixed = TRUE),
             identical(list.files(Sys.getenv("HOME"), all.files = TRUE, no.. = TRUE), before))
-  cat("Installed auth status passed presence, require, alias, override and Vertex checks. Verification help checked offline.\n")
+  cat("Installed auth status passed presence, require, alias, override and Vertex checks.\n")
 
   # Scan the synthetic stores as bytes for the sentinels. No store schema or
   # credential files are read by the test.

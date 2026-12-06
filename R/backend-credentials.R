@@ -54,6 +54,7 @@ backend_credential_env <- function(provider, api_key, offline_status = FALSE) {
   keys <- if (offline_status) unlist(backend_key_variables, use.names = FALSE) else selected
   env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1",
            backend_env_values(keys))
+  if (is.null(provider) && !offline_status) return(env)
   if (offline_status || identical(provider, "vertex")) {
     env <- c(env, backend_env_values(vertex_mode_variable))
   }
@@ -86,16 +87,49 @@ run_backend_credential_process <- function(executable, args, provider, api_key =
                                            offline_status = FALSE, ...,
                                            env = backend_credential_env(provider, api_key, offline_status)) {
   result <- run_backend_process(executable, args, env = env, ...)
-  if (!is.null(api_key)) {
-    key <- enc2utf8(api_key)
-    json_key <- as.character(jsonlite::toJSON(key, auto_unbox = TRUE))
-    json_key <- substring(json_key, 2L, nchar(json_key) - 1L)
-    streams <- c(result$stdout, result$stderr)
-    if (any(grepl(key, streams, fixed = TRUE) |
-            grepl(json_key, streams, fixed = TRUE))) {
-      backend_process_error("JudgmentLLM returned unsafe process output.",
-                            "rubricllm_backend_output_invalid")
-    }
+  if (!is.null(api_key) && !offline_status &&
+      backend_output_has_key(result$stdout, result$stderr, enc2utf8(api_key))) {
+    backend_process_error("JudgmentLLM returned unsafe process output.",
+                          "rubricllm_backend_output_invalid")
   }
   result
+}
+
+backend_output_has_key <- function(stdout, stderr, key) {
+  contains <- function(text) {
+    any(grepl(key, text, fixed = TRUE, useBytes = TRUE))
+  }
+  streams <- c(stdout, stderr)
+  json_key <- as.character(jsonlite::toJSON(key, auto_unbox = TRUE))
+  json_key <- substring(json_key, 2L, nchar(json_key) - 1L)
+  if (contains(streams) || any(grepl(json_key, streams, fixed = TRUE, useBytes = TRUE))) {
+    return(TRUE)
+  }
+
+  # A different JSON encoder may escape Unicode or slashes that jsonlite writes literally.
+  has_alternate_escape <- function(text) {
+    grepl("\\u", text, fixed = TRUE) | grepl("\\/", text, fixed = TRUE)
+  }
+  parse <- function(text) {
+    # jsonlite truncates strings at NUL. Use another control character in the
+    # scan so the rest stays visible. Leave literal backslash sequences alone.
+    tryCatch(suppressWarnings({
+      text <- gsub(r"((?<!\\)(?:\\\\)*+\K\\u0000)", r"(\\u0001)", text, perl = TRUE)
+      jsonlite::parse_json(text)
+    }), error = function(e) NULL)
+  }
+  decoded_contains <- function(value) {
+    if (is.character(value)) return(contains(value))
+    is.list(value) && (contains(names(value)) || any(vapply(value, decoded_contains, logical(1))))
+  }
+  decoded_stdout <- if (has_alternate_escape(stdout)) parse(stdout)
+  if (decoded_contains(decoded_stdout)) return(TRUE)
+
+  # Stdout is one document. Stderr is JSONL. Keep scanning standalone JSON
+  # lines in stdout when it contains mixed text or lacks a complete document.
+  records <- c(stderr, if (is.null(decoded_stdout)) stdout)
+  lines <- unlist(strsplit(records[has_alternate_escape(records)], "\n", fixed = TRUE), use.names = FALSE)
+  any(vapply(lines[has_alternate_escape(lines)], function(line) {
+    decoded_contains(parse(line))
+  }, logical(1)))
 }

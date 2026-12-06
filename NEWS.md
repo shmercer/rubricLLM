@@ -25,6 +25,11 @@
   `rubricllm_auth_status()` for sanitized offline JudgmentLLM status. Add
   explicitly opted-in `rubricllm_auth_verify()` for the three supported
   providers. An optional per-call key goes only to the backend child.
+* Check explicit auth inputs before backend discovery. Withhold process
+  output that echoes an explicit key, including JSON-escaped echoes in a
+  multiline stdout response or stderr diagnostic record.
+  Offline auth status validates and returns the pinned credential codes even
+  when a safe status label has the same spelling as a supplied key.
 * Disable the Python user site for JudgmentLLM version checks and backend commands.
 * Open backend output pipes in binary mode before polling to preserve the
   first bytes of stdout and stderr on Windows.
@@ -60,6 +65,9 @@
   before launch. Submit accepts separate backend deadline and I/O-step
   limits. A lost submit acknowledgment stays unresolved and blocks another
   submission.
+* Exercise the OpenAI Batch submit and refresh credential handoff offline.
+  The installed fixture confirms a changed account is rejected at submit
+  and verifies key-free local status in a fresh R session.
 
 ## Repository guidance
 
