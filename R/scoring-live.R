@@ -54,7 +54,7 @@
 #' @export
 score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
                             timeout = 3600, mock_fixture = NULL) {
-  wire <- scoring_wire(spec)
+  wire <- scoring_wire(spec, rebase = TRUE)
   mode <- wire$execution$mode
   if (!credential_choice(mode, live_modes)) {
     scoring_invalid("execution.mode", "must be explicitly set to 'live' or 'bulk_live'")
@@ -98,7 +98,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
 }
 
 stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL) {
-  config <- rubric_encode_json(scoring_rebase_paths(wire, getwd()))
+  config <- rubric_encode_json(wire)
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
     stop("Supply a new run directory with an existing parent.", call. = FALSE)

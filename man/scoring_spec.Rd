@@ -3,6 +3,7 @@
 \name{scoring_spec}
 \alias{scoring_spec}
 \alias{scoring_json}
+\alias{read_scoring_spec}
 \title{Construct an offline rubric-scoring configuration}
 \usage{
 scoring_spec(
@@ -24,6 +25,8 @@ scoring_spec(
 )
 
 scoring_json(spec)
+
+read_scoring_spec(path)
 }
 \arguments{
 \item{provider, endpoint, model}{Exact JudgmentLLM identifiers. Model IDs are
@@ -54,10 +57,13 @@ constructors. V3 requires \code{prompt}; V4 supplies a default question prompt.}
 \item{probability_sum_tolerance}{Optional finite number in \verb{[0, 1)}.}
 
 \item{spec}{A \code{scoring_spec} object.}
+
+\item{path}{Path to a UTF-8 JudgmentLLM V3 or V4 rubric-scoring JSON file.}
 }
 \value{
-\code{scoring_spec()} returns a typed S3 configuration. \code{scoring_json()}
-revalidates it and returns one UTF-8 JSON document as a character string.
+\code{scoring_spec()} and \code{read_scoring_spec()} return typed S3
+configurations. \code{scoring_json()} revalidates the configuration and
+returns one UTF-8 JSON document as a character string.
 }
 \description{
 Construct an offline rubric-scoring configuration
@@ -69,6 +75,12 @@ offline shape checks. File contents, template semantics and route/feature
 admission are checked by JudgmentLLM. Optional arguments are omitted when
 unsupplied. Explicit \code{NULL} is allowed only for nullable wire fields and
 is omitted where the backend uses sparse serialization.
+\code{read_scoring_spec()} reads an explicitly versioned V3 or V4 rubric
+configuration without opening referenced files. Numeric inline exemplar
+scores become JudgmentLLM category strings. Rationales require strings.
+JSON syntax diagnostics omit source excerpts. Relative paths from an
+imported spec resolve against the source file's directory in R backend
+operations. JSON export keeps the path strings for use in that directory.
 }
 \examples{
 spec <- scoring_spec("openai", "responses", "gpt-6-luna",

@@ -58,7 +58,7 @@
 #' @seealso [scoring_status()], [scoring_spec()]
 #' @export
 prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = NULL) {
-  wire <- scoring_wire(spec)
+  wire <- scoring_wire(spec, rebase = TRUE)
   if (!identical(wire$execution$mode, "batch_native") ||
       !batch_route(wire) ||
       !identical(wire$schema_version, if (wire$provider == "mock") 2L else 3L)) {

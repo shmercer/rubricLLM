@@ -146,6 +146,12 @@
 * Use `scoring_spec()` with typed generation, prompt and execution controls to
   write JudgmentLLM V3 generative and V4 Decisions JSON. Preserve explicit
   sampling values, false, nullable settings and ordered groups and selections.
+* Read existing V3 and V4 rubric JSON with `read_scoring_spec()`. Keep relative
+  references anchored to the original directory when running backend commands
+  from R. Inline exemplars can carry their JSON metadata and accept numeric
+  score labels using JudgmentLLM's canonical strings. JSON syntax diagnostics
+  omit source excerpts.
 * Inspect field mappings, offline evidence and missing interfaces with
   `scoring_coverage()`. Development checks detect drift against the pinned
-  public RunSpec schemas and CLI help.
+  public RunSpec schemas and CLI help, including the template, result and
+  provider groups and the CLI-only model visibility diagnostic.

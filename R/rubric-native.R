@@ -7,10 +7,10 @@ rubric_number_text <- function(x) {
   sub("\\.(e|$)", ".0\\1", text)
 }
 
-rubric_source_label <- function(token) {
-  token <- assessment_text(token, "source_label", 1L)
+rubric_source_label <- function(token, field = "source_label") {
+  token <- assessment_text(token, field, 1L)
   if (!grepl(rubric_decimal_pattern, token, perl = TRUE)) {
-    stop("`source_label` must be a JSON number token.", call. = FALSE)
+    stop(sprintf("`%s` must be a JSON number token.", field), call. = FALSE)
   }
   if (!grepl("[.eE]", token)) {
     return(if (token == "-0") "0" else token)
@@ -18,7 +18,7 @@ rubric_source_label <- function(token) {
 
   value <- parse_decimal_labels(token)
   if (!is.finite(value)) {
-    stop("`source_label` must be finite.", call. = FALSE)
+    stop(sprintf("`%s` must be finite.", field), call. = FALSE)
   }
   sign <- if (startsWith(token, "-")) "-" else ""
   paste0(sign, rubric_float_label(abs(value)))
@@ -91,10 +91,15 @@ rubric_token <- function(text) {
   structure(text, class = "rubric_number_token")
 }
 
-rubric_json_read <- function(text) {
-  if (!isTRUE(jsonlite::validate(text))) {
-    # The parser provides location details for syntax errors.
-    jsonlite::parse_json(text)
+rubric_json_read <- function(text, redact_errors = FALSE) {
+  validation <- jsonlite::validate(text)
+  if (!isTRUE(validation)) {
+    if (!redact_errors) jsonlite::parse_json(text)
+    # The validator's diagnostic can quote input. Read only its numeric offset.
+    offset <- attr(validation, "offset", exact = TRUE)
+    if (is.integer(offset) && length(offset) == 1L && !is.na(offset)) {
+      stop(sprintf("Invalid JSON near byte %d.", offset), call. = FALSE)
+    }
     stop("Expected exactly one valid JSON value.", call. = FALSE)
   }
 
@@ -115,7 +120,13 @@ rubric_json_read <- function(text) {
   tokens[quoted] <- sub('^"', '"s', tokens[quoted])
   tokens[!quoted] <- paste0('"n', tokens[!quoted], '"')
   regmatches(text, loc) <- list(tokens)
-  rubric_json_decode(jsonlite::parse_json(text))
+  if (redact_errors) {
+    decode_error <- function(condition) stop("Could not decode JSON.", call. = FALSE)
+    parsed <- tryCatch(jsonlite::parse_json(text), error = decode_error, warning = decode_error)
+  } else {
+    parsed <- jsonlite::parse_json(text)
+  }
+  rubric_json_decode(parsed)
 }
 
 rubric_json_decode <- function(x) {

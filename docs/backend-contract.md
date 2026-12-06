@@ -259,7 +259,8 @@ for the installed catalog and the metadata export needed by a structured
 preset picker. Refresh the pin after focused against-artifact checks.
 
 The preflight functions stage one typed configuration temporarily and preserve
-the meaning of its working-directory-relative path references. They use the
+the meaning of relative path references from the R working directory or the
+directory of an imported configuration. They use the
 same process launcher as discovery with a restricted child environment. R
 returns the exact command data, including nested arrays and explicit JSON
 nulls, and adds `backend_version` and `exit_status` attributes to the envelope.
@@ -308,7 +309,8 @@ access and physical usage.
 ## Offline scoring configuration (R1-11)
 
 `scoring_spec()` constructs V3 generative and V4 Decisions rubric
-configurations. `scoring_json()` validates the current typed shape and emits
+configurations. `read_scoring_spec()` imports the corresponding native JSON
+format into the same typed R objects. `scoring_json()` validates the current typed shape and emits
 JSON for the pinned CLI. `scoring_coverage()` exposes the versioned mapping and
 verification status. Route/feature validation remains in JudgmentLLM.
 See the [scoring controls guide](scoring-controls.md) for nullable fields,

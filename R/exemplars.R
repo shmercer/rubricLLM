@@ -10,6 +10,8 @@
 #'   labels. Use `character()` for no scores.
 #' @param rationales A named character vector mapping trait IDs to rationale
 #'   text. Use `character()` for no rationales.
+#' @param metadata Optional named list of JSON data stored with the reference
+#'   example. Use named lists for objects and unnamed lists for arrays.
 #' @param exemplars An ordered list of `rubric_exemplar` objects. The list may
 #'   be empty.
 #' @param rubric A `rubric_spec` object used to validate annotations and scope.
@@ -39,13 +41,39 @@
 #'                              exemplar_ids_by_trait = list("01" = "007"))
 #' summary(examples)
 rubric_exemplar <- function(exemplar_id, text, scores = character(),
-                            rationales = character()) {
+                            rationales = character(), metadata = NULL) {
   exemplar_id <- assessment_text(exemplar_id, "exemplar_id", 1L, "id")
   text <- assessment_text(text, "text", 1L)
   scores <- assessment_annotations(scores, "scores", "label")
   rationales <- assessment_annotations(rationales, "rationales", "text")
-  structure(list(exemplar_id = unname(exemplar_id), text = unname(text),
-                 scores = scores, rationales = rationales), class = "rubric_exemplar")
+  record <- list(exemplar_id = unname(exemplar_id), text = unname(text),
+                 scores = scores, rationales = rationales)
+  if (!missing(metadata)) {
+    if (!is.vector(metadata, "list")) scoring_invalid("exemplar.metadata", "must be a named list")
+    record$metadata <- exemplar_json_value(scoring_map(metadata), "exemplar.metadata", object = TRUE)
+  }
+  structure(record, class = "rubric_exemplar")
+}
+
+exemplar_json_value <- function(x, field, object = FALSE, encode = FALSE) {
+  if (is.vector(x, "list")) {
+    keys <- names(x)
+    if ((object && is.null(keys)) || anyDuplicated(keys)) {
+      scoring_invalid(field, "must be a JSON object with unique keys")
+    }
+    if (!is.null(keys)) assessment_text(keys, field)
+    x[] <- lapply(x, exemplar_json_value, field = field, encode = encode)
+    return(x)
+  }
+  if (is.null(x)) return(NULL)
+  if (inherits(x, "rubric_number_token")) {
+    token <- scoring_number_token(x, field)
+    if (!grepl("[.eE]", token) || is.finite(as.numeric(token))) return(x)
+  }
+  if (is.character(x)) return(unname(assessment_text(x, field, 1L)))
+  if (scoring_number(x)) return(if (encode) scoring_number_wire(x) else unname(x))
+  if (is.logical(x)) return(scoring_value(x, "bool", field))
+  scoring_invalid(field, "must contain only JSON values")
 }
 
 assessment_annotations <- function(x, field, kind) {

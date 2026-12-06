@@ -10,7 +10,12 @@ schema	field	status	r_mapping	scope
 3,4	input.allow_empty_text	supported	scoring_spec(input)	Defaults to false when omitted.
 3,4	rubric	supported	scoring_spec(rubric)	Existing version-1 rubric object or source reference.
 3,4	exemplars	supported	scoring_spec(exemplars)	Ordered R records or source reference. Backend validates reference content.
-3,4	exemplars[].metadata	deferred		Native references may contain exemplar metadata. The R exemplar constructor has no metadata argument.
+3,4	exemplars[].schema_version	supported	rubric_exemplar()	Inline exemplar record version 1.
+3,4	exemplars[].exemplar_id	supported	rubric_exemplar(exemplar_id)	Exact character ID.
+3,4	exemplars[].text	supported	rubric_exemplar(text)	Verbatim reference text.
+3,4	exemplars[].scores	supported	rubric_exemplar(scores)	Optional map of trait IDs to category labels.
+3,4	exemplars[].rationales	supported	rubric_exemplar(rationales)	Optional map of trait IDs to rationale text.
+3,4	exemplars[].metadata	supported	rubric_exemplar(metadata)	Optional record metadata object. Not a provider settings field.
 3,4	criteria	inapplicable		Comparative judgment only.
 3,4	pairs	inapplicable		Comparative judgment only.
 4	pair_presentations	inapplicable		Comparative judgment only.
@@ -73,23 +78,30 @@ schema	field	status	r_mapping	scope
 3	prompt.cache_breakpoints[].exemplar_id	supported	prompt_spec(cache_breakpoints)	Only exemplar selectors require an ID.
 4	prompt.exemplar_ids_by_trait	supported	prompt_spec(exemplar_ids_by_trait)	Explicit ordered ID arrays including empty per-trait arrays. May originate from rubric_exemplars().
 4	prompt.output_instructions	supported	prompt_spec(output_instructions)	Literal nonblank UTF-8 replacement. Null or omitted uses backend default.
-CLI	config import	deferred		Typed R construction and JSON export here. Strict import of foreign RunSpecs is future work.
+CLI	config import and export	supported	read_scoring_spec(), scoring_json()	Offline V3/V4 rubric JSON. Numeric inline exemplar scores use canonical category strings. Relative references retain the source directory for R commands.
 CLI	validate/plan/templates preview	supported	validate_scoring(), plan_scoring(), preview_scoring()	R1-04 returns the installed CLI's versioned offline V3 and V4 outputs. Fuller structured previews are tracked in R1-10 (#28).
-CLI	run/resume/runs status/runs cancel	supported	score_responses(), resume_scoring(), scoring_status(), stop_scoring()	Live and managed bulk-live through the pinned CLI. Installed V4 synthetic lifecycle and grouping evidence. Stop uses the local runs cancel command.
+CLI	validate --exhaustive-rendering	deferred		The R wrapper uses standard installed validation.
+CLI	templates list/init	supported	list_prompt_presets(), get_prompt_preset()	Installed preset listing as console text and local preset source copy.
+CLI	run/resume/runs list/runs status/runs cancel	supported	score_responses(), resume_scoring(), scoring_status(), stop_scoring()	V4 synthetic live and bulk-live evidence. Listing is used for read-only candidate discovery. Stop uses local runs cancel.
+CLI	resume retry and frozen snapshot controls	deferred		R resumes the original live run conservatively. Explicit retry and frozen-snapshot authorization remain CLI-only.
 CLI	auth status	supported	rubricllm_auth_status()	Offline status, required-provider exit semantics and logical sources through the installed CLI.
 CLI	auth verify	supported	rubricllm_auth_verify()	Explicit per-call network opt-in for OpenAI, Anthropic and Gemini Developer. OpenAI missing-key response tested through the installed CLI. Live verification untested.
-CLI	batch prepare/status/submit/collect/resume/cancel	deferred		#34 V2 mock lifecycle only. Route and manifest-specific admission remain backend-owned.
-CLI	batch invocation bounds	deferred		--deadline-seconds, --poll-interval-seconds, --max-polls, --max-io-steps and --max-result-rows belong to CLI invocation, outside RunSpec.
-CLI	batch collection wait/deferred recovery	deferred		batch collect --wait for an accepted job; explicit retry and frozen snapshot authorization.
+CLI	providers models	deferred		CLI-only network diagnostic for OpenAI, Anthropic and Gemini Developer. One bounded model-list read with optional exact-model visibility and a version-1 JSON envelope. Scoring support requires separate evidence.
+CLI	batch prepare/status/submit	supported	prepare_scoring_batch(), scoring_status(), submit_scoring_batch()	Local status and preparation as admitted by the pin. Explicit submission for mock and OpenAI. Installed V2 mock submission and V3 OpenAI offline preparation.
+CLI	batch submit invocation bounds	supported	submit_scoring_batch(deadline_seconds, max_io_steps)	Separate from the R subprocess timeout and RunSpec.
+CLI	batch status refresh, collect/wait, resume, cancel	deferred		Backend commands have route-specific admission. R follow-up: https://github.com/shmercer/rubricLLM/issues/13
+CLI	batch collect invocation bounds	deferred		--deadline-seconds, --poll-interval-seconds, --max-polls, --max-io-steps and --max-result-rows belong to CLI invocation, outside RunSpec.
+CLI	import results export/provenance	supported	read_rubric_results(), read_rubric_audit()	Read supported public exports locally.
+CLI	results export/provenance from run handles	deferred		Direct run-handle export and broader manifest coverage are tracked at https://github.com/shmercer/rubricLLM/issues/31
 CLI	V3 generative and V4 Decisions production serving	unverified		Installed CLI validation and backend offline SDK fixtures describe exact scopes. Serving qualification remains open for the study grid.
 CLI	production native structured output	unverified		Exact presentation, route, and model qualification required. Text and auto intent remain distinct from explicit native.
-CLI	explicit caching provider submission	upstream_unavailable		JudgmentLLM #57: ordinary-live OpenAI Responses offline candidate only. Bulk-live, native Batch and Decisions exclude explicit caching.
-CLI	production bulk-live TPM	upstream_unavailable		Backend rejects an explicit token cap without verified input, output and reasoning bounds. Decisions qualification is tracked in JudgmentLLM #113.
+CLI	explicit caching provider submission	upstream_unavailable		Ordinary-live OpenAI Responses offline candidate only. Bulk-live, native Batch and Decisions exclude explicit caching. https://github.com/shmercer/judgmentllm/issues/57
+CLI	production bulk-live TPM	upstream_unavailable		Backend rejects an explicit token cap without verified input, output and reasoning bounds. https://github.com/shmercer/judgmentllm/issues/113
 CLI	V4 native Batch	inapplicable		Decisions supports live and managed bulk-live.
 CLI	OpenAI Responses native Batch serving	unverified		Backend has offline lifecycle fixtures. The saved #34 installed CLI Batch witness is V2 mock.
-CLI	Anthropic Messages V14 remote Batch operations	upstream_unavailable		Offline preparation is public. Remote controls are disabled at the pin.
-CLI	Gemini Developer V15 remote Batch operations	upstream_unavailable		Offline preparation and local status. A local submitted state records a seal.
-CLI	Gemini Developer V16 sealed keyring remote Batch operations	upstream_unavailable		The pinned wheel excludes the keyring module required for sealed remote admission. Plain local status is available.
-CLI	versioned capabilities and schema discovery	upstream_unavailable		No installed schema/capability command; public library schema describes fields, without route/mode admission or all presence rules.
-CLI	structured template and preview discovery	upstream_unavailable		templates list has no --json. Need consistent requested/resolved preview metadata. Gemini Batch preview is unavailable.
-CLI	route and manifest-specific Batch operation readiness	upstream_unavailable		Need readiness and reasons for prepare, status, submit, collect, retry and cancel, including remote acceptance evidence.
+CLI	Anthropic Messages V14 remote Batch operations	upstream_unavailable		Offline preparation is public. Remote controls are disabled at the pin. https://github.com/shmercer/judgmentllm/issues/114
+CLI	Gemini Developer V15 remote Batch operations	upstream_unavailable		Offline preparation and local status. A local submitted state records a seal. https://github.com/shmercer/judgmentllm/issues/114
+CLI	Gemini Developer V16 sealed keyring remote Batch operations	upstream_unavailable		The pinned wheel excludes the keyring module required for sealed remote admission. Plain local status is available. https://github.com/shmercer/judgmentllm/issues/114
+CLI	versioned capabilities and schema discovery	upstream_unavailable		The installed CLI has no schema or capability export. Public library schema describes fields. Study readiness umbrella: https://github.com/shmercer/judgmentllm/issues/112
+CLI	structured template and preview discovery	upstream_unavailable		templates list has no --json. Requested/resolved metadata and Gemini Batch preview gaps are tracked for R at https://github.com/shmercer/rubricLLM/issues/28
+CLI	route and manifest-specific Batch operation readiness	upstream_unavailable		Machine-readable readiness and reasons for each operation, including remote acceptance evidence. https://github.com/shmercer/judgmentllm/issues/114

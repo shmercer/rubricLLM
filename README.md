@@ -149,11 +149,12 @@ Previews](vignettes/prompt-templates-and-previews.Rmd)
 
 ## Prepare scoring controls offline
 
-Use `scoring_spec()` and `scoring_json()` to prepare a JudgmentLLM V3
-generative or V4 Decisions configuration. `scoring_coverage()` shows the
-pinned field mapping and verification status. See the [scoring controls
-guide](docs/scoring-controls.md) for examples and offline backend
-validation.
+Use `scoring_spec()` to construct a JudgmentLLM V3 generative or V4
+Decisions configuration, or `read_scoring_spec()` to import one from
+JSON. Export the typed configuration with `scoring_json()`.
+`scoring_coverage()` shows the pinned field mapping and verification
+status. See the [scoring controls guide](docs/scoring-controls.md) for
+examples and offline backend validation.
 
 With the reviewed JudgmentLLM installed, check the configuration and
 local files with `validate_scoring(spec)`. Use `plan_scoring(spec)$data`

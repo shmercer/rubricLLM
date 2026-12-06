@@ -30,7 +30,19 @@ check_scoring_config <- function(backend) {
     schema_version = 1L, exemplar_id = "008", text = anchor,
     scores = list("01" = "High", "02" = "Low")))), auto_unbox = TRUE),
     "source files/exemplars.json", useBytes = TRUE)
-  examples <- list(rubric_exemplar("008", anchor, scores = c("01" = "High", "02" = "Low")))
+  examples <- list(rubric_exemplar("008", anchor, scores = c("01" = "High", "02" = "Low"),
+                                  metadata = list(origin = "synthetic", verified = FALSE)))
+
+  check_import <- function(spec, expected) {
+    config <- file.path(directory, "import.json")
+    writeLines(scoring_json(spec), config, useBytes = TRUE)
+    on.exit(unlink(config))
+    imported <- read_scoring_spec(config)
+    prior <- setwd(dirname(directory))
+    on.exit(setwd(prior), add = TRUE)
+    stopifnot(identical(scoring_json(imported), scoring_json(spec)),
+              identical(validate_scoring(imported, backend)$data, expected))
+  }
 
   # Compare the R return with direct CLI output from the same typed JSON, in
   # the directory where its relative paths were authored.
@@ -96,6 +108,8 @@ check_scoring_config <- function(backend) {
             "generation.temperature" %in% vapply(zero$data$issues, `[[`, "", "field"),
             isTRUE(omitted$data$valid), identical(omitted, sparse))
   cat("V3: backend distinguishes explicit zero from omitted sampling and accepts sparse null equivalence.\n")
+  check_import(generative, report$data)
+  check_import(v3(generation = generation_spec(temperature = 0L)), zero$data)
 
   instructions <- "Score this question only. {{ literal }}\n"
   decisions <- scoring_spec("mock", "synthetic", "offline-v4", "source files/responses.jsonl", rubric, 4L,
@@ -105,6 +119,8 @@ check_scoring_config <- function(backend) {
     execution = execution_spec(explanations = FALSE, tier = NULL,
       request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
   validated <- validate_scoring(decisions, backend)$data
+  check_import(decisions, validated)
+  cat("V3/V4 typed JSON import: validation and rejection agree with the original spec from another directory.\n")
   plan <- plan_scoring(decisions, backend)$data
   preview <- preview_scoring(decisions, "007", "02", backend)$data
   stopifnot(isTRUE(validated$valid), validated$decisions$logical_tasks == 2L,
