@@ -15,7 +15,8 @@
 #'   Jev in live or managed bulk-live mode. Supply `item_id` and an explicit
 #'   `backend` from the `prepared_preview_backend` wheel in
 #'   `compatibility.json`. Verify its SHA-256 at installation because other
-#'   reviewed wheels report the same version.
+#'   reviewed wheels report the same version. Gemini Developer native Batch
+#'   supports only the rendered preview (`prepared = FALSE`).
 #' @return The versioned JudgmentLLM control envelope as a list, with
 #'   `backend_version` and `exit_status` attributes. The `data` member has
 #'   these command-specific fields.
@@ -29,6 +30,12 @@
 #'     `shared_input` and ordered `questions` with their keys and instructions.
 #'     Decisions also returns combined display text. With explicit caching,
 #'     the selector-free report contains redacted marker and pricing diagnostics.
+#'   * For V3 Gemini Developer native Batch, supply a `backend` from the same
+#'     scoped `prepared_preview_backend` wheel. The rendered view returns
+#'     `gemini_batch_preview_version` (1), `availability`, and `text`.
+#'     With `"exact"`, `text` is the local Batch prompt. With `"withheld"`,
+#'     it is the backend's redaction marker. The view contains only these
+#'     fields.
 #'   * With `prepared = TRUE`, `data$availability` is `"exact"`,
 #'     `"minimal_capture"`, or `"withheld"`. An exact view has route and wire
 #'     protocol metadata and ordered `requests`. Each entry has its ordered
@@ -123,6 +130,10 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     stop("Supply `item_id` for a prompt preview. Omit both selectors only for the explicit-cache report.",
          call. = FALSE)
   }
+  gemini_batch_preview <- command_name == "templates preview" && !cache_report && !prepared &&
+    identical(wire$schema_version, 3L) && identical(wire$provider, "gemini") &&
+    identical(wire$endpoint, "models.generate_content") &&
+    identical(wire$execution$mode, "batch_native")
   selectors <- c(if (!is.null(item_id)) paste0("--item-id=", item_id),
                  if (!is.null(trait)) paste0("--trait=", trait))
   if (is.list(backend) && result_string(backend[["executable"]])) {
@@ -160,7 +171,7 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     run_backend_process(backend$executable, args, env = env)
   }
   parse_scoring_preflight(process, command_name, wire$schema_version, backend$version,
-                          cache_report, trait, selection)
+                          cache_report, trait, selection, gemini_batch_preview)
 }
 
 scoring_rebase_paths <- function(wire, base) {
@@ -193,7 +204,8 @@ scoring_rebase_paths <- function(wire, base) {
 }
 
 parse_scoring_preflight <- function(process, command, run_spec_version, backend_version,
-                                    cache_report = FALSE, trait = NULL, selection = NULL) {
+                                    cache_report = FALSE, trait = NULL, selection = NULL,
+                                    gemini_batch_preview = FALSE) {
   protocol_error <- function() {
     stop(errorCondition(
       sprintf("JudgmentLLM %s returned no compatible control response. Check the reviewed backend installation.",
@@ -245,6 +257,8 @@ parse_scoring_preflight <- function(process, command, run_spec_version, backend_
       !is.null(envelope$data)
     } else if (cache_report) {
       valid_cache_preview(data)
+    } else if (gemini_batch_preview) {
+      valid_gemini_batch_preview(data)
     } else {
       valid_scoring_preview(data, run_spec_version, trait)
     }
@@ -257,6 +271,13 @@ parse_scoring_preflight <- function(process, command, run_spec_version, backend_
 
 preview_array <- function(x, valid_element) {
   is.list(x) && is.null(names(x)) && all(vapply(x, valid_element, logical(1)))
+}
+
+valid_gemini_batch_preview <- function(data) {
+  result_has_fields(data, c("gemini_batch_preview_version", "availability", "text")) &&
+    identical(data[["gemini_batch_preview_version"]], 1L) &&
+    ((identical(data[["availability"]], "exact") && result_string(data[["text"]])) ||
+       (identical(data[["availability"]], "withheld") && identical(data[["text"]], "[withheld]")))
 }
 
 valid_scoring_preview <- function(data, run_spec_version, trait) {

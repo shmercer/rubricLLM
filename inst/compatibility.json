@@ -42,6 +42,7 @@
     "gemini_decisions_plan": 3,
     "decisions_preview": 1,
     "prepared_request_preview": 1,
+    "gemini_batch_preview": 1,
     "synthetic_decisions_provenance_manifest": 1,
     "native_batch_audit_manifest": 1,
     "openai_batch_audit_manifest": 2

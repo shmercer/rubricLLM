@@ -89,8 +89,14 @@ The same installed check compares selected V3 text and schemas with public
 OpenAI Responses and Anthropic Messages Batch prompt and payload artifacts.
 No Batch is submitted. It compares V4 shared-input, question and display
 hashes against a local mock run's public provenance, checks the explicit-cache
-report's redaction, and verifies the pinned Gemini Batch preview refusal.
+report's redaction, and verifies the general pin's Gemini Batch preview refusal.
 [Exact preview evidence](../../docs/backend-contract.md#r1-exact-preview-evidence)
+
+The existing `--prepared-preview` integration lane also runs the Gemini
+Developer native Batch rendered fixture with its hash-verified scoped wheel.
+It checks both study models against the console and independently sealed prompt
+bytes, the withholding marker, and the prepared refusal.
+[Scoped preview check](../../docs/documentation-release.md#prepared-preview-pin)
 
 ## Credentials and handoff
 

@@ -265,6 +265,52 @@ test_that("generative preview checks the schema commitment and selected trait", 
   expect_error(parse(data), class = "rubricllm_backend_protocol_error")
 })
 
+test_that("Gemini Developer native Batch preview preserves only the versioned rendered view", {
+  spec <- scoring_spec("gemini", "models.generate_content", "gemini-3.8-flash",
+    "items.jsonl", "rubric.json", prompt = prompt_spec(structured_output = "text"),
+    execution = execution_spec(mode = "batch_native"))
+  text <- "  Synthetic caf\u00e9.\r\nSecond line. \n"
+  exact <- list(gemini_batch_preview_version = 1L, availability = "exact", text = text)
+  data <- exact
+  calls <- 0L
+  local_mocked_bindings(
+    rubricllm_backend = function(executable) list(executable = executable, version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env) {
+      calls <<- calls + 1L
+      expect_identical(args, c("templates", "preview", "--config", args[[4L]],
+                               "--item-id=007", "--trait=02", "--json"))
+      preflight_process(preflight_envelope("templates preview", data))
+    }
+  )
+  preview <- function() preview_scoring(spec, "007", "02", backend = "fixture")$data
+  expect_identical(preview(), exact)
+  data <- list(gemini_batch_preview_version = 1L, availability = "withheld", text = "[withheld]")
+  expect_identical(preview(), data)
+  for (invalid in list(
+    generative_preview(),
+    utils::modifyList(exact, list(gemini_batch_preview_version = 2L)),
+    utils::modifyList(exact, list(availability = "unknown")),
+    utils::modifyList(exact, list(availability = "withheld")),
+    utils::modifyList(exact, list(text = NULL)),
+    utils::modifyList(exact, list(output_schema = list(type = "object")))
+  )) {
+    data <- invalid
+    error <- expect_error(preview(), class = "rubricllm_backend_protocol_error")
+    expect_false(grepl("Synthetic", conditionMessage(error), fixed = TRUE))
+  }
+  before <- calls
+  error <- expect_error(preview_scoring(spec, "007", backend = "fixture", prepared = TRUE),
+                        class = "rubricllm_backend_command_error")
+  expect_identical(error$category, "unsupported_capability")
+  expect_identical(calls, before)
+
+  spec$execution$mode <- "live"
+  data <- exact
+  expect_error(preview(), class = "rubricllm_backend_protocol_error")
+  data <- generative_preview()
+  expect_identical(preview(), data)
+})
+
 test_that("Decisions preview preserves question order and requires the selected trait", {
   data <- list(decisions_preview_version = 1L, text = "Display fixture", shared_input = " caf\u00e9\n ",
                exemplar_ids = list(), questions = list(

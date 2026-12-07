@@ -120,6 +120,33 @@ original JSON text and SHA-256, presentation revision, selected output mechanism
 and any route policy metadata the console supplies. R checks that the schema
 matches its commitment before returning the console's output.
 
+### Gemini Developer native Batch
+
+Use the console from the hash-verified `prepared_preview_backend` wheel for
+V3 Gemini Developer native Batch. Set `mode = "batch_native"` and pass the item
+ID and, if needed, a trait. The following uses the synthetic input and rubric
+from the earlier example.
+[Wheel and verification procedure](../docs/documentation-release.md#prepared-preview-pin)
+
+```{r, eval = FALSE}
+gemini_batch <- scoring_spec(
+  "gemini", "models.generate_content", "gemini-3.8-flash", input, rubric,
+  generation = generation_spec(max_output_tokens = 128L),
+  execution = execution_spec(mode = "batch_native", grouping = "independent",
+                             explanations = FALSE),
+  prompt = prompt_spec(structured_output = "native", output_order = "together",
+                       native_mechanism = "gemini.generate_content.response_json_schema")
+)
+view <- preview_scoring(gemini_batch, "001", "evidence", backend = console)$data
+if (identical(view$availability, "exact")) cat(view$text)
+```
+
+Version 1 returns `gemini_batch_preview_version`, `availability` and `text`.
+`"exact"` describes the local Batch prompt. `"withheld"` returns the redaction
+marker `[withheld]`. Schema and transport details are outside this view.
+`prepared = TRUE` is unsupported for this route.
+[JudgmentLLM CLI contract](https://github.com/shmercer/judgmentllm/blob/6565fcb68140da16508becb24691a26999a83929/docs/cli-spec.md#offline-prepared-request-preview)
+
 ## Advanced templates
 
 Choose `mode = "advanced"` when authoring and pass `advanced = TRUE` with

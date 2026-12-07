@@ -624,7 +624,7 @@ question keys. These commitments are available once the CLI seals the requests.
 | --- | --- |
 | Complete redacted provider request, message roles and resolved transport settings | V3 and V4 `templates preview --json` return rendered content and preview metadata. The OpenAI and Anthropic examples obtain the provider request and message roles from full-capture Batch artifacts after separate offline preparation. The versioned redacted request projection and its public preparation commitment are tracked upstream. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
 | Production Decisions category mappings and request partitions | The installed preview reports one selected request and its ordered questions. Public mock provenance exposes `question.scale_mapping` and shared-input and question hashes after a run. Upstream work tracks production mappings and partitions together with evidence that can be checked after preparation. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
-| Gemini Developer native Batch preview | A V3 text `batch_native` preview for `gemini/models.generate_content` exits 2 with `unsupported_capability`. Planning and offline preparation have their own contracts. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
+| Gemini Developer native Batch preview | A V3 text `batch_native` preview for `gemini/models.generate_content` exits 2 with `unsupported_capability` on the general pin. The scoped wheel supports the rendered prompt described below. [JudgmentLLM #141](https://github.com/shmercer/judgmentllm/issues/141) |
 | Native output admission | Ordinary explicit native output for the checked OpenAI Responses model fails validation. The cache candidate exposes diagnostics only. Native output remains subject to exact route and mode admission. [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114) |
 
 ### Scoped exact prepared preview for direct Decisions scoring
@@ -657,3 +657,31 @@ preparation only. Generative transport, native Batch prepared preview,
 comparative scoring, retry inspection, cache activity and provider serving
 are outside the scope of this R change.
 [JudgmentLLM #149](https://github.com/shmercer/judgmentllm/pull/149)
+
+### Scoped rendered preview for direct Gemini Developer native Batch
+
+The rendered view first reached merged JudgmentLLM main in
+`6565fcb68140da16508becb24691a26999a83929` (#149). It is also documented at
+`c7b58602db37e7f721441059703507d49bea2444` (#162). Use the existing
+`prepared_preview_backend` artifact, JudgmentLLM 0.1.0a3 with wheel SHA-256
+`f652e503eed5781d778e91e9ed80a958f082525becff202c6cf81f3b7ea2890a`.
+[Earliest merged CLI contract](https://github.com/shmercer/judgmentllm/blob/6565fcb68140da16508becb24691a26999a83929/docs/cli-spec.md#offline-prepared-request-preview)
+
+For a V3 rubric item on `gemini/models.generate_content` in `batch_native`
+mode, `preview_scoring()` accepts the version-1 rendered response and
+preserves the backend's `text` and `availability` byte for byte. Only
+`availability = "exact"` identifies the local prompt. `"withheld"` carries
+the backend's `[withheld]` marker. Schema commitments, native request bodies
+and resolved transport settings are outside the rendered view. The CLI
+rejects `--prepared` with exit 2 and `unsupported_capability`. R rejects
+`prepared = TRUE` before launch using the existing unsupported-route condition.
+
+The [installed R fixture](../scripts/check-gemini-batch-preview.R) uses
+synthetic direct rubric configurations with native JSON Schema on
+`gemini-3.5-flash-lite` and `gemini-3.8-flash`. It compares the R envelope
+with the CLI and verifies the prompt bytes against an independent local V16
+preparation and hash-checked audit artifacts for each model. It also checks
+selection by either grouped trait, backend withholding, the CLI and R
+prepared refusals, and zero accepted jobs. This evidence covers local
+rendering. Remote execution and broader #28 preview metadata require
+separate evidence.
