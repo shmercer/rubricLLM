@@ -148,6 +148,13 @@ installed console publishes the partial and later v4 cuts. Installed R reopens
 them by bundle ID and reconciles four logical outcomes with two physical
 attempts, with usage reported once. [Study evidence](study-integration.md#offline-saved-gemini-developer-batch-usage)
 
+The same lane uses the pinned Anthropic Messages fixture's grouped rubric
+case and its existing provider-error setting. The ordinary console prepares
+the run, and the installed console fixture submits one job to the synthetic
+service. The ordinary console publishes the earlier and later v3 cuts.
+Installed R reopens both by bundle ID with sockets blocked and checks that
+the later error leaves the earlier cut intact. [Study evidence](study-integration.md#offline-saved-anthropic-messages-batch-usage)
+
 ```sh
 R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
   /tmp/audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/audit-venv /path/to/JudgmentLLM

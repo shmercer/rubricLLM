@@ -1,4 +1,4 @@
-#' Report verified OpenAI or Gemini Developer Batch member usage offline
+#' Report verified provider Batch member usage offline
 #'
 #' @inheritParams scoring_batch_provenance
 #' @return A data frame with one row per prepared rubric member attempt in
@@ -9,8 +9,9 @@
 #'   that cut. Token counts are numeric and unavailable values are `NA`.
 #'   Reported cost retains the decimal string, currency and source when
 #'   supplied. Unavailable cost fields are `NA_character_`.
-#' @details This function reopens and verifies the named OpenAI Batch v2 or
-#'   Gemini Developer Batch v4 cut with [scoring_batch_provenance()] and the
+#' @details This function reopens and verifies the named OpenAI Batch v2,
+#'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 cut with
+#'   [scoring_batch_provenance()] and the
 #'   scoped audit wheel. It requires the original store and receipt. Use one
 #'   cut per run for accounting.
 #'   Detached files can be inspected with [read_rubric_audit()].

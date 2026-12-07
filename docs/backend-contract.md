@@ -326,6 +326,20 @@ version. R requires an explicit console for reopening and checks that its
 public provenance help lists `--bundle-id`. Linux installed testing covers
 the named Responses cut using synthetic transport for setup. [Build and test evidence](documentation-release.md#saved-batch-audit-pin)
 
+#### Saved Anthropic Messages Batch audit inspection
+
+The `saved_batch_audit_backend` wheel publishes native `anthropic/messages`
+Batch v3 audits and reopens registered cuts with `results provenance --bundle-id`.
+The backend checks the cut against the original run seal, verifies the
+registered manifest and companion bytes, and checks retained HTTP diagnostic
+facts against their source. R binds the cut to the original preparation
+digest and accepted job in the R receipt. `scoring_batch_usage()` reconciles
+the schema 1 trait results with the member receipts and keeps unreported
+counters and cost missing. `read_rubric_audit()` reads detached v3 bundles
+with `verification = "not_verified"`. Production Anthropic remote controls
+remain disabled.
+[Pinned Anthropic Batch contract](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/native-batch.md#anthropic-messages-batch-m5-pr4)
+
 #### Saved Gemini Developer Batch audit inspection
 
 The same `saved_batch_audit_backend` wheel publishes and verifies native

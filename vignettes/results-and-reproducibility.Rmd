@@ -162,7 +162,8 @@ attempts[c("task_id", "attempt_id", "request_uid", "status", "selected_attempt")
 For a supported `judgmentllm results provenance --json` export, keep the
 published manifest and its referenced companions at their original relative
 paths. `read_rubric_audit()` works offline with synthetic Decisions v1,
-native Batch v1, OpenAI Batch v2 and Gemini Developer Batch v4 bundles. It checks JSONL companions against
+native Batch v1, OpenAI Batch v2, Anthropic Messages Batch v3 and Gemini
+Developer Batch v4 bundles. It checks JSONL companions against
 the manifest's SHA-256, byte length, and row count. In synthetic Decisions bundles, usage belongs to
 `physical`, once per submission. In native Batch bundles, evidence belongs
 to the member receipts, including distinct retry attempts. A single grouped
@@ -210,7 +211,8 @@ evidence states.
 
 Detached native Batch bundles have `verification = "not_verified"` even
 after their companion checks. For backend verification of a registered
-OpenAI Batch v2 or Gemini Developer Batch v4 cut in its original store, see
+OpenAI Batch v2, Anthropic Messages Batch v3 or Gemini Developer Batch v4
+cut in its original store, see
 [Native Batch Workflows](batch-workflows.html).
 
 Archive the original exports and run receipt, the rubric and ordered level

@@ -182,6 +182,35 @@ This grouped accounting check complements the original #39 preparation
 evidence above. Live serving and billing qualification remain tracked in
 [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).
 
+### Offline saved Anthropic Messages Batch usage
+
+The [saved audit check](documentation-release.md#saved-batch-audit-pin) uses
+the pinned JudgmentLLM fixture with two synthetic responses, two grouped
+traits and the fixture model `claude-sonnet-4-6`. The installed CLI publishes
+Batch audit v3 with normalized result schema 1. A fresh installed R process
+reopens both cuts through the ordinary console using the original accepted
+job and the published bundle IDs.
+
+| Saved cut | Logical trait results | Physical member attempts | Usage evidence |
+| --- | ---: | ---: | --- |
+| One-row collection pass | 2 complete | 2, one pending | One observation with 7 input and 3 output tokens |
+| After collecting the remaining row | 2 complete, 2 errored | 2, one provider error | Two observations, with counters only on the original success |
+
+The later cut retains the original successful observation and adds a
+provider error. Both reopen envelopes report the current run as partial.
+The earlier cut keeps the unresolved member and its missing observation.
+Neither cut duplicates token counts on grouped trait rows. Token totals,
+cache counters, reasoning tokens and costs remain missing. The successful
+results preserve ordered traits `"01"`, `"02"` and the category label
+`"middle"` with numeric code 2. Modal categories, probabilities and expected
+values remain missing.
+
+Verified with rubricLLM 0.0.0.9000, R 4.6.2, CPython 3.11.18, Anthropic SDK
+2.3.0, HTTPX2 2.16.0 and JudgmentLLM 0.1.0a3 at
+`8596b51567ea76f78876ae1b2ecc0aacc2e4f831`. This check covers offline saved
+usage accounting. The original study models and production admission
+remain subject to [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).
+
 ### Offline Anthropic Messages Batch inputs and previews
 
 Run from the rubricLLM root on Linux with the installed R package, the verified

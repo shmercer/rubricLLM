@@ -2,17 +2,17 @@
 % Please edit documentation in R/scoring-batch-usage.R
 \name{scoring_batch_usage}
 \alias{scoring_batch_usage}
-\title{Report verified OpenAI or Gemini Developer Batch member usage offline}
+\title{Report verified provider Batch member usage offline}
 \usage{
 scoring_batch_usage(run, bundle_id, backend)
 }
 \arguments{
-\item{run}{The original OpenAI or Gemini Developer native Batch handle, or
-the directory accepted by \code{\link[=read_scoring_run]{read_scoring_run()}}. The store and preparation
-receipt must be available.}
+\item{run}{The original OpenAI, Anthropic Messages or Gemini Developer native
+Batch handle, or the directory accepted by \code{\link[=read_scoring_run]{read_scoring_run()}}. The store
+and preparation receipt must be available.}
 
-\item{bundle_id}{The exact \code{bundle_id} from a published OpenAI Batch v2 or
-Gemini Developer Batch v4 audit manifest.}
+\item{bundle_id}{The exact \code{bundle_id} from a published OpenAI Batch v2,
+Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.}
 
 \item{backend}{Explicit path to the JudgmentLLM console installed from the
 \code{saved_batch_audit_backend} wheel in \code{compatibility.json}, or a result
@@ -30,11 +30,12 @@ Reported cost retains the decimal string, currency and source when
 supplied. Unavailable cost fields are \code{NA_character_}.
 }
 \description{
-Report verified OpenAI or Gemini Developer Batch member usage offline
+Report verified provider Batch member usage offline
 }
 \details{
-This function reopens and verifies the named OpenAI Batch v2 or
-Gemini Developer Batch v4 cut with \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and the
+This function reopens and verifies the named OpenAI Batch v2,
+Anthropic Messages Batch v3 or Gemini Developer Batch v4 cut with
+\code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and the
 scoped audit wheel. It requires the original store and receipt. Use one
 cut per run for accounting.
 Detached files can be inspected with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
