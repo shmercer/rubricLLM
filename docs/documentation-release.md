@@ -124,7 +124,7 @@ printf '%s  %s\n' \
   917cd22a03bffcf8e5278c186771fd22b6a0b81a308b443d304986398bdefa8c \
   /tmp/audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl | sha256sum --check --strict
 UV_PROJECT_ENVIRONMENT=/tmp/audit-venv uv sync --offline --locked --no-default-groups \
-  --no-install-project --no-build --extra openai --extra anthropic
+  --no-install-project --no-build --extra openai --extra anthropic --extra google
 uv pip install --offline --no-index --no-deps --python /tmp/audit-venv/bin/python \
   /tmp/audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl
 uv pip check --python /tmp/audit-venv/bin/python
@@ -141,6 +141,12 @@ and refuses an unknown cut and a duplicated companion. A second pass with
 the same fixture service serves a duplicate provider error alongside a
 response with an explicitly zero cached-token counter. The final cut retains
 one failure, preserves its unknown counters and reports the zero separately.
+
+The same check obtains the pinned Gemini fixture and uses its synthetic service
+to prepare, submit and collect a two-member native rubric run. The ordinary
+installed console publishes the partial and later v4 cuts. Installed R reopens
+them by bundle ID and reconciles four logical outcomes with two physical
+attempts, with usage reported once. [Study evidence](study-integration.md#offline-saved-gemini-developer-batch-usage)
 
 ```sh
 R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \

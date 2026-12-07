@@ -80,6 +80,9 @@ jobs:
               printf '%s  %s\n' "$digest" "$wheel" | sha256sum --check --strict
               export UV_PROJECT_ENVIRONMENT="$build/venv"
               extras=(--extra openai --extra anthropic)
+              if [[ "$pin" == saved_batch_audit_backend ]]; then
+                extras+=(--extra google)
+              fi
               if [[ "$pin" == prepared_preview_backend ]]; then
                 extras=(--extra openai --extra typesafe --extra google)
               fi
@@ -103,7 +106,7 @@ jobs:
           set -euo pipefail
           mkdir "$RUNNER_TEMP/r-library"
           R CMD INSTALL --clean --library="$RUNNER_TEMP/r-library" .
-      - name: Check saved OpenAI Batch cuts offline
+      - name: Check saved OpenAI and Gemini Developer Batch cuts offline
         run: |
           set -euo pipefail
           audit="$RUNNER_TEMP/saved_batch_audit_backend"

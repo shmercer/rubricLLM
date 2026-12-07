@@ -188,6 +188,9 @@
 * Use `scoring_batch_usage()` to report usage once per OpenAI Batch v2 rubric
   member attempt at a verified saved cut. Keep pending members, retained
   provider failures and missing counters visible (#16).
+* Read and verify saved Gemini Developer Batch v4 cuts and report usage once
+  per member attempt. The installed offline check covers grouped successes,
+  pending members and provider errors (#16, #17).
 * The local audit importer requires regular manifest files and checks that
   synthetic Decisions companions resolve inside the run directory. Its size
   limits bound the in-memory reads.
