@@ -3,6 +3,31 @@ library(rubricLLM)
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
 source(file.path(dirname(script), "study-input-fixture.R"))
 
+openai_text_value <- function(json, object) {
+  stopifnot(sum(names(object) == "text") == 1L)
+  text <- object[["text"]]
+  stopifnot(sum(names(text) == "format") == 1L, !is.null(names(text[["format"]])))
+
+  # The JSON is already validated. Tokenize strings whole so only structural
+  # brackets and colons contribute to locating this top-level value.
+  loc <- gregexpr('"(?:[^"\\\\]++|\\\\.)*+"|[][{}:]', json, perl = TRUE)
+  tokens <- regmatches(json, loc)[[1L]]
+  depth <- cumsum((tokens %in% c("{", "[")) - (tokens %in% c("}", "]")))
+  colons <- which(depth == 1L & tokens == ":")
+  first <- colons[match("text", names(object))] + 1L
+  last <- which(seq_along(tokens) > first & depth == 1L & tokens == "}")[[1L]]
+  offsets <- loc[[1L]]
+  study_text_bytes(substr(json, offsets[[first]], offsets[[last]]))
+}
+
+check_openai_projection <- function(fragment, payload, body) {
+  stopifnot(is.character(fragment), length(fragment) == 1L, !is.na(fragment),
+            isTRUE(jsonlite::validate(fragment)))
+  preview <- jsonlite::parse_json(fragment)
+  stopifnot(identical(names(preview), "text"),
+            identical(openai_text_value(fragment, preview), openai_text_value(payload, body)))
+}
+
 check_openai_combined_study <- function(console, study) {
   fixture <- read_study_rubric(study)
   original <- file.path(fixture$sources, "prompts", "all_12_score_explanation.txt")
@@ -74,15 +99,13 @@ check_openai_combined_study <- function(console, study) {
   row <- study_artifact_bytes(artifact_dir, audit$jobs[[1L]]$preparation$input)
   expected_row <- paste0('{"custom_id":"', member$member_key,
                          '","method":"POST","url":"/v1/responses","body":', payload, "}\n")
-  projection <- commitment$projection$format_fragment_text
-  # Compare the preview's serialized native projection in the original body.
   stopifnot(identical(row, study_text_bytes(expected_row)),
             identical(study_sha256(row), member$row_sha256),
-            grepl(substr(projection, 2L, nchar(projection) - 1L), payload,
-                  fixed = TRUE, useBytes = TRUE),
-            identical(study_text_bytes(view$text), prompt))
+            identical(study_text_bytes(view$text), prompt),
+            isTRUE(jsonlite::validate(payload)))
 
   body <- jsonlite::parse_json(payload)
+  check_openai_projection(commitment$projection$format_fragment_text, payload, body)
   message <- body$input[[1L]]
   native <- body$text$format
   order <- c("explanations", "scores")
