@@ -67,3 +67,40 @@ for this workstream. PyPI and CRAN publication are outside the study gate.
    analysis selection. Join usage, cache and cost once per physical observation.
    Keep unknown usage counters and costs missing and record the source of any
    usage or cost estimate.
+
+### Offline Gemini Developer Batch inputs and previews
+
+Run the opt-in study case from the rubricLLM root on Linux. Use the installed
+R package, the verified `prepared_preview_backend` wheel and environment, and
+a local JudgmentLLM repository with the archived #39 commit.
+[Installed preview check setup](documentation-release.md#prepared-preview-pin)
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/preview-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/preview-venv \
+  --prepared-preview /path/to/JudgmentLLM
+```
+
+The check reads the original rubric, synthetic essay, four templates and
+native preview archive directly from commit
+`80c89603884483b10935047c26aec6d685d1c01c`. It checks rubric round trips
+through Markdown, YAML, JSON, CSV, TSV and Excel when `openxlsx2` is installed.
+For each of `gemini-3.5-flash-lite` and `gemini-3.8-flash`, it checks the
+two grouped conditions (one request each) and the two independent conditions
+(12 requests each), with scores alone or scores with explanations. Prompt
+bytes must match the archive, including the
+original role, writing task, descriptors and condition-specific explanation
+instruction. The plan and V16 seal preserve rubric order. The seal records
+numeric codes 0, 1 and 2, and the native schema requires the ordered character
+labels `"0"`, `"1"`, and `"2"`.
+
+The check verifies separate prompt and payload artifacts in the V4 provenance
+export and confirms zero accepted jobs. The archived Standard live payload
+defines the expected Batch payload bytes after removal of its explicit
+`serviceTier: "standard"`. Grouped output caps are 4,096 tokens for scores
+and 8,192 for explanations. Independent output caps are 2,048 and 4,096.
+The exported payload must contain the archived native JSON Schema projection.
+The canonical local schema and its hash remain available in the #39 archive.
+The verified Batch configuration omits tier, account scope, reasoning,
+temperature and top-p.
+[Accepted Batch specification](https://github.com/shmercer/judgmentllm/blob/6565fcb68140da16508becb24691a26999a83929/docs/native-batch.md#explicit-native-rubric-output)
