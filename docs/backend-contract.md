@@ -452,10 +452,14 @@ score_responses(spec, "store", backend = console, mock_fixture = "fixture.json")
 While the mock call is in progress, inspect the saved run in a fresh R
 process under the same filter. Use
 `scoring_status("store", backend = console)` for the run ID, under
-`candidate_status` while the launch receipt is unbound. At the pre-invocation
-cut `completed_tasks` and `decisions$known_invocations` are both zero. Publish
-with `results provenance --run RUN_ID --store STORE --json`. Compare its
-manifest's `files` row and byte counts with the observed limit. Call
+`candidate_status` while the launch receipt is unbound. Publish with
+`results provenance --run RUN_ID --store STORE --json`. Check the published
+manifest itself: 12,000 question rows, 1,000 physical rows, a
+`result_high_water_mark` of zero, and zero `known_invocations`,
+`invocation_unknown`, and `observed_responses`. The run can advance between
+the status and provenance calls. If any value differs, the published
+snapshot missed the pre-invocation cut; do not report it as this check.
+Compare the manifest's `files` row and byte counts with the observed limit. Call
 `read_rubric_audit()` on the returned `data$manifest_path` with the defaults.
 Use `results export --run RUN_ID --store STORE --format jsonl --json` with
 `--high-water-mark` set to the manifest's `result_high_water_mark`. Save the
