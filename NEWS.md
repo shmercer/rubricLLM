@@ -36,6 +36,9 @@
 * Use `preview_scoring()` with the same scoped wheel to inspect rendered
   Gemini Developer native Batch prompts. The backend reports whether the
   local prompt text is exact or withheld.
+* Verify the original #39 rubric and synthetic Gemini Developer Batch prompts
+  and prepared native payloads for both study models in an opt-in offline
+  installed check (#17).
 * Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
   and exercises offline preflight through the installed R package and console.
 * Add `check_llm_api_keys()` for R-only presence checks and

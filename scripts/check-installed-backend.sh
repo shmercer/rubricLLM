@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# != 2 && $# != 3 && $# != 4 ]]; then
-  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [AUDIT_CHECKOUT | WAIT_WHEEL WAIT_VENV | --prepared-preview]" >&2
+  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [AUDIT_CHECKOUT | WAIT_WHEEL WAIT_VENV | --prepared-preview [STUDY_CHECKOUT]]" >&2
   exit 2
 fi
 if [[ ! -f "$1" ]]; then
@@ -18,12 +18,13 @@ wheel=$(realpath -- "$1")
 venv=$(realpath -- "$2")
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 extra=()
-if [[ $# == 3 ]]; then
-  if [[ $3 == --prepared-preview ]]; then
-    extra=("$3")
-  else
-    extra=("$(realpath -- "$3")")
+if [[ ${3-} == --prepared-preview ]]; then
+  extra=("$3")
+  if [[ $# == 4 ]]; then
+    extra+=("$(realpath -- "$4")")
   fi
+elif [[ $# == 3 ]]; then
+  extra=("$(realpath -- "$3")")
 elif [[ $# == 4 ]]; then
   extra=("$(realpath -- "$3")" "$(realpath -- "$4")")
 fi
