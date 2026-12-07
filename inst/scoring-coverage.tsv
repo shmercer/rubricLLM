@@ -80,6 +80,7 @@ schema	field	status	r_mapping	scope
 4	prompt.output_instructions	supported	prompt_spec(output_instructions)	Literal nonblank UTF-8 replacement. Null or omitted uses backend default.
 CLI	config import and export	supported	read_scoring_spec(), scoring_json()	Offline V3/V4 rubric JSON. Numeric inline exemplar scores use canonical category strings. Relative references retain the source directory for R commands.
 CLI	validate/plan/templates preview	supported	validate_scoring(), plan_scoring(), preview_scoring()	R1-04 returns the installed CLI's versioned offline V3 and V4 outputs. Fuller structured previews are tracked in R1-10 (#28).
+CLI	explicit caching offline marker diagnostics	supported	validate_scoring(), plan_scoring(), preview_scoring()	OpenAI Responses ordinary-live offline candidate. Validation and planning expose cache_advisory. Selector-free preview includes pricing guidance. All three can use the local tokenizer encoding.
 CLI	templates preview --prepared	supported	preview_scoring(prepared = TRUE)	Scoped prepared_preview_backend pin. Exact initial V4 direct rubric bodies and commitments on OpenAI Decisions, Gemini Decisions, and TypeSafe Jev.
 CLI	validate --exhaustive-rendering	supported	validate_scoring(exhaustive_rendering)	Offline rendering of each scheduled request; returns the installed CLI validation issues.
 CLI	templates list/init	supported	list_prompt_presets(), get_prompt_preset()	Installed preset listing as console text and local preset source copy.

@@ -185,10 +185,13 @@ For a configuration with `cache_policy = "explicit"`, call
 `preview_scoring(spec)$data` without an item or trait. The installed console
 reports redacted marker locations, prefix hashes, token estimates where
 available, and pricing guidance. It excludes the prompt, response and exemplar
-IDs. For local token estimates, set `TIKTOKEN_CACHE_DIR` in R to the directory
-with the verified encoding file and use the pinned backend tokenizer extra.
-JudgmentLLM reads the encoding locally and reports `NULL` when estimates are
-unavailable. Provider eligibility and cache activity require separate evidence.
+IDs. `validate_scoring(spec)$data$cache_advisory` and
+`plan_scoring(spec)$data$cache_advisory` also provide marker diagnostics.
+For local token estimates in any of these calls, set `TIKTOKEN_CACHE_DIR` in R
+to the directory with the verified encoding file and use the pinned backend
+tokenizer extra. JudgmentLLM reads the encoding locally and reports `NULL`
+when estimates are unavailable. Provider eligibility and cache activity require
+separate evidence.
 [JudgmentLLM prompt caching](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-caching.md)
 
 Handle rendered previews as assessment data because they may contain original

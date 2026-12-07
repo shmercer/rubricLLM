@@ -89,8 +89,11 @@ for the separate parts of that request. `text` is a combined display in a
 Decisions result. Preview output can include the original
 response and exemplar text. Exact provider request bodies and consistent
 requested/resolved settings are tracked in [#28](https://github.com/shmercer/rubricLLM/issues/28).
-The pin limits previews for some modes, including Gemini Developer native Batch
-and explicit-cache diagnostics that require the CLI without item selectors.
+The pin limits previews for some modes, including Gemini Developer native Batch.
+For explicit-cache diagnostics, omit both preview selectors. Validation and
+planning can also return marker diagnostics in `data$cache_advisory`. All three
+commands use a locally provisioned encoding from `TIKTOKEN_CACHE_DIR` for the
+explicit-cache candidate when available.
 
 ## V3 generative scoring and V4 Decisions
 

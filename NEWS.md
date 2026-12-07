@@ -25,6 +25,8 @@
   backend response. With an explicit-cache specification, call `preview_scoring()`
   without selectors to inspect redacted cache markers and pricing guidance.
   This diagnostic uses `TIKTOKEN_CACHE_DIR` for locally provisioned token estimates.
+* Use the same local tokenizer encoding for explicit-cache advisories returned
+  by `validate_scoring()` and `plan_scoring()`.
 * Use `preview_scoring(prepared = TRUE)` with the scoped JudgmentLLM wheel
   to inspect exact initial V4 rubric requests on OpenAI Decisions, Gemini
   Decisions, and TypeSafe Jev. Select an item or a member trait to inspect

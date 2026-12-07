@@ -587,9 +587,11 @@ The verified report contains `qualification`, `provider_reference_tokens`,
 entries include ordinal coordinates and marker hashes and estimates. The
 installed CLI rejects the same configuration with item and trait selectors
 (exit 2, category `validation`). This surface omits the rendered content.
-For this selector-free preview, R forwards `TIKTOKEN_CACHE_DIR` to the child
-console. The backend reads the already provisioned local encoding and returns
-`NULL` estimates when it is unavailable. Marker estimates are advisory.
+For explicit-cache validation, planning and selector-free preview, R forwards
+`TIKTOKEN_CACHE_DIR` to the child console. Validation and planning return
+marker diagnostics in `data$cache_advisory`. The backend reads the already
+provisioned local encoding and returns `NULL` estimates when it is unavailable.
+Marker estimates are advisory.
 Cache activation and usage require provider evidence.
 [Pinned tokenizer contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-caching.md#advisory-prefix-estimates)
 [JudgmentLLM #57](https://github.com/shmercer/judgmentllm/issues/57)
