@@ -80,6 +80,7 @@ def check_saved_batch_audit(scripts, home, console, wheel, fixture_source):
         fixture, home, study, scripts / "check-study-ledger.R",
     ], check=True)
     check_saved_gemini_audit(scripts, home, console, fixture_source, pin["commit"])
+    check_saved_anthropic_audit(scripts, home, console, fixture_source, pin["commit"])
 
 
 def check_saved_gemini_audit(scripts, home, console, fixture_source, commit):
@@ -125,6 +126,46 @@ def check_saved_gemini_audit(scripts, home, console, fixture_source, commit):
     receipt.write_text(json.dumps(submitted), encoding="utf-8")
     subprocess.run([
         "Rscript", "--vanilla", scripts / "check-saved-gemini-batch-audit.R",
+        console, receipt, partial["manifest_path"], final["manifest_path"],
+    ], check=True)
+
+
+def check_saved_anthropic_audit(scripts, home, console, fixture_source, commit):
+    fixture = home / "anthropic_batch_fixture.py"
+    fixture.write_bytes(subprocess.check_output([
+        "git", "-C", fixture_source, "show", f"{commit}:scripts/anthropic_batch_fixture.py",
+    ]))
+    helpers = runpy.run_path(str(fixture))
+    case = home / "anthropic-batch-grouped-full"
+    config = helpers["write_case"](case, capture="full")
+    service = helpers["Service"](case / "service.sqlite")
+    service.set("first_result", "errored")
+    store = case / "store"
+
+    def cli(*args, synthetic_transport=False, expected=0):
+        command = [console]
+        if synthetic_transport:
+            command = [sys.executable, "-IB", fixture, "cli", case, console]
+        reply = subprocess.run(
+            [*command, *args, "--run", "001", "--store", store, "--json"],
+            text=True, capture_output=True, timeout=60,
+        )
+        if reply.returncode != expected:
+            raise SystemExit(f"{args} returned {reply.returncode}: {reply.stdout}\n{reply.stderr}")
+        return json.loads(reply.stdout)
+
+    cli("batch", "prepare", "--config", config)
+    submitted = cli("batch", "submit", synthetic_transport=True)
+    cli("batch", "status", "--refresh", synthetic_transport=True)
+    cli("batch", "collect", "--max-result-rows", "1", synthetic_transport=True, expected=3)
+    partial = cli("results", "provenance")["data"]
+    cli("batch", "resume", synthetic_transport=True)
+    final = cli("results", "provenance")["data"]
+    assert sum(method == "POST" for method, _ in service.events()) == 1
+    receipt = case / "submitted.json"
+    receipt.write_text(json.dumps(submitted), encoding="utf-8")
+    subprocess.run([
+        "Rscript", "--vanilla", scripts / "check-saved-anthropic-batch-audit.R",
         console, receipt, partial["manifest_path"], final["manifest_path"],
     ], check=True)
 

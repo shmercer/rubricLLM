@@ -35,16 +35,16 @@ A native Batch bundle has \code{jobs}, \code{members}, \code{operations} and \co
 lists of records and a normalized \code{results} data frame as in
 \code{\link[=read_rubric_results]{read_rubric_results()}}. Native Batch bundles carry
 \code{verification = "not_verified"}. Use \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} to
-verify a registered OpenAI Batch v2 or Gemini Developer Batch v4 cut in
-its original store.
+verify a registered OpenAI Batch v2, Anthropic Messages Batch v3 or
+Gemini Developer Batch v4 cut in its original store.
 }
 \description{
 Read a JudgmentLLM provenance bundle offline
 }
 \details{
 Reads synthetic Decisions v1 (\code{mock/synthetic}), native Batch v1,
-OpenAI Batch v2 and Gemini Developer Batch v4 manifests, including the
-Batch cut or Decisions snapshot totals.
+OpenAI Batch v2, Anthropic Messages Batch v3 and Gemini Developer Batch v4
+manifests, including the Batch cut or Decisions snapshot totals.
 Each imported JSONL companion must match the SHA-256, byte length and
 row count stated in the supplied manifest. Keep the manifest and its
 referenced files together to reopen a snapshot in a fresh R session.

@@ -256,9 +256,9 @@ original receipt available for another wait. See the [Batch workflows
 guide](vignettes/batch-workflows.Rmd) for a synthetic example and the
 pinned route matrix.
 
-Use the reviewed audit console to publish the current OpenAI Batch v2 or
-Gemini Developer Batch v4 cut, then verify the returned bundle ID in the
-original store with
+Use the reviewed audit console to publish the current OpenAI Batch v2,
+Anthropic Messages Batch v3 or Gemini Developer Batch v4 cut, then
+verify the returned bundle ID in the original store with
 `scoring_batch_provenance(saved, bundle_id, backend = audit_console)`.
 The named offline command uses the saved cut, including unresolved
 members and their missing evidence. Use

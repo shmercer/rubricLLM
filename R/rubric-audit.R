@@ -18,11 +18,11 @@
 #'   lists of records and a normalized `results` data frame as in
 #'   [read_rubric_results()]. Native Batch bundles carry
 #'   `verification = "not_verified"`. Use [scoring_batch_provenance()] to
-#'   verify a registered OpenAI Batch v2 or Gemini Developer Batch v4 cut in
-#'   its original store.
+#'   verify a registered OpenAI Batch v2, Anthropic Messages Batch v3 or
+#'   Gemini Developer Batch v4 cut in its original store.
 #' @details Reads synthetic Decisions v1 (`mock/synthetic`), native Batch v1,
-#'   OpenAI Batch v2 and Gemini Developer Batch v4 manifests, including the
-#'   Batch cut or Decisions snapshot totals.
+#'   OpenAI Batch v2, Anthropic Messages Batch v3 and Gemini Developer Batch v4
+#'   manifests, including the Batch cut or Decisions snapshot totals.
 #'   Each imported JSONL companion must match the SHA-256, byte length and
 #'   row count stated in the supplied manifest. Keep the manifest and its
 #'   referenced files together to reopen a snapshot in a fresh R session.
@@ -73,15 +73,16 @@ read_rubric_audit <- function(path, run_dir = NULL, max_companion_bytes = 16L * 
 read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_bytes = NULL,
                              usage_only = FALSE) {
   batch <- live_object(manifest) && identical(manifest[["kind"]], "native_batch_audit")
-  named_batch <- batch && (identical(manifest[["schema_version"]], 2L) ||
-                           identical(manifest[["schema_version"]], 4L))
+  version <- if (batch) manifest[["schema_version"]]
+  named_batch <- batch && is.integer(version) && length(version) == 1L &&
+    version %in% c(2L, 3L, 4L)
   if (!live_object(manifest) ||
       !(identical(manifest[["schema_version"]], 1L) || named_batch) ||
       !identical(manifest[["normalized_result_schema"]], 1L) ||
       !identical(manifest[["csv_encoding"]], "json_cells_v1") ||
       (!batch && !identical(manifest[["provenance_manifest_version"]], 1L))) {
-    stop(paste("Expected a JudgmentLLM Decisions v1, native Batch v1, OpenAI Batch v2",
-               "or Gemini Developer Batch v4 audit manifest."),
+    stop(paste("Expected a JudgmentLLM Decisions v1, native Batch v1, OpenAI Batch v2,",
+               "Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest."),
          call. = FALSE)
   }
   run_id <- assessment_text(manifest[["run_id"]], "run_id", 1L, "id")
