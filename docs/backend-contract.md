@@ -395,8 +395,9 @@ its SHA-256, and decodes the verified copy in chunks. The input limit for
 that companion is 32 MiB and the record limit is 64 KiB including the line
 ending. The projected question rows keep the run, request, attempt and
 submission IDs and the question kind, trait and task IDs for the existing
-usage join. The physical ledger uses the regular companion budget, with a
-16 MiB default. The manifest still supplies the run-level totals.
+usage join. Usage projection requires v1 question and physical provenance
+records and nonempty trait and task IDs. The physical ledger uses the regular
+companion budget, with a 16 MiB default. The manifest supplies the run-level totals.
 
 The installed live and bulk-live checks reuse the synthetic V4 CLI exports at
 the general pin in `inst/compatibility.json`. They check the four-slot,
@@ -517,6 +518,11 @@ companion and record byte limits, a CRLF record spanning chunks, changed
 lengths and fingerprints, record counts, path containment, regular-file
 checks, and conflicting or duplicate identities. Native Batch usage and live
 provider qualification require separate evidence.
+
+The focused rereview passed 246 result and audit assertions, including
+rehashed companions with unsupported record versions or empty trait or task
+IDs. The installed reader reopened both study-size snapshots and the five
+smaller cuts from the saved exports.
 
 ## Offline scoring configuration (R1-11)
 

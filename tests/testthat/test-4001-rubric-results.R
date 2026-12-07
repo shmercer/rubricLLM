@@ -480,6 +480,41 @@ test_that("a usage projection retains score identities and uses the physical byt
   expect_error(scoring_usage(list(projected, full)), "only one audit snapshot per run")
 })
 
+test_that("usage projection requires v1 provenance records and nonempty score IDs", {
+  root <- withr::local_tempdir()
+  path <- copy_audit_fixture("decisions", root)
+  audit <- read_rubric_audit(path, root)
+  replace <- function(name, rows) {
+    lines <- vapply(rows, function(row) {
+      as.character(jsonlite::toJSON(row, auto_unbox = TRUE, null = "null"))
+    }, "")
+    bytes <- charToRaw(paste0(paste(lines, collapse = "\n"), "\n"))
+    replace_audit_companion(path, root, paste0(name, ".jsonl"), bytes, length(rows))
+  }
+
+  for (kind in c("question", "physical")) {
+    name <- if (kind == "question") "questions" else "physical"
+    provenance_version <- paste0(kind, "_provenance_version")
+    for (field in c("schema_version", provenance_version)) {
+      rows <- audit[[name]]
+      rows[[1L]][[field]] <- 2L
+      changed <- replace(name, rows)
+      expect_identical(read_rubric_audit(changed, root)[[name]][[1L]][[field]], 2L)
+      expect_error(read_rubric_audit(changed, root, usage_only = TRUE),
+                   paste("Expected v1 Decisions", kind, "provenance records"))
+    }
+  }
+
+  for (field in c("trait_id", "task_id")) {
+    rows <- audit$questions
+    rows[[1L]]$question[[field]] <- ""
+    changed <- replace("questions", rows)
+    expect_identical(read_rubric_audit(changed, root)$questions[[1L]]$question[[field]], "")
+    expect_error(read_rubric_audit(changed, root, usage_only = TRUE),
+                 "Expected nonempty Decisions rubric trait and task IDs")
+  }
+})
+
 test_that("usage projection verifies exact bytes and record counts across chunks", {
   root <- withr::local_tempdir()
   path <- copy_audit_fixture("decisions", root)

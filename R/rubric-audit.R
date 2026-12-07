@@ -39,6 +39,8 @@
 #'   The reader uses a verified temporary copy of that companion and parses
 #'   it in bounded chunks. The returned question records contain the
 #'   run, submission, request and attempt IDs and the kind, trait and task IDs.
+#'   This mode requires v1 question and physical provenance records and
+#'   nonempty trait and task IDs.
 #'   The returned manifest and physical records include all fields.
 #'   Batch evidence stays in the member receipts, once per member attempt,
 #'   including separate retries. Result, question, and member references are
@@ -138,6 +140,12 @@ read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_byte
     bundle$results <- results
     bundle$verification <- "not_verified"
   } else {
+    if (usage_only && !all(vapply(bundle$physical, function(row) {
+      identical(row[["schema_version"]], 1L) &&
+        identical(row[["physical_provenance_version"]], 1L)
+    }, logical(1)))) {
+      stop("Expected v1 Decisions physical provenance records.", call. = FALSE)
+    }
     physical <- lapply(bundle$physical, `[[`, "identity")
     questions <- lapply(bundle$questions, `[[`, "identity")
     check_audit_identities(physical, "submission_id", run_id)
@@ -362,6 +370,10 @@ project_usage_question <- function(row) {
   if (!live_object(row)) {
     stop("questions.jsonl does not match its published record count or shape.", call. = FALSE)
   }
+  if (!identical(row[["schema_version"]], 1L) ||
+      !identical(row[["question_provenance_version"]], 1L)) {
+    stop("Expected v1 Decisions question provenance records.", call. = FALSE)
+  }
   identity <- row[["identity"]]
   fields <- c("run_id", "submission_id", "request_uid", "attempt_id")
   if (!live_object(identity) || !all(vapply(fields, function(field) {
@@ -370,8 +382,12 @@ project_usage_question <- function(row) {
   }, logical(1)))) {
     stop("Audit questions have missing or invalid submission identities.", call. = FALSE)
   }
-  decisions_usage_task(row)
-  list(identity = identity[fields], question = row[["question"]][c("kind", "trait_id", "task_id")])
+  task_id <- decisions_usage_task(row)
+  question <- row[["question"]]
+  if (!nzchar(question[["trait_id"]]) || !nzchar(task_id)) {
+    stop("Expected nonempty Decisions rubric trait and task IDs.", call. = FALSE)
+  }
+  list(identity = identity[fields], question = question[c("kind", "trait_id", "task_id")])
 }
 
 check_audit_identities <- function(identities, field, run_id, unique = TRUE) {

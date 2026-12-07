@@ -61,6 +61,8 @@ with each JSONL record limited to 64 KiB including its line ending.
 The reader uses a verified temporary copy of that companion and parses
 it in bounded chunks. The returned question records contain the
 run, submission, request and attempt IDs and the kind, trait and task IDs.
+This mode requires v1 question and physical provenance records and
+nonempty trait and task IDs.
 The returned manifest and physical records include all fields.
 Batch evidence stays in the member receipts, once per member attempt,
 including separate retries. Result, question, and member references are
