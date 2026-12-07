@@ -42,10 +42,10 @@
 * Check exact OpenAI Responses Batch study inputs offline for independent
   GPT-6 Luna and all GPT-6.1 Terra conditions using the saved-audit wheel.
   Reuse the existing grouped Luna evidence (#17).
-* Check one grouped GPT-6.1 Terra Responses Batch request offline with scored
-  references, explicit reasoning effort and explanations-first native output.
-  Compare the installed preview with the sealed prompt and wire schema
-  (#17, #28, #30).
+* Check grouped GPT-6 Luna and GPT-6.1 Terra Responses Batch requests offline
+  with scored references and explanations-first native output. Verify omitted,
+  `medium` and `high` effort for both models, plus `none` for Terra, across
+  the requested configuration, preview and sealed request (#17, #28, #30).
 * Check exact Anthropic Messages Batch study inputs offline for Haiku 5.5
   and Sonnet 5.5 in all four #39 scoring conditions. Verify the keyed JSON
   inputs and reopen the V3 preparation audits with zero submissions (#17).
