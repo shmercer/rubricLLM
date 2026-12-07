@@ -190,8 +190,11 @@ lockfile's hash-checked constraints. Both produced SHA-256
 Follow the hash-checked build and install procedure above for this commit.
 Use a dedicated environment with the locked `openai`, `typesafe`, and
 `google` extras. The Linux check verifies the wheel, installed package
-files and console launcher, then calls the installed R entry point under
-socket isolation.
+files and console launcher, then runs the installed R fixtures for prepared
+Decisions and rendered Gemini Developer native Batch under socket isolation.
+The rendered fixture covers both exact study model IDs with CPython 3.11.18
+and `google-genai` 3.5.0. See the
+[rendered preview evidence and limits](backend-contract.md#scoped-rendered-preview-for-direct-gemini-developer-native-batch).
 
 ```sh
 R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \

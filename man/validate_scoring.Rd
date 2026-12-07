@@ -39,7 +39,8 @@ of a V4 rubric item on OpenAI Decisions, Gemini Decisions, or TypeSafe
 Jev in live or managed bulk-live mode. Supply \code{item_id} and an explicit
 \code{backend} from the \code{prepared_preview_backend} wheel in
 \code{compatibility.json}. Verify its SHA-256 at installation because other
-reviewed wheels report the same version.}
+reviewed wheels report the same version. Gemini Developer native Batch
+supports only the rendered preview (\code{prepared = FALSE}).}
 }
 \value{
 The versioned JudgmentLLM control envelope as a list, with
@@ -56,6 +57,12 @@ retain their backend \code{NULL} values.
 \code{shared_input} and ordered \code{questions} with their keys and instructions.
 Decisions also returns combined display text. With explicit caching,
 the selector-free report contains redacted marker and pricing diagnostics.
+\item For V3 Gemini Developer native Batch, supply a \code{backend} from the same
+scoped \code{prepared_preview_backend} wheel. The rendered view returns
+\code{gemini_batch_preview_version} (1), \code{availability}, and \code{text}.
+With \code{"exact"}, \code{text} is the local Batch prompt. With \code{"withheld"},
+it is the backend's redaction marker. The view contains only these
+fields.
 \item With \code{prepared = TRUE}, \code{data$availability} is \code{"exact"},
 \code{"minimal_capture"}, or \code{"withheld"}. An exact view has route and wire
 protocol metadata and ordered \code{requests}. Each entry has its ordered

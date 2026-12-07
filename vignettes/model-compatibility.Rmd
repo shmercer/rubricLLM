@@ -49,8 +49,8 @@ output before running. Use `"native"` when native enforcement is required.
 ## What the pinned interfaces cover
 
 This snapshot is dated **2026-12-06**. The general JudgmentLLM wheel is
-**0.1.0a3**, commit `2e1073becde3`. The scoped wheels for prepared Decisions
-previews, Batch waits and saved Batch audits also report 0.1.0a3. Match the
+**0.1.0a3**, commit `2e1073becde3`. The scoped wheels for Decisions and Gemini
+Batch previews, Batch waits and saved Batch audits also report 0.1.0a3. Match the
 wheel SHA-256 to the operation in the installed
 `system.file("compatibility.json", package = "rubricLLM")` record. See
 [Backend Setup](backend-setup.html) and the
@@ -78,7 +78,12 @@ wheel SHA-256 to the operation in the installed
   disables remote operations, including submission and collection.
   [Pinned Anthropic Messages Batch contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/native-batch.md#anthropic-messages-batch-m5-pr4)
 - **Gemini Developer.** R uses local V15 preparation and status. The general
-  wheel lacks the sealed V16 keyring runtime. The scoped `batch_wait_backend`
+  wheel refuses rendered native Batch previews. Use the scoped
+  `prepared_preview_backend` wheel for rendered Batch prompts on
+  `gemini-3.5-flash-lite` and `gemini-3.8-flash`.
+  [Gemini Developer native Batch preview](prompt-templates-and-previews.html#gemini-developer-native-batch)
+
+  The general wheel lacks the sealed V16 keyring runtime. The scoped `batch_wait_backend`
   wheel provides V16 submit and collect through the CLI with the optional
   Linux `gemini-batch-keyring` extra. Those operations require the original
   V16 seal, owner approval and GNOME Secret Service session.

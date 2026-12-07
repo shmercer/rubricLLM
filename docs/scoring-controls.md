@@ -170,7 +170,7 @@ the `providers`, `templates` and `results` group help pages.
   and enum drift evidence. [JudgmentLLM study readiness](https://github.com/shmercer/judgmentllm/issues/112)
 - Machine-readable template listings and general preview metadata for requested
   and resolved settings, transport and group membership. `templates list` has
-  no JSON option. Gemini Batch rendered preview is unavailable on the general pin.
+  no JSON option.
   [rubricLLM #28](https://github.com/shmercer/rubricLLM/issues/28)
 - Route- and manifest-specific Batch readiness and reasons for each lifecycle
   operation, with an explicit distinction between local intent and observed
@@ -181,6 +181,11 @@ for exact initial native requests of V4 rubric items on OpenAI Decisions,
 Gemini Decisions and TypeSafe Jev. The body supplies the settings that
 JudgmentLLM actually serialized, including any native cache options.
 [Exact prepared Decisions requests](../vignettes/prompt-templates-and-previews.Rmd#exact-prepared-decisions-requests)
+
+Use `preview_scoring()` with the same scoped wheel for the V3 Gemini
+Developer native Batch rendered prompt. The backend gives the exact local
+prompt or a withholding marker. Prepared preview is unsupported for this route.
+[Gemini Developer native Batch preview](../vignettes/prompt-templates-and-previews.Rmd#gemini-developer-native-batch)
 
 Use `collect_scoring_batch()` with the scoped Batch wait wheel for collection
 from original accepted jobs. See the [Batch workflows guide](../vignettes/batch-workflows.Rmd).

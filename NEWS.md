@@ -33,6 +33,9 @@
   ordered partitions, native bodies, numeric scale mappings, and commitments.
   Verify the combined prompt and native question order, and accept named
   response IDs while preserving their exact characters.
+* Use `preview_scoring()` with the same scoped wheel to inspect rendered
+  Gemini Developer native Batch prompts. The backend reports whether the
+  local prompt text is exact or withheld.
 * Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
   and exercises offline preflight through the installed R package and console.
 * Add `check_llm_api_keys()` for R-only presence checks and

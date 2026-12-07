@@ -81,15 +81,14 @@ def check_saved_batch_audit(scripts, home, console, wheel, fixture_source):
     ], check=True)
 
 
-def check_prepared_preview(scripts, console, wheel):
+def check_scoped_previews(scripts, console, wheel):
     pin = json.loads((scripts.parent / "inst/compatibility.json").read_text())[
         "prepared_preview_backend"
     ]
     verify_wheel = runpy.run_path(str(scripts / "check-scoring-contract.py"))["verify_wheel"]
     verify_wheel(wheel, pin, check_console=True)
-    subprocess.run([
-        "Rscript", "--vanilla", scripts / "check-prepared-preview.R", console,
-    ], check=True)
+    for fixture in ("check-prepared-preview.R", "check-gemini-batch-preview.R"):
+        subprocess.run(["Rscript", "--vanilla", scripts / fixture, console], check=True)
 
 
 if __name__ == "__main__":
@@ -100,7 +99,7 @@ if __name__ == "__main__":
     console = Path(sys.executable).with_name("judgmentllm")
     if len(sys.argv) == 3:
         if sys.argv[2] == "--prepared-preview":
-            check_prepared_preview(scripts, console, Path(sys.argv[1]))
+            check_scoped_previews(scripts, console, Path(sys.argv[1]))
         else:
             check_saved_batch_audit(scripts, home, console, Path(sys.argv[1]), sys.argv[2])
         sys.exit()
