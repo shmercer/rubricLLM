@@ -214,6 +214,7 @@ if __name__ == "__main__":
     console = Path(sys.executable).with_name("judgmentllm")
     study_checks = {
         "--openai-study": ("saved_batch_audit_backend", "check-openai-study-inputs.R"),
+        "--openai-combined-study": ("saved_batch_audit_backend", "check-openai-combined-study.R"),
         "--anthropic-study": ("saved_batch_audit_backend", "check-anthropic-study-inputs.R"),
         "--decisions-study": ("prepared_preview_backend", "check-decisions-study-inputs.R"),
     }
