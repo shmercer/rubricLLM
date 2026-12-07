@@ -42,8 +42,13 @@
 * Check exact OpenAI Responses Batch study inputs offline for independent
   GPT-6 Luna and all GPT-6.1 Terra conditions using the saved-audit wheel.
   Reuse the existing grouped Luna evidence (#17).
+* Check exact Anthropic Messages Batch study inputs offline for Haiku 5.5
+  and Sonnet 5.5 in all four #39 scoring conditions. Verify the keyed JSON
+  inputs and reopen the V3 preparation audits with zero submissions (#17).
 * Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
   and exercises offline preflight through the installed R package and console.
+* Precompile the verified JudgmentLLM source inventory into the private Linux
+  check cache and verify its contents after the read-only CLI and R checks.
 * Add `check_llm_api_keys()` for R-only presence checks and
   `rubricllm_auth_status()` for sanitized offline JudgmentLLM status. Add
   explicitly opted-in `rubricllm_auth_verify()` for the three supported

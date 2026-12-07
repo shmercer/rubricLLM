@@ -8,12 +8,13 @@ import hashlib
 import io
 import json
 import os
+import py_compile
 import re
 import subprocess
 import sys
 import tempfile
 from importlib.metadata import distribution
-from importlib.util import find_spec
+from importlib.util import cache_from_source, find_spec
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -88,11 +89,15 @@ def verify_wheel(wheel, pin, check_console=False):
 
     installed = distribution(pin["name"])
     package = Path(installed.locate_file("judgmentllm"))
+    package_dir = package.parent.resolve() / package.name
+    if package.resolve() != package_dir:
+        raise SystemExit("The installed JudgmentLLM package directory is not canonical.")
     origin = (package / "__init__.py").resolve()
     spec = find_spec("judgmentllm")
     if spec is None or spec.origin is None or Path(spec.origin).resolve() != origin:
         raise SystemExit("Python does not resolve JudgmentLLM from its installed distribution.")
 
+    python_files = []
     with ZipFile(io.BytesIO(contents)) as archive:
         files = [item.filename for item in archive.infolist() if not item.is_dir()]
         package_files = {name for name in files if name.startswith("judgmentllm/")}
@@ -106,6 +111,12 @@ def verify_wheel(wheel, pin, check_console=False):
             if name.endswith(".dist-info/RECORD"):
                 continue  # Installers replace this wheel file.
             path = Path(installed.locate_file(name))
+            if name in package_files and name.endswith(".py"):
+                path = path.resolve()
+                if (not path.is_relative_to(package_dir)
+                        or path != package_dir / Path(name).relative_to("judgmentllm")):
+                    raise SystemExit(f"Installed JudgmentLLM source is outside its canonical wheel path: {name}.")
+                python_files.append(path)
             if not path.is_file() or path.read_bytes() != archive.read(name):
                 raise SystemExit(f"Installed JudgmentLLM file differs from the wheel: {name}.")
 
@@ -113,7 +124,7 @@ def verify_wheel(wheel, pin, check_console=False):
               if point.group == "console_scripts" and point.name == "judgmentllm")
     console_identity = verify_console(installed, entry.value) if check_console else None
     print(f"Verified wheel SHA-256 {digest} and {len(package_files)} installed package files.")
-    return digest, origin, entry.value, console_identity
+    return digest, origin, entry.value, console_identity, python_files
 
 
 def cli(origin, target, *args):
@@ -149,9 +160,37 @@ def fingerprint(value):
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
+def verify_cache_inventory(cache, approved_files):
+    if cache.is_symlink() or not cache.is_dir():
+        raise SystemExit("The private bytecode cache is not a regular directory.")
+    expected = {Path(name): "file" for name in approved_files}
+    for file in tuple(expected):
+        expected.update((parent, "directory") for parent in file.parents if parent != Path("."))
+    actual = {}
+    for entry in cache.rglob("*"):
+        kind = None
+        if not entry.is_symlink():
+            kind = "directory" if entry.is_dir() else "file" if entry.is_file() else None
+        actual[entry.relative_to(cache)] = kind
+    if actual != expected:
+        raise SystemExit("The private bytecode cache differs from the approved wheel inventory.")
+
+
 def check_contract(wheel, console_check=None):
     pin = json.loads((ROOT / "inst/compatibility.json").read_text())["backend"]
-    digest, origin, target, console_identity = verify_wheel(wheel, pin, check_console=console_check is not None)
+    digest, origin, target, console_identity, python_files = verify_wheel(
+        wheel, pin, check_console=console_check is not None
+    )
+    if console_check is not None:
+        cache = console_check.resolve() / "cache"
+        cache.mkdir()
+        sys.pycache_prefix = str(cache)
+        cache_files = []
+        for source in python_files:
+            target_file = Path(cache_from_source(str(source)))
+            cache_files.append(target_file.relative_to(cache).as_posix())
+            py_compile.compile(str(source), cfile=str(target_file), doraise=True,
+                               invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
     from judgmentllm.config import RunSpecV3, RunSpecV4
 
     if cli(origin, target, "--version").strip() != f"judgmentllm {pin['version']}":
@@ -186,9 +225,10 @@ def check_contract(wheel, console_check=None):
     print("Pinned V3/V4 public field inventory, schema and CLI fingerprints match.")
     if console_check is not None:
         console, launcher_digest = console_identity
+        verify_cache_inventory(cache, cache_files)
         expected = {
             "python": sys.executable, "console": str(console), "launcher_sha256": launcher_digest,
-            "origin": str(origin), "home": os.environ["HOME"],
+            "origin": str(origin), "home": os.environ["HOME"], "cache_files": sorted(cache_files),
         }
         (console_check / "expected.json").write_text(json.dumps(expected), encoding="utf-8")
         print("Verified the R console launcher against the distribution RECORD, interpreter and entry point.")
@@ -199,8 +239,7 @@ if __name__ == "__main__":
     parser.add_argument("wheel", type=Path, help="Local reviewed JudgmentLLM wheel")
     parser.add_argument("--console-check", type=Path, help="Write the verified console startup expectations here")
     args = parser.parse_args()
-    # Load the compared wheel sources in both processes, even if the installed
-    # environment already contains compiled bytecode.
+    # Start with a clean cache before verifying the installed wheel sources.
     with tempfile.TemporaryDirectory() as cache:
         sys.pycache_prefix = cache
         sys.dont_write_bytecode = True

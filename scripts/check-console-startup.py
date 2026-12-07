@@ -15,6 +15,8 @@ def verify_startup(expected):
     # changing the import path between the probe and console dispatch.
     if not sys.flags.safe_path:
         raise ValueError("The console did not enable Python's safe path.")
+    if not sys.dont_write_bytecode:
+        raise ValueError("The console did not disable bytecode writes.")
     if sys.executable != expected["python"] or sys.argv[0] != expected["console"]:
         raise ValueError("The console started with a different executable or interpreter.")
     if hashlib.sha256(Path(sys.argv[0]).read_bytes()).hexdigest() != expected["launcher_sha256"]:

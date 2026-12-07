@@ -71,7 +71,12 @@ acquisition occur before the offline check.
 The check verifies installed wheel contents and the public V3/V4 contract, then
 runs the installed rubricLLM package against the actual console. On Ubuntu 24.04
 the launcher verifies that a Linux seccomp filter blocks network sockets and
-uses a clean environment and home. The current fixtures cover discovery,
+uses a clean environment and home. After verifying the general wheel and console,
+the contract check compiles Python sources from the verified wheel inventory
+into the temporary startup probe cache. It checks each source's canonical
+package path. The CLI fingerprint checks and R console launches read that
+hash-checked bytecode with bytecode writes disabled. The installed check
+then verifies the exact cache inventory. The current fixtures cover discovery,
 validation, planning, preset listing and copying, simple and sandboxed custom
 prompt previews, offline authentication status, V4 mock live and managed bulk-live
 scoring and Batch CLI handoff boundaries. Exhaustive validation exercises V3

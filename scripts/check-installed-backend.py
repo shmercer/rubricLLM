@@ -122,9 +122,13 @@ if __name__ == "__main__":
     os.chdir(home)
     scripts = Path(__file__).resolve().parent
     console = Path(sys.executable).with_name("judgmentllm")
-    if sys.argv[2:3] == ["--openai-study"]:
+    study_checks = {
+        "--openai-study": "check-openai-study-inputs.R",
+        "--anthropic-study": "check-anthropic-study-inputs.R",
+    }
+    if len(sys.argv) >= 3 and sys.argv[2] in study_checks:
         verify_scoped_wheel(scripts, Path(sys.argv[1]), "saved_batch_audit_backend")
-        check_study_inputs(scripts, console, home, sys.argv[3], "check-openai-study-inputs.R")
+        check_study_inputs(scripts, console, home, sys.argv[3], study_checks[sys.argv[2]])
         sys.exit()
     if sys.argv[2:3] == ["--prepared-preview"]:
         check_scoped_previews(scripts, console, Path(sys.argv[1]), home, *sys.argv[3:])
@@ -162,3 +166,7 @@ if __name__ == "__main__":
     for phase in ("prepare", "submit", "reopen"):
         subprocess.run([*r_check, scripts / "check-batch-scoring.R", phase],
                        env={**os.environ, **wait_backend}, check=True)
+    expected = json.loads((probe / "expected.json").read_text(encoding="utf-8"))
+    verify_cache_inventory = runpy.run_path(str(scripts / "check-scoring-contract.py"))["verify_cache_inventory"]
+    verify_cache_inventory(probe / "cache", expected["cache_files"])
+    print(f"Private bytecode cache still contains exactly {len(expected['cache_files'])} approved files.")
