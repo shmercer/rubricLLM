@@ -393,6 +393,81 @@ the general pin in `inst/compatibility.json`. They check the four-slot,
 two-request grouped report, recovery of the same submissions, and a distinct
 subset retry whose repeated operation ID adds no further submission.
 
+### Grouped study-size audit evidence (#16)
+
+The local Linux check used R 4.6.2, rubricLLM
+`56c6fdf7cd8bd28dd186a4d8cff9b7ccb24d013b` and the reviewed JudgmentLLM
+`0.1.0a3` wheel at `2e1073becde390151d30232e93cce74d58a67822` with SHA-256
+`78396f54dc1e8791e1eea51b269672e779b762c2ab3c1ba3e2bf572214b4e35b`.
+The installed runner's socket filter and clean environment covered the mock
+workload. See the [installed check setup](documentation-release.md#installed-backend-integration).
+
+The pinned CLI planned 12,000 logical slots and 1,000 physical requests for
+1,000 synthetic essays, each with 12 grouped rubric traits. In the published
+pre-invocation snapshot, `questions.jsonl` contained 12,000 rows and occupied
+17,318,000 bytes. The 1,512,000-byte `physical.jsonl` matched its published
+SHA-256 and contained one row per request, with 1,000 distinct submission IDs
+and no selected usage. The canonical result export reopened at the snapshot's
+result high-water mark with zero rows and `incomplete_source = TRUE`. The
+audit totals kept usage and cost
+unavailable. Publishing provenance again at the same cut returned the same
+manifest and companion counts.
+
+The question companion exceeded the default 16,777,216-byte limit by 540,784
+bytes. `read_rubric_audit()` refused it before parsing, so that default import
+could not supply a bundle to `scoring_usage()`. With all four published audit
+companions temporarily moved aside, a fresh R session reopened and printed
+the same handle and obtained the same `scoring_status()` response. The
+companions were restored immediately after the check. The foreground mock
+run was interrupted after the limit was confirmed. Completed scores and
+the R usage table remain unverified at this scale.
+
+To recreate the fixture, run the following in the isolated temporary working
+directory with the installed `rubricLLM` and verified `console` path. Reuse
+`block_sockets()` from `scripts/check-installed-backend.py` and the general-pin
+`verify_wheel(..., check_console=True)` from `scripts/check-scoring-contract.py`
+before starting R, as in the installed check.
+
+```r
+library(rubricLLM)
+console <- commandArgs(trailingOnly = TRUE)[[1L]]
+essays <- sprintf("%04d", seq_len(1000L))
+traits <- sprintf("%02d", seq_len(12L))
+writeLines(sprintf('{"schema_version":1,"item_id":"%s","text":"Synthetic essay %s."}',
+                   essays, essays), "responses.jsonl", useBytes = TRUE)
+rubric <- rubric_spec("001", "Synthetic writing", lapply(traits, function(id) {
+  rubric_trait(id, paste("Trait", id), "", c(Low = 1, High = 8))
+}))
+write_rubric(rubric, "rubric.json")
+writeLines(paste0('{"fixture_version":1,"members":{"12":{"outcome":"invalid_distribution"}},',
+                  '"usage":{"usage_source":"synthetic.reported_usage","input_tokens":10,',
+                  '"output_tokens":4}}'), "fixture.json", useBytes = TRUE)
+spec <- scoring_spec("mock", "synthetic", "offline-study", "responses.jsonl", "rubric.json", 4L,
+  capture = "minimal", execution = execution_spec("bulk_live",
+    request_grouping = list(mode = "auto", max_questions_per_request = 12L)))
+plan_scoring(spec, backend = console)$data[c("logical_tasks", "requests")]
+score_responses(spec, "store", backend = console, mock_fixture = "fixture.json")
+```
+
+While the mock call is in progress, inspect the saved run in a fresh R
+process under the same filter. Use
+`scoring_status("store", backend = console)` for the run ID, under
+`candidate_status` while the launch receipt is unbound. At the pre-invocation
+cut `completed_tasks` and `decisions$known_invocations` are both zero. Publish
+with `results provenance --run RUN_ID --store STORE --json`. Compare its
+manifest's `files` row and byte counts with the observed limit. Call
+`read_rubric_audit()` on the returned `data$manifest_path` with the defaults.
+Use `results export --run RUN_ID --store STORE --format jsonl --json` with
+`--high-water-mark` set to the manifest's `result_high_water_mark`. Save the
+control response and pass it to `read_rubric_results(..., export = ...)`.
+For the status comparison, temporarily move the four companion paths from
+the manifest in this disposable fixture and restore them after comparing
+the two status responses.
+
+The focused lifecycle and result suites passed 519 assertions. They already
+cover refusal before a byte read and acceptance at the exact budget. Larger
+single-run usage reports need a separate decision on audit access.
+
 ## Offline scoring configuration (R1-11)
 
 `scoring_spec()` constructs V3 generative and V4 Decisions rubric

@@ -172,6 +172,9 @@
 * The local audit importer requires regular manifest files and checks that
   synthetic Decisions companions resolve inside the run directory. Its size
   limits bound the in-memory reads.
+* A synthetic Decisions audit with 1,000 responses and 12 grouped traits
+  exceeded the default 16 MiB question companion budget. Local status
+  remained available with the published audit companions absent (#16).
 * The first CRAN release defers built-in human–LLM agreement metrics. Use the
   exported analysis views for reproducible comparisons in R (#20).
 * Follow the Results and Reproducibility vignette to inspect saved scores,
