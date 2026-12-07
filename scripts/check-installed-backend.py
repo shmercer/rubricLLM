@@ -181,12 +181,13 @@ def verify_scoped_wheel(scripts, wheel, pin_name):
 def check_study_inputs(scripts, console, home, study_checkout, fixture):
     study = home / "original-study"
     original = "80c89603884483b10935047c26aec6d685d1c01c:examples/study-native"
-    sources = ["native-previews.jsonl.gz.base64", "sources/rubric/rubric_12_traits.yaml",
-               "sources/rubric/responses_demo.csv"]
-    sources.extend(f"sources/rubric/prompts/{name}.txt" for name in (
-        "all_12_score_only", "all_12_score_explanation",
-        "one_trait_score_only", "one_trait_score_explanation",
-    ))
+    sources = ["sources/rubric/rubric_12_traits.yaml", "sources/rubric/responses_demo.csv",
+               "sources/rubric/prompts/one_trait_score_only.txt"]
+    if fixture != "check-decisions-study-inputs.R":
+        sources.append("native-previews.jsonl.gz.base64")
+        sources.extend(f"sources/rubric/prompts/{name}.txt" for name in (
+            "all_12_score_only", "all_12_score_explanation", "one_trait_score_explanation",
+        ))
     for name in sources:
         target = study / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -212,12 +213,14 @@ if __name__ == "__main__":
     scripts = Path(__file__).resolve().parent
     console = Path(sys.executable).with_name("judgmentllm")
     study_checks = {
-        "--openai-study": "check-openai-study-inputs.R",
-        "--anthropic-study": "check-anthropic-study-inputs.R",
+        "--openai-study": ("saved_batch_audit_backend", "check-openai-study-inputs.R"),
+        "--anthropic-study": ("saved_batch_audit_backend", "check-anthropic-study-inputs.R"),
+        "--decisions-study": ("prepared_preview_backend", "check-decisions-study-inputs.R"),
     }
     if len(sys.argv) >= 3 and sys.argv[2] in study_checks:
-        verify_scoped_wheel(scripts, Path(sys.argv[1]), "saved_batch_audit_backend")
-        check_study_inputs(scripts, console, home, sys.argv[3], study_checks[sys.argv[2]])
+        pin_name, fixture = study_checks[sys.argv[2]]
+        verify_scoped_wheel(scripts, Path(sys.argv[1]), pin_name)
+        check_study_inputs(scripts, console, home, sys.argv[3], fixture)
         sys.exit()
     if sys.argv[2:3] == ["--prepared-preview"]:
         check_scoped_previews(scripts, console, Path(sys.argv[1]), home, *sys.argv[3:])

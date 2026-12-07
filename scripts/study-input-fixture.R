@@ -1,5 +1,5 @@
 # Original JudgmentLLM #39 fixture shared by the installed study input checks.
-read_study_input_fixture <- function(study) {
+read_study_rubric <- function(study) {
   sources <- file.path(study, "sources", "rubric")
   rubric <- read_rubric(file.path(sources, "rubric_12_traits.yaml"))
   traits <- vapply(rubric$traits, `[[`, "", "trait_id")
@@ -10,7 +10,11 @@ read_study_input_fixture <- function(study) {
   stopifnot(length(traits) == 12L, !anyDuplicated(traits),
             identical(levels$label, rep(labels, 12L)),
             all(is.na(levels$numeric_value)))
+  list(sources = sources, rubric = rubric, traits = traits, labels = labels, codes = codes)
+}
 
+read_study_input_fixture <- function(study) {
+  fixture <- read_study_rubric(study)
   archive <- readLines(file.path(study, "native-previews.jsonl.gz.base64"))
   archive <- memDecompress(jsonlite::base64_dec(paste0(archive, collapse = "")),
                            "gzip", asChar = TRUE)
@@ -24,8 +28,7 @@ read_study_input_fixture <- function(study) {
     explanations = rep(c(FALSE, TRUE), 2L),
     cap = c(4096L, 8192L, 2048L, 4096L)
   )
-  list(sources = sources, rubric = rubric, traits = traits, labels = labels,
-       codes = codes, goldens = goldens, cases = cases)
+  c(fixture, list(goldens = goldens, cases = cases))
 }
 
 study_text_bytes <- function(text) charToRaw(enc2utf8(text))
