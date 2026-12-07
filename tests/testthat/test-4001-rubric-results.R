@@ -440,7 +440,20 @@ test_that("request usage requires Decisions rubric evidence", {
   expect_error(scoring_usage(NULL), "Decisions v1 rubric audit bundle")
 })
 
-test_that("synthetic audit companion links must resolve within the run directory", {
+test_that("synthetic audits accept companion links within the run directory", {
+  root <- withr::local_tempdir()
+  manifest <- copy_audit_fixture("decisions", root)
+  entry <- jsonlite::read_json(manifest)$files[[1L]]
+  companion <- file.path(root, entry$artifact$relative_path)
+  inside <- file.path(root, "questions.jsonl")
+  expect_true(file.rename(companion, inside))
+  if (!isTRUE(suppressWarnings(file.symlink(inside, companion)))) {
+    skip("Cannot create a companion symlink within the run directory")
+  }
+  expect_identical(scoring_usage(read_rubric_audit(manifest, root))$n_score_slots, 2L)
+})
+
+test_that("synthetic audits reject companion links outside the run directory", {
   parent <- withr::local_tempdir()
   root <- file.path(parent, "run")
   outside <- file.path(parent, "run-other")
@@ -448,16 +461,15 @@ test_that("synthetic audit companion links must resolve within the run directory
   manifest <- copy_audit_fixture("decisions", root)
   entry <- jsonlite::read_json(manifest)$files[[1L]]
   companion <- file.path(root, entry$artifact$relative_path)
-  inside <- file.path(root, "questions.jsonl")
-  expect_true(file.rename(companion, inside))
-  if (!isTRUE(suppressWarnings(file.symlink(inside, companion)))) skip("Symlinks unavailable")
-  expect_identical(scoring_usage(read_rubric_audit(manifest, root))$n_score_slots, 2L)
 
   # Keep the exact bytes so only the resolved location distinguishes the cases.
   external <- file.path(outside, "questions.jsonl")
-  expect_true(file.copy(inside, external))
-  unlink(companion)
-  expect_true(file.symlink(external, companion))
+  expect_true(file.rename(companion, external))
+  expect_false(file.exists(companion))
+  if (!isTRUE(suppressWarnings(file.symlink(external, companion)))) {
+    skip("Cannot create a companion symlink to a file outside the run directory")
+  }
+  expect_identical(fs::path_real(companion), fs::path_real(external))
   expect_error(read_rubric_audit(manifest, root), "questions.jsonl.*inside the audit run directory")
 })
 
