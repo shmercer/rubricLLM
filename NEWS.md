@@ -175,6 +175,9 @@
 * A synthetic Decisions audit with 1,000 responses and 12 grouped traits
   exceeded the default 16 MiB question companion budget. Local status
   remained available with the published audit companions absent (#16).
+* Use `read_rubric_audit(usage_only = TRUE)` to verify and read larger synthetic
+  Decisions rubric bundles in chunks for `scoring_usage()`. The usage view
+  keeps the question IDs needed to count slots per submission (#16).
 * The first CRAN release defers built-in human–LLM agreement metrics. Use the
   exported analysis views for reproducible comparisons in R (#20).
 * Follow the Results and Reproducibility vignette to inspect saved scores,

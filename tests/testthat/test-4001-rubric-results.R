@@ -268,6 +268,24 @@ copy_audit_fixture <- function(kind, root) {
   manifest_path
 }
 
+replace_audit_companion <- function(manifest_path, root, name, bytes, rows) {
+  manifest <- jsonlite::read_json(manifest_path)
+  index <- match(name, vapply(manifest$files, `[[`, "", "name"))
+  entry <- manifest$files[[index]]
+  sha <- digest::digest(bytes, algo = "sha256", serialize = FALSE)
+  entry$artifact$relative_path <- file.path("objects", substr(sha, 1L, 2L), sha, fsep = "/")
+  entry$artifact$sha256 <- sha
+  entry$artifact$byte_length <- length(bytes)
+  entry$rows <- rows
+  manifest$files[[index]] <- entry
+  path <- file.path(root, entry$artifact$relative_path)
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  writeBin(bytes, path)
+  manifest_path <- tempfile(tmpdir = root, fileext = ".json")
+  jsonlite::write_json(manifest, manifest_path, auto_unbox = TRUE, null = "null")
+  manifest_path
+}
+
 test_that("Batch usage stays on one physical member receipt for two traits", {
   root <- withr::local_tempdir()
   manifest <- copy_audit_fixture("batch", root)
@@ -435,9 +453,108 @@ test_that("Decisions usage keeps prepared slots and unavailable evidence", {
 
 test_that("request usage requires Decisions rubric evidence", {
   root <- withr::local_tempdir()
-  batch <- read_rubric_audit(copy_audit_fixture("batch", root), root)
+  path <- copy_audit_fixture("batch", root)
+  batch <- read_rubric_audit(path, root)
   expect_error(scoring_usage(batch), "Decisions v1 rubric audit bundle")
   expect_error(scoring_usage(NULL), "Decisions v1 rubric audit bundle")
+  expect_error(read_rubric_audit(path, root, usage_only = TRUE), "requires a synthetic Decisions")
+  expect_error(read_rubric_audit(path, root, usage_only = NA), "must be TRUE or FALSE")
+})
+
+test_that("a usage projection retains score identities and uses the physical byte budget", {
+  root <- withr::local_tempdir()
+  path <- copy_audit_fixture("decisions", root)
+  full <- read_rubric_audit(path, root)
+  cap <- full$manifest$files[[3L]]$artifact$byte_length
+  expect_error(read_rubric_audit(path, root, cap), "questions.jsonl.*max_companion_bytes")
+  expect_error(read_rubric_audit(path, root, cap - 1L, usage_only = TRUE),
+               "physical.jsonl.*max_companion_bytes")
+
+  projected <- read_rubric_audit(path, root, cap, usage_only = TRUE)
+  expect_identical(projected$manifest, full$manifest)
+  expect_identical(projected$physical, full$physical)
+  expect_named(projected$questions[[1L]], c("identity", "question"))
+  expect_named(projected$questions[[1L]]$identity, c("run_id", "submission_id", "request_uid", "attempt_id"))
+  expect_named(projected$questions[[1L]]$question, c("kind", "trait_id", "task_id"))
+  expect_identical(scoring_usage(projected), scoring_usage(full))
+  expect_error(scoring_usage(list(projected, full)), "only one audit snapshot per run")
+})
+
+test_that("usage projection verifies exact bytes and record counts across chunks", {
+  root <- withr::local_tempdir()
+  path <- copy_audit_fixture("decisions", root)
+  lines <- readLines(test_path("fixtures", "decisions-questions.jsonl"))
+  # The second line spans the read boundary and ends at exactly 64 KiB with CRLF.
+  padding <- strrep(" ", 64L * 1024L - nchar(lines[[2L]], type = "bytes") - 2L)
+  first <- paste0(lines[[1L]], "\n")
+  second <- paste0(lines[[2L]], padding, "\r\n")
+  bytes <- charToRaw(paste0(first, second))
+  changed <- replace_audit_companion(path, root, "questions.jsonl", bytes, 2L)
+  report <- function(path) scoring_usage(read_rubric_audit(path, root, usage_only = TRUE))
+  expect_identical(report(changed), report(path))
+
+  extra <- replace_audit_companion(path, root, "questions.jsonl",
+                                   charToRaw(paste0(first, second, "\n")), 2L)
+  expect_error(report(extra), "JSONL line 3 contains invalid JSON")
+  wrong_count <- replace_audit_companion(path, root, "questions.jsonl", bytes, 1L)
+  expect_error(report(wrong_count), "published record count or shape")
+  oversized <- replace_audit_companion(path, root, "questions.jsonl",
+                                       charToRaw(paste0(first, " ", second)), 2L)
+  expect_error(report(oversized), "record exceeds the 64 KiB usage projection limit")
+
+  manifest <- jsonlite::read_json(changed)
+  companion <- file.path(root, manifest$files[[1L]]$artifact$relative_path)
+  bytes[[1L]] <- charToRaw("!")
+  writeBin(bytes, companion)
+  expect_error(report(changed), "questions.jsonl.*published byte length or SHA-256")
+  manifest$files[[1L]]$artifact$byte_length <- 32L * 1024L^2 + 1L
+  jsonlite::write_json(manifest, changed, auto_unbox = TRUE, null = "null")
+  expect_error(report(changed), "questions.jsonl.*32 MiB usage projection limit")
+})
+
+test_that("usage projection rejects conflicting attribution and duplicate task slots", {
+  root <- withr::local_tempdir()
+  path <- copy_audit_fixture("decisions", root)
+  questions <- read_rubric_audit(path, root)$questions
+  check <- function(rows) {
+    lines <- vapply(rows, function(row) {
+      as.character(jsonlite::toJSON(row, auto_unbox = TRUE, null = "null"))
+    }, "")
+    bytes <- charToRaw(paste0(paste(lines, collapse = "\n"), "\n"))
+    changed <- replace_audit_companion(path, root, "questions.jsonl", bytes, length(rows))
+    scoring_usage(read_rubric_audit(changed, root, usage_only = TRUE))
+  }
+  for (field in c("submission_id", "request_uid", "attempt_id")) {
+    mismatched <- questions
+    mismatched[[1L]]$identity[[field]] <- "another-id"
+    expect_error(check(mismatched), "match their physical submission identities")
+  }
+  mismatched <- questions
+  mismatched[[1L]]$identity$run_id <- "another-run"
+  expect_error(check(mismatched), "conflicting or duplicate submission_id identities")
+  mismatched[[1L]]$identity$request_uid <- list("another-request")
+  expect_error(check(mismatched), "missing or invalid submission identities")
+  choice <- questions
+  choice[[1L]]$question$kind <- "choice"
+  expect_error(check(choice), "Expected Decisions rubric score questions")
+  expect_error(check(c(questions, questions[1L])), "Duplicate score task in one Decisions submission")
+})
+
+test_that("usage projection refuses source length changes after checking the file", {
+  root <- withr::local_tempdir()
+  path <- copy_audit_fixture("decisions", root)
+  artifact <- jsonlite::read_json(path)$files[[1L]]$artifact
+  companion <- file.path(root, artifact$relative_path)
+  size <- audit_regular_file_size
+  local_mocked_bindings(audit_regular_file_size = function(path, label) {
+    if (label == "questions.jsonl") artifact$byte_length else size(path, label)
+  })
+  read <- function() read_rubric_audit(path, root, usage_only = TRUE)
+  bytes <- readBin(companion, "raw", n = artifact$byte_length)
+  writeBin(c(bytes, charToRaw(" ")), companion)
+  expect_error(read(), "questions.jsonl.*published byte length or SHA-256")
+  writeBin(head(bytes, -1L), companion)
+  expect_error(read(), "questions.jsonl.*published byte length or SHA-256")
 })
 
 test_that("synthetic audits accept companion links within the run directory", {
@@ -471,6 +588,8 @@ test_that("synthetic audits reject companion links outside the run directory", {
   }
   expect_identical(fs::path_real(companion), fs::path_real(external))
   expect_error(read_rubric_audit(manifest, root), "questions.jsonl.*inside the audit run directory")
+  expect_error(read_rubric_audit(manifest, root, usage_only = TRUE),
+               "questions.jsonl.*inside the audit run directory")
 })
 
 test_that("local synthetic audit reads reject oversize files before reading bytes", {
@@ -508,6 +627,8 @@ test_that("local synthetic audit reads reject non-regular manifests and companio
   })
   expect_error(read_rubric_audit(root), "Audit manifest must be a regular file")
   expect_error(read_rubric_audit(manifest, root), "questions.jsonl must be a regular file")
+  expect_error(read_rubric_audit(manifest, root, usage_only = TRUE),
+               "questions.jsonl must be a regular file")
 
   mkfifo <- Sys.which("mkfifo")
   if (.Platform$OS.type != "windows" && nzchar(mkfifo)) {

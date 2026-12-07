@@ -18,11 +18,12 @@ export_live_scoring <- function(run, backend) {
   read_rubric_results(envelope$artifacts$export, export = control)
 }
 
-export_live_audit <- function(run, backend) {
+export_live_audit <- function(run, backend, usage_only = FALSE) {
   result <- rubricLLM:::run_backend_process(backend$executable,
     c("results", "provenance", "--run", run$run_id, "--store", run$store, "--json"))
   stopifnot(result$status == 0L)
-  read_rubric_audit(jsonlite::parse_json(result$stdout)$data$manifest_path)
+  read_rubric_audit(jsonlite::parse_json(result$stdout)$data$manifest_path,
+                   usage_only = usage_only)
 }
 
 check_live_scoring <- function(backend, probe) {
@@ -425,7 +426,7 @@ check_explicit_retry <- function(run, backend, fixture) {
   audit <- export_live_audit(run, backend)
   usage <- scoring_usage(audit)
   repeated <- attempt(selected, "007", FALSE)
-  repeated_usage <- scoring_usage(export_live_audit(run, backend))
+  repeated_usage <- scoring_usage(export_live_audit(run, backend, usage_only = TRUE))
   stopifnot(identical(retry$run_id, run$run_id), identical(retry$status, "partial"),
             identical(retry$data$retry_operation_id, "007"), identical(retry$data$retry_operations, 1L),
             identical(retry$data$attempts, 3L), identical(repeated$data$attempts, retry$data$attempts),

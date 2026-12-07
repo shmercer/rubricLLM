@@ -175,12 +175,21 @@ synthetic archive when enough memory is available for its files and parsed recor
 
 ```{r saved-audit, eval=FALSE}
 # Use a mock/synthetic Decisions v1 bundle from the general JudgmentLLM 0.1.0a3 pin.
-audit <- read_rubric_audit("archive/synthetic-decisions-manifest.json", run_dir = "archive")
+audit <- read_rubric_audit("archive/synthetic-decisions-manifest.json",
+                          run_dir = "archive", usage_only = TRUE)
 audit$manifest$totals
 usage <- scoring_usage(audit)
 usage[c("submission_id", "n_score_slots", "invocation_evidence", "input_tokens",
         "output_tokens", "reported_cost_amount", "reported_cost_currency")]
 ```
+
+Use `usage_only = TRUE` for a synthetic Decisions rubric usage table. The
+reader verifies the question companion in a temporary file and decodes it in
+bounded chunks, retaining the identifiers needed to associate slots with
+submissions. This supports question companions up to 32 MiB and individual
+question records up to 64 KiB, including line endings. The physical companion
+uses `max_companion_bytes`, which defaults to 16 MiB. Omit `usage_only` to
+inspect complete question records.
 
 `scoring_usage()` makes one row per synthetic Decisions rubric submission, including
 submissions whose slots still have no result. A retry adds a submission and
