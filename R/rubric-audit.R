@@ -18,9 +18,11 @@
 #'   lists of records and a normalized `results` data frame as in
 #'   [read_rubric_results()]. Native Batch bundles carry
 #'   `verification = "not_verified"`. Use [scoring_batch_provenance()] to
-#'   verify a registered OpenAI Batch v2 cut in its original store.
-#' @details Reads synthetic Decisions v1 (`mock/synthetic`), native Batch v1 and OpenAI Batch v2
-#'   manifests, including the Batch cut or Decisions snapshot totals.
+#'   verify a registered OpenAI Batch v2 or Gemini Developer Batch v4 cut in
+#'   its original store.
+#' @details Reads synthetic Decisions v1 (`mock/synthetic`), native Batch v1,
+#'   OpenAI Batch v2 and Gemini Developer Batch v4 manifests, including the
+#'   Batch cut or Decisions snapshot totals.
 #'   Each imported JSONL companion must match the SHA-256, byte length and
 #'   row count stated in the supplied manifest. Keep the manifest and its
 #'   referenced files together to reopen a snapshot in a fresh R session.
@@ -71,13 +73,15 @@ read_rubric_audit <- function(path, run_dir = NULL, max_companion_bytes = 16L * 
 read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_bytes = NULL,
                              usage_only = FALSE) {
   batch <- live_object(manifest) && identical(manifest[["kind"]], "native_batch_audit")
-  openai <- batch && identical(manifest[["schema_version"]], 2L)
+  named_batch <- batch && (identical(manifest[["schema_version"]], 2L) ||
+                           identical(manifest[["schema_version"]], 4L))
   if (!live_object(manifest) ||
-      !(identical(manifest[["schema_version"]], 1L) || openai) ||
+      !(identical(manifest[["schema_version"]], 1L) || named_batch) ||
       !identical(manifest[["normalized_result_schema"]], 1L) ||
       !identical(manifest[["csv_encoding"]], "json_cells_v1") ||
       (!batch && !identical(manifest[["provenance_manifest_version"]], 1L))) {
-    stop("Expected a JudgmentLLM Decisions v1, native Batch v1 or OpenAI Batch v2 audit manifest.",
+    stop(paste("Expected a JudgmentLLM Decisions v1, native Batch v1, OpenAI Batch v2",
+               "or Gemini Developer Batch v4 audit manifest."),
          call. = FALSE)
   }
   run_id <- assessment_text(manifest[["run_id"]], "run_id", 1L, "id")
@@ -85,9 +89,9 @@ read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_byte
     if (usage_only) stop("`usage_only` requires a synthetic Decisions v1 rubric audit.", call. = FALSE)
     cut <- manifest[["cut"]]
     check_batch_audit_cut(cut)
-    if (openai && (!result_sha256(manifest[["bundle_id"]]) ||
-                   !result_sha256(cut[["source_manifest_sha256"]]))) {
-      stop("Invalid OpenAI Batch bundle ID or source manifest SHA-256.", call. = FALSE)
+    if (named_batch && (!result_sha256(manifest[["bundle_id"]]) ||
+                        !result_sha256(cut[["source_manifest_sha256"]]))) {
+      stop("Invalid Batch bundle ID or source manifest SHA-256.", call. = FALSE)
     }
   } else {
     check_decisions_audit_snapshot(manifest)

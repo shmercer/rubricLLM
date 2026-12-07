@@ -158,6 +158,30 @@ The verified Batch configuration omits tier, account scope, reasoning,
 temperature and top-p.
 [Accepted Batch specification](https://github.com/shmercer/judgmentllm/blob/6565fcb68140da16508becb24691a26999a83929/docs/native-batch.md#explicit-native-rubric-output)
 
+### Offline saved Gemini Developer Batch usage
+
+The [saved audit check](documentation-release.md#saved-batch-audit-pin) uses
+the pinned JudgmentLLM synthetic service with two responses, two grouped
+traits and native rubric output for `gemini-3.8-flash`. The installed CLI
+publishes Batch audit v4 with normalized result schema 1. In a fresh R
+process, `scoring_batch_usage()` reopens both registered cuts through the
+ordinary CLI and the original accepted-job receipt.
+
+| Saved cut | Logical results | Physical member attempts | Reported usage |
+| --- | ---: | ---: | --- |
+| One-row collection pass | 2 | 2 (one pending) | 7 input and 3 output tokens on the one observed member |
+| After collecting the remaining row | 4 (two errored) | 2 (one provider error) | The same 7 input and 3 output tokens on the original successful member |
+
+Trait IDs `"01"`, `"02"` stay ordered within each grouped response. The
+successful rows preserve category labels `"top"` and `"001"` with numeric
+codes 7 and 1. Unreported totals, cache counts and costs remain missing, as
+does usage on the failed member. The fixture uses rubricLLM 0.0.0.9000,
+R 4.6.2, CPython 3.11.18, google-genai 3.5.0 and HTTPX2 2.16.0 with
+JudgmentLLM 0.1.0a3 at `8596b51567ea76f78876ae1b2ecc0aacc2e4f831`.
+This grouped accounting check complements the original #39 preparation
+evidence above. Live serving and billing qualification remain tracked in
+[JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).
+
 ### Offline Anthropic Messages Batch inputs and previews
 
 Run from the rubricLLM root on Linux with the installed R package, the verified

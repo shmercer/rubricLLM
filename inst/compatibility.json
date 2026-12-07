@@ -45,6 +45,7 @@
     "gemini_batch_preview": 1,
     "synthetic_decisions_provenance_manifest": 1,
     "native_batch_audit_manifest": 1,
-    "openai_batch_audit_manifest": 2
+    "openai_batch_audit_manifest": 2,
+    "gemini_batch_audit_manifest": 4
   }
 }

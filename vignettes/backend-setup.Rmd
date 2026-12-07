@@ -42,13 +42,13 @@ Set `options(rubricllm.backend = "/absolute/path/to/judgmentllm")` for the
 session or set `RUBRICLLM_BACKEND` to the console path. Discovery tries the
 explicit path, then the option, then the environment variable, then `PATH`.
 
-To publish and verify an OpenAI Batch audit cut, install the
+To publish and verify an OpenAI Batch v2 or Gemini Developer Batch v4 cut, install the
 `saved_batch_audit_backend` wheel by file path in a separate virtual
 environment. Verify its SHA-256 in the compatibility record because the two
 wheels have the same public version string. Use that console to publish the
 current cut and pass it to `scoring_batch_provenance(backend = ...)` with the
 returned bundle ID. Both operations are credential-free. See the
-[Batch workflows guide](batch-workflows.html#inspect-a-saved-openai-batch-audit).
+[Batch workflows guide](batch-workflows.html#inspect-a-saved-batch-audit).
 
 ## Set up credentials in R
 

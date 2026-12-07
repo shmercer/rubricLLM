@@ -256,8 +256,9 @@ original receipt available for another wait. See the [Batch workflows
 guide](vignettes/batch-workflows.Rmd) for a synthetic example and the
 pinned route matrix.
 
-Use the reviewed audit console to publish the current OpenAI Batch v2
-cut, then verify the returned bundle ID in the original store with
+Use the reviewed audit console to publish the current OpenAI Batch v2 or
+Gemini Developer Batch v4 cut, then verify the returned bundle ID in the
+original store with
 `scoring_batch_provenance(saved, bundle_id, backend = audit_console)`.
 The named offline command uses the saved cut, including unresolved
 members and their missing evidence. Use
@@ -266,8 +267,8 @@ table that reports usage once per member attempt, even when each member
 produces several trait scores. `read_rubric_audit()` can inspect
 detached Batch files with `verification = "not_verified"`. See the
 [saved audit
-workflow](vignettes/batch-workflows.Rmd#inspect-a-saved-openai-batch-audit)
-for the audit wheel and original receipt requirements.
+workflow](vignettes/batch-workflows.Rmd#inspect-a-saved-batch-audit) for
+the audit wheel and original receipt requirements.
 
 ## Check a local backend
 

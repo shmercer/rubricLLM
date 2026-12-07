@@ -2,17 +2,17 @@
 % Please edit documentation in R/scoring-batch-provenance.R
 \name{scoring_batch_provenance}
 \alias{scoring_batch_provenance}
-\title{Verify and read a saved OpenAI Batch audit}
+\title{Verify and read a saved OpenAI or Gemini Developer Batch audit}
 \usage{
 scoring_batch_provenance(run, bundle_id, backend)
 }
 \arguments{
-\item{run}{The original OpenAI native Batch handle, or the directory
-accepted by \code{\link[=read_scoring_run]{read_scoring_run()}}. The store and preparation receipt
-must be available.}
+\item{run}{The original OpenAI or Gemini Developer native Batch handle, or
+the directory accepted by \code{\link[=read_scoring_run]{read_scoring_run()}}. The store and preparation
+receipt must be available.}
 
-\item{bundle_id}{The exact \code{bundle_id} from a published OpenAI Batch v2
-audit manifest.}
+\item{bundle_id}{The exact \code{bundle_id} from a published OpenAI Batch v2 or
+Gemini Developer Batch v4 audit manifest.}
 
 \item{backend}{Explicit path to the JudgmentLLM console installed from the
 \code{saved_batch_audit_backend} wheel in \code{compatibility.json}, or a result
@@ -25,7 +25,7 @@ The manifest, records and normalized results described in
 control envelope in \code{provenance}.
 }
 \description{
-Verify and read a saved OpenAI Batch audit
+Verify and read a saved OpenAI or Gemini Developer Batch audit
 }
 \details{
 The reviewed backend verifies the named cut in the original store
@@ -36,8 +36,9 @@ members with null evidence and preserving the exact result rows at that
 cut, including unsuccessful results.
 
 Verification requires the reviewed wheel identified in the compatibility
-record and a cut registered with snapshot attestation. Older or detached
-bundles can be read with \code{\link[=read_rubric_audit]{read_rubric_audit()}} as \code{"not_verified"}.
+record and a cut registered in the original store. OpenAI v2 cuts require
+snapshot attestation. Use \code{\link[=read_rubric_audit]{read_rubric_audit()}} to inspect detached bundles
+or older OpenAI v2 bundles as \code{"not_verified"}.
 A failed verification raises an error. To publish the current cut, use
 the same console with \verb{results provenance --run ID --store STORE --json}
 and use \code{data$manifest$bundle_id} from the JSON response to reopen it.

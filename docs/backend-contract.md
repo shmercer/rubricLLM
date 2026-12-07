@@ -326,6 +326,18 @@ version. R requires an explicit console for reopening and checks that its
 public provenance help lists `--bundle-id`. Linux installed testing covers
 the named Responses cut using synthetic transport for setup. [Build and test evidence](documentation-release.md#saved-batch-audit-pin)
 
+#### Saved Gemini Developer Batch audit inspection
+
+The same `saved_batch_audit_backend` wheel publishes and verifies native
+`gemini/models.generate_content` Batch v4 audits using `results provenance`.
+Pass the original store's R receipt and the published v4 bundle ID to
+`scoring_batch_provenance()` or `scoring_batch_usage()`. The backend verifies
+the registered source and member observations at that cut. R checks the cut
+against the preparation digest and recorded accepted jobs, then reads the
+schema 1 logical results and reports usage once per member attempt. Use
+`read_rubric_audit()` for detached v4 inspection with `verification = "not_verified"`.
+[Pinned Gemini audit contract](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/native-batch.md#gemini-developer-batch-synthetic-lifecycle)
+
 Process discovery and execution are [#4](https://github.com/shmercer/rubricLLM/issues/4).
 Typed configuration, feature discovery and drift detection are
 [#29](https://github.com/shmercer/rubricLLM/issues/29). The pin lacks a

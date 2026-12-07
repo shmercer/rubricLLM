@@ -1,10 +1,10 @@
-#' Verify and read a saved OpenAI Batch audit
+#' Verify and read a saved OpenAI or Gemini Developer Batch audit
 #'
-#' @param run The original OpenAI native Batch handle, or the directory
-#'   accepted by [read_scoring_run()]. The store and preparation receipt
-#'   must be available.
-#' @param bundle_id The exact `bundle_id` from a published OpenAI Batch v2
-#'   audit manifest.
+#' @param run The original OpenAI or Gemini Developer native Batch handle, or
+#'   the directory accepted by [read_scoring_run()]. The store and preparation
+#'   receipt must be available.
+#' @param bundle_id The exact `bundle_id` from a published OpenAI Batch v2 or
+#'   Gemini Developer Batch v4 audit manifest.
 #' @param backend Explicit path to the JudgmentLLM console installed from the
 #'   `saved_batch_audit_backend` wheel in `compatibility.json`, or a result
 #'   from [rubricllm_backend()] for that console. Check the wheel's SHA-256 at
@@ -20,8 +20,9 @@
 #'   cut, including unsuccessful results.
 #'
 #'   Verification requires the reviewed wheel identified in the compatibility
-#'   record and a cut registered with snapshot attestation. Older or detached
-#'   bundles can be read with [read_rubric_audit()] as `"not_verified"`.
+#'   record and a cut registered in the original store. OpenAI v2 cuts require
+#'   snapshot attestation. Use [read_rubric_audit()] to inspect detached bundles
+#'   or older OpenAI v2 bundles as `"not_verified"`.
 #'   A failed verification raises an error. To publish the current cut, use
 #'   the same console with `results provenance --run ID --store STORE --json`
 #'   and use `data$manifest$bundle_id` from the JSON response to reopen it.
@@ -29,9 +30,10 @@
 scoring_batch_provenance <- function(run, bundle_id, backend) {
   original <- run
   run <- scoring_saved_handle(run)
-  if (run$mode != "batch_native" || run$provider != "openai" || !batch_route(run)) {
-    batch_unsupported("Saved audit verification requires an OpenAI native Batch run.", run)
+  if (run$mode != "batch_native" || !run$provider %in% c("openai", "gemini") || !batch_route(run)) {
+    batch_unsupported("Saved audit verification requires an OpenAI or Gemini Developer native Batch run.", run)
   }
+  version <- if (run$provider == "openai") 2L else 4L
   if (is.null(run$run_id) || is.null(run$batch$accepted_jobs) ||
       (inherits(original, "rubricllm_run") &&
        !identical(original$batch$accepted_jobs, run$batch$accepted_jobs))) {
@@ -64,7 +66,7 @@ scoring_batch_provenance <- function(run, bundle_id, backend) {
   path <- file.path(dirname(run$batch$manifest), "batch", "audits", paste0(bundle_id, ".json"))
   if (!identical(response$run_id, run$run_id) ||
       !live_object(manifest) || !identical(manifest[["kind"]], "native_batch_audit") ||
-      !identical(manifest[["schema_version"]], 2L) ||
+      !identical(manifest[["schema_version"]], version) ||
       !identical(manifest[["run_id"]], run$run_id) ||
       !identical(manifest[["bundle_id"]], bundle_id) || !live_object(manifest[["cut"]]) ||
       !identical(manifest$cut[["source_manifest_sha256"]], run$batch$manifest_sha256) ||
@@ -79,7 +81,9 @@ scoring_batch_provenance <- function(run, bundle_id, backend) {
   positions <- match(vapply(original_jobs, `[[`, "", "submission_id"),
                      vapply(jobs, `[[`, "", "submission_id"))
   if (anyNA(positions) || !identical(original_jobs, jobs[positions]) ||
-      any(audit$results$mode != run$mode)) invalid()
+      !all(audit$results$provider %in% run$provider) ||
+      !all(audit$results$endpoint %in% run$endpoint) ||
+      !all(audit$results$mode %in% run$mode)) invalid()
   audit$verification <- "verified"
   audit$provenance <- response
   audit

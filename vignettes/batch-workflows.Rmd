@@ -132,9 +132,10 @@ separate sealed keyring CLI workflow, and Gemini V15 provides offline
 preparation and inspection. Vertex and Decisions have no native collector
 in this pin. Production collection qualification remains a separate gate.
 
-## Inspect a saved OpenAI Batch audit
+## Inspect a saved Batch audit
 
-Keep the original store and R run receipt. Install the wheel under
+For OpenAI Batch v2 and Gemini Developer Batch v4, keep the original store
+and R run receipt. Install the wheel under
 `saved_batch_audit_backend` in the package's `compatibility.json` in a
 separate environment and use its console explicitly for both publication and
 reopening. Both reviewed wheels report version 0.1.0a3, so check the wheel
@@ -143,7 +144,7 @@ SHA-256 when installing. The audit console lists `--bundle-id` in
 
 ```{r, eval=FALSE}
 audit_console <- "/absolute/path/to/audit-venv/bin/judgmentllm"
-saved <- read_scoring_run("/absolute/path/to/original/openai-batch-store")
+saved <- read_scoring_run("/absolute/path/to/original/batch-store")
 published <- processx::run(
   audit_console,
   c("results", "provenance", "--run", saved$run_id, "--store", saved$store, "--json")

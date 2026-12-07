@@ -79,6 +79,54 @@ def check_saved_batch_audit(scripts, home, console, wheel, fixture_source):
         "Rscript", "--vanilla", scripts / "check-saved-batch-audit.R", console, sys.executable,
         fixture, home, study, scripts / "check-study-ledger.R",
     ], check=True)
+    check_saved_gemini_audit(scripts, home, console, fixture_source, pin["commit"])
+
+
+def check_saved_gemini_audit(scripts, home, console, fixture_source, commit):
+    fixture = home / "gemini_batch_fixture.py"
+    fixture.write_bytes(subprocess.check_output([
+        "git", "-C", fixture_source, "show", f"{commit}:scripts/gemini_batch_fixture.py",
+    ]))
+    helpers = runpy.run_path(str(fixture))
+    case = home / "gemini-batch-grouped-full"
+    config = helpers["write_case"](case)
+    spec = json.loads(config.read_text(encoding="utf-8"))
+    spec["model"] = "gemini-3.8-flash"
+    spec["prompt"].update(
+        structured_output="native",
+        native_mechanism="gemini.generate_content.response_json_schema",
+    )
+    config.write_text(json.dumps(spec), encoding="utf-8")
+    service = helpers["Service"](case)
+    service.set("model", f"models/{spec['model']}")
+    store = case / "store"
+
+    def cli(*args, synthetic_transport=False, expected=0):
+        command = [console]
+        if synthetic_transport:
+            command = [sys.executable, "-IB", fixture, "cli", case, console]
+        reply = subprocess.run(
+            [*command, *args, "--run", "001", "--store", store, "--json"],
+            text=True, capture_output=True, timeout=60,
+        )
+        if reply.returncode != expected:
+            raise SystemExit(f"{args} returned {reply.returncode}: {reply.stdout}\n{reply.stderr}")
+        return json.loads(reply.stdout)
+
+    cli("batch", "prepare", "--enable-remote", "--config", config)
+    submitted = cli("batch", "submit", synthetic_transport=True)
+    cli("batch", "status", "--refresh", synthetic_transport=True)
+    cli("batch", "collect", "--max-result-rows", "1", synthetic_transport=True, expected=3)
+    partial = cli("results", "provenance")["data"]
+    cli("batch", "resume", synthetic_transport=True)
+    final = cli("results", "provenance")["data"]
+    assert service.calls().count("create") == 1
+    receipt = case / "submitted.json"
+    receipt.write_text(json.dumps(submitted), encoding="utf-8")
+    subprocess.run([
+        "Rscript", "--vanilla", scripts / "check-saved-gemini-batch-audit.R",
+        console, receipt, partial["manifest_path"], final["manifest_path"],
+    ], check=True)
 
 
 def verify_scoped_wheel(scripts, wheel, pin_name):
