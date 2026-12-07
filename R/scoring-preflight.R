@@ -46,10 +46,11 @@
 #'   preview result can contain the original response and exemplar text.
 #'   Use care when printing or saving it.
 #'
-#'   The selector-free explicit-cache preview passes `TIKTOKEN_CACHE_DIR`
-#'   from the R session to JudgmentLLM, which uses an already provisioned
-#'   local encoding for advisory token estimates. Unavailable estimates are
-#'   returned as `NULL`.
+#'   For explicit caching, validation and planning can return redacted marker
+#'   diagnostics in `data$cache_advisory`. These commands and the selector-free
+#'   preview pass `TIKTOKEN_CACHE_DIR` from the R session to JudgmentLLM, which
+#'   uses an already provisioned local encoding for advisory token estimates.
+#'   Unavailable estimates are returned as `NULL`.
 #'
 #'   Backend command failures raise a `rubricllm_backend_command_error` with
 #'   the command, process `exit_status`, `category`, and `retryable` flag.
@@ -147,7 +148,8 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     warning = write_failed, error = write_failed
   )
   env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
-  if (cache_report) {
+  if (identical(wire$execution$cache_policy, "explicit") &&
+      (cache_report || command_name %in% c("validate", "plan"))) {
     cache_dir <- Sys.getenv("TIKTOKEN_CACHE_DIR")
     if (nzchar(cache_dir)) env <- c(env, TIKTOKEN_CACHE_DIR = cache_dir)
   }

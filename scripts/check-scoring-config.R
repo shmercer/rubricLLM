@@ -243,7 +243,17 @@ check_cache_preview <- function(backend, generative, direct, essay, anchor) {
     report <- tryCatch({
       if (is.na(cache_dir)) Sys.unsetenv("TIKTOKEN_CACHE_DIR")
       else Sys.setenv(TIKTOKEN_CACHE_DIR = cache_dir)
-      preview_scoring(cache, backend = backend)$data
+      preview <- preview_scoring(cache, backend = backend)$data
+      if (!is.na(cache_dir)) {
+        for (command in c("validate", "plan")) {
+          preflight <- if (command == "validate") validate_scoring else plan_scoring
+          actual <- preflight(cache, backend)$data
+          expected <- direct(cache, command, cache_dir = cache_dir)$data
+          stopifnot(identical(actual, expected),
+                    identical(actual$cache_advisory$requests, preview$requests))
+        }
+      }
+      preview
     }, finally = {
       if (is.na(previous)) Sys.unsetenv("TIKTOKEN_CACHE_DIR")
       else Sys.setenv(TIKTOKEN_CACHE_DIR = previous)
@@ -279,7 +289,7 @@ check_cache_preview <- function(backend, generative, direct, essay, anchor) {
                         "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d"))
     estimates <- vapply(ready$markers, function(x) c(x$joined_estimate, x$block_estimate), integer(2L))
     stopifnot(all(estimates > 0L))
-    cat("Explicit-cache preview matches the CLI with the verified asset.",
+    cat("Explicit-cache validation, planning and preview match the CLI with the verified asset.",
         "Joined/block estimates:", paste(estimates[1L, ], estimates[2L, ], sep = "/"), "\n")
   }
   refusal <- tryCatch(preview_scoring(cache, "007", "02", backend), error = identity)

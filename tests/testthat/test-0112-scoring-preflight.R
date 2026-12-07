@@ -328,6 +328,30 @@ test_that("explicit-cache preview uses the redacted selector-free CLI form", {
   expect_identical(preview_scoring(spec, "007", "02")$data, data)
 })
 
+test_that("explicit-cache validation and planning forward the local tokenizer directory", {
+  cache_dir <- "local tokenizer cache & assets"
+  withr::local_envvar(TIKTOKEN_CACHE_DIR = cache_dir, DATA_GYM_CACHE_DIR = "unused alternate cache")
+  spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.jsonl", "rubric.json",
+    execution = execution_spec(cache_policy = "explicit"), prompt = prompt_spec(
+      structured_output = "native", native_mechanism = "openai.responses.text.format",
+      cache_breakpoints = list(list(after = "assessment"))))
+  expected_env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1",
+                    TIKTOKEN_CACHE_DIR = cache_dir)
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "placeholder", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env) {
+      expect_identical(env, expected_env)
+      expect_false(any(grepl(cache_dir, readLines(args[[3L]]), fixed = TRUE)))
+      data <- switch(args[[1L]],
+        validate = list(valid = TRUE, issues = list(), total_issues = 0L),
+        plan = list(logical_tasks = 1L, requests = 1L))
+      preflight_process(preflight_envelope(args[[1L]], data))
+    })
+  expect_true(validate_scoring(spec)$data$valid)
+  expect_identical(plan_scoring(spec)$data$requests, 1L)
+  expect_identical(Sys.getenv("TIKTOKEN_CACHE_DIR"), cache_dir)
+})
+
 test_that("preflight preserves validation rejection and raises typed command failures", {
   withr::local_envvar(TIKTOKEN_CACHE_DIR = "unused cache")
   spec <- scoring_spec("mock", "synthetic", "offline", "items.jsonl", "rubric.json", 4L)
