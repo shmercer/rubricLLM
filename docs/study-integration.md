@@ -167,12 +167,13 @@ This is local preparation evidence on the scoped pin. Exact-mode serving,
 cache disposition and qualification remain open on the eventual frozen study
 artifacts.
 
-#### Combined Terra preparation and preview
+#### Combined reasoning preparation and preview
 
-Run one additional offline compatibility case with the same saved-audit wheel
-and installed R package. The check reads the original #39 rubric and response,
-adds the protected reference block to a temporary copy of the #39 template,
-and supplies two scored synthetic essays, one with a trait rationale.
+Run the opt-in comparison with the same saved-audit wheel and installed R
+package. The check reads the original #39 rubric and response, adds the
+protected reference block to a temporary copy of the #39 template, and
+supplies the two scored synthetic exemplars from #82, one with a trait
+rationale.
 
 ```sh
 R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
@@ -180,22 +181,32 @@ R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
   --openai-combined-study /path/to/JudgmentLLM
 ```
 
-The check verifies one local `POST /v1/responses` Batch row for all 12 traits
-with zero accepted jobs. The strict native schema puts `explanations` before
-`scores` in both its serialized properties and its required field list. The
-rendered preview matches the sealed prompt bytes and the serialized native
-projection appears verbatim in the Batch body. The body carries explicit
-`reasoning.effort: none`. An omitted effort and an explicit `medium` effort,
-Terra's documented default, have distinct requested configurations.
-[JudgmentLLM reasoning controls](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/reasoning-controls.md)
+For each of `gpt-6-luna` and `gpt-6.1-terra`, the script prepares one local
+`POST /v1/responses` Batch row per effort condition with all 12 traits in a
+single group. Omission leaves reasoning absent from the requested settings,
+preview policy and wire body. Explicit `medium`, the documented default for
+both models, and explicit `high` each retain their exact effort through the
+preview and seal. Each condition has a distinct requested-generation digest,
+request ID and row hash within its model. The remaining body fields,
+prompt bytes and native `text.format` bytes agree within each model. The schema
+puts `explanations` before `scores` in both its serialized properties and
+required list. The v2 audits show zero accepted jobs, remote operations or
+result rows across the seven preparations.
 
-V3 generative scoring supplies the full configured exemplar list to this
-group. V4 Decisions can assign an ordered list of exemplar IDs to each trait,
-including an empty list. Read the exact Responses body from the local Batch
-provenance export. The standalone `--prepared` preview is scoped to Decisions.
-This compatibility case is outside the four original study conditions. It
-establishes local preparation and preview parity. Provider serving remains
-unverified for this combination.
+The check also runs the Terra `none` preparation introduced in
+[rubricLLM #82](https://github.com/shmercer/rubricLLM/pull/82).
+JudgmentLLM #171 verifies all six efforts and omission at its merged source
+commit. The R comparison uses the existing saved-audit pin listed above,
+which supports these direct preparations.
+[JudgmentLLM #171](https://github.com/shmercer/judgmentllm/pull/171)
+
+This derived fixture is outside the four original study conditions. V3
+generative scoring supplies the full configured exemplar list to this group.
+V4 Decisions can assign an ordered list of exemplar IDs to each trait,
+including an empty list.
+Read the exact Responses body from the local Batch provenance export. The
+standalone `--prepared` preview is scoped to Decisions. Provider serving and
+explicit-control submission admission remain open.
 [JudgmentLLM prepared preview #141](https://github.com/shmercer/judgmentllm/issues/141)
 
 ### Offline Gemini Developer Batch inputs and previews
