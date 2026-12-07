@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import compileall
 import csv
 import hashlib
 import io
@@ -15,6 +16,7 @@ import tempfile
 from importlib.metadata import distribution
 from importlib.util import find_spec
 from pathlib import Path
+from py_compile import PycInvalidationMode
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -152,6 +154,15 @@ def fingerprint(value):
 def check_contract(wheel, console_check=None):
     pin = json.loads((ROOT / "inst/compatibility.json").read_text())["backend"]
     digest, origin, target, console_identity = verify_wheel(wheel, pin, check_console=console_check is not None)
+    if console_check is not None:
+        # Seed the R startup probe's private cache from the verified wheel
+        # sources. The CLI and R checks need no pre-existing bytecode.
+        cache = console_check / "cache"
+        cache.mkdir()
+        sys.pycache_prefix = str(cache)
+        if not compileall.compile_dir(origin.parent, quiet=1,
+                                      invalidation_mode=PycInvalidationMode.CHECKED_HASH):
+            raise SystemExit("Could not compile the verified JudgmentLLM sources.")
     from judgmentllm.config import RunSpecV3, RunSpecV4
 
     if cli(origin, target, "--version").strip() != f"judgmentllm {pin['version']}":
@@ -199,8 +210,7 @@ if __name__ == "__main__":
     parser.add_argument("wheel", type=Path, help="Local reviewed JudgmentLLM wheel")
     parser.add_argument("--console-check", type=Path, help="Write the verified console startup expectations here")
     args = parser.parse_args()
-    # Load the compared wheel sources in both processes, even if the installed
-    # environment already contains compiled bytecode.
+    # Start with a clean cache before verifying the installed wheel sources.
     with tempfile.TemporaryDirectory() as cache:
         sys.pycache_prefix = cache
         sys.dont_write_bytecode = True

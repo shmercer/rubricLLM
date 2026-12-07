@@ -47,6 +47,8 @@
   inputs and reopen the V3 preparation audits with zero submissions (#17).
 * Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
   and exercises offline preflight through the installed R package and console.
+* Precompile the verified JudgmentLLM package into the private Linux check
+  cache to reduce startup time for the installed CLI and R checks.
 * Add `check_llm_api_keys()` for R-only presence checks and
   `rubricllm_auth_status()` for sanitized offline JudgmentLLM status. Add
   explicitly opted-in `rubricllm_auth_verify()` for the three supported
