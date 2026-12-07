@@ -157,3 +157,51 @@ The canonical local schema and its hash remain available in the #39 archive.
 The verified Batch configuration omits tier, account scope, reasoning,
 temperature and top-p.
 [Accepted Batch specification](https://github.com/shmercer/judgmentllm/blob/6565fcb68140da16508becb24691a26999a83929/docs/native-batch.md#explicit-native-rubric-output)
+
+### Offline Anthropic Messages Batch inputs and previews
+
+Run from the rubricLLM root on Linux with the installed R package, the verified
+`saved_batch_audit_backend` wheel and environment with the locked Anthropic
+extra, and a local JudgmentLLM checkout containing the original #39 commit.
+[Saved audit pin setup](documentation-release.md#saved-batch-audit-pin)
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/audit-venv \
+  --anthropic-study /path/to/JudgmentLLM
+```
+
+The socket-isolated check uses the original rubric, synthetic essay, four
+templates and native preview archive at
+`80c89603884483b10935047c26aec6d685d1c01c`. Each of `claude-haiku-5-5` and
+`claude-sonnet-5-5` prepares one request in each grouped condition and 12 in
+each independent condition, for 52 physical requests across eight cells.
+Each cell plans 12 logical trait assessments. The V14 seal preserves trait
+order and numeric codes 0, 1 and 2. The preview and the sealed
+`output_config.format` projection preserve ordered string labels `"0"`,
+`"1"` and `"2"`. Exact prompt, canonical schema, projected schema and
+Messages body bytes match the archive, including the score-1 alternatives
+and the one-sentence instruction for the explanation conditions.
+
+The R configuration requests cache OFF and omits tier, account scope,
+reasoning, temperature and top-p. The Messages body carries
+`service_tier: "standard_only"` and `stream: false`. Grouped `max_tokens`
+caps are 4,096 for scores and 8,192 for explanations. Independent caps are
+2,048 and 4,096. The check verifies the exact single JSON object with an
+ordered `requests` array of `custom_id` and `params` entries, plus each
+member's byte length and SHA-256. The public V3 provenance export reopens
+by bundle ID for every preparation and shows zero accepted jobs, remote
+operations, member receipts and results.
+[Anthropic Batch preparation contract](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/anthropic.md#native-message-batches)
+
+The Anthropic projection leaves array cardinality, trait uniqueness and
+completeness, unique JSON keys and nonblank explanations to local validation.
+The public wheel gates remote Batch controls. This evidence covers local
+preparation. Cache qualification and exact-mode serving remain open on the
+frozen study artifacts.
+[Anthropic Batch limits](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/native-batch.md#anthropic-messages-batch-m5-pr4)
+
+Verified with rubricLLM 0.0.0.9000, R 4.6.2, CPython 3.11.18, Anthropic SDK
+2.3.0 and HTTPX2 2.16.0 on the saved-audit pin
+`8596b51567ea76f78876ae1b2ecc0aacc2e4f831` and wheel SHA-256
+`917cd22a03bffcf8e5278c186771fd22b6a0b81a308b443d304986398bdefa8c`.
