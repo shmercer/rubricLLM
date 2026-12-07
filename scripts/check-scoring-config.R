@@ -548,7 +548,7 @@ run_installed_check <- function(console, probe = NULL, check = check_scoring_con
   assignInNamespace("backend_process_env", function() {
     launches <<- launches + 1L
     c(original_env(), HOME = home, PYTHONPATH = probe, PYTHONSAFEPATH = "1",
-      PYTHONPYCACHEPREFIX = file.path(probe, "cache"))
+      PYTHONPYCACHEPREFIX = file.path(probe, "cache"), PYTHONDONTWRITEBYTECODE = "1")
   }, "rubricLLM")
   on.exit(assignInNamespace("backend_process_env", original_env, "rubricLLM"))
 

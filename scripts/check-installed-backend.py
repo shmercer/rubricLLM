@@ -166,3 +166,7 @@ if __name__ == "__main__":
     for phase in ("prepare", "submit", "reopen"):
         subprocess.run([*r_check, scripts / "check-batch-scoring.R", phase],
                        env={**os.environ, **wait_backend}, check=True)
+    expected = json.loads((probe / "expected.json").read_text(encoding="utf-8"))
+    verify_cache_inventory = runpy.run_path(str(scripts / "check-scoring-contract.py"))["verify_cache_inventory"]
+    verify_cache_inventory(probe / "cache", expected["cache_files"])
+    print(f"Private bytecode cache still contains exactly {len(expected['cache_files'])} approved files.")
