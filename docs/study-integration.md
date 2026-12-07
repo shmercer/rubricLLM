@@ -68,6 +68,52 @@ for this workstream. PyPI and CRAN publication are outside the study gate.
    Keep unknown usage counters and costs missing and record the source of any
    usage or cost estimate.
 
+### Offline native Decisions study inputs
+
+Run from the rubricLLM root on Linux with the installed R package, the verified
+`prepared_preview_backend` wheel and environment, and a local JudgmentLLM
+repository containing the original #39 commit.
+[Prepared preview pin setup](documentation-release.md#prepared-preview-pin)
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/preview-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/preview-venv \
+  --decisions-study /path/to/JudgmentLLM
+```
+
+The check imports the original rubric and synthetic essay at
+`80c89603884483b10935047c26aec6d685d1c01c`. It uses the same template adaptation
+as JudgmentLLM #156. The original role, writing task and scoring guidance go in
+each question. The native request carries the essay as shared input and uses
+the score-only Decisions output instructions. For each configuration, the
+public CLI plan and prepared preview v1 agree on 12 logical questions and the
+physical request counts below.
+
+| Route and model | Configured modes | Grouped requests per mode | Independent requests per mode |
+| --- | --- | ---: | ---: |
+| `openai/decisions`, `gpt-6-luna` | `live`, `bulk_live` | 1 | 12 |
+| `gemini/decisions`, `gemini-decision-1` | `live`, `bulk_live` | 1 | 12 |
+| `typesafe/systemone`, `jev-1.14.0` | `live`, `bulk_live` | 1 | 12 |
+
+Across all 12 configurations, the preview preserves rubric trait order,
+verbatim descriptors and the ordered labels `"0"`, `"1"`, `"2"` with separate
+numeric codes `0`, `1`, `2`. Within each route the full native questions and
+keys agree across both grouping forms and configured modes. The question
+instructions also agree across routes. The Linux launcher clears inherited
+credentials and blocks socket creation for the installed checks. The check
+uses JudgmentLLM 0.1.0a3 at `6565fcb68140da16508becb24691a26999a83929`, wheel
+SHA-256 `f652e503eed5781d778e91e9ed80a958f082525becff202c6cf81f3b7ea2890a`.
+[Prepared preview contract](backend-contract.md#scoped-exact-prepared-preview-for-direct-decisions-scoring)
+
+The preview evidence covers initial local preparation. The existing
+`scoring_usage()` regression covers synthetic Decisions v1 usage accounting.
+JudgmentLLM #156 supplies separate exact-route evidence from synthetic SDK
+fixtures and CLI exports, including normalized score fields and usage once per
+physical request. Provider serving, billing, experimental grouping allocation
+and Gate B remain open. [R usage contract](backend-contract.md#decisions-request-usage-r4-03-16) ·
+[JudgmentLLM #156](https://github.com/shmercer/judgmentllm/pull/156) ·
+[JudgmentLLM #113](https://github.com/shmercer/judgmentllm/issues/113)
+
 ### Offline OpenAI Responses Batch inputs and previews
 
 Run from the rubricLLM root on Linux with the installed R package, the verified

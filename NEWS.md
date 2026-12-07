@@ -45,6 +45,10 @@
 * Check exact Anthropic Messages Batch study inputs offline for Haiku 5.5
   and Sonnet 5.5 in all four #39 scoring conditions. Verify the keyed JSON
   inputs and reopen the V3 preparation audits with zero submissions (#17).
+* Check the original 12 #39 Decisions questions offline on OpenAI Decisions,
+  Gemini Decisions and TypeSafe Jev, grouped or independent. Verify exact
+  local request membership, wording and ordinal levels through the installed
+  prepared preview in both configured modes (#17).
 * Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
   and exercises offline preflight through the installed R package and console.
 * Precompile the verified JudgmentLLM source inventory into the private Linux

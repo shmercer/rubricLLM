@@ -3,8 +3,9 @@ set -euo pipefail
 
 study_flag=${3-}
 if [[ ( $# != 2 && $# != 3 && $# != 4 ) ||
-      ( ( $study_flag == --openai-study || $study_flag == --anthropic-study ) && $# != 4 ) ]]; then
-  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [AUDIT_CHECKOUT | WAIT_WHEEL WAIT_VENV | --prepared-preview [STUDY_CHECKOUT] | --openai-study STUDY_CHECKOUT | --anthropic-study STUDY_CHECKOUT]" >&2
+      ( ( $study_flag == --openai-study || $study_flag == --anthropic-study ||
+          $study_flag == --decisions-study ) && $# != 4 ) ]]; then
+  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [AUDIT_CHECKOUT | WAIT_WHEEL WAIT_VENV | --prepared-preview [STUDY_CHECKOUT] | --openai-study STUDY_CHECKOUT | --anthropic-study STUDY_CHECKOUT | --decisions-study STUDY_CHECKOUT]" >&2
   exit 2
 fi
 if [[ ! -f "$1" ]]; then
@@ -20,7 +21,8 @@ wheel=$(realpath -- "$1")
 venv=$(realpath -- "$2")
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 extra=()
-if [[ $study_flag == --prepared-preview || $study_flag == --openai-study || $study_flag == --anthropic-study ]]; then
+if [[ $study_flag == --prepared-preview || $study_flag == --openai-study ||
+      $study_flag == --anthropic-study || $study_flag == --decisions-study ]]; then
   extra=("$3")
   if [[ $# == 4 ]]; then
     extra+=("$(realpath -- "$4")")
