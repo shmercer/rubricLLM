@@ -2,6 +2,8 @@
 #'
 #' @param audit A `mock/synthetic` Decisions v1 rubric bundle from
 #'   [read_rubric_audit()], or a list of those bundles with one snapshot per run.
+#'   Use `read_rubric_audit(..., usage_only = TRUE)` for a larger question
+#'   companion when you need only the usage report.
 #' @return A data frame with one row per physical submission in audit order.
 #'   `source_manifest_sha256` and `run_id` scope the local IDs, and `bundle_id`
 #'   identifies the selected snapshot. `request_uid` and `attempt_id` link to
@@ -73,14 +75,7 @@ decisions_usage_rows <- function(audit) {
       !identical(attempt_id[submission], vapply(question_ids, `[[`, "", "attempt_id"))) {
     stop("Decisions audit questions must match their physical submission identities.", call. = FALSE)
   }
-  tasks <- vapply(audit$questions, function(row) {
-    question <- row[["question"]]
-    if (!identical(question[["kind"]], "score") ||
-        !result_string(question[["trait_id"]]) || !result_string(question[["task_id"]])) {
-      stop("Expected Decisions rubric score questions with trait and task IDs.", call. = FALSE)
-    }
-    question[["task_id"]]
-  }, character(1))
+  tasks <- vapply(audit$questions, decisions_usage_task, character(1))
   if (anyDuplicated(data.frame(submission, tasks))) {
     stop("Duplicate score task in one Decisions submission.", call. = FALSE)
   }
@@ -118,4 +113,13 @@ decisions_usage_rows <- function(audit) {
     reported_cost_currency = text_field(cost, "currency"),
     reported_cost_source = text_field(cost, "source")
   )
+}
+
+decisions_usage_task <- function(row) {
+  question <- row[["question"]]
+  if (!live_object(question) || !identical(question[["kind"]], "score") ||
+      !result_string(question[["trait_id"]]) || !result_string(question[["task_id"]])) {
+    stop("Expected Decisions rubric score questions with trait and task IDs.", call. = FALSE)
+  }
+  question[["task_id"]]
 }

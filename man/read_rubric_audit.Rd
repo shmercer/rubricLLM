@@ -4,7 +4,12 @@
 \alias{read_rubric_audit}
 \title{Read a JudgmentLLM provenance bundle offline}
 \usage{
-read_rubric_audit(path, run_dir = NULL, max_companion_bytes = 16L * 1024L^2)
+read_rubric_audit(
+  path,
+  run_dir = NULL,
+  max_companion_bytes = 16L * 1024L^2,
+  usage_only = FALSE
+)
 }
 \arguments{
 \item{path}{Path to the manifest JSON file published by
@@ -17,7 +22,11 @@ relative. Defaults to the run directory above \code{batch/audits} or
 \item{max_companion_bytes}{Maximum bytes per synthetic Decisions JSONL
 companion. Defaults to 16 MiB. Supply a larger whole number below
 \code{.Machine$integer.max} for a larger trusted archive and allow memory for
-both the file bytes and parsed records.}
+both the file bytes and parsed records. In usage mode this limits the
+physical companion.}
+
+\item{usage_only}{If \code{TRUE}, retain only the question fields needed by
+\code{\link[=scoring_usage]{scoring_usage()}} in a synthetic Decisions v1 rubric bundle.}
 }
 \value{
 A list with the original parsed \code{manifest} and its JSONL companions.
@@ -47,6 +56,14 @@ parsing them in memory.
 Synthetic Decisions usage stays in \code{physical}, once per submission ID, with the
 backend's \code{selected_usage}, evidence state and manifest totals intact.
 Use \code{\link[=scoring_usage]{scoring_usage()}} for a request-level table of synthetic rubric usage.
+With \code{usage_only = TRUE}, the question companion can be up to 32 MiB,
+with each JSONL record limited to 64 KiB including its line ending.
+The reader uses a verified temporary copy of that companion and parses
+it in bounded chunks. The returned question records contain the
+run, submission, request and attempt IDs and the kind, trait and task IDs.
+This mode requires v1 question and physical provenance records and
+nonempty trait and task IDs.
+The returned manifest and physical records include all fields.
 Batch evidence stays in the member receipts, once per member attempt,
 including separate retries. Result, question, and member references are
 preserved in their original form. Unknown and unreported evidence remains

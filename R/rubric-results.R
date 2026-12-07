@@ -95,10 +95,10 @@ result_json <- function(text, where) {
   })
 }
 
-result_jsonl <- function(text) {
+result_jsonl <- function(text, project = identity, offset = 0L) {
   lines <- strsplit(text, "\r?\n", perl = TRUE)[[1L]]
   lapply(seq_along(lines), function(i) {
-    result_json(lines[[i]], paste("JSONL line", i))
+    project(result_json(lines[[i]], paste("JSONL line", offset + i)))
   })
 }
 

@@ -388,10 +388,22 @@ before reading at most the checked size plus one byte and verifies the bytes
 it parses. The 16 MiB default per companion bounds the in-memory import.
 Set `max_companion_bytes` explicitly for larger trusted archives.
 
+For a usage table, pass `usage_only = TRUE` to `read_rubric_audit()`. The
+reader uses the same version 1 JSONL companions. It copies the question
+companion to a private temporary directory with a bounded byte read, verifies
+its SHA-256, and decodes the verified copy in chunks. The input limit for
+that companion is 32 MiB and the record limit is 64 KiB including the line
+ending. The projected question rows keep the run, request, attempt and
+submission IDs and the question kind, trait and task IDs for the existing
+usage join. Usage projection requires v1 question and physical provenance
+records and nonempty trait and task IDs. The physical ledger uses the regular
+companion budget, with a 16 MiB default. The manifest supplies the run-level totals.
+
 The installed live and bulk-live checks reuse the synthetic V4 CLI exports at
 the general pin in `inst/compatibility.json`. They check the four-slot,
 two-request grouped report, recovery of the same submissions, and a distinct
-subset retry whose repeated operation ID adds no further submission.
+subset retry whose repeated operation ID adds no further submission. The
+retry check compares the full audit and projected usage reports.
 
 ### Grouped study-size audit evidence (#16)
 
@@ -419,8 +431,8 @@ could not supply a bundle to `scoring_usage()`. With all four published audit
 companions temporarily moved aside, a fresh R session reopened and printed
 the same handle and obtained the same `scoring_status()` response. The
 companions were restored immediately after the check. The foreground mock
-run was interrupted after the limit was confirmed. Completed scores and
-the R usage table remain unverified at this scale.
+run was interrupted after the limit was confirmed, so this snapshot covered
+only pre-invocation evidence.
 
 To recreate the fixture, run the following in the isolated temporary working
 directory with the installed `rubricLLM` and verified `console` path. Reuse
@@ -468,9 +480,49 @@ For the status comparison, temporarily move the four companion paths from
 the manifest in this disposable fixture and restore them after comparing
 the two status responses.
 
-The focused lifecycle and result suites passed 519 assertions. They already
-cover refusal before a byte read and acceptance at the exact budget. Larger
-single-run usage reports need a separate decision on audit access.
+The original focused lifecycle and result suites passed 519 assertions,
+including refusal before a byte read and acceptance at the exact budget.
+
+### Usage projection verification (#16)
+
+On Linux with R 4.6.2, the installed R candidate reopened the original
+17,318,000-byte pre-invocation question companion from the verified wheel
+above. The full import refused the file at its default budget.
+`scoring_usage(read_rubric_audit(manifest_path, usage_only = TRUE))` returned
+1,000 distinct submissions, each with 12 slots, for 12,000 distinct tasks.
+Invocation evidence recorded `not_started`. Usage and cost were unavailable.
+
+A second synthetic run used the same 1,000 essays and 12 traits with a
+success fixture reporting 10 input tokens and zero output tokens per
+submission. The initial launch stalled before invocation. The verified CLI
+completed the original run through `resume` with sockets blocked. The final
+snapshot included a 20,728,000-byte question companion and a 4,329,000-byte
+physical companion. The full import refused the question companion at its
+default budget. The projected report associated 12 complete score rows with
+each of 1,000 distinct submissions, using the canonical export at result
+high-water mark 12,000. It reconciled 10,000 input tokens and zero output
+tokens with the manifest. Total tokens and costs were unreported.
+
+The same candidate reopened five saved cuts from the same pinned CLI.
+The completed managed bulk-live cut contained four results across two
+submissions, with 20 input tokens, eight output tokens, and a reported cost
+of `0.125` USD per submission. Two cuts before and after recovery retained the
+same submission IDs and reported zero output tokens. Two cuts from a
+failed-subset retry and its replay retained three submissions across the
+original two requests, with five slots for four distinct tasks. The full and
+projected reports agreed at every cut.
+
+The focused R suites passed 811 assertions across live launch, lifecycle,
+native Batch, result import, and analysis. The projection tests covered
+companion and record byte limits, a CRLF record spanning chunks, changed
+lengths and fingerprints, record counts, path containment, regular-file
+checks, and conflicting or duplicate identities. Native Batch usage and live
+provider qualification require separate evidence.
+
+The focused rereview passed 246 result and audit assertions, including
+rehashed companions with unsupported record versions or empty trait or task
+IDs. The installed reader reopened both study-size snapshots and the five
+smaller cuts from the saved exports.
 
 ## Offline scoring configuration (R1-11)
 

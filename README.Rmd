@@ -95,7 +95,9 @@ verify the artifact and retain the backend's completeness flag. Use
 provenance manifest and its physical request evidence. For `mock/synthetic`
 Decisions v1 bundles from the general JudgmentLLM `0.1.0a3` pin,
 `scoring_usage()` reports usage once per submission and retains the logical
-score slots and missing counters.
+score slots and missing counters. Use `read_rubric_audit(..., usage_only = TRUE)`
+to keep only the question fields the report needs when opening a larger
+grouped audit.
 
 Use <span class="pkgdown-hide">[Study Workflow](vignettes/study-workflow.Rmd)
 or open the guide in R with </span>`vignette("study-workflow", package = "rubricLLM")`

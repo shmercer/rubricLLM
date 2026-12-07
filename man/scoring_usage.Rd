@@ -8,7 +8,9 @@ scoring_usage(audit)
 }
 \arguments{
 \item{audit}{A \code{mock/synthetic} Decisions v1 rubric bundle from
-\code{\link[=read_rubric_audit]{read_rubric_audit()}}, or a list of those bundles with one snapshot per run.}
+\code{\link[=read_rubric_audit]{read_rubric_audit()}}, or a list of those bundles with one snapshot per run.
+Use \code{read_rubric_audit(..., usage_only = TRUE)} for a larger question
+companion when you need only the usage report.}
 }
 \value{
 A data frame with one row per physical submission in audit order.

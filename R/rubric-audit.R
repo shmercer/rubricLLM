@@ -8,7 +8,10 @@
 #' @param max_companion_bytes Maximum bytes per synthetic Decisions JSONL
 #'   companion. Defaults to 16 MiB. Supply a larger whole number below
 #'   `.Machine$integer.max` for a larger trusted archive and allow memory for
-#'   both the file bytes and parsed records.
+#'   both the file bytes and parsed records. In usage mode this limits the
+#'   physical companion.
+#' @param usage_only If `TRUE`, retain only the question fields needed by
+#'   [scoring_usage()] in a synthetic Decisions v1 rubric bundle.
 #' @return A list with the original parsed `manifest` and its JSONL companions.
 #'   A Decisions bundle has `questions` and `physical` lists of records.
 #'   A native Batch bundle has `jobs`, `members`, `operations` and `controls`
@@ -31,15 +34,27 @@
 #'   Synthetic Decisions usage stays in `physical`, once per submission ID, with the
 #'   backend's `selected_usage`, evidence state and manifest totals intact.
 #'   Use [scoring_usage()] for a request-level table of synthetic rubric usage.
+#'   With `usage_only = TRUE`, the question companion can be up to 32 MiB,
+#'   with each JSONL record limited to 64 KiB including its line ending.
+#'   The reader uses a verified temporary copy of that companion and parses
+#'   it in bounded chunks. The returned question records contain the
+#'   run, submission, request and attempt IDs and the kind, trait and task IDs.
+#'   This mode requires v1 question and physical provenance records and
+#'   nonempty trait and task IDs.
+#'   The returned manifest and physical records include all fields.
 #'   Batch evidence stays in the member receipts, once per member attempt,
 #'   including separate retries. Result, question, and member references are
 #'   preserved in their original form. Unknown and unreported evidence remains
 #'   `NULL`. The reader does not open retained prompts or provider responses.
 #' @export
-read_rubric_audit <- function(path, run_dir = NULL, max_companion_bytes = 16L * 1024L^2) {
+read_rubric_audit <- function(path, run_dir = NULL, max_companion_bytes = 16L * 1024L^2,
+                             usage_only = FALSE) {
   if (!result_count(max_companion_bytes) || max_companion_bytes >= .Machine$integer.max) {
     stop("`max_companion_bytes` must be a nonnegative whole number below .Machine$integer.max.",
          call. = FALSE)
+  }
+  if (!identical(usage_only, TRUE) && !identical(usage_only, FALSE)) {
+    stop("`usage_only` must be TRUE or FALSE.", call. = FALSE)
   }
   path <- assessment_text(path, "path", 1L)
   manifest_path <- audit_resolved_path(path, "Audit manifest")
@@ -50,10 +65,11 @@ read_rubric_audit <- function(path, run_dir = NULL, max_companion_bytes = 16L * 
   bytes <- read_audit_bytes(manifest_path, size)
   if (length(bytes) != size) stop("Audit manifest size changed while reading.", call. = FALSE)
   manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
-  read_audit_bundle(manifest, path, run_dir, max_companion_bytes)
+  read_audit_bundle(manifest, path, run_dir, max_companion_bytes, usage_only)
 }
 
-read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_bytes = NULL) {
+read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_bytes = NULL,
+                             usage_only = FALSE) {
   batch <- live_object(manifest) && identical(manifest[["kind"]], "native_batch_audit")
   openai <- batch && identical(manifest[["schema_version"]], 2L)
   if (!live_object(manifest) ||
@@ -66,6 +82,7 @@ read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_byte
   }
   run_id <- assessment_text(manifest[["run_id"]], "run_id", 1L, "id")
   if (batch) {
+    if (usage_only) stop("`usage_only` requires a synthetic Decisions v1 rubric audit.", call. = FALSE)
     cut <- manifest[["cut"]]
     check_batch_audit_cut(cut)
     if (openai && (!result_sha256(manifest[["bundle_id"]]) ||
@@ -105,7 +122,8 @@ read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_byte
   names(files) <- file_names
   bundle <- lapply(companions, function(name) {
     entry <- files[[paste0(name, ".jsonl")]]
-    read_audit_records(entry, run_dir, if (batch) NULL else max_companion_bytes)
+    read_audit_records(entry, run_dir, if (batch) NULL else max_companion_bytes,
+                       usage_only && name == "questions")
   })
   names(bundle) <- companions
 
@@ -122,6 +140,12 @@ read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_byte
     bundle$results <- results
     bundle$verification <- "not_verified"
   } else {
+    if (usage_only && !all(vapply(bundle$physical, function(row) {
+      identical(row[["schema_version"]], 1L) &&
+        identical(row[["physical_provenance_version"]], 1L)
+    }, logical(1)))) {
+      stop("Expected v1 Decisions physical provenance records.", call. = FALSE)
+    }
     physical <- lapply(bundle$physical, `[[`, "identity")
     questions <- lapply(bundle$questions, `[[`, "identity")
     check_audit_identities(physical, "submission_id", run_id)
@@ -232,7 +256,7 @@ read_audit_bytes <- function(path, size) {
   readBin(path, "raw", n = size + 1)
 }
 
-read_audit_records <- function(entry, run_dir, max_bytes = NULL) {
+read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questions = FALSE) {
   artifact <- entry[["artifact"]]
   if (!identical(entry[["schema_version"]], 1L) || !result_count(entry[["rows"]]) ||
       !is.list(artifact) || anyDuplicated(names(artifact)) ||
@@ -256,8 +280,12 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL) {
   } else {
     label <- entry[["name"]]
     oversized <- function() {
+      if (project_questions) {
+        stop(label, " exceeds the 32 MiB usage projection limit.", call. = FALSE)
+      }
       stop(label, " exceeds `max_companion_bytes`.", call. = FALSE)
     }
+    if (project_questions) max_bytes <- 32L * 1024L^2
     if (byte_length > max_bytes) oversized()
     path <- audit_resolved_path(path, label)
     if (!fs::path_has_parent(path, run_dir)) {
@@ -266,6 +294,9 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL) {
     size <- audit_regular_file_size(path, label)
     if (size > max_bytes) oversized()
     if (size != byte_length) mismatch()
+    if (project_questions) {
+      return(read_audit_usage_questions(path, artifact, entry[["rows"]], mismatch))
+    }
     bytes <- read_audit_bytes(path, size)
   }
   if (length(bytes) != byte_length ||
@@ -277,6 +308,86 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL) {
     stop(entry[["name"]], " does not match its published record count or shape.", call. = FALSE)
   }
   records
+}
+
+read_audit_usage_questions <- function(path, artifact, rows, mismatch) {
+  directory <- tempfile("rubric-audit-")
+  if (!dir.create(directory, mode = "0700")) {
+    stop("Cannot create a temporary directory for the Decisions question companion.", call. = FALSE)
+  }
+  on.exit(unlink(directory, recursive = TRUE))
+  snapshot <- file.path(directory, "questions.jsonl")
+  chunk_size <- 64L * 1024L
+  # Verify a private copy so the decoder reads the same bytes even if the source changes.
+  copy_audit_question_bytes(path, snapshot, artifact[["byte_length"]], chunk_size, mismatch)
+  if (digest::digest(snapshot, algo = "sha256", file = TRUE) != artifact[["sha256"]]) mismatch()
+
+  stream <- file(snapshot, "rb")
+  on.exit(close(stream), add = TRUE, after = FALSE)
+  chunks <- list()
+  pending <- raw()
+  offset <- 0L
+  repeat {
+    chunk <- readBin(stream, "raw", n = chunk_size)
+    bytes <- c(pending, chunk)
+    ends <- if (length(chunk)) which(bytes == as.raw(10L)) else length(bytes)
+    end <- max(c(0L, ends))
+    if (any(diff(c(0L, ends)) > chunk_size) || length(bytes) - end > chunk_size) {
+      stop("A questions.jsonl record exceeds the 64 KiB usage projection limit.", call. = FALSE)
+    }
+    if (end > 0L) {
+      decoded <- rubric_decode_text(bytes[seq_len(end)], "Audit", strip_bom = offset == 0L)
+      projected <- result_jsonl(decoded, project_usage_question, offset)
+      offset <- offset + length(projected)
+      if (offset > rows) break
+      chunks[[length(chunks) + 1L]] <- projected
+    }
+    if (!length(chunk)) break
+    pending <- if (end > 0L) bytes[-seq_len(end)] else bytes
+  }
+  if (offset != rows) {
+    stop("questions.jsonl does not match its published record count or shape.", call. = FALSE)
+  }
+  as.list(unlist(chunks, recursive = FALSE, use.names = FALSE))
+}
+
+copy_audit_question_bytes <- function(path, snapshot, size, chunk_size, mismatch) {
+  input <- file(path, "rb")
+  on.exit(close(input))
+  output <- file(snapshot, "wb")
+  on.exit(close(output), add = TRUE)
+  while (size > 0L) {
+    n <- min(size, chunk_size)
+    bytes <- readBin(input, "raw", n = n)
+    if (length(bytes) != n) mismatch()
+    writeBin(bytes, output)
+    size <- size - n
+  }
+  if (length(readBin(input, "raw", n = 1L))) mismatch()
+}
+
+project_usage_question <- function(row) {
+  if (!live_object(row)) {
+    stop("questions.jsonl does not match its published record count or shape.", call. = FALSE)
+  }
+  if (!identical(row[["schema_version"]], 1L) ||
+      !identical(row[["question_provenance_version"]], 1L)) {
+    stop("Expected v1 Decisions question provenance records.", call. = FALSE)
+  }
+  identity <- row[["identity"]]
+  fields <- c("run_id", "submission_id", "request_uid", "attempt_id")
+  if (!live_object(identity) || !all(vapply(fields, function(field) {
+    value <- identity[[field]]
+    result_string(value) && nzchar(value)
+  }, logical(1)))) {
+    stop("Audit questions have missing or invalid submission identities.", call. = FALSE)
+  }
+  task_id <- decisions_usage_task(row)
+  question <- row[["question"]]
+  if (!nzchar(question[["trait_id"]]) || !nzchar(task_id)) {
+    stop("Expected nonempty Decisions rubric trait and task IDs.", call. = FALSE)
+  }
+  list(identity = identity[fields], question = question[c("kind", "trait_id", "task_id")])
 }
 
 check_audit_identities <- function(identities, field, run_id, unique = TRUE) {
