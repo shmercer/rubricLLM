@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 && $# != 3 && $# != 4 ]]; then
-  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [AUDIT_CHECKOUT | WAIT_WHEEL WAIT_VENV | --prepared-preview [STUDY_CHECKOUT]]" >&2
+if [[ ( $# != 2 && $# != 3 && $# != 4 ) || ( ${3-} == --openai-study && $# != 4 ) ]]; then
+  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [AUDIT_CHECKOUT | WAIT_WHEEL WAIT_VENV | --prepared-preview [STUDY_CHECKOUT] | --openai-study STUDY_CHECKOUT]" >&2
   exit 2
 fi
 if [[ ! -f "$1" ]]; then
@@ -18,7 +18,7 @@ wheel=$(realpath -- "$1")
 venv=$(realpath -- "$2")
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 extra=()
-if [[ ${3-} == --prepared-preview ]]; then
+if [[ ${3-} == --prepared-preview || ${3-} == --openai-study ]]; then
   extra=("$3")
   if [[ $# == 4 ]]; then
     extra+=("$(realpath -- "$4")")

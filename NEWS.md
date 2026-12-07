@@ -39,6 +39,9 @@
 * Verify the original #39 rubric and synthetic Gemini Developer Batch prompts
   and prepared native payloads for both study models in an opt-in offline
   installed check (#17).
+* Check exact OpenAI Responses Batch study inputs offline for independent
+  GPT-6 Luna and all GPT-6.1 Terra conditions using the saved-audit wheel.
+  Reuse the existing grouped Luna evidence (#17).
 * Add a standalone Linux CI check that verifies the pinned JudgmentLLM wheel
   and exercises offline preflight through the installed R package and console.
 * Add `check_llm_api_keys()` for R-only presence checks and
