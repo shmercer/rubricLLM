@@ -167,6 +167,37 @@ This is local preparation evidence on the scoped pin. Exact-mode serving,
 cache disposition and qualification remain open on the eventual frozen study
 artifacts.
 
+#### Combined Terra preparation and preview
+
+Run one additional offline compatibility case with the same saved-audit wheel
+and installed R package. The check reads the original #39 rubric and response,
+adds the protected reference block to a temporary copy of the #39 template,
+and supplies two scored synthetic essays, one with a trait rationale.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/audit-venv \
+  --openai-combined-study /path/to/JudgmentLLM
+```
+
+The check verifies one local `POST /v1/responses` Batch row for all 12 traits
+with zero accepted jobs. The strict native schema puts `explanations` before
+`scores` in both its serialized properties and its required field list. The
+rendered preview matches the sealed prompt bytes and the serialized native
+projection appears verbatim in the Batch body. The body carries explicit
+`reasoning.effort: none`. An omitted effort and an explicit `medium` effort,
+Terra's documented default, have distinct requested configurations.
+[JudgmentLLM reasoning controls](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/reasoning-controls.md)
+
+V3 generative scoring supplies the full configured exemplar list to this
+group. V4 Decisions can assign an ordered list of exemplar IDs to each trait,
+including an empty list. Read the exact Responses body from the local Batch
+provenance export. The standalone `--prepared` preview is scoped to Decisions.
+This compatibility case is outside the four original study conditions. It
+establishes local preparation and preview parity. Provider serving remains
+unverified for this combination.
+[JudgmentLLM prepared preview #141](https://github.com/shmercer/judgmentllm/issues/141)
+
 ### Offline Gemini Developer Batch inputs and previews
 
 Run the opt-in study case from the rubricLLM root on Linux. Use the installed
