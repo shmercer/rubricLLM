@@ -78,6 +78,14 @@ diagnostic, so this check cannot establish the specific reason for refusal.
 It scans the synthetic artifacts for sentinels. The saved Batch handle retains
 the original store and acknowledged job IDs.
 
+With the pinned Batch wait console, the installed check also calls
+`collect_scoring_batch()` in the fresh recovery session. The startup probe
+finds the synthetic key only in the collector, with help and local status
+credential-free. Collection returns partial (exit 3) on the prepared OpenAI
+Responses run with zero accepted jobs. The original receipt and manifest
+remain intact. The proof stops before an accepted native provider receipt or
+public native cancellation.
+
 After [#13](https://github.com/shmercer/rubricLLM/issues/13), verify credential
 handoff for each supported remote operation against an accepted native job.
 Cover submit, refresh, wait/collect, supported cancellation and fresh-session

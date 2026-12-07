@@ -38,31 +38,66 @@ def verify_live_handoff(probe):
         raise ValueError("The live command did not receive only the scoped credentials.")
 
 
+def collect_launch(args):
+    if args == ["batch", "collect", "--help"]:
+        return "help"
+    # The credential fixture passes only the run and store selectors.
+    if args[2:6:2] == ["--run", "--store"]:
+        if args[:2] == ["batch", "collect"] and args[6:] == ["--wait", "--json"]:
+            return "collect"
+        if args[:2] == ["batch", "status"] and args[6:] == ["--json"]:
+            return "status"
+    return None
+
+
 def verify_batch_handoff(probe):
     marker = probe / "credential-handoff"
     if not marker.exists():
         return
     action = marker.read_text(encoding="utf-8").strip()
     args = sys.argv[1:]
-    remote = args[:2] == ["batch", "submit"] if action == "submit" else (
-        args[:2] == ["batch", "status"] and "--refresh" in args
-    )
+    unexpected = False
+    if action == "collect":
+        observed = collect_launch(args)
+        remote = observed == "collect"
+        unexpected = args[:1] == ["batch"] and observed is None
+    elif action == "refresh":
+        remote = args[:2] == ["batch", "status"] and "--refresh" in args
+        observed = action if remote else None
+    else:
+        remote = args[:2] == ["batch", action] and "--help" not in args
+        observed = action if remote else None
     sentinel = "synthetic-openai-handoff-r1-12"
     other_keys = {"ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
                   "JUDGMENTLLM_VERTEX_API_KEY", "TOGETHER_API_KEY", "TYPESAFE_API_KEY"}
-    if (os.environ.get("OPENAI_API_KEY") != (sentinel if remote else None)
-            or other_keys.intersection(os.environ)
-            or any(sentinel in arg or "synthetic-gemini-alias-r1-12" in arg for arg in args)):
-        raise ValueError("The Batch command did not receive only the scoped credentials.")
-    if remote:
+    invalid_credentials = (
+        os.environ.get("OPENAI_API_KEY") != (sentinel if remote else None)
+        or bool(other_keys.intersection(os.environ))
+        or any(sentinel in arg or "synthetic-gemini-alias-r1-12" in arg for arg in args)
+    )
+    # Leave a sanitized trace entry so the exact R assertion still fails
+    # if the caller swallows the subprocess error.
+    if unexpected:
+        observed = "unexpected-batch"
+    elif action == "collect" and invalid_credentials:
+        observed = "invalid-batch-credentials"
+    if observed is not None:
         with (probe / "credential-launches").open("a", encoding="utf-8") as output:
-            output.write(f"{action}\n")
+            output.write(f"{observed}\n")
+    if unexpected:
+        raise ValueError("Unexpected Batch launch during collection credential check.")
+    if invalid_credentials:
+        raise ValueError("The Batch command did not receive only the scoped credentials.")
 
 
 if __name__ == "sitecustomize":
     probe = Path(__file__).resolve().parent
     try:
-        verify_startup(json.loads((probe / "expected.json").read_text(encoding="utf-8")))
+        expected = json.loads((probe / "expected.json").read_text(encoding="utf-8"))
+        wait_expected = probe / "expected-wait.json"
+        if sys.argv[0] != expected["console"] and wait_expected.is_file():
+            expected = json.loads(wait_expected.read_text(encoding="utf-8"))
+        verify_startup(expected)
         verify_live_handoff(probe)
         verify_batch_handoff(probe)
         with (probe / "launches").open("a", encoding="utf-8") as output:
