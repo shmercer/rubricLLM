@@ -68,6 +68,59 @@ for this workstream. PyPI and CRAN publication are outside the study gate.
    Keep unknown usage counters and costs missing and record the source of any
    usage or cost estimate.
 
+### Offline OpenAI Responses Batch inputs and previews
+
+Run from the rubricLLM root on Linux with the installed R package, the verified
+`saved_batch_audit_backend` wheel and environment, and a local JudgmentLLM
+checkout containing the original #39 commit.
+[Saved audit pin setup](documentation-release.md#saved-batch-audit-pin)
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/audit-venv \
+  --openai-study /path/to/JudgmentLLM
+```
+
+The opt-in check uses the original rubric, synthetic essay, four templates and
+native preview archive at commit `80c89603884483b10935047c26aec6d685d1c01c`.
+It prepares 50 physical requests across these six cells with zero accepted jobs
+and zero remote operations. Each cell plans 12 logical trait assessments.
+
+| Model | Grouped scores | Grouped explanations | Independent scores | Independent explanations |
+| --- | ---: | ---: | ---: | ---: |
+| `gpt-6-luna` | Existing ledger (1) | Existing ledger (1) | 12 | 12 |
+| `gpt-6.1-terra` | 1 | 1 | 12 | 12 |
+
+The [existing grouped Luna ledger](https://github.com/shmercer/rubricLLM/pull/69)
+uses the same archive inputs, native mechanism, Batch mode and controls for its
+two grouped cells. It supplies their exact-input evidence and the scoped
+synthetic ledger evidence. The original rubric leaves codes implicit. The V13
+seal binds numeric codes 0, 1 and 2 in rubric order, and the strict native
+`text.format` schema binds the separate ordered string labels `"0"`, `"1"`,
+and `"2"`. Prompt bytes and canonical schema bytes match the archive,
+including trait order, score-1 alternatives and the one-sentence explanation
+instruction in the two explanation conditions.
+
+The V2 provenance export binds each prompt and Responses body to its
+preparation. The keyed JSONL is sealed for `POST /v1/responses`. Each body
+matches the archived default-tier preview bytes with the single addition
+`"prompt_cache_options":{"mode":"explicit"}`, the documented cache-OFF control
+without breakpoints. The R spec omits requested tier and account scope. The
+body carries `service_tier: "default"`, `stream: false`, `store: false` and
+`truncation: "disabled"`. Reasoning, temperature and top-p are absent.
+The token caps are 4,096 and 8,192 for grouped scores and explanations, and
+2,048 and 4,096 for independent scores and explanations.
+[OpenAI Batch body contract](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/native-batch.md#exact-requests-and-usage) ·
+[Cache-OFF wire control](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/prompt-caching.md)
+
+Verified with rubricLLM 0.0.0.9000, R 4.6.2, CPython 3.11.18, OpenAI SDK
+3.42.1 and HTTPX2 2.16.0 on the saved-audit pin
+`8596b51567ea76f78876ae1b2ecc0aacc2e4f831` and wheel SHA-256
+`917cd22a03bffcf8e5278c186771fd22b6a0b81a308b443d304986398bdefa8c`.
+This is local preparation evidence on the scoped pin. Exact-mode serving,
+cache disposition and qualification remain open on the eventual frozen study
+artifacts.
+
 ### Offline Gemini Developer Batch inputs and previews
 
 Run the opt-in study case from the rubricLLM root on Linux. Use the installed

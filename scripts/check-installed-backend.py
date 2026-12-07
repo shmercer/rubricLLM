@@ -81,30 +81,36 @@ def check_saved_batch_audit(scripts, home, console, wheel, fixture_source):
     ], check=True)
 
 
-def check_scoped_previews(scripts, console, wheel, home, study_checkout=None):
+def verify_scoped_wheel(scripts, wheel, pin_name):
     pin = json.loads((scripts.parent / "inst/compatibility.json").read_text())[
-        "prepared_preview_backend"
+        pin_name
     ]
     verify_wheel = runpy.run_path(str(scripts / "check-scoring-contract.py"))["verify_wheel"]
     verify_wheel(wheel, pin, check_console=True)
+
+
+def check_study_inputs(scripts, console, home, study_checkout, fixture):
+    study = home / "original-study"
+    original = "80c89603884483b10935047c26aec6d685d1c01c:examples/study-native"
+    sources = ["native-previews.jsonl.gz.base64", "sources/rubric/rubric_12_traits.yaml",
+               "sources/rubric/responses_demo.csv"]
+    sources.extend(f"sources/rubric/prompts/{name}.txt" for name in (
+        "all_12_score_only", "all_12_score_explanation",
+        "one_trait_score_only", "one_trait_score_explanation",
+    ))
+    for name in sources:
+        target = study / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(subprocess.check_output([
+            "git", "-C", study_checkout, "show", f"{original}/{name}",
+        ]))
+    subprocess.run(["Rscript", "--vanilla", scripts / fixture, console, study], check=True)
+
+
+def check_scoped_previews(scripts, console, wheel, home, study_checkout=None):
+    verify_scoped_wheel(scripts, wheel, "prepared_preview_backend")
     if study_checkout is not None:
-        study = home / "original-gemini-study"
-        original = "80c89603884483b10935047c26aec6d685d1c01c:examples/study-native"
-        sources = ["native-previews.jsonl.gz.base64", "sources/rubric/rubric_12_traits.yaml",
-                   "sources/rubric/responses_demo.csv"]
-        sources.extend(f"sources/rubric/prompts/{name}.txt" for name in (
-            "all_12_score_only", "all_12_score_explanation",
-            "one_trait_score_only", "one_trait_score_explanation",
-        ))
-        for name in sources:
-            target = study / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(subprocess.check_output([
-                "git", "-C", study_checkout, "show", f"{original}/{name}",
-            ]))
-        subprocess.run([
-            "Rscript", "--vanilla", scripts / "check-gemini-batch-preview.R", console, study,
-        ], check=True)
+        check_study_inputs(scripts, console, home, study_checkout, "check-gemini-batch-preview.R")
         return
     for fixture in ("check-prepared-preview.R", "check-gemini-batch-preview.R"):
         subprocess.run(["Rscript", "--vanilla", scripts / fixture, console], check=True)
@@ -116,6 +122,10 @@ if __name__ == "__main__":
     os.chdir(home)
     scripts = Path(__file__).resolve().parent
     console = Path(sys.executable).with_name("judgmentllm")
+    if sys.argv[2:3] == ["--openai-study"]:
+        verify_scoped_wheel(scripts, Path(sys.argv[1]), "saved_batch_audit_backend")
+        check_study_inputs(scripts, console, home, sys.argv[3], "check-openai-study-inputs.R")
+        sys.exit()
     if sys.argv[2:3] == ["--prepared-preview"]:
         check_scoped_previews(scripts, console, Path(sys.argv[1]), home, *sys.argv[3:])
         sys.exit()

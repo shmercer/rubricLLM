@@ -1,5 +1,7 @@
 # Run with the installed package and hash-verified console under socket isolation.
 library(rubricLLM)
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
+source(file.path(dirname(script), "study-input-fixture.R"))
 
 check_gemini_batch_preview <- function(console, study = NULL) {
   directory <- tempfile("gemini-batch-preview-")
@@ -16,13 +18,6 @@ check_gemini_batch_preview <- function(console, study = NULL) {
     stopifnot(identical(result$status, status))
     jsonlite::parse_json(result$stdout)
   }
-  artifact_bytes <- function(run_dir, artifact) {
-    path <- file.path(run_dir, artifact$relative_path)
-    bytes <- readBin(path, "raw", n = file.size(path))
-    stopifnot(length(bytes) == artifact$byte_length,
-              identical(digest::digest(bytes, algo = "sha256", serialize = FALSE), artifact$sha256))
-    bytes
-  }
   prepare <- function(config, store, count) {
     selection <- c("--store", store, "--run", "fixture")
     prepared <- cli(c("batch", "prepare", "--enable-remote", "--config", config, selection))
@@ -32,14 +27,14 @@ check_gemini_batch_preview <- function(console, study = NULL) {
     entry <- Filter(function(file) identical(file$name, "members.jsonl"), audit$files)
     stopifnot(length(entry) == 1L, identical(entry[[1L]]$rows, count))
     run_dir <- prepared$artifacts$run_directory
-    lines <- strsplit(rawToChar(artifact_bytes(run_dir, entry[[1L]]$artifact)),
+    lines <- strsplit(rawToChar(study_artifact_bytes(run_dir, entry[[1L]]$artifact)),
                       "\n", fixed = TRUE)[[1L]]
     stopifnot(length(lines) == count)
     list(members = lapply(lines, jsonlite::parse_json), run_dir = run_dir,
          manifest = prepared$artifacts$manifest, manifest_sha256 = audit$cut$source_manifest_sha256)
   }
   if (!is.null(study)) {
-    return(check_gemini_study(console, study, prepare, artifact_bytes))
+    return(check_gemini_study(console, study, prepare))
   }
 
   essay <- "  Synthetic caf\u00e9.\nSecond line.  "
@@ -92,7 +87,7 @@ check_gemini_batch_preview <- function(console, study = NULL) {
     # Seal a separate local V16 fixture and inspect its exported audit.
     prepared <- prepare("scoring.json", model, 1L)
     member <- prepared$members[[1L]]$preparation
-    prompt_bytes <- artifact_bytes(prepared$run_dir, member$prompt)
+    prompt_bytes <- study_artifact_bytes(prepared$run_dir, member$prompt)
     stopifnot(identical(charToRaw(enc2utf8(view$text)), prompt_bytes))
     cat(sprintf("Gemini Developer Batch %s: exact CLI and sealed prompt bytes, prepared refusal.\n",
                 model))
@@ -105,14 +100,10 @@ check_gemini_batch_preview <- function(console, study = NULL) {
   cat("Gemini Developer Batch preview: withholding preserves the backend redaction marker.\n")
 }
 
-check_gemini_study <- function(console, study, prepare, artifact_bytes) {
-  sources <- file.path(study, "sources", "rubric")
-  rubric <- read_rubric(file.path(sources, "rubric_12_traits.yaml"))
-  traits <- vapply(rubric$traits, `[[`, "", "trait_id")
-  labels <- c("0", "1", "2")
-  codes <- c(0, 1, 2)
-  stopifnot(length(traits) == 12L, !anyDuplicated(traits),
-            identical(as_rubric_table(rubric)$label, rep(labels, 12L)))
+check_gemini_study <- function(console, study, prepare) {
+  fixture <- read_study_input_fixture(study)
+  rubric <- fixture$rubric
+  traits <- fixture$traits
   formats <- c("md", "yaml", "json", "csv", "tsv")
   if (requireNamespace("openxlsx2", quietly = TRUE)) formats <- c(formats, "xlsx")
   for (format in formats) {
@@ -122,34 +113,19 @@ check_gemini_study <- function(console, study, prepare, artifact_bytes) {
   }
   cat("Original rubric round trips:", paste(formats, collapse = ", "), "\n")
 
-  archive <- readLines(file.path(study, "native-previews.jsonl.gz.base64"))
-  archive <- memDecompress(jsonlite::base64_dec(paste0(archive, collapse = "")),
-                           "gzip", asChar = TRUE)
-  goldens <- lapply(strsplit(archive, "\n", fixed = TRUE)[[1L]], jsonlite::parse_json)
-  cases <- data.frame(
-    scenario = c("grouped_scores", "grouped_explanations",
-                 "independent_scores", "independent_explanations"),
-    template = c("all_12_score_only", "all_12_score_explanation",
-                 "one_trait_score_only", "one_trait_score_explanation"),
-    grouping = rep(c("grouped", "independent"), each = 2L),
-    explanations = rep(c(FALSE, TRUE), 2L),
-    cap = c(4096L, 8192L, 2048L, 4096L)
-  )
-  sha256 <- function(bytes) digest::digest(bytes, algo = "sha256", serialize = FALSE)
-  text_bytes <- function(text) charToRaw(enc2utf8(text))
   endpoint <- "models.generate_content"
   mechanism <- "gemini.generate_content.response_json_schema"
   for (model in c("gemini-3.5-flash-lite", "gemini-3.8-flash")) {
-    for (i in seq_len(nrow(cases))) {
-      case <- cases[i, ]
+    for (i in seq_len(nrow(fixture$cases))) {
+      case <- fixture$cases[i, ]
       cell <- paste(model, case$scenario)
       groups <- if (case$grouping == "grouped") list(traits) else as.list(traits)
       count <- length(groups)
       expected <- Filter(function(row) identical(row$model, model) &&
-        identical(row$scenario, case$scenario) && identical(row$tier, "standard"), goldens)
+        identical(row$scenario, case$scenario) && identical(row$tier, "standard"), fixture$goldens)
       stopifnot(length(expected) == count)
-      spec <- scoring_spec("gemini", endpoint, model, file.path(sources, "responses_demo.csv"), rubric,
-        prompt = prompt_spec(file = file.path(sources, "prompts", paste0(case$template, ".txt")),
+      spec <- scoring_spec("gemini", endpoint, model, file.path(fixture$sources, "responses_demo.csv"), rubric,
+        prompt = prompt_spec(file = file.path(fixture$sources, "prompts", paste0(case$template, ".txt")),
           structured_output = "native", output_order = "together", native_mechanism = mechanism),
         generation = generation_spec(max_output_tokens = case$cap),
         execution = execution_spec(mode = "batch_native", grouping = case$grouping,
@@ -180,24 +156,24 @@ check_gemini_study <- function(console, study, prepare, artifact_bytes) {
                 identical(lapply(frozen$trait_groups, unlist), groups),
                 identical(vapply(frozen$traits, `[[`, "", "trait_id"), traits))
       for (trait in frozen$traits) {
-        stopifnot(identical(vapply(trait$categories, `[[`, 0, "numeric_value"), codes))
+        stopifnot(identical(vapply(trait$categories, `[[`, 0, "numeric_value"), fixture$codes))
       }
 
       for (j in seq_along(groups)) {
         golden <- expected[[j]]
         member <- prepared$members[[j]]$preparation
         view <- preview_scoring(spec, "essay_demo_001", groups[[j]][[1L]], console)$data
-        prompt <- text_bytes(golden$files[["00.prompt.txt"]])
-        if (!identical(view$availability, "exact") || !identical(text_bytes(view$text), prompt)) {
+        prompt <- study_text_bytes(golden$files[["00.prompt.txt"]])
+        if (!identical(view$availability, "exact") || !identical(study_text_bytes(view$text), prompt)) {
           stop(cell, " preview differs from the original for ", groups[[j]][[1L]], call. = FALSE)
         }
         stopifnot(identical(grepl("Provide exactly one concise sentence per scored trait",
                                   view$text, fixed = TRUE), case$explanations),
                   identical(member$position, j - 1L), identical(member$prompt$sha256, golden$prompt_sha256),
-                  identical(artifact_bytes(prepared$run_dir, member$prompt), prompt))
+                  identical(study_artifact_bytes(prepared$run_dir, member$prompt), prompt))
 
         projection <- jsonlite::parse_json(golden$files[["00.projection.json"]])
-        stopifnot(identical(sha256(text_bytes(golden$files[["00.schema.json"]])), golden$schema_sha256),
+        stopifnot(identical(study_sha256(study_text_bytes(golden$files[["00.schema.json"]])), golden$schema_sha256),
                   identical(projection$neutral_schema_sha256, golden$schema_sha256))
         fragment <- jsonlite::parse_json(projection$format_fragment_text)
         schema <- fragment$responseJsonSchema$properties$scores
@@ -211,16 +187,16 @@ check_gemini_study <- function(console, study, prepare, artifact_bytes) {
                     identical(unlist(branch$required), fields),
                     identical(branch$properties$trait_id$enum, list(groups[[j]][[k]])),
                     identical(branch$properties$category_label$type, "string"),
-                    identical(branch$properties$category_label$enum, as.list(labels)))
+                    identical(branch$properties$category_label$enum, as.list(fixture$labels)))
         }
         # The accepted Batch compiler omits the archived Standard live tier.
         historical <- golden$files[["00.payload.json"]]
         stopifnot(identical(jsonlite::parse_json(historical)$serviceTier, "standard"))
-        expected_body <- text_bytes(sub(', "serviceTier": "standard"', "", historical, fixed = TRUE))
-        payload <- artifact_bytes(prepared$run_dir, member$payload)
+        expected_body <- study_text_bytes(sub(', "serviceTier": "standard"', "", historical, fixed = TRUE))
+        payload <- study_artifact_bytes(prepared$run_dir, member$payload)
         if (!identical(payload, expected_body)) {
           stop(cell, " prepared payload differs for ", groups[[j]][[1L]], " (expected SHA-256 ",
-               sha256(expected_body), ", observed ", member$payload$sha256, ").", call. = FALSE)
+               study_sha256(expected_body), ", observed ", member$payload$sha256, ").", call. = FALSE)
         }
         generation <- jsonlite::parse_json(rawToChar(payload))$generationConfig
         stopifnot(identical(generation, c(list(candidateCount = 1L, maxOutputTokens = case$cap), fragment)))
