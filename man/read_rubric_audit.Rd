@@ -4,7 +4,7 @@
 \alias{read_rubric_audit}
 \title{Read a JudgmentLLM provenance bundle offline}
 \usage{
-read_rubric_audit(path, run_dir = NULL)
+read_rubric_audit(path, run_dir = NULL, max_companion_bytes = 16L * 1024L^2)
 }
 \arguments{
 \item{path}{Path to the manifest JSON file published by
@@ -13,6 +13,11 @@ read_rubric_audit(path, run_dir = NULL)
 \item{run_dir}{Directory against which the manifest's artifact paths are
 relative. Defaults to the run directory above \code{batch/audits} or
 \code{decisions-provenance} in the original layout.}
+
+\item{max_companion_bytes}{Maximum bytes per synthetic Decisions JSONL
+companion. Defaults to 16 MiB. Supply a larger whole number below
+\code{.Machine$integer.max} for a larger trusted archive and allow memory for
+both the file bytes and parsed records.}
 }
 \value{
 A list with the original parsed \code{manifest} and its JSONL companions.
@@ -27,14 +32,21 @@ verify a registered OpenAI Batch v2 cut in its original store.
 Read a JudgmentLLM provenance bundle offline
 }
 \details{
-Reads Decisions v1, native Batch v1 and OpenAI Batch v2
+Reads synthetic Decisions v1 (\code{mock/synthetic}), native Batch v1 and OpenAI Batch v2
 manifests, including the Batch cut or Decisions snapshot totals.
 Each imported JSONL companion must match the SHA-256, byte length and
 row count stated in the supplied manifest. Keep the manifest and its
 referenced files together to reopen a snapshot in a fresh R session.
 
-Decisions usage stays in \code{physical}, once per submission ID, with the
+Use a stable local archive. The manifest must resolve to a regular file
+of at most 1 MiB. Synthetic Decisions companions must resolve to regular
+files inside the resolved run directory. The reader checks their declared
+and actual sizes before reading, and verifies the bytes it reads before
+parsing them in memory.
+
+Synthetic Decisions usage stays in \code{physical}, once per submission ID, with the
 backend's \code{selected_usage}, evidence state and manifest totals intact.
+Use \code{\link[=scoring_usage]{scoring_usage()}} for a request-level table of synthetic rubric usage.
 Batch evidence stays in the member receipts, once per member attempt,
 including separate retries. Result, question, and member references are
 preserved in their original form. Unknown and unreported evidence remains

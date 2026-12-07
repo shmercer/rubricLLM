@@ -5,6 +5,10 @@
 #' @param run_dir Directory against which the manifest's artifact paths are
 #'   relative. Defaults to the run directory above `batch/audits` or
 #'   `decisions-provenance` in the original layout.
+#' @param max_companion_bytes Maximum bytes per synthetic Decisions JSONL
+#'   companion. Defaults to 16 MiB. Supply a larger whole number below
+#'   `.Machine$integer.max` for a larger trusted archive and allow memory for
+#'   both the file bytes and parsed records.
 #' @return A list with the original parsed `manifest` and its JSONL companions.
 #'   A Decisions bundle has `questions` and `physical` lists of records.
 #'   A native Batch bundle has `jobs`, `members`, `operations` and `controls`
@@ -12,26 +16,44 @@
 #'   [read_rubric_results()]. Native Batch bundles carry
 #'   `verification = "not_verified"`. Use [scoring_batch_provenance()] to
 #'   verify a registered OpenAI Batch v2 cut in its original store.
-#' @details Reads Decisions v1, native Batch v1 and OpenAI Batch v2
+#' @details Reads synthetic Decisions v1 (`mock/synthetic`), native Batch v1 and OpenAI Batch v2
 #'   manifests, including the Batch cut or Decisions snapshot totals.
 #'   Each imported JSONL companion must match the SHA-256, byte length and
 #'   row count stated in the supplied manifest. Keep the manifest and its
 #'   referenced files together to reopen a snapshot in a fresh R session.
 #'
-#'   Decisions usage stays in `physical`, once per submission ID, with the
+#'   Use a stable local archive. The manifest must resolve to a regular file
+#'   of at most 1 MiB. Synthetic Decisions companions must resolve to regular
+#'   files inside the resolved run directory. The reader checks their declared
+#'   and actual sizes before reading, and verifies the bytes it reads before
+#'   parsing them in memory.
+#'
+#'   Synthetic Decisions usage stays in `physical`, once per submission ID, with the
 #'   backend's `selected_usage`, evidence state and manifest totals intact.
+#'   Use [scoring_usage()] for a request-level table of synthetic rubric usage.
 #'   Batch evidence stays in the member receipts, once per member attempt,
 #'   including separate retries. Result, question, and member references are
 #'   preserved in their original form. Unknown and unreported evidence remains
 #'   `NULL`. The reader does not open retained prompts or provider responses.
 #' @export
-read_rubric_audit <- function(path, run_dir = NULL) {
-  path <- result_file(path)
-  manifest <- result_json(rubric_read_text(path, "Audit"), "Audit manifest")
-  read_audit_bundle(manifest, path, run_dir)
+read_rubric_audit <- function(path, run_dir = NULL, max_companion_bytes = 16L * 1024L^2) {
+  if (!result_count(max_companion_bytes) || max_companion_bytes >= .Machine$integer.max) {
+    stop("`max_companion_bytes` must be a nonnegative whole number below .Machine$integer.max.",
+         call. = FALSE)
+  }
+  path <- assessment_text(path, "path", 1L)
+  manifest_path <- audit_resolved_path(path, "Audit manifest")
+  size <- audit_regular_file_size(manifest_path, "Audit manifest")
+  if (size > scoring_handle_max_bytes) {
+    stop("Audit manifest exceeds the 1 MiB size limit.", call. = FALSE)
+  }
+  bytes <- read_audit_bytes(manifest_path, size)
+  if (length(bytes) != size) stop("Audit manifest size changed while reading.", call. = FALSE)
+  manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
+  read_audit_bundle(manifest, path, run_dir, max_companion_bytes)
 }
 
-read_audit_bundle <- function(manifest, path, run_dir = NULL) {
+read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_bytes = NULL) {
   batch <- live_object(manifest) && identical(manifest[["kind"]], "native_batch_audit")
   openai <- batch && identical(manifest[["schema_version"]], 2L)
   if (!live_object(manifest) ||
@@ -58,6 +80,10 @@ read_audit_bundle <- function(manifest, path, run_dir = NULL) {
     run_dir <- if (batch) dirname(parent) else parent
   }
   run_dir <- assessment_text(run_dir, "run_dir", 1L)
+  if (!batch) {
+    run_dir <- audit_resolved_path(run_dir, "Audit run directory")
+    if (!dir.exists(run_dir)) stop("Expected an audit run directory.", call. = FALSE)
+  }
 
   companions <- if (batch) c("jobs", "members", "operations", "controls", "results") else
     c("questions", "physical")
@@ -79,7 +105,7 @@ read_audit_bundle <- function(manifest, path, run_dir = NULL) {
   names(files) <- file_names
   bundle <- lapply(companions, function(name) {
     entry <- files[[paste0(name, ".jsonl")]]
-    read_audit_records(entry, run_dir)
+    read_audit_records(entry, run_dir, if (batch) NULL else max_companion_bytes)
   })
   names(bundle) <- companions
 
@@ -187,7 +213,26 @@ verify_result_artifact <- function(path, artifact, label) {
   }
 }
 
-read_audit_records <- function(entry, run_dir) {
+audit_resolved_path <- function(path, label) {
+  tryCatch(fs::path_real(path), error = function(e) {
+    stop(label, " must resolve to an existing local path.", call. = FALSE)
+  })
+}
+
+audit_regular_file_size <- function(path, label) {
+  info <- fs::file_info(path, fail = FALSE, follow = FALSE)
+  if (!isTRUE(info$type == "file") || !result_count(info$size)) {
+    stop(label, " must be a regular file.", call. = FALSE)
+  }
+  as.numeric(info$size)
+}
+
+read_audit_bytes <- function(path, size) {
+  # One extra byte detects growth without increasing the allocation to the new size.
+  readBin(path, "raw", n = size + 1)
+}
+
+read_audit_records <- function(entry, run_dir, max_bytes = NULL) {
   artifact <- entry[["artifact"]]
   if (!identical(entry[["schema_version"]], 1L) || !result_count(entry[["rows"]]) ||
       !is.list(artifact) || anyDuplicated(names(artifact)) ||
@@ -199,13 +244,30 @@ read_audit_records <- function(entry, run_dir) {
                         artifact[["sha256"]]))) {
     stop("Invalid JSONL companion entry in the audit manifest.", call. = FALSE)
   }
-  path <- result_file(file.path(run_dir, artifact[["relative_path"]]))
+  path <- file.path(run_dir, artifact[["relative_path"]])
   byte_length <- artifact[["byte_length"]]
   mismatch <- function() {
     stop(entry[["name"]], " does not match its published byte length or SHA-256.", call. = FALSE)
   }
-  if (!result_count(byte_length) || file.size(path) != byte_length) mismatch()
-  bytes <- readBin(path, "raw", n = byte_length)
+  if (!result_count(byte_length)) mismatch()
+  if (is.null(max_bytes)) {
+    if (file.size(result_file(path)) != byte_length) mismatch()
+    bytes <- readBin(path, "raw", n = byte_length)
+  } else {
+    label <- entry[["name"]]
+    oversized <- function() {
+      stop(label, " exceeds `max_companion_bytes`.", call. = FALSE)
+    }
+    if (byte_length > max_bytes) oversized()
+    path <- audit_resolved_path(path, label)
+    if (!fs::path_has_parent(path, run_dir)) {
+      stop(label, " must resolve inside the audit run directory.", call. = FALSE)
+    }
+    size <- audit_regular_file_size(path, label)
+    if (size > max_bytes) oversized()
+    if (size != byte_length) mismatch()
+    bytes <- read_audit_bytes(path, size)
+  }
   if (length(bytes) != byte_length ||
       digest::digest(bytes, algo = "sha256", serialize = FALSE) != artifact[["sha256"]]) mismatch()
   records <- result_jsonl(rubric_decode_text(bytes, "Audit"))

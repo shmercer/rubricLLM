@@ -166,6 +166,12 @@
   complete attempts. The views retain failure counts and audit links.
 * Choose a score field for wide tables. Duplicate run/item/trait cells raise
   an error, and unavailable scores and probabilities stay missing.
+* Use `scoring_usage()` to inspect one row per synthetic Decisions v1 rubric submission,
+  with logical score slots, reported usage and cost, and snapshot provenance.
+  Supply one snapshot per run when combining evidence across stores (#16).
+* The local audit importer requires regular manifest files and checks that
+  synthetic Decisions companions resolve inside the run directory. Its size
+  limits bound the in-memory reads.
 * The first CRAN release defers built-in human–LLM agreement metrics. Use the
   exported analysis views for reproducible comparisons in R (#20).
 * Follow the Results and Reproducibility vignette to inspect saved scores,

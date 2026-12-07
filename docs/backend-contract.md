@@ -369,6 +369,30 @@ any supplied export envelope in data-frame attributes. Counts cover only the
 imported rows. Keep the original export and provenance companions for audit
 access and physical usage.
 
+## Decisions request usage (R4-03, #16)
+
+`scoring_usage()` flattens the `mock/synthetic` Decisions v1 rubric bundle
+from the general JudgmentLLM `0.1.0a3` pin into one row per physical
+submission. It uses the backend's selected usage and joins score
+slots through the question companion, including slots with no result.
+The source manifest digest and run ID scope local identities across stores.
+Supply one snapshot per run. A new snapshot replaces the earlier one after
+recovery, and distinct retries retain their own submissions. Nullable counters
+and reported cost stay missing. Reported cost amounts retain decimal text,
+currency and source. Native Batch request reporting remains separate.
+
+Use a stable local archive. `read_rubric_audit()` limits the manifest to
+1 MiB. Synthetic Decisions companions must resolve to regular files inside
+the resolved run directory. The reader checks the declared and actual sizes
+before reading at most the checked size plus one byte and verifies the bytes
+it parses. The 16 MiB default per companion bounds the in-memory import.
+Set `max_companion_bytes` explicitly for larger trusted archives.
+
+The installed live and bulk-live checks reuse the synthetic V4 CLI exports at
+the general pin in `inst/compatibility.json`. They check the four-slot,
+two-request grouped report, recovery of the same submissions, and a distinct
+subset retry whose repeated operation ID adds no further submission.
+
 ## Offline scoring configuration (R1-11)
 
 `scoring_spec()` constructs V3 generative and V4 Decisions rubric

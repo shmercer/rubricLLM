@@ -400,6 +400,125 @@ test_that("Decisions question links and unavailable physical usage stay intact",
   expect_identical(bundle$manifest$totals$known_invocations, 0L)
 })
 
+test_that("Decisions usage keeps prepared slots and unavailable evidence", {
+  root <- withr::local_tempdir()
+  audit <- read_rubric_audit(copy_audit_fixture("decisions", root), root)
+  usage <- scoring_usage(audit)
+
+  expect_equal(nrow(usage), 1L)
+  expect_identical(usage$n_score_slots, 2L)
+  expect_identical(usage$task_ids[[1L]], vapply(audit$questions, function(row) {
+    row$question$task_id
+  }, character(1)))
+  expect_identical(usage$invocation_evidence, "not_started")
+  expect_identical(usage$usage_selection, "unavailable")
+  expect_identical(usage$input_tokens, NA_real_)
+  expect_identical(usage$total_tokens, NA_real_)
+  expect_identical(usage$reported_cost_amount, NA_character_)
+
+  # Model two independent stores with the same local IDs.
+  independent <- audit
+  independent$manifest$source_manifest_sha256 <- digest::digest("another run", algo = "sha256")
+  independent$manifest$bundle_id <- digest::digest("another bundle", algo = "sha256")
+  combined <- scoring_usage(list(first = audit, second = independent))
+  expect_identical(combined$run_id, rep(usage$run_id, 2L))
+  expect_identical(combined$submission_id, rep(usage$submission_id, 2L))
+  expect_false(anyDuplicated(combined[c("source_manifest_sha256", "run_id", "submission_id")]) > 0L)
+  expect_error(scoring_usage(list(audit, audit)), "only one audit snapshot per run")
+
+  later <- audit
+  later$manifest$bundle_id <- independent$manifest$bundle_id
+  expect_error(scoring_usage(list(audit, later)), "only one audit snapshot per run")
+  later$questions[[1L]]$identity$attempt_id <- "other-attempt"
+  expect_error(scoring_usage(later), "match their physical submission")
+})
+
+test_that("request usage requires Decisions rubric evidence", {
+  root <- withr::local_tempdir()
+  batch <- read_rubric_audit(copy_audit_fixture("batch", root), root)
+  expect_error(scoring_usage(batch), "Decisions v1 rubric audit bundle")
+  expect_error(scoring_usage(NULL), "Decisions v1 rubric audit bundle")
+})
+
+test_that("synthetic audits accept companion links within the run directory", {
+  root <- withr::local_tempdir()
+  manifest <- copy_audit_fixture("decisions", root)
+  entry <- jsonlite::read_json(manifest)$files[[1L]]
+  companion <- file.path(root, entry$artifact$relative_path)
+  inside <- file.path(root, "questions.jsonl")
+  expect_true(file.rename(companion, inside))
+  if (!isTRUE(suppressWarnings(file.symlink(inside, companion)))) {
+    skip("Cannot create a companion symlink within the run directory")
+  }
+  expect_identical(scoring_usage(read_rubric_audit(manifest, root))$n_score_slots, 2L)
+})
+
+test_that("synthetic audits reject companion links outside the run directory", {
+  parent <- withr::local_tempdir()
+  root <- file.path(parent, "run")
+  outside <- file.path(parent, "run-other")
+  dir.create(outside)
+  manifest <- copy_audit_fixture("decisions", root)
+  entry <- jsonlite::read_json(manifest)$files[[1L]]
+  companion <- file.path(root, entry$artifact$relative_path)
+
+  # Keep the exact bytes so only the resolved location distinguishes the cases.
+  external <- file.path(outside, "questions.jsonl")
+  expect_true(file.rename(companion, external))
+  expect_false(file.exists(companion))
+  if (!isTRUE(suppressWarnings(file.symlink(external, companion)))) {
+    skip("Cannot create a companion symlink to a file outside the run directory")
+  }
+  expect_identical(fs::path_real(companion), fs::path_real(external))
+  expect_error(read_rubric_audit(manifest, root), "questions.jsonl.*inside the audit run directory")
+})
+
+test_that("local synthetic audit reads reject oversize files before reading bytes", {
+  root <- withr::local_tempdir()
+  manifest <- copy_audit_fixture("decisions", root)
+  entry <- jsonlite::read_json(manifest)$files[[1L]]
+  cap <- entry$artifact$byte_length
+  expect_identical(scoring_usage(read_rubric_audit(manifest, root, cap))$n_score_slots, 2L)
+
+  large_manifest <- file.path(root, "large.json")
+  writeBin(raw(scoring_handle_max_bytes + 1L), large_manifest)
+  read_bytes <- read_audit_bytes
+  local_mocked_bindings(read_audit_bytes = function(path, size) {
+    if (path == fs::path_real(manifest)) return(read_bytes(path, size))
+    stop("An oversized file must be rejected before reading")
+  })
+  expect_error(read_rubric_audit(large_manifest, root), "manifest exceeds the 1 MiB size limit")
+  expect_error(read_rubric_audit(manifest, root, cap - 1L), "questions.jsonl.*max_companion_bytes")
+  cat(" ", file = file.path(root, entry$artifact$relative_path), append = TRUE)
+  expect_error(read_rubric_audit(manifest, root, cap), "questions.jsonl.*max_companion_bytes")
+  expect_error(read_rubric_audit(manifest, root, Inf), "nonnegative whole number")
+})
+
+test_that("local synthetic audit reads reject non-regular manifests and companions", {
+  root <- withr::local_tempdir()
+  manifest <- copy_audit_fixture("decisions", root)
+  entry <- jsonlite::read_json(manifest)$files[[1L]]
+  companion <- file.path(root, entry$artifact$relative_path)
+  unlink(companion)
+  dir.create(companion)
+  read_bytes <- read_audit_bytes
+  local_mocked_bindings(read_audit_bytes = function(path, size) {
+    if (path == fs::path_real(manifest)) return(read_bytes(path, size))
+    stop("A non-regular file must be rejected before reading")
+  })
+  expect_error(read_rubric_audit(root), "Audit manifest must be a regular file")
+  expect_error(read_rubric_audit(manifest, root), "questions.jsonl must be a regular file")
+
+  mkfifo <- Sys.which("mkfifo")
+  if (.Platform$OS.type != "windows" && nzchar(mkfifo)) {
+    unlink(companion, recursive = TRUE)
+    # Create the FIFO without opening it. The mock above prevents a blocking read.
+    expect_identical(system2(mkfifo, shQuote(companion)), 0L)
+    expect_error(read_rubric_audit(companion), "Audit manifest must be a regular file")
+    expect_error(read_rubric_audit(manifest, root), "questions.jsonl must be a regular file")
+  }
+})
+
 test_that("provenance requires snapshot fields even when companion bytes match", {
   batch_root <- withr::local_tempdir()
   batch <- jsonlite::read_json(copy_audit_fixture("batch", batch_root))
