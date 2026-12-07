@@ -32,7 +32,7 @@ check_credentials <- function(backend, phase, probe) {
               identical(result$command, paste(head(args, 2L), collapse = " ")))
     result
   }
-  with_batch_handoff <- function(action, code) {
+  with_batch_handoff <- function(action, code, expected = action) {
     marker <- file.path(probe, "credential-handoff")
     launches <- file.path(probe, "credential-launches")
     writeLines(action, marker)
@@ -47,7 +47,8 @@ check_credentials <- function(backend, phase, probe) {
     }, add = TRUE)
     Sys.setenv(GEMINI_API_KEY = sentinels[["alias"]])
     result <- force(code)
-    stopifnot(identical(readLines(launches), action))
+    stopifnot(identical(readLines(launches), expected),
+              identical(Sys.getenv("GEMINI_API_KEY"), sentinels[["alias"]]))
     result
   }
 
@@ -105,6 +106,36 @@ check_credentials <- function(backend, phase, probe) {
             refreshed$data$batch$accepted_jobs == 0L,
             is.na(Sys.getenv("OPENAI_API_KEY", unset = NA_character_)))
   cat("OpenAI Responses refresh dispatched on the original prepared run with no accepted remote jobs.\n")
+
+  wait_console <- Sys.getenv("RUBRICLLM_TEST_BATCH_WAIT_CONSOLE")
+  if (nzchar(wait_console)) {
+    receipt <- file.path(original$store, "run-handle.json")
+    receipt_sha <- digest::digest(file = receipt, algo = "sha256")
+    collected <- with_batch_handoff("collect", {
+      result <- collect_scoring_batch(original, wait_console, api_key = sentinels[["openai"]])
+      after <- scoring_status(original, wait_console)
+      stopifnot(identical(after$run_id, native$run_id),
+                identical(after$artifacts$manifest, manifest),
+                identical(after$data$batch, native$data$batch))
+      no_credentials(after)
+      result
+    }, expected = c("help", "collect", "status"))
+    stopifnot(identical(collected$command, "batch collect"),
+              identical(collected$status, "partial"), attr(collected, "exit_status") == 3L,
+              identical(collected$error$category, "partial_completion"),
+              identical(collected$run_id, original$run_id),
+              identical(collected$artifacts$manifest, manifest),
+              identical(attr(collected, "run"), original),
+              collected$data$batch$jobs == 1L,
+              collected$data$batch$accepted_jobs == 0L,
+              collected$data$batch$unresolved_operations == 0L,
+              identical(digest::digest(file = manifest, algo = "sha256"), sealed),
+              identical(digest::digest(file = receipt, algo = "sha256"), receipt_sha),
+              !file.exists(rubricLLM:::batch_submit_claim(original)),
+              all(is.na(Sys.getenv(key_vars, unset = NA_character_))))
+    no_credentials(collected)
+    cat("OpenAI Responses R collection received the scoped key and returned partial (exit 3) with no submission.\n")
+  }
 
   # The sealed configuration binds the original account. Confirm the explicit
   # key reaches submit while the backend refuses a changed account locally.

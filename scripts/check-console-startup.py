@@ -44,9 +44,10 @@ def verify_batch_handoff(probe):
         return
     action = marker.read_text(encoding="utf-8").strip()
     args = sys.argv[1:]
-    remote = args[:2] == ["batch", "submit"] if action == "submit" else (
-        args[:2] == ["batch", "status"] and "--refresh" in args
-    )
+    if action == "refresh":
+        remote = args[:2] == ["batch", "status"] and "--refresh" in args
+    else:
+        remote = args[:2] == ["batch", action] and "--help" not in args
     sentinel = "synthetic-openai-handoff-r1-12"
     other_keys = {"ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
                   "JUDGMENTLLM_VERTEX_API_KEY", "TOGETHER_API_KEY", "TYPESAFE_API_KEY"}
@@ -54,15 +55,24 @@ def verify_batch_handoff(probe):
             or other_keys.intersection(os.environ)
             or any(sentinel in arg or "synthetic-gemini-alias-r1-12" in arg for arg in args)):
         raise ValueError("The Batch command did not receive only the scoped credentials.")
-    if remote:
+    observed = action if remote else None
+    if action == "collect" and args == ["batch", "collect", "--help"]:
+        observed = "help"
+    if action == "collect" and args[:2] == ["batch", "status"] and "--refresh" not in args:
+        observed = "status"
+    if observed is not None:
         with (probe / "credential-launches").open("a", encoding="utf-8") as output:
-            output.write(f"{action}\n")
+            output.write(f"{observed}\n")
 
 
 if __name__ == "sitecustomize":
     probe = Path(__file__).resolve().parent
     try:
-        verify_startup(json.loads((probe / "expected.json").read_text(encoding="utf-8")))
+        expected = json.loads((probe / "expected.json").read_text(encoding="utf-8"))
+        wait_expected = probe / "expected-wait.json"
+        if sys.argv[0] != expected["console"] and wait_expected.is_file():
+            expected = json.loads(wait_expected.read_text(encoding="utf-8"))
+        verify_startup(expected)
         verify_live_handoff(probe)
         verify_batch_handoff(probe)
         with (probe / "launches").open("a", encoding="utf-8") as output:

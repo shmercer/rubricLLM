@@ -7,6 +7,8 @@
 
 ## Offline checks
 
+* Verify the scoped OpenAI Responses collection credential in a fresh R
+  session using the pinned CLI and a prepared Batch store with zero submissions.
 * Add a smoke test that verifies the package loads without a backend, and
   configure R package checks for Linux and macOS.
 * Add `rubricllm_backend()` to locate and check an installed JudgmentLLM
