@@ -1,0 +1,138 @@
+#' Report verified OpenAI Batch member usage offline
+#'
+#' @inheritParams scoring_batch_provenance
+#' @return A data frame with one row per prepared rubric member attempt in
+#'   audit order. `source_manifest_sha256`, `run_id` and `bundle_id` identify
+#'   the saved cut. The member, request, attempt, shard, submission and
+#'   observation IDs link to the audit records. `n_results` and the
+#'   `result_ids` list column describe the committed logical results at
+#'   that cut. Token counts are numeric and unavailable values are `NA`.
+#'   Reported cost retains the decimal string, currency and source when
+#'   supplied. Unavailable cost fields are `NA_character_`.
+#' @details This function reopens and verifies the named OpenAI Batch v2 cut
+#'   with [scoring_batch_provenance()] and the scoped audit wheel. It requires
+#'   the original store and receipt. Use one cut per run for accounting.
+#'   Detached files can be inspected with [read_rubric_audit()].
+#'
+#'   `member_state` is `"pending"` for a member of an accepted job whose
+#'   receipt is missing at the cut, and `"no_accepted_job"` when the cut has
+#'   neither an accepted job for that shard nor a member receipt. Otherwise
+#'   it is the receipt's kind, including `"provider_error"` for a retained
+#'   provider failure. `provider_outcome` comes from the receipt's usage
+#'   record. Use the normalized results to inspect logical assessment
+#'   failures, including invalid scores from an observed response.
+#'
+#'   A nonmissing `parent_receipt_sha256` identifies a prepared retry
+#'   member. The separate row carries its own attempt ID and only its own
+#'   receipt evidence. The audit pin disables new OpenAI scientific retry
+#'   submissions. Token totals and costs are reported only when present.
+#'   Cache and reasoning counters can be included in the reported parent
+#'   counts. Keep missing counters visible when aggregating.
+#' @seealso [scoring_batch_provenance()], [scoring_usage()]
+#' @export
+scoring_batch_usage <- function(run, bundle_id, backend) {
+  audit <- scoring_batch_provenance(run, bundle_id, backend)
+  manifest <- audit$manifest
+  invalid <- function(detail) {
+    stop("Invalid verified Batch usage evidence: ", detail, ".", call. = FALSE)
+  }
+  text_field <- function(records, field) {
+    vapply(records, function(record) {
+      value <- record[[field]]
+      if (is.null(value)) return(NA_character_)
+      if (!result_string(value) || !nzchar(value)) invalid(field)
+      value
+    }, character(1))
+  }
+
+  members <- lapply(audit$members, `[[`, "preparation")
+  jobs <- lapply(audit$jobs, `[[`, "preparation")
+  member_key <- text_field(members, "member_key")
+  request_uid <- text_field(members, "request_uid")
+  attempt_id <- text_field(members, "attempt_id")
+  shard_id <- text_field(members, "shard_id")
+  job_shards <- text_field(jobs, "shard_id")
+  job_index <- match(shard_id, job_shards)
+  if (anyNA(c(member_key, request_uid, attempt_id, shard_id, job_shards, job_index)) ||
+      anyDuplicated(member_key) || anyDuplicated(attempt_id) || anyDuplicated(job_shards)) {
+    invalid("missing, mismatched or duplicate member or shard identity")
+  }
+  submission_id <- text_field(audit$jobs, "submission_id")[job_index]
+  parent <- text_field(members, "parent_receipt_sha256")
+  if (!all(vapply(members, function(member) "parent_receipt_sha256" %in% names(member), logical(1))) ||
+      !all(vapply(parent[!is.na(parent)], result_sha256, logical(1)))) {
+    invalid("retry lineage")
+  }
+
+  evidence <- lapply(audit$members, `[[`, "evidence")
+  observed <- !vapply(evidence, is.null, logical(1))
+  identity <- lapply(evidence, `[[`, "identity")
+  observation_id <- text_field(identity, "observation_id")
+  kind <- text_field(evidence, "kind")
+  if (sum(observed) != manifest$cut$member_receipt_count ||
+      anyNA(c(observation_id[observed], kind[observed], submission_id[observed])) ||
+      anyDuplicated(observation_id[observed]) ||
+      !identical(text_field(evidence[observed], "member_key"), member_key[observed])) {
+    invalid("missing, mismatched or duplicate member receipt")
+  }
+  expected <- list(run_id = rep(manifest$run_id, sum(observed)), request_uid = request_uid[observed],
+                   attempt_id = attempt_id[observed], submission_id = submission_id[observed])
+  for (field in names(expected)) {
+    if (!identical(text_field(identity[observed], field), expected[[field]])) {
+      invalid(paste("receipt", field))
+    }
+  }
+
+  usage <- lapply(evidence, `[[`, "usage")
+  reported <- !vapply(usage, is.null, logical(1))
+  usage_identity <- c(names(expected), "observation_id")
+  for (field in usage_identity) {
+    if (!identical(text_field(usage[reported], field), text_field(identity[reported], field))) {
+      invalid(paste("usage", field))
+    }
+  }
+  tokens <- c("input_tokens", "output_tokens", "total_tokens", "cache_read_tokens",
+              "cache_write_tokens", "reasoning_tokens")
+  counts <- stats::setNames(lapply(tokens, function(field) {
+    vapply(usage, function(record) {
+      if (is.null(record)) return(NA_real_)
+      if (!field %in% names(record)) invalid(field)
+      value <- record[[field]]
+      if (is.null(value)) return(NA_real_)
+      if (!result_count(value)) invalid(field)
+      value
+    }, numeric(1))
+  }), tokens)
+  cost <- lapply(usage, `[[`, "reported_cost")
+  result_ids <- lapply(audit$members, function(member) {
+    vapply(member[["result_ids"]], function(id) {
+      if (!result_count(id) || id < 1 || id > manifest$cut$result_high_water_mark) {
+        invalid("result identity")
+      }
+      id
+    }, numeric(1))
+  })
+  n_results <- lengths(result_ids)
+  result_member <- match(audit$results$attempt_id, attempt_id)
+  if (any(n_results[!observed] > 0L) || anyDuplicated(unlist(result_ids, use.names = FALSE)) ||
+      anyNA(result_member) || !identical(audit$results$request_uid, request_uid[result_member]) ||
+      !identical(tabulate(result_member, nbins = length(members)), n_results)) {
+    invalid("member result identities")
+  }
+
+  member_state <- kind
+  member_state[!observed] <- ifelse(is.na(submission_id[!observed]), "no_accepted_job", "pending")
+  data.frame(
+    source_manifest_sha256 = rep(manifest$cut$source_manifest_sha256, length(members)),
+    run_id = rep(manifest$run_id, length(members)), bundle_id = rep(manifest$bundle_id, length(members)),
+    member_key = member_key, request_uid = request_uid, attempt_id = attempt_id,
+    shard_id = shard_id, submission_id = submission_id, observation_id = observation_id,
+    parent_receipt_sha256 = parent, member_state = member_state,
+    n_results = n_results, result_ids = I(result_ids),
+    provider_outcome = text_field(usage, "provider_outcome"),
+    usage_source = text_field(usage, "usage_source"), as.data.frame(counts),
+    reported_cost_amount = text_field(cost, "amount"),
+    reported_cost_currency = text_field(cost, "currency"),
+    reported_cost_source = text_field(cost, "source")
+  )
+}

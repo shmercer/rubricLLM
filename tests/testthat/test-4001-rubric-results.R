@@ -321,13 +321,15 @@ test_that("detached OpenAI Batch v2 retains unresolved and control evidence", {
   }, logical(1))))
   expect_identical(audit$controls[[1L]]$kind, "stop")
   expect_equal(nrow(audit$results), 0L)
+  expect_error(scoring_batch_usage(audit, audit$manifest$bundle_id, "fixture"), "run_dir")
 })
 
 test_that("named OpenAI Batch inspection binds the exact receipt and cut", {
   # Match the canonical store path returned by read_scoring_run().
   store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
   run_dir <- file.path(store, "runs", strrep("a", 64))
-  manifest <- jsonlite::read_json(copy_audit_fixture("openai-batch", run_dir))
+  fixture_manifest <- copy_audit_fixture("openai-batch", run_dir)
+  manifest <- jsonlite::read_json(fixture_manifest)
   id <- manifest$bundle_id
   path <- file.path(run_dir, "batch", "audits", paste0(id, ".json"))
   run <- structure(list(store = store, run_id = "007", provider = "openai",
@@ -375,9 +377,36 @@ test_that("named OpenAI Batch inspection binds the exact receipt and cut", {
   expect_identical(audit$manifest$cut, manifest$cut)
   expect_identical(audit$manifest$bundle_id, id)
 
+  usage <- scoring_batch_usage(original, id, "fixture")
+  expect_identical(usage$member_state, rep("no_accepted_job", 2))
+  expect_identical(usage$input_tokens, rep(NA_real_, 2))
+  expect_identical(usage$n_results, c(0L, 0L))
+  expect_identical(usage$bundle_id, rep(id, 2))
+
+  # Exercise the R boundary even if a console returns updated companion
+  # hashes alongside contradictory member identities.
+  member_rows <- audit$members
+  member_rows[[2L]]$preparation$member_key <- member_rows[[1L]]$preparation$member_key
+  member_manifest <- function(rows) {
+    jsonl <- vapply(rows, function(row) {
+      jsonlite::toJSON(row, auto_unbox = TRUE, null = "null")
+    }, "")
+    jsonlite::read_json(replace_audit_companion(
+      fixture_manifest, run_dir, "members.jsonl",
+      charToRaw(paste0(jsonl, "\n", collapse = "")), length(rows)
+    ))
+  }
+  returned$data$manifest <- member_manifest(member_rows)
+  expect_error(scoring_batch_usage(original, id, "fixture"), "duplicate member or shard identity")
+  member_rows <- audit$members
+  member_rows[[2L]]$preparation$shard_id <- "different-shard"
+  returned$data$manifest <- member_manifest(member_rows)
+  expect_error(scoring_batch_usage(original, id, "fixture"), "mismatched or duplicate member")
+
   invalid <- "rubricllm_backend_protocol_error"
+  returned <- envelope
   returned$data$manifest$bundle_id <- strrep("b", 64)
-  expect_error(scoring_batch_provenance(original, id, "fixture"), class = invalid)
+  expect_error(scoring_batch_usage(original, id, "fixture"), class = invalid)
   returned <- envelope
   returned$data$manifest$cut$source_manifest_sha256 <- strrep("c", 64)
   expect_error(scoring_batch_provenance(original, id, "fixture"), class = invalid)

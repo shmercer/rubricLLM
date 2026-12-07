@@ -171,6 +171,9 @@
 * Use `scoring_usage()` to inspect one row per synthetic Decisions v1 rubric submission,
   with logical score slots, reported usage and cost, and snapshot provenance.
   Supply one snapshot per run when combining evidence across stores (#16).
+* Use `scoring_batch_usage()` to report usage once per OpenAI Batch v2 rubric
+  member attempt at a verified saved cut. Keep pending members, retained
+  provider failures and missing counters visible (#16).
 * The local audit importer requires regular manifest files and checks that
   synthetic Decisions companions resolve inside the run directory. Its size
   limits bound the in-memory reads.

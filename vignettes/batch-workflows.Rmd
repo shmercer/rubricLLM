@@ -164,6 +164,29 @@ null evidence and empty `result_ids` on an unresolved member. Existing
 unsuccessful result rows retain their recorded statuses. The control
 envelope's run status describes the run when reopened.
 
+For token and cost accounting, read one verified cut per run.
+
+```{r, eval=FALSE}
+usage <- scoring_batch_usage(saved, bundle_id, backend = audit_console)
+usage[c("attempt_id", "member_state", "n_results", "total_tokens",
+        "reported_cost_amount")]
+```
+
+Each row represents one prepared rubric member attempt. A member of an
+accepted job with no receipt at the cut is `"pending"`. A member with no
+accepted job or receipt is `"no_accepted_job"`. A retained provider failure
+has state `"provider_error"`. For invalid or otherwise unsuccessful
+assessment results, inspect the normalized scores in the audit. Grouped trait
+rows contribute to `n_results` while the member contributes a single set of
+usage counters. A prepared retry with an explicit parent receipt has its own
+row. The audit wheel disables new OpenAI scientific retry submissions.
+
+Unknown counters and unreported costs stay missing, and reported zeroes
+remain zero. A sum over available counters describes only the reported
+usage. Keep the original run, source manifest hash and selected bundle ID
+with the table. If you switch to a later cut, replace the earlier table for
+that run. The table uses the in-memory named-audit reader.
+
 Use `read_rubric_audit(copied_manifest, copied_run_dir)` for file inspection,
 where `copied_run_dir` contains the referenced JSONL companions. Earlier v2
 publications lack snapshot attestation and remain readable as `"not_verified"`.
