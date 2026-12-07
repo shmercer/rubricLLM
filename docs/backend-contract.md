@@ -306,6 +306,18 @@ reports the run's current status and the manifest describes the historical cut.
 `verification = "not_verified"`. Earlier v2 exports lack the attestation
 required for a named reopen. A command failure leaves the error visible.
 
+For [#16](https://github.com/shmercer/rubricLLM/issues/16),
+`scoring_batch_usage(run, bundle_id, backend)` uses the same named verification
+for OpenAI Batch v2 rubric runs. The data frame keys the cut with the source
+manifest SHA-256, run ID and bundle ID. It reports the member receipt's usage
+once per prepared attempt, with committed result IDs and their count. It
+retains pending members and provider errors, checks member, shard, submission
+and observation links, and leaves missing token counts and unreported costs
+as `NA`. An explicit `parent_receipt_sha256` is the retry marker. The public
+pin disables new OpenAI scientific retry submissions. The table reads the
+verified audit companions in memory.
+[Pinned OpenAI Batch contract](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/native-batch.md)
+
 The `saved_batch_audit_backend` record in
 [`inst/compatibility.json`](../inst/compatibility.json) pins this operation to
 [8596b51](https://github.com/shmercer/judgmentllm/commit/8596b51567ea76f78876ae1b2ecc0aacc2e4f831).

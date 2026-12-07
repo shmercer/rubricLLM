@@ -131,7 +131,11 @@ checkout containing the pinned commit. The launcher verifies the installed
 wheel and console, then obtains the synthetic fixture helper from that
 commit. The fixture builds a partial and a final Responses audit. A fresh
 installed R session reopens both through the real console with networking
-blocked, then checks refusal of an unknown cut and altered companion bytes.
+blocked. The usage check reconciles two logical traits per observed member
+and refuses an unknown cut and a duplicated companion. A second pass with
+the same fixture service serves a duplicate provider error alongside a
+response with an explicitly zero cached-token counter. The final cut retains
+one failure, preserves its unknown counters and reports the zero separately.
 
 ```sh
 R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
