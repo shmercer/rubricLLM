@@ -124,7 +124,10 @@ bound one pass. Its default is 30 seconds, and an extended wait accepts a
 pass deadline of at most 30 seconds. Use positive whole numbers for
 `max_polls` (up to 30), `max_io_steps`, and `max_result_rows`. An extended
 wait uses at most one polling round per pass. The CLI defaults to 1,024 I/O
-steps and 128 result rows per pass. Approval-specific caps still apply.
+steps and 128 result rows per pass. Approval-specific caps still apply. For
+sealed OpenAI study collection, the 30-second, 1,024 I/O step and 128-row
+ceilings apply to every pass, including a short wait. Use the original
+owner-only store on Linux.
 R allows another 30 seconds beyond the overall wait or the short-wait
 deadline for process startup, cleanup and reporting.
 

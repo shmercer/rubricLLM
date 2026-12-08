@@ -18,17 +18,20 @@
 #'   `mock/synthetic`.
 #' @param openai_study_seal Optional exact SHA-256 of the original manifest
 #'   for a Responses run already approved through JudgmentLLM. Use the
-#'   original store, input sources and approved credential. R passes the
-#'   original store's `scoring.json` to JudgmentLLM to verify and reconstruct
+#'   original owner-only store on Linux, with its original input sources and
+#'   approved credential. R passes the original store's `scoring.json` to JudgmentLLM to verify and reconstruct
 #'   the sealed requests.
 #' @param deadline_seconds Optional positive finite deadline in seconds for
 #'   one collection pass. JudgmentLLM defaults to 30 seconds and caps this
-#'   setting at 30 seconds when `wait_seconds` is supplied.
+#'   setting at 30 seconds when `wait_seconds` is supplied. Sealed collection caps each pass
+#'   at 30 seconds for both short and extended waits.
 #' @param max_polls Optional positive whole-number ceiling for polling rounds,
 #'   up to 30. An extended wait uses at most one round per pass.
 #' @param max_io_steps,max_result_rows Optional positive whole-number limits
 #'   on I/O steps and result rows per pass. `NULL` leaves each bound to
 #'   JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.
+#'   For sealed collection these are also per-pass ceilings, with or without
+#'   an extended wait.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   with the original receipt in `attr(result, "run")`. Inspect `data$batch`
