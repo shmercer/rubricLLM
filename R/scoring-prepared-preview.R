@@ -5,17 +5,21 @@ prepared_preview_selection <- function(wire, item_id, trait, backend) {
     "gemini/decisions" = "gemini-decisions-production-v1"
   )
   mode <- wire$execution$mode %||% "live"
-  terra_batch <- wire$schema_version == 3L && identical(wire$provider, "openai") &&
-    identical(wire$endpoint, "responses") && identical(wire$model, "gpt-6.1-terra") &&
+  batch_pin <- switch(wire$model,
+    "gpt-6.1-terra" = "terra_batch_preview_backend",
+    "gpt-6-luna" = "luna_batch_preview_backend"
+  )
+  responses_batch <- wire$schema_version == 3L && identical(wire$provider, "openai") &&
+    identical(wire$endpoint, "responses") && !is.null(batch_pin) &&
     identical(mode, "batch_native")
-  if (terra_batch) {
+  if (responses_batch) {
     if (!identical(wire$prompt$structured_output, "native") ||
         !identical(wire$prompt$native_mechanism, "openai.responses.text.format") ||
         isTRUE(wire$prompt$advanced) || !is.null(wire$prompt$cache_breakpoints) ||
         !identical(wire$execution$cache_policy %||% "off", "off") ||
         !is.null(wire$execution$tier)) {
       prepared_preview_unsupported(paste(
-        "Terra Batch prepared preview requires native Responses JSON Schema,",
+        "Responses Batch prepared preview requires native Responses JSON Schema,",
         "cache off, no requested tier, and a built-in or simple template."
       ))
     }
@@ -23,10 +27,10 @@ prepared_preview_selection <- function(wire, item_id, trait, backend) {
   } else if (wire$schema_version != 4L || is.null(protocol) || !mode %in% c("live", "bulk_live")) {
     prepared_preview_unsupported(paste(
       "Prepared preview requires V4 rubric scoring on OpenAI Decisions, Gemini Decisions,",
-      "or TypeSafe Jev in live or bulk-live mode, or V3 Terra Responses native Batch."
+      "or TypeSafe Jev in live or bulk-live mode, or V3 Responses native Batch on GPT-6.1 Terra or GPT-6 Luna."
     ))
   }
-  pin <- if (terra_batch) "terra_batch_preview_backend" else "prepared_preview_backend"
+  pin <- if (responses_batch) batch_pin else "prepared_preview_backend"
   if (is.null(backend)) prepared_preview_backend_required(pin)
   list(item_id = unname(item_id), trait = trait, provider = wire$provider, endpoint = wire$endpoint,
        model = wire$model, mode = mode, wire_format = protocol, capture = wire$capture, pin = pin)
@@ -67,8 +71,8 @@ prepared_preview_error <- function(command, status, error, selection) {
       "Check the scoring configuration and protected template blocks.",
       "Use a smaller review configuration if the whole-plan bounds are exceeded."
     )
-    hints["unsupported_capability"] <- paste(
-      "Check the route and the reviewed terra_batch_preview_backend installation."
+    hints["unsupported_capability"] <- sprintf(
+      "Check the route and the reviewed %s installation.", selection$pin
     )
   }
   categories <- c(names(hints), "usage", "execution", "partial_completion", "interrupted", "internal")
@@ -118,10 +122,10 @@ prepared_bytes_match <- function(text, commitment) {
 
 read_prepared_entry <- function(entry, selection) {
   hashes <- c("dependency_sha256", "membership_sha256", "response_sha256")
-  terra_batch <- identical(selection$wire_format, "openai-native-batch-v1")
+  responses_batch <- identical(selection$wire_format, "openai-native-batch-v1")
   fields <- c("request_uid", "attempt_id", "tasks", "exemplar_ids", "prompt", "payload", "payload_text",
               "output_format", "decisions", "batch_member", "left_response_sha256", "right_response_sha256",
-              if (terra_batch) "prompt_text")
+              if (responses_batch) "prompt_text")
   if (!result_has_fields(entry, c(fields, hashes)) ||
       !all(vapply(entry[hashes], result_sha256, logical(1))) ||
       !result_string(entry$request_uid) || !result_string(entry$attempt_id) ||
@@ -137,7 +141,7 @@ read_prepared_entry <- function(entry, selection) {
   })) return(NULL)
   traits <- vapply(entry$tasks, `[[`, "", "trait_id")
   if (anyDuplicated(traits) || (!is.null(selection$trait) && !selection$trait %in% traits)) return(NULL)
-  if (terra_batch) return(read_prepared_terra_entry(entry, selection$model))
+  if (responses_batch) return(read_prepared_responses_batch_entry(entry, selection$model))
   if (!identical(entry$output_format, "native_questions") || !is.null(entry$batch_member)) return(NULL)
   partition <- entry$decisions
   fields <- c("commitment_version", "commitment_sha256", "shared_input", "questions",
@@ -164,7 +168,7 @@ read_prepared_entry <- function(entry, selection) {
   entry
 }
 
-read_prepared_terra_entry <- function(entry, model) {
+read_prepared_responses_batch_entry <- function(entry, model) {
   member <- entry$batch_member
   if (!identical(entry$output_format, "native_json_schema") || !is.null(entry$decisions) ||
       !result_has_fields(member, c("shard_id", "member_key", "position", "row_sha256", "row_bytes")) ||

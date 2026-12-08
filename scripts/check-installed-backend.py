@@ -179,12 +179,12 @@ def verify_scoped_wheel(scripts, wheel, pin_name):
     return pin
 
 
-def check_terra_batch_preview(scripts, console, wheel, home, checkout):
-    pin = verify_scoped_wheel(scripts, wheel, "terra_batch_preview_backend")
+def check_responses_batch_preview(scripts, console, wheel, home, checkout, pin_name, model):
+    pin = verify_scoped_wheel(scripts, wheel, pin_name)
     git = ["git", "-C", checkout]
     tree = subprocess.check_output([*git, "rev-parse", f"{pin['commit']}^{{tree}}"], text=True).strip()
     if tree != pin["tree"]:
-        raise SystemExit("The Terra preview fixture checkout does not match the pinned tree.")
+        raise SystemExit(f"The {model} preview fixture checkout does not match the pinned tree.")
     study = home / "original-study"
     for name in ("responses_demo.csv", "rubric_12_traits.yaml", "prompts/all_12_score_explanation.txt"):
         relative = f"sources/rubric/{name}"
@@ -194,7 +194,7 @@ def check_terra_batch_preview(scripts, console, wheel, home, checkout):
             *git, "show", f"{pin['commit']}:examples/study-native/{relative}",
         ]))
     subprocess.run([
-        "Rscript", "--vanilla", scripts / "check-terra-batch-preview.R", console, study,
+        "Rscript", "--vanilla", scripts / "check-responses-batch-preview.R", console, study, model,
     ], check=True)
 
 
@@ -246,8 +246,14 @@ if __name__ == "__main__":
     if sys.argv[2:3] == ["--prepared-preview"]:
         check_scoped_previews(scripts, console, Path(sys.argv[1]), home, *sys.argv[3:])
         sys.exit()
-    if sys.argv[2:3] == ["--terra-batch-preview"]:
-        check_terra_batch_preview(scripts, console, Path(sys.argv[1]), home, sys.argv[3])
+    responses_batch_checks = {
+        "--terra-batch-preview": ("terra_batch_preview_backend", "gpt-6.1-terra"),
+        "--luna-batch-preview": ("luna_batch_preview_backend", "gpt-6-luna"),
+    }
+    if len(sys.argv) >= 3 and sys.argv[2] in responses_batch_checks:
+        check_responses_batch_preview(
+            scripts, console, Path(sys.argv[1]), home, sys.argv[3], *responses_batch_checks[sys.argv[2]]
+        )
         sys.exit()
     if len(sys.argv) == 3:
         check_saved_batch_audit(scripts, home, console, Path(sys.argv[1]), sys.argv[2])

@@ -166,15 +166,19 @@ test_that("prepared preview verifies the combined prompt and the original native
   expect_error(preview(), class = "rubricllm_backend_protocol_error")
 })
 
-test_that("Terra prepared preview restricts the route and requires its scoped console", {
+test_that("Responses Batch prepared preview requires a scoped console and exact route", {
   spec <- scoring_spec("openai", "responses", "gpt-6.1-terra", "missing-items.csv", "missing-rubric.yaml",
     prompt = prompt_spec(structured_output = "native", native_mechanism = "openai.responses.text.format"),
     execution = execution_spec(mode = "batch_native"))
   expect_error(preview_scoring(spec, "007", prepared = TRUE), "terra_batch_preview_backend",
                class = "rubricllm_backend_command_error")
+  spec$model <- "gpt-6-luna"
+  expect_error(preview_scoring(spec, "007", prepared = TRUE), "luna_batch_preview_backend",
+               class = "rubricllm_backend_command_error")
   local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend discovery."))
   variants <- list(
-    list(model = "gpt-6-luna"),
+    list(model = "gpt-6-luna-latest"),
+    list(endpoint = "chat.completions"),
     list(execution = execution_spec(mode = "live")),
     list(execution = execution_spec(mode = "batch_native", tier = "default")),
     list(execution = execution_spec(mode = "batch_native", cache_policy = "explicit")),

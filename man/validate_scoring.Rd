@@ -37,8 +37,9 @@ complete request. Supply it to select a request when an item has several.}
 \item{prepared}{Logical. Use \code{TRUE} for the exact initial prepared requests
 of a V4 rubric item on OpenAI Decisions, Gemini Decisions, or TypeSafe
 Jev in live or managed bulk-live mode, using the \code{prepared_preview_backend}
-wheel. For V3 cache-off OpenAI Responses native Batch on \code{gpt-6.1-terra},
-use the \code{terra_batch_preview_backend} wheel. Supply \code{item_id} and the
+wheel. For V3 cache-off OpenAI Responses native Batch, use the
+\code{terra_batch_preview_backend} wheel for \code{gpt-6.1-terra} or the
+\code{luna_batch_preview_backend} wheel for \code{gpt-6-luna}. Supply \code{item_id} and the
 installed console as an explicit \code{backend}. Verify the wheel SHA-256 in
 \code{compatibility.json} at installation because the wheels report the same
 version. Gemini Developer native Batch supports the rendered preview
@@ -71,7 +72,7 @@ protocol metadata and ordered \code{requests}. Each entry has ordered tasks,
 exemplar IDs, and prompt and payload commitments. Use \code{payload_text}
 for byte comparisons and \code{body} for the decoded native request.
 Decisions entries include shared input and question commitments with
-category labels and numeric mappings. Terra Batch entries include
+category labels and numeric mappings. Responses Batch entries include
 \code{prompt_text}, the native schema at \code{body$text$format$schema}, and
 \code{batch_member} with the commitment to the LF-terminated Batch row.
 The other availability states have empty requests and null route and
@@ -90,7 +91,7 @@ directory. The temporary configuration is removed after the call. The
 preview result can contain the original response and exemplar text.
 Use care when printing or saving it.
 
-Terra Batch prepared preview requires native Responses JSON Schema, a
+Responses Batch prepared preview requires native Responses JSON Schema, a
 built-in or simple template, cache off, and no requested service tier.
 Its limits include 1 MiB of source files, 64 physical requests, and 768
 logical tasks for the whole plan, even when a trait selects one request.

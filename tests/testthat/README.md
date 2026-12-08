@@ -98,11 +98,14 @@ It checks both study models against the console and independently sealed prompt
 bytes, the withholding marker, and the prepared refusal.
 [Scoped preview check](../../docs/documentation-release.md#prepared-preview-pin)
 
-The opt-in `--terra-batch-preview BACKEND_CHECKOUT` lane uses the separate
-Terra wheel to verify exact prompt, payload and LF-terminated Batch row bytes
-against a local preparation with run ID `preview`. It tests withheld and
-minimal capture responses and the whole-plan physical request bound.
-[Terra Batch preview check](../../docs/documentation-release.md#terra-batch-preview-pin)
+The opt-in `--terra-batch-preview BACKEND_CHECKOUT` and
+`--luna-batch-preview BACKEND_CHECKOUT` lanes use their scoped wheels to verify
+exact prompt, payload and LF-terminated Batch row bytes against a local
+preparation with run ID `preview`. They cover withheld and minimal capture
+responses and the whole-plan physical request bound. The Terra lane also
+checks that its older console refuses Luna.
+[Terra Batch preview check](../../docs/documentation-release.md#terra-batch-preview-pin),
+[Luna Batch preview check](../../docs/documentation-release.md#luna-batch-preview-pin)
 
 ## Credentials and handoff
 
