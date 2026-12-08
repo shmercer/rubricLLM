@@ -55,10 +55,13 @@ Submission acknowledgment can arrive before scoring finishes.
 
 The scoped `openai_direct_batch_backend` check verifies synthetic direct
 Responses Batch on GPT-6 Luna and GPT-6.1 Terra with explicit reasoning, scored
-exemplars, and all three explanation orders. It uses the installed JudgmentLLM
-CLI's sealed study path and recovers the original job after interruption.
+exemplars, and all three explanation orders. Installed R prepares the runs,
+reads local status, and verifies the saved audit. The upstream synthetic fixture
+exercises sealed approval, submission, refresh, and collection through the
+installed JudgmentLLM CLI. Refresh recovers the original job after interruption.
+The R collector, `collect_scoring_batch()`, is outside this matrix.
 Operator-approved study submission follows the JudgmentLLM CLI's own approval
-workflow. This check provides offline fixture evidence for the exact pin.
+workflow.
 [JudgmentLLM study approval](https://github.com/shmercer/judgmentllm/blob/359dcfc496618fccdb1fa192e0d57bbb1ff4a856/docs/cli-spec.md#openai-responses-study-admission)
 
 `submit_scoring_batch()` defaults to a 30-second backend deadline and 1,024

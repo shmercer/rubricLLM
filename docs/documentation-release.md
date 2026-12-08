@@ -281,12 +281,14 @@ R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
   --openai-direct-batch /path/to/JudgmentLLM
 ```
 
-The opt-in Linux check verifies the installed wheel and console before
-extracting the synthetic rubric, prompts, and SDK fixture from the pinned Git
-object. It uses an isolated home and blocks network sockets. The test matrix
-crosses both exact models with all three explanation orders. It uses the
-original installed R preparation receipt, the pinned fixture's one accepted
-create, and fresh CLI processes for projection and collection. A fresh R
+The hosted Linux job runs this check in a separate step before the general
+installed CLI and Batch wait suite. It verifies the installed wheel and console,
+then checks the pinned Git tree and extracts the synthetic rubric, prompts, and
+SDK fixture with Git replacement objects disabled. The launcher uses an isolated
+home and blocks network sockets. The matrix crosses both exact models with all
+three explanation orders. It uses the original installed R preparation receipt,
+the pinned fixture's one accepted create, and fresh CLI processes for projection
+and collection. A fresh R
 process verifies the audit, reopens the original handle, and checks scores and
 usage. See the [contract and scope](backend-contract.md#scoped-synthetic-direct-openai-responses-batch-lifecycle).
 

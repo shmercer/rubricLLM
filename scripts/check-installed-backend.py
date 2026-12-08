@@ -201,7 +201,7 @@ def check_responses_batch_preview(scripts, console, wheel, home, checkout, pin_n
 
 def check_openai_direct_batch(scripts, console, wheel, home, checkout):
     pin = verify_scoped_wheel(scripts, wheel, "openai_direct_batch_backend")
-    git = ["git", "-C", checkout]
+    git = ["git", "--no-replace-objects", "-C", checkout]
     tree = subprocess.check_output([*git, "rev-parse", f"{pin['commit']}^{{tree}}"], text=True).strip()
     if tree != pin["tree"]:
         raise SystemExit("The direct Responses Batch fixture checkout does not match the pinned tree.")
