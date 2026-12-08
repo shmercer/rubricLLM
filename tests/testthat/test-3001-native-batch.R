@@ -192,8 +192,10 @@ test_that("collection distinguishes approval validation, interruption and subpro
       if (args[[2L]] != "collect") return(batch_test_response(args))
       expect_identical(env[["OPENAI_API_KEY"]], "synthetic-wait-key")
       expect_false(any(grepl("synthetic-wait-key", args, fixed = TRUE)))
+      canonical_config <- normalizePath(config, winslash = "/", mustWork = TRUE)
       expect_identical(tail(args, 5L),
-                       c("--config", config, "--openai-study-seal", run$batch$manifest_sha256, "--json"))
+                       c("--config", canonical_config, "--openai-study-seal",
+                         run$batch$manifest_sha256, "--json"))
       if (exit == -1L) stop(errorCondition("fixture", class = "interrupt"))
       if (exit == -2L) backend_process_error("fixture timeout", "rubricllm_backend_timeout")
       process <- batch_test_response(args, exit = exit)
