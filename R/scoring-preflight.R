@@ -12,11 +12,13 @@
 #'   complete request. Supply it to select a request when an item has several.
 #' @param prepared Logical. Use `TRUE` for the exact initial prepared requests
 #'   of a V4 rubric item on OpenAI Decisions, Gemini Decisions, or TypeSafe
-#'   Jev in live or managed bulk-live mode. Supply `item_id` and an explicit
-#'   `backend` from the `prepared_preview_backend` wheel in
-#'   `compatibility.json`. Verify its SHA-256 at installation because other
-#'   reviewed wheels report the same version. Gemini Developer native Batch
-#'   supports only the rendered preview (`prepared = FALSE`).
+#'   Jev in live or managed bulk-live mode, using the `prepared_preview_backend`
+#'   wheel. For V3 cache-off OpenAI Responses native Batch on `gpt-6.1-terra`,
+#'   use the `terra_batch_preview_backend` wheel. Supply `item_id` and the
+#'   installed console as an explicit `backend`. Verify the wheel SHA-256 in
+#'   `compatibility.json` at installation because the wheels report the same
+#'   version. Gemini Developer native Batch supports the rendered preview
+#'   (`prepared = FALSE`).
 #' @return The versioned JudgmentLLM control envelope as a list, with
 #'   `backend_version` and `exit_status` attributes. The `data` member has
 #'   these command-specific fields.
@@ -38,13 +40,15 @@
 #'     fields.
 #'   * With `prepared = TRUE`, `data$availability` is `"exact"`,
 #'     `"minimal_capture"`, or `"withheld"`. An exact view has route and wire
-#'     protocol metadata and ordered `requests`. Each entry has its ordered
-#'     tasks and question commitments (including category labels and numeric
-#'     mappings), exemplar IDs, and prompt and payload commitments. Use
-#'     `payload_text` for byte comparisons and `body` to inspect the decoded
-#'     native request, including shared input, rubric and instructions in the
-#'     questions, and any settings present in the body. The other availability
-#'     states have empty requests and null route and preparation metadata.
+#'     protocol metadata and ordered `requests`. Each entry has ordered tasks,
+#'     exemplar IDs, and prompt and payload commitments. Use `payload_text`
+#'     for byte comparisons and `body` for the decoded native request.
+#'     Decisions entries include shared input and question commitments with
+#'     category labels and numeric mappings. Terra Batch entries include
+#'     `prompt_text`, the native schema at `body$text$format$schema`, and
+#'     `batch_member` with the commitment to the LF-terminated Batch row.
+#'     The other availability states have empty requests and null route and
+#'     preparation metadata.
 #' @details All three commands require the reviewed installed backend. They
 #'   operate locally without credentials, provider requests, or durable runs.
 #'   Relative response, rubric, exemplar, template, and output paths refer to
@@ -52,6 +56,12 @@
 #'   directory. The temporary configuration is removed after the call. The
 #'   preview result can contain the original response and exemplar text.
 #'   Use care when printing or saving it.
+#'
+#'   Terra Batch prepared preview requires native Responses JSON Schema, a
+#'   built-in or simple template, cache off, and no requested service tier.
+#'   Its limits include 1 MiB of source files, 64 physical requests, and 768
+#'   logical tasks for the whole plan, even when a trait selects one request.
+#'   Exactness describes local initial preparation.
 #'
 #'   For explicit caching, validation and planning can return redacted marker
 #'   diagnostics in `data$cache_advisory`. These commands and the selector-free
@@ -141,7 +151,7 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
   }
   backend <- rubricllm_backend(backend)
   if (prepared) {
-    check_prepared_preview_backend(backend)
+    check_prepared_preview_backend(backend, selection$pin)
     options <- c(options, "--prepared")
   }
 
@@ -232,7 +242,7 @@ parse_scoring_preflight <- function(process, command, run_spec_version, backend_
         !result_string(error$category) || !result_string(error$message) ||
         (!identical(error$retryable, TRUE) && !identical(error$retryable, FALSE))) protocol_error()
     if (!(command == "validate" && isTRUE(process$status == 2L) && error$category == "validation")) {
-      if (!is.null(selection)) prepared_preview_error(command, process$status, error)
+      if (!is.null(selection)) prepared_preview_error(command, process$status, error, selection)
       scoring_command_error(command, process$status, error)
     }
   }

@@ -679,10 +679,30 @@ schemas, nonuniform codes, scoped exemplars and literal instructions on
 synthetic OpenAI, Gemini and Jev configurations. The pinned JudgmentLLM
 regression compares the public CLI's report with independently prepared
 synthetic artifacts. These checks cover local initial V4 Decisions
-preparation only. Generative transport, native Batch prepared preview,
-comparative scoring, retry inspection, cache activity and provider serving
-are outside the scope of this R change.
+preparation.
 [JudgmentLLM #149](https://github.com/shmercer/judgmentllm/pull/149)
+
+### Scoped exact prepared preview for Terra Responses native Batch
+
+Use the separate `terra_batch_preview_backend` wheel for the same prepared
+preview command on V3 direct rubric `openai/responses`, `gpt-6.1-terra`,
+`batch_native`. The scope uses `openai.responses.text.format` with native
+structured output, cache off, no requested tier and a built-in or simple
+template. R validates the version-1 envelope, request and member shape, UTF-8
+prompt and body commitments, the body prompt and strict native schema marker.
+It preserves the exact strings and decodes the body for inspection. The
+member's row commitment includes the final LF. Unavailable views use the
+same empty-request envelope as Decisions.
+[JudgmentLLM #173](https://github.com/shmercer/judgmentllm/pull/173)
+
+The [installed fixture](../scripts/check-terra-batch-preview.R) compares the
+R view to the CLI and to a separately prepared run with ID `preview`. The
+public audit locates the captured prompt, body and framed row. The check
+verifies the native explanation-first schema and ordered scored exemplars,
+including a rationale, while preserving the approved source files. It
+checks redaction for private text on an unselected item and rejects a
+72-request plan when selecting a single trait. The evidence covers initial
+offline preparation with zero accepted jobs.
 
 ### Scoped rendered preview for direct Gemini Developer native Batch
 

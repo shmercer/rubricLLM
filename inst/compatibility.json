@@ -33,6 +33,15 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "f652e503eed5781d778e91e9ed80a958f082525becff202c6cf81f3b7ea2890a"
   },
+  "terra_batch_preview_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "commit": "a27a1b8eb27a0f29de15e12b31c7bbe4db570821",
+    "tree": "301ac32660e2dd87e0a24649d9a500a2be86ed0f",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "993f0fa71b099a65ead341d0e5bc936c48e880b0981f731b4bd62e5144ececcd"
+  },
   "schemas": {
     "control_envelope": 1,
     "stderr_event": 1,

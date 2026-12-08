@@ -166,6 +166,95 @@ test_that("prepared preview verifies the combined prompt and the original native
   expect_error(preview(), class = "rubricllm_backend_protocol_error")
 })
 
+test_that("Terra prepared preview restricts the route and requires its scoped console", {
+  spec <- scoring_spec("openai", "responses", "gpt-6.1-terra", "missing-items.csv", "missing-rubric.yaml",
+    prompt = prompt_spec(structured_output = "native", native_mechanism = "openai.responses.text.format"),
+    execution = execution_spec(mode = "batch_native"))
+  expect_error(preview_scoring(spec, "007", prepared = TRUE), "terra_batch_preview_backend",
+               class = "rubricllm_backend_command_error")
+  local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend discovery."))
+  variants <- list(
+    list(model = "gpt-6-luna"),
+    list(execution = execution_spec(mode = "live")),
+    list(execution = execution_spec(mode = "batch_native", tier = "default")),
+    list(execution = execution_spec(mode = "batch_native", cache_policy = "explicit")),
+    list(prompt = prompt_spec(structured_output = "text")),
+    list(prompt = prompt_spec(file = "missing-prompt.txt", advanced = TRUE,
+                              structured_output = "native", native_mechanism = "openai.responses.text.format"))
+  )
+  for (variant in variants) {
+    altered <- spec
+    altered[names(variant)] <- variant
+    error <- expect_error(preview_scoring(altered, "007", backend = "fixture", prepared = TRUE),
+                          class = "rubricllm_backend_command_error")
+    expect_identical(error$category, "unsupported_capability")
+  }
+})
+
+test_that("Terra prepared preview validates the exact UTF-8 text and typed Batch evidence", {
+  spec <- scoring_spec("openai", "responses", "gpt-6.1-terra", "items.csv", "rubric.yaml",
+    prompt = prompt_spec(structured_output = "native", native_mechanism = "openai.responses.text.format"),
+    execution = execution_spec(mode = "batch_native"), capture = "full")
+  prompt <- "  Synthetic caf\u00e9.\r\nQuote: \"\u96ea\"\n "
+  commitment <- function(text) {
+    bytes <- charToRaw(enc2utf8(text))
+    list(sha256 = digest::digest(bytes, algo = "sha256", serialize = FALSE), byte_length = length(bytes))
+  }
+  body <- list(model = spec$model, input = list(list(role = "user",
+    content = list(list(type = "input_text", text = prompt)))),
+    text = list(format = list(type = "json_schema", strict = TRUE, schema = list(type = "object"))))
+  # Preserve whitespace in the body string to exercise byte hashing before decoding.
+  payload <- paste0("  ", rubric_encode_json(body), "\n")
+  hash <- commitment(prompt)$sha256
+  entry <- list(request_uid = "request", attempt_id = "attempt", dependency_sha256 = hash,
+    membership_sha256 = hash, response_sha256 = hash, left_response_sha256 = NULL,
+    right_response_sha256 = NULL, exemplar_ids = list("008"),
+    tasks = list(list(schema_version = 1L, task_id = "task", trait_id = "02",
+                      item_id = "007", pair_uid = NULL, pair_id = NULL)),
+    prompt = commitment(prompt), prompt_text = prompt, payload = commitment(payload),
+    payload_text = payload, output_format = "native_json_schema", decisions = NULL,
+    batch_member = list(shard_id = "shard", member_key = hash, position = 0L,
+                        row_sha256 = hash, row_bytes = commitment(payload)$byte_length + 100L))
+  data <- list(prepared_request_preview_version = 1L, availability = "exact",
+               preparation_run_id = "preview", provider = "openai", endpoint = "responses",
+               model = spec$model, mode = "batch_native", task_kind = "rubric",
+               wire_format = "openai-native-batch-v1", requests = list(entry))
+  envelope <- preflight_envelope("templates preview", data)
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      if (identical(args, c("templates", "preview", "--help"))) {
+        return(list(status = 0L, stdout = "  --prepared  Inspect offline."))
+      }
+      expect_true(all(c("--item-id=007", "--trait=02", "--prepared") %in% args))
+      preflight_process(envelope)
+    }
+  )
+  preview <- function() preview_scoring(spec, "007", "02", backend = "fixture", prepared = TRUE)
+  expect_identical(preview()$data$requests[[1L]], c(entry, list(body = body)))
+  reject <- function(altered) {
+    envelope$data$requests[[1L]] <<- altered
+    error <- expect_error(preview(), class = "rubricllm_backend_protocol_error")
+    expect_false(grepl("Synthetic", conditionMessage(error), fixed = TRUE))
+  }
+  reject(utils::modifyList(entry, list(prompt_text = paste0(prompt, " "))))
+  reject(utils::modifyList(entry, list(prompt = list(byte_length = nchar(prompt)))))
+  reject(utils::modifyList(entry, list(payload_text = trimws(payload))))
+  reject(utils::modifyList(entry, list(batch_member = list(position = -1L))))
+  reject(utils::modifyList(entry, list(batch_member = list(member_key = "invalid"))))
+  reject(utils::modifyList(entry, list(batch_member = list(row_bytes = entry$payload$byte_length))))
+  different_prompt <- body
+  different_prompt$input[[1L]]$content[[1L]]$text <- "Different text"
+  for (altered_body in list(
+    utils::modifyList(body, list(text = list(format = list(strict = FALSE)))),
+    utils::modifyList(body, list(model = "gpt-6-luna")),
+    different_prompt
+  )) {
+    altered <- rubric_encode_json(altered_body)
+    reject(utils::modifyList(entry, list(payload_text = altered, payload = commitment(altered))))
+  }
+})
+
 test_that("preflight stages only the typed config and preserves paths and selectors", {
   directory <- withr::local_tempdir(pattern = "preflight caf\u00e9 & ")
   withr::local_dir(directory)

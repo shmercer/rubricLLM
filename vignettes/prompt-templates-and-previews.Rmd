@@ -268,11 +268,51 @@ require narrowing the selection to one partition.
 
 `minimal_capture` and `withheld` return no requests or route identities.
 The backend screens for recognizable credential formats and private paths.
-Inspect successful previews as sensitive assessment data. The prepared option
-covers initial V4 production Decisions only. Generative requests, native Batch,
-mock Decisions, comparative scoring, saved runs and retries are outside this
-R contract. Use the ordinary rendered preview or the existing selector-free
-explicit-cache report where supported by the general wheel. Gemini Developer
-Batch rendered preview is available upstream on the scoped wheel, while its
-prepared body and the R rendered Batch view remain outside this slice.
+Inspect successful previews as sensitive assessment data.
 [JudgmentLLM #149](https://github.com/shmercer/judgmentllm/pull/149)
+
+## Exact prepared Terra Batch requests
+
+Use the console from the hash-verified `terra_batch_preview_backend` wheel
+for V3 direct rubric scoring with `gpt-6.1-terra` on OpenAI Responses native
+Batch. Use native Responses JSON Schema, cache off, no requested service tier,
+and a built-in or simple template. Supply the response ID. A trait selects the
+whole request containing that trait, and omitting the trait shows all initial
+requests for that response in preparation order.
+[Wheel and verification procedure](../docs/documentation-release.md#terra-batch-preview-pin)
+
+```{r, eval = FALSE}
+terra <- scoring_spec(
+  "openai", "responses", "gpt-6.1-terra", input, rubric,
+  prompt = prompt_spec(structured_output = "native",
+                       native_mechanism = "openai.responses.text.format",
+                       output_order = "explanations_first"),
+  execution = execution_spec(mode = "batch_native", grouping = "grouped",
+                             explanations = TRUE, cache_policy = "off"),
+  generation = generation_spec(max_output_tokens = 8192L),
+  capture = "full"
+)
+report <- preview_scoring(terra, "001", backend = terra_console, prepared = TRUE)$data
+if (identical(report$availability, "exact")) {
+  request <- report$requests[[1L]]
+  request$prompt_text
+  request$body$text$format$schema
+  request$batch_member
+}
+```
+
+Encode `prompt_text` and `payload_text` directly as UTF-8 to compare their
+hashes and byte lengths. The Batch member supplies a shard ID, the
+`custom_id` as `member_key`, a zero-based position, and the hash and byte
+length of the complete JSONL row including its final LF. For an offline
+artifact comparison, prepare the same configuration and sources locally
+with run ID `preview`.
+[Prepared request preview v1](https://github.com/shmercer/judgmentllm/blob/a27a1b8eb27a0f29de15e12b31c7bbe4db570821/docs/data-contracts.md#prepared-request-preview-v1)
+
+The CLI applies a whole-plan limit of 64 physical requests and 768 logical
+tasks, and a 1 MiB combined source limit. These apply even when one trait is
+selected. The backend screens the bounded assessment inputs, including
+unselected responses. An unavailable preview returns empty requests and null
+route metadata. The exact view describes local initial compilation. Provider
+acceptance, output order, cache activity and serving require provider evidence.
+[Offline prepared-request preview contract](https://github.com/shmercer/judgmentllm/blob/a27a1b8eb27a0f29de15e12b31c7bbe4db570821/docs/cli-spec.md#offline-prepared-request-preview)
