@@ -17,6 +17,31 @@ explanations <- setNames(paste("Synthetic caf\u00e9, trait", seq_along(fixture$t
 grouped <- identical(model, "gpt-6-luna")
 groups <- if (grouped) list(fixture$traits) else as.list(fixture$traits)
 
+audit_at <- function(run, path) {
+  bundle_id <- jsonlite::read_json(path)$bundle_id
+  scoring_batch_provenance(run, bundle_id, console)
+}
+
+check_collect_binding <- function(run, config) {
+  manifest <- jsonlite::read_json(run$batch$manifest)
+  source <- Filter(function(source) identical(source$role, "configuration"), manifest$sources)
+  config_bytes <- readBin(config, "raw", n = file.size(config))
+  requested <- jsonlite::parse_json(rawToChar(config_bytes))
+  frozen <- jsonlite::parse_json(rawToChar(
+    study_artifact_bytes(dirname(run$batch$manifest), manifest$specification)
+  ))
+  fields <- c("schema_version", "provider", "endpoint", "model", "generation")
+  controls <- c("mode", "grouping", "explanations", "cache_policy")
+  stopifnot(identical(manifest$schema_version, 13L), identical(manifest$configuration_location, config),
+            length(source) == 1L, identical(source[[1L]]$original_location, config),
+            identical(source[[1L]]$raw_sha256, study_sha256(config_bytes)),
+            identical(frozen[fields], requested[fields]),
+            identical(frozen$execution[controls], requested$execution[controls]),
+            identical(frozen$generation$reasoning$effort, "medium"),
+            identical(frozen$prompt$output_order, "explanations_first"))
+  config_bytes
+}
+
 if (identical(phase, "prepare")) {
   original <- file.path(fixture$sources, "prompts", if (grouped) {
     "all_12_score_explanation.txt"
@@ -123,6 +148,49 @@ if (identical(phase, "prepare")) {
     input_path = file.path(run_dir, job$input$relative_path), input_bytes = length(upload),
     payloads = lapply(audit$members, function(member) member$preparation$payload$sha256),
     outputs = outputs), file.path(case, "prepared.json"), auto_unbox = TRUE)
+} else if (phase %in% c("pending", "partial", "settle")) {
+  stopifnot(grouped, identical(order, "explanations_first"), !nzchar(Sys.getenv("OPENAI_API_KEY")))
+  run <- read_scoring_run(store)
+  prepared <- jsonlite::read_json(file.path(case, "prepared.json"))
+  previous <- audit_at(run, args[[8L]])
+  config <- file.path(store, "scoring.json")
+  config_bytes <- check_collect_binding(run, config)
+  collect <- function(target, ...) {
+    collect_scoring_batch(target, args[[7L]], api_key = "synthetic-batch-key",
+                          openai_study_seal = prepared$seal, ...)
+  }
+  result <- switch(phase,
+    pending = collect(run, wait_seconds = 4, deadline_seconds = 2,
+                      poll_interval_seconds = 0.25, max_io_steps = 1L),
+    partial = collect(store, deadline_seconds = 10, max_result_rows = 1L),
+    settle = collect(store, deadline_seconds = 10, max_polls = 1L)
+  )
+  settled <- phase == "settle"
+  stopifnot(identical(result$schema_version, 1L), identical(result$command, "batch collect"),
+            identical(attr(result, "backend_version"), run$backend_version),
+            identical(attr(result, "exit_status"), if (settled) 0L else 3L),
+            identical(result$status, if (settled) "ok" else "partial"),
+            identical(result$error$category, if (settled) NULL else "partial_completion"),
+            identical(result$run_id, prepared$run_id), identical(result$artifacts$store, run$store),
+            identical(result$artifacts$manifest, run$batch$manifest),
+            identical(result$data$source_manifest_sha256, prepared$seal),
+            identical(attr(result, "run"), run), identical(read_scoring_run(store), run),
+            identical(result$data$batch$accepted_jobs, 1L),
+            identical(result$data$batch$unresolved_operations, 0L),
+            identical(result$data$batch$conflicts, 0L),
+            identical(result$data$batch$missing_members, if (phase == "pending") 1L else 0L),
+            identical(result$data$batch$recovery_required, !settled),
+            nrow(previous$results) == if (settled) 12L else 0L,
+            identical(readBin(config, "raw", n = file.size(config)), config_bytes),
+            !nzchar(Sys.getenv("OPENAI_API_KEY")))
+  if (settled) {
+    stopifnot(previous$manifest$cut$member_receipt_count == 1L,
+              identical(previous$results$status, rep("complete", 12L)))
+  } else {
+    stopifnot(previous$manifest$cut$member_receipt_count == 0L)
+  }
+  cat(sprintf("Installed R collect %s: exit %d, %d missing members.\n",
+              phase, attr(result, "exit_status"), result$data$batch$missing_members))
 } else {
   stopifnot(identical(phase, "reopen"), !nzchar(Sys.getenv("OPENAI_API_KEY")))
   run <- read_scoring_run(store)
@@ -133,12 +201,8 @@ if (identical(phase, "prepare")) {
   stopifnot(identical(local_status$run_id, run$run_id), identical(local_status$data$batch$accepted_jobs, 1L),
             inherits(retry, "rubricllm_scoring_batch_unsupported"),
             inherits(submit, "rubricllm_batch_submission_state_error"))
-  audit_at <- function(path) {
-    bundle_id <- jsonlite::read_json(path)$bundle_id
-    scoring_batch_provenance(run, bundle_id, console)
-  }
-  interrupted <- audit_at(args[[7L]])
-  final <- audit_at(args[[8L]])
+  interrupted <- audit_at(run, args[[7L]])
+  final <- audit_at(run, args[[8L]])
   operation <- function(audit, kind) Filter(function(x) identical(x$intent$kind, kind), audit$operations)[[1L]]
   create <- operation(final, "create")
   job <- final$jobs[[1L]]
@@ -163,4 +227,46 @@ if (identical(phase, "prepare")) {
   stopifnot(nrow(usage) == length(groups), identical(usage$n_results, lengths(groups)),
             all(usage$submission_id == job$submission_id), all(usage$total_tokens == 30),
             all(usage$reasoning_tokens == 2), all(is.na(usage$reported_cost_amount)))
+  if (length(args) == 10L) {
+    projected <- audit_at(run, args[[9L]])
+    operation_file <- function(audit) {
+      Filter(function(file) identical(file$name, "operations.jsonl"), audit$manifest$files)
+    }
+    projected_operations <- operation_file(projected)
+    stopifnot(is.null(operation(interrupted, "create")$receipt),
+              identical(projected$operations, final$operations),
+              length(projected_operations) == 1L, identical(projected_operations, operation_file(final)),
+              nrow(usage) == 1L, usage$input_tokens == 20, usage$output_tokens == 10,
+              identical(scores$primary_score_kind, rep("category_code", 12L)))
+    # Exercise rejection after the terminal audit so the altered file's identity
+    # cannot affect the successful collection on the original synthetic store.
+    collector <- args[[10L]]
+    seal <- run$batch$manifest_sha256
+    collect_error <- function(target = run, key = "synthetic-batch-key", digest = seal) {
+      tryCatch(collect_scoring_batch(target, collector, api_key = key,
+        openai_study_seal = digest), error = identity)
+    }
+    wrong_seal <- collect_error(digest = strrep("0", 64L))
+    copied_store <- file.path(case, "copied-receipt")
+    dir.create(copied_store)
+    stopifnot(file.copy(file.path(store, "run-handle.json"), copied_store))
+    wrong_store <- collect_error(copied_store)
+    wrong_key <- collect_error(key = "synthetic-other-key")
+    stopifnot(grepl("original Responses preparation", conditionMessage(wrong_seal), fixed = TRUE),
+              inherits(wrong_store, "rubricllm_run_storage_error"),
+              inherits(wrong_key, "rubricllm_backend_command_error"),
+              identical(wrong_key$exit_status, 2L), identical(wrong_key$category, "validation"),
+              identical(wrong_key$run, run))
+    config <- file.path(store, "scoring.json")
+    config_bytes <- check_collect_binding(run, config)
+    changed <- sub('"medium"', '"high"', rawToChar(config_bytes), fixed = TRUE)
+    stopifnot(identical(jsonlite::parse_json(changed)$generation$reasoning$effort, "high"))
+    writeBin(study_text_bytes(changed), config)
+    wrong_config <- tryCatch(collect_error(), finally = writeBin(config_bytes, config))
+    stopifnot(inherits(wrong_config, "rubricllm_backend_command_error"),
+              identical(wrong_config$exit_status, 1L), identical(wrong_config$category, "execution"),
+              identical(wrong_config$run, run), identical(read_scoring_run(store), run),
+              !nzchar(Sys.getenv("OPENAI_API_KEY")))
+    cat("Installed R verified 12 categorical scores, one physical usage record, and the original receipt.\n")
+  }
 }

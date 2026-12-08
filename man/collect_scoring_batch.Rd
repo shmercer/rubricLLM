@@ -22,10 +22,11 @@ collect_scoring_batch(
 \item{run}{The original \link[=read_scoring_run]{rubricllm_run} Batch handle or the
 path to its original store.}
 
-\item{backend}{Explicit path to the console installed from the
-\code{batch_wait_backend} wheel in \code{compatibility.json}, or a descriptor from
-\code{\link[=rubricllm_backend]{rubricllm_backend()}} for that console. Verify the wheel SHA-256 at
-installation because other reviewed wheels report the same version.}
+\item{backend}{Explicit path to the reviewed console, or a descriptor from
+\code{\link[=rubricllm_backend]{rubricllm_backend()}} for that console. Use the \code{openai_direct_batch_backend}
+wheel in \code{compatibility.json} for the sealed GPT-6 Luna study workflow
+and \code{batch_wait_backend} for the general waiter. Verify the wheel SHA-256
+at installation because reviewed wheels can report the same version.}
 
 \item{wait_seconds}{Optional positive finite total wait in seconds, up
 to 86,400. \code{NULL} uses the backend's short wait (30 seconds).}
@@ -42,18 +43,23 @@ the child environment.}
 
 \item{openai_study_seal}{Optional exact SHA-256 of the original manifest
 for a Responses run already approved through JudgmentLLM. Use the
-original approved credential.}
+original owner-only store on Linux, with its original input sources and
+approved credential. R passes the original store's \code{scoring.json} to JudgmentLLM to verify and reconstruct
+the sealed requests.}
 
 \item{deadline_seconds}{Optional positive finite deadline in seconds for
 one collection pass. JudgmentLLM defaults to 30 seconds and caps this
-setting at 30 seconds when \code{wait_seconds} is supplied.}
+setting at 30 seconds when \code{wait_seconds} is supplied. Sealed collection caps each pass
+at 30 seconds for both short and extended waits.}
 
 \item{max_polls}{Optional positive whole-number ceiling for polling rounds,
 up to 30. An extended wait uses at most one round per pass.}
 
 \item{max_io_steps, max_result_rows}{Optional positive whole-number limits
 on I/O steps and result rows per pass. \code{NULL} leaves each bound to
-JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.}
+JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.
+For sealed collection these are also per-pass ceilings, with or without
+an extended wait.}
 }
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
@@ -68,6 +74,8 @@ Wait for and collect accepted native Batch jobs
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses and Chat Completions routes.
 JudgmentLLM verifies the original scope and retains durable evidence.
+A short wait on a sealed study job requires the accepted job to be visible
+in the original store.
 R allows 30 additional seconds beyond the overall wait or, for a short
 wait, the pass deadline for startup, cleanup and reporting.
 An earlier backend approval expiry still ends collection.

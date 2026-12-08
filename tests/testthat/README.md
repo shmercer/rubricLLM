@@ -159,6 +159,12 @@ and Terra scoring. It compares the exact prepared preview, sealed JSONL and
 uploaded bytes for all three explanation orders. Fresh processes recover the
 retained create receipt and verify normalized results and physical usage.
 The synthetic ledger checks one upload and one create for every case.
+The `--openai-direct-batch-collect` option runs just the grouped Luna
+explanations-first cell. It follows one accepted job through pending,
+partial and settled collection in fresh R sessions and checks the original
+RunSpec, seal, configuration, handle and receipt. A fixture startup delay
+exercises the R subprocess headroom beyond the requested wait. The ordinary
+native Batch tests check the exact timeout arithmetic and CLI arguments.
 
 ### Original study ledger diagnostic (#17)
 

@@ -68,6 +68,17 @@ for this workstream. PyPI and CRAN publication are outside the study gate.
    Keep unknown usage counters and costs missing and record the source of any
    usage or cost estimate.
 
+### Offline grouped Luna collection
+
+The focused installed check reuses the #87 grouped `gpt-6-luna`
+`openai/responses` Batch fixture at the JudgmentLLM #180 pin. Its sealed
+request includes medium reasoning, two scored exemplars and explanations
+first. Fresh R processes collect the same accepted job through pending,
+partial and settled states. The terminal audit verifies the original create
+receipt, 12 category codes and explanations, and one physical usage record.
+Provider serving and Gate B are separate acceptance steps.
+[Reproduce the installed check](documentation-release.md#direct-openai-responses-batch-pin)
+
 ### Offline native Decisions study inputs
 
 Run from the rubricLLM root on Linux with the installed R package, the verified

@@ -199,7 +199,30 @@ def check_responses_batch_preview(scripts, console, wheel, home, checkout, pin_n
     ], check=True)
 
 
-def check_openai_direct_batch(scripts, console, wheel, home, checkout):
+def direct_batch_collect_console(console, fixture, case):
+    """Expose the existing SDK fixture to R only for the collect invocation."""
+    wrapper = case / "collect-console"
+    wrapper.write_text(
+        f"#!{sys.executable} -IB\n"
+        "import os, runpy, sys, time\n"
+        "args = sys.argv[1:]\n"
+        "assert 'synthetic-batch-key' not in ' '.join(args)\n"
+        f"console = {str(console)!r}\n"
+        "if args == ['--version'] or args == ['batch', 'collect', '--help']:\n"
+        "    os.execv(console, [console, *args])\n"
+        "assert args[:2] == ['batch', 'collect']\n"
+        # Exercise real R subprocess headroom for startup beyond the backend's wait.
+        "if '--wait-seconds' in args: time.sleep(5)\n"
+        "os.environ['JUDGMENTLLM_TEST_OPENAI_STUDY'] = '1'\n"
+        f"sys.argv = [{str(fixture)!r}, 'cli', {str(case)!r}, console, *args]\n"
+        f"runpy.run_path({str(fixture)!r}, run_name='__main__')\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o700)
+    return wrapper
+
+
+def check_openai_direct_batch(scripts, console, wheel, home, checkout, *, collect_only=False):
     pin = verify_scoped_wheel(scripts, wheel, "openai_direct_batch_backend")
     git = ["git", "--no-replace-objects", "-C", checkout]
     tree = subprocess.check_output([*git, "rev-parse", f"{pin['commit']}^{{tree}}"], text=True).strip()
@@ -221,6 +244,9 @@ def check_openai_direct_batch(scripts, console, wheel, home, checkout):
     for model in ("gpt-6-luna", "gpt-6.1-terra"):
         payloads = set()
         for order in ("together", "scores_first", "explanations_first"):
+            collect_in_r = (model, order) == ("gpt-6-luna", "explanations_first")
+            if collect_only and not collect_in_r:
+                continue
             case = home / f"{model}-{order}"
             case.mkdir(mode=0o700)
             evidence = case / "prepared.json"
@@ -278,23 +304,45 @@ def check_openai_direct_batch(scripts, console, wheel, home, checkout):
             interrupted = cli("results", "provenance")["data"]
             recovered = cli("batch", "status", *config, *sealed, "--refresh", synthetic=True)
             assert recovered["data"]["batch"]["accepted_jobs"] == 1
-            partial = cli("batch", "collect", *config, *sealed, "--wait", synthetic=True, status=3)
-            assert partial["data"]["batch"]["accepted_jobs"] == 1
-            final = cli("batch", "collect", *config, *sealed, "--wait", synthetic=True)
-            assert final["run_id"] == prepared["run_id"]
-            assert final["data"]["source_manifest_sha256"] == seal
-            assert final["data"]["batch"]["accepted_jobs"] == 1
-            assert not final["data"]["batch"]["recovery_required"]
-            completed = cli("results", "provenance")["data"]
-            subprocess.run([*r_check, "reopen", interrupted["manifest_path"],
-                            completed["manifest_path"]], check=True, timeout=60)
+            if collect_in_r:
+                wrapper = direct_batch_collect_console(console, fixture, case)
+                projected = cli("results", "provenance")["data"]
+
+                def r_collect(phase, prior_cut):
+                    subprocess.run([*r_check, phase, wrapper, prior_cut["manifest_path"]],
+                                   check=True, timeout=65)
+                    assert not (case / "forbidden-io").exists()
+                    return cli("results", "provenance")["data"]
+
+                before = service.events()
+                pending = r_collect("pending", projected)
+                assert not [event for event in service.events()[len(before):] if event[0] != "LOOKUP"]
+                partial_cut = r_collect("partial", pending)
+                completed = r_collect("settle", partial_cut)
+            else:
+                partial = cli("batch", "collect", *config, *sealed, "--wait", synthetic=True, status=3)
+                assert partial["data"]["batch"]["accepted_jobs"] == 1
+                final = cli("batch", "collect", *config, *sealed, "--wait", synthetic=True)
+                assert final["run_id"] == prepared["run_id"]
+                assert final["data"]["source_manifest_sha256"] == seal
+                assert final["data"]["batch"]["accepted_jobs"] == 1
+                assert not final["data"]["batch"]["recovery_required"]
+                completed = cli("results", "provenance")["data"]
+            before = service.events()
+            reopen = [*r_check, "reopen", interrupted["manifest_path"], completed["manifest_path"]]
+            if collect_in_r:
+                reopen.extend((projected["manifest_path"], wrapper))
+            subprocess.run(reopen, check=True, timeout=60)
+            assert not [event for event in service.events()[len(before):] if event[0] != "LOOKUP"]
+            assert not (case / "forbidden-io").exists()
             assert handle.read_bytes() == handle_bytes
             assert service.file("file-input_1")[0] == Path(prepared["input_path"]).read_bytes()
             assert [event for event in service.events() if event[0] == "POST"] == [
                 ("POST", "/v1/files"), ("POST", "/v1/batches"),
             ]
             print(f"{model} {order}: one upload, one create, recovered batch_1; seal {seal}.", flush=True)
-        assert len(payloads) == 3, f"{model} must seal three distinct explanation orders"
+        if not collect_only:
+            assert len(payloads) == 3, f"{model} must seal three distinct explanation orders"
 
 
 def check_study_inputs(scripts, console, home, study_checkout, fixture):
@@ -354,8 +402,9 @@ if __name__ == "__main__":
             scripts, console, Path(sys.argv[1]), home, sys.argv[3], *responses_batch_checks[sys.argv[2]]
         )
         sys.exit()
-    if sys.argv[2:3] == ["--openai-direct-batch"]:
-        check_openai_direct_batch(scripts, console, Path(sys.argv[1]), home, sys.argv[3])
+    if sys.argv[2:3] in (["--openai-direct-batch"], ["--openai-direct-batch-collect"]):
+        check_openai_direct_batch(scripts, console, Path(sys.argv[1]), home, sys.argv[3],
+                                  collect_only=sys.argv[2] == "--openai-direct-batch-collect")
         sys.exit()
     if len(sys.argv) == 3:
         check_saved_batch_audit(scripts, home, console, Path(sys.argv[1]), sys.argv[2])

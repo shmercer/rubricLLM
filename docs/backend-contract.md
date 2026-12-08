@@ -105,7 +105,7 @@ store path.
 | `stop_scoring(run, backend = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel` for the saved ID. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
 | `prepare_scoring_batch(spec, run_dir, backend = NULL, mock_fixture = NULL)` | Local preparation receipt for the exact frozen native Batch run. |
 | `submit_scoring_batch(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L)` | Original Batch handle with the backend acknowledgment and known accepted job identities. The backend bounds are separate from the R subprocess timeout. |
-| `collect_scoring_batch(run, backend = NULL, wait_seconds = NULL, poll_interval_seconds = NULL, api_key = NULL, mock_fixture = NULL, openai_study_seal = NULL, deadline_seconds = NULL, max_polls = NULL, max_io_steps = NULL, max_result_rows = NULL)` | One `batch collect --wait` invocation against the original receipt. Requires the explicit scoped Batch wait wheel. Returns the validated envelope, including pending exit 3, and the original handle. |
+| `collect_scoring_batch(run, backend = NULL, wait_seconds = NULL, poll_interval_seconds = NULL, api_key = NULL, mock_fixture = NULL, openai_study_seal = NULL, deadline_seconds = NULL, max_polls = NULL, max_io_steps = NULL, max_result_rows = NULL)` | One `batch collect --wait` invocation against the original receipt. Requires the explicit reviewed console. Sealed OpenAI collection also supplies the original store's `scoring.json`. Returns the validated envelope, including pending exit 3, and the original handle. |
 | `scoring_results(run, view = "r", backend = NULL)`, `scoring_audit(run, backend = NULL)` | Normalized result or audit data with export identity and explicit completeness. |
 
 ### Live run handle
@@ -721,12 +721,24 @@ body. The SDK fixture receives the same JSONL bytes committed at preparation.
 
 The installed CLI refuses unsealed study submission. The synthetic fixture
 approves the exact seal and interrupts the explicit submit after the create
-receipt is retained. Fresh processes project that receipt using sealed
-`batch status --refresh` and complete collection using sealed
-`batch collect --wait`. Every cell records one upload and one create. A fresh
+receipt is retained. The CLI projects that receipt using sealed
+`batch status --refresh`. Every cell records one upload and one create. A fresh
 R process checks the original handle, compares receipt-backed audit cuts, and
 verifies 12 logical scores and reported usage once per physical member. It also
 checks the existing R refusal to submit once the original job is visible.
+
+The grouped Luna explanations-first cell runs `collect_scoring_batch()` in
+fresh R processes against that job. The #180 console requires the original
+`--config` to reconstruct this sealed request at result collection. R supplies
+the original store's staged `scoring.json` and the exact seal. JudgmentLLM
+verifies the RunSpec, source files and approved credential. The check verifies
+exit 3 while the one member is pending and again after 12 trait scores have
+been retained while collection remains incomplete. A fresh R process settles
+the original job with exit 0. Its verified audit retains the exact original
+operation receipts and one physical usage observation. The fixture also
+checks that an altered config, a different credential, an incorrect seal and
+a copied store receipt fail before provider I/O. The other cells collect
+with the sealed CLI.
 
 The fixture exercises sealed controls through the upstream test transport.
 `submit_scoring_batch()` supplies no study approval or seal. Public use of this

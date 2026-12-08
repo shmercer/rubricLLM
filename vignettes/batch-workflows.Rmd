@@ -57,9 +57,11 @@ The scoped `openai_direct_batch_backend` check verifies synthetic direct
 Responses Batch on GPT-6 Luna and GPT-6.1 Terra with explicit reasoning, scored
 exemplars, and all three explanation orders. Installed R prepares the runs,
 reads local status, and verifies the saved audit. The upstream synthetic fixture
-exercises sealed approval, submission, refresh, and collection through the
+exercises sealed approval, submission, and refresh through the
 installed JudgmentLLM CLI. Refresh recovers the original job after interruption.
-The R collector, `collect_scoring_batch()`, is outside this matrix.
+For grouped Luna with explanations first, the matrix exercises
+`collect_scoring_batch()` in fresh R processes on the original accepted job.
+The other cells use the CLI for collection.
 Operator-approved study submission follows the JudgmentLLM CLI's own approval
 workflow.
 [JudgmentLLM study approval](https://github.com/shmercer/judgmentllm/blob/359dcfc496618fccdb1fa192e0d57bbb1ff4a856/docs/cli-spec.md#openai-responses-study-admission)
@@ -122,7 +124,10 @@ bound one pass. Its default is 30 seconds, and an extended wait accepts a
 pass deadline of at most 30 seconds. Use positive whole numbers for
 `max_polls` (up to 30), `max_io_steps`, and `max_result_rows`. An extended
 wait uses at most one polling round per pass. The CLI defaults to 1,024 I/O
-steps and 128 result rows per pass. Approval-specific caps still apply.
+steps and 128 result rows per pass. Approval-specific caps still apply. For
+sealed OpenAI study collection, the 30-second, 1,024 I/O step and 128-row
+ceilings apply to every pass, including a short wait. Use the original
+owner-only store on Linux.
 R allows another 30 seconds beyond the overall wait or the short-wait
 deadline for process startup, cleanup and reporting.
 
@@ -138,7 +143,14 @@ The R collector supports the synthetic mock and eligible OpenAI Responses and
 Chat Completions runs. Keep the original OpenAI account context. For an already
 approved Responses study job, pass its exact `openai_study_seal` and the
 original approved credential. The backend verifies the approval and enforces
-its expiry. Anthropic remote collection is gated. Gemini V16 needs the
+its expiry. For the installed grouped Luna workflow, use the verified
+`openai_direct_batch_backend` wheel and keep the staged `scoring.json` and
+original input sources at their recorded paths. A short wait uses acceptance
+already projected in the original store. The
+[JudgmentLLM study admission guide](https://github.com/shmercer/judgmentllm/blob/359dcfc496618fccdb1fa192e0d57bbb1ff4a856/docs/cli-spec.md#openai-responses-study-admission)
+describes receipt recovery if submission was interrupted before projection.
+
+Anthropic remote collection is gated. Gemini V16 needs the
 separate sealed keyring CLI workflow, and Gemini V15 provides offline
 preparation and inspection. Vertex and Decisions have no native collector
 in this pin. Production collection qualification remains a separate gate.
@@ -209,7 +221,7 @@ publications lack snapshot attestation and remain readable as `"not_verified"`.
 |---|---|---|
 | V2 `mock/synthetic` | Installed synthetic check | Installed synthetic check |
 | V3 `openai/responses` and `openai/chat.completions` | Installed offline check with the reviewed OpenAI extra | Public CLI and scoped credential handoff. Accepted production jobs require separate qualification. |
-| Sealed native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic matrix verifies R preparation, local status, and audit | The sealed CLI handles approval, submission, refresh, and collection; live qualification is separate. |
+| Sealed native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic matrix verifies R preparation, local status, and audit. R collection is verified for grouped Luna with explanations first. | The sealed CLI handles approval, submission, and refresh. Live qualification is separate. |
 | V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Disabled in the pinned wheel |
 | V3 `gemini/models.generate_content` | Installed offline V15 check | Gemini's sealed remote admission requires a keyring module absent from the pinned wheel |
 | Decisions routes, TypeSafe Jev and other routes | Unsupported by this workflow | Unsupported by this workflow |

@@ -47,6 +47,9 @@
   with reasoning, scored exemplars, and all three explanation orders. The
   installed check recovers the original create receipt and verifies the final
   scores and physical usage in fresh R sessions (#13, #28).
+* Pass the original staged configuration to sealed OpenAI Batch collection.
+  Verify pending, partial and settled collection through installed R on the
+  original grouped GPT-6 Luna synthetic job (#13, #17).
 * Use `preview_scoring()` with the scoped Decisions preview wheel to inspect rendered
   Gemini Developer native Batch prompts. The backend reports whether the
   local prompt text is exact or withheld.
