@@ -286,11 +286,13 @@ installed CLI and Batch wait suite. It verifies the installed wheel and console,
 then checks the pinned Git tree and extracts the synthetic rubric, prompts, and
 SDK fixture with Git replacement objects disabled. The launcher uses an isolated
 home and blocks network sockets. The matrix crosses both exact models with all
-three explanation orders. It uses the original installed R preparation receipt,
-the pinned fixture's one accepted create, and fresh CLI processes for projection
-and collection. A fresh R
-process verifies the audit, reopens the original handle, and checks scores and
-usage. See the [contract and scope](backend-contract.md#scoped-synthetic-direct-openai-responses-batch-lifecycle).
+three explanation orders. It uses the original installed R preparation receipt
+and the pinned fixture's one accepted create. The CLI projects the receipt and
+fresh R processes verify the audit, scores and usage. The grouped Luna
+explanations-first cell exercises the public R collector in fresh processes on
+that same job. To run just this cell, use `--openai-direct-batch-collect` in the
+command above.
+[Direct Batch contract and scope](backend-contract.md#scoped-synthetic-direct-openai-responses-batch-lifecycle)
 
 ## CRAN-specific design
 

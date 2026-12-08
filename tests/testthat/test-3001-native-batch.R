@@ -179,18 +179,21 @@ test_that("collection rejects missing controls and validates pending run and sto
 
 test_that("collection distinguishes approval validation, interruption and subprocess timeout", {
   store <- file.path(withr::local_tempdir(), "store")
+  config <- file.path(store, "scoring.json")
+  help <- "--wait --wait-seconds --poll-interval-seconds --config"
   exit <- 2L
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env = backend_process_env(), ...) {
       if ("--help" %in% args) {
         expect_false("OPENAI_API_KEY" %in% names(env))
-        return(list(status = 0L, stdout = "--wait --wait-seconds --poll-interval-seconds"))
+        return(list(status = 0L, stdout = help))
       }
       if (args[[2L]] != "collect") return(batch_test_response(args))
       expect_identical(env[["OPENAI_API_KEY"]], "synthetic-wait-key")
       expect_false(any(grepl("synthetic-wait-key", args, fixed = TRUE)))
-      expect_identical(tail(args, 3L), c("--openai-study-seal", run$batch$manifest_sha256, "--json"))
+      expect_identical(tail(args, 5L),
+                       c("--config", config, "--openai-study-seal", run$batch$manifest_sha256, "--json"))
       if (exit == -1L) stop(errorCondition("fixture", class = "interrupt"))
       if (exit == -2L) backend_process_error("fixture timeout", "rubricllm_backend_timeout")
       process <- batch_test_response(args, exit = exit)
@@ -205,6 +208,8 @@ test_that("collection distinguishes approval validation, interruption and subpro
   run <- prepare_scoring_batch(batch_test_spec("openai", "responses"), store)
   collect <- function() collect_scoring_batch(run, "fixture", wait_seconds = 3600,
     api_key = "synthetic-wait-key", openai_study_seal = run$batch$manifest_sha256)
+  expect_error(collect(), class = "rubricllm_scoring_batch_unsupported")
+  help <- paste(help, "--openai-study-seal")
   expired <- expect_error(collect(), class = "rubricllm_backend_command_error")
   expect_identical(expired$exit_status, 2L)
   expect_identical(expired$category, "validation")
@@ -224,6 +229,9 @@ test_that("collection distinguishes approval validation, interruption and subpro
   expect_identical(timeout$run, run)
   expect_identical(timeout$command, "batch collect")
   expect_identical(read_scoring_run(store), run)
+  unlink(config)
+  missing <- expect_error(collect(), class = "rubricllm_run_storage_error")
+  expect_identical(missing$run, run)
 })
 
 test_that("Batch wait probe failures retain collection context and the original receipt", {

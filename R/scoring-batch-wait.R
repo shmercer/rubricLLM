@@ -2,10 +2,11 @@
 #'
 #' @param run The original [rubricllm_run][read_scoring_run] Batch handle or the
 #'   path to its original store.
-#' @param backend Explicit path to the console installed from the
-#'   `batch_wait_backend` wheel in `compatibility.json`, or a descriptor from
-#'   [rubricllm_backend()] for that console. Verify the wheel SHA-256 at
-#'   installation because other reviewed wheels report the same version.
+#' @param backend Explicit path to the reviewed console, or a descriptor from
+#'   [rubricllm_backend()] for that console. Use the `openai_direct_batch_backend`
+#'   wheel in `compatibility.json` for the sealed GPT-6 Luna study workflow
+#'   and `batch_wait_backend` for the general waiter. Verify the wheel SHA-256
+#'   at installation because reviewed wheels can report the same version.
 #' @param wait_seconds Optional positive finite total wait in seconds, up
 #'   to 86,400. `NULL` uses the backend's short wait (30 seconds).
 #' @param poll_interval_seconds Optional positive finite interval between
@@ -17,7 +18,9 @@
 #'   `mock/synthetic`.
 #' @param openai_study_seal Optional exact SHA-256 of the original manifest
 #'   for a Responses run already approved through JudgmentLLM. Use the
-#'   original approved credential.
+#'   original store, input sources and approved credential. R passes the
+#'   original store's `scoring.json` to JudgmentLLM to verify and reconstruct
+#'   the sealed requests.
 #' @param deadline_seconds Optional positive finite deadline in seconds for
 #'   one collection pass. JudgmentLLM defaults to 30 seconds and caps this
 #'   setting at 30 seconds when `wait_seconds` is supplied.
@@ -33,6 +36,8 @@
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses and Chat Completions routes.
 #'   JudgmentLLM verifies the original scope and retains durable evidence.
+#'   A short wait on a sealed study job requires the accepted job to be visible
+#'   in the original store.
 #'   R allows 30 additional seconds beyond the overall wait or, for a short
 #'   wait, the pass deadline for startup, cleanup and reporting.
 #'   An earlier backend approval expiry still ends collection.
@@ -75,11 +80,20 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
         identical(openai_study_seal, manifest_sha256))) {
     stop("`openai_study_seal` must be the original Responses preparation SHA-256.", call. = FALSE)
   }
+  study_args <- character()
+  if (!is.null(openai_study_seal)) {
+    # The reviewed CLI needs the original RunSpec to reconstruct this sealed request.
+    config <- file.path(run$store, "scoring.json")
+    if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
+      stop(errorCondition("Sealed collection requires the original scoring.json in the run directory.",
+                          class = "rubricllm_run_storage_error", run = run))
+    }
+    study_args <- c("--config", config, "--openai-study-seal", openai_study_seal)
+  }
   fixture <- live_fixture_args(run, mock_fixture)
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
-  args <- c("--wait", duration, interval, bounds, fixture,
-            if (!is.null(openai_study_seal)) c("--openai-study-seal", openai_study_seal))
+  args <- c("--wait", duration, interval, bounds, fixture, study_args)
   response <- batch_call("collect", run, backend, args, api_key = api_key, env = env,
                          timeout = (wait_seconds %||% deadline_seconds %||% 30) + 30)
   if (response$status == "error") batch_command_error(response, run)
@@ -109,11 +123,14 @@ batch_wait_count <- function(value, field, maximum = Inf) {
 }
 
 batch_wait_backend <- function(run, backend, args) {
+  sealed <- "--openai-study-seal" %in% args
   flags <- c("--wait", "--wait-seconds", "--poll-interval-seconds",
-             intersect(c("--deadline-seconds", "--max-polls", "--max-io-steps", "--max-result-rows"), args))
+             intersect(c("--deadline-seconds", "--max-polls", "--max-io-steps", "--max-result-rows"), args),
+             if (sealed) c("--config", "--openai-study-seal"))
   required <- function() {
+    pin <- if (sealed) "openai_direct_batch_backend" else "batch_wait_backend"
     batch_unsupported(paste0(
-      "Set `backend` to the JudgmentLLM console from the `batch_wait_backend` wheel ",
+      "Set `backend` to the JudgmentLLM console from the `", pin, "` wheel ",
       "in `compatibility.json`. Its `batch collect --help` must list ",
       paste0("`", flags, "`", collapse = ", "), "."
     ), run)
