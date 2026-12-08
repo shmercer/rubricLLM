@@ -707,6 +707,35 @@ checks redaction for private text on an unselected item and rejects a
 the Luna prepared route with `unsupported_capability`. The evidence covers
 initial offline preparation with zero accepted jobs.
 
+### Scoped synthetic direct OpenAI Responses Batch lifecycle
+
+The `openai_direct_batch_backend` wheel extends this offline evidence through
+local preparation by installed R, synthetic SDK transfer by the installed CLI,
+and credential-free audit verification by installed R. It covers `gpt-6-luna`
+grouped with `medium` effort and `gpt-6.1-terra` independent with `high` effort
+and `pro` mode. Both use full capture, cache off, two ordered scored exemplars,
+strict native Responses JSON Schema, and an explicit 8,192-token cap. The `together`,
+`scores_first`, and `explanations_first` orders each produce a distinct sealed
+body. The SDK fixture receives the same JSONL bytes committed at preparation.
+[JudgmentLLM #180](https://github.com/shmercer/judgmentllm/pull/180)
+
+The installed CLI refuses unsealed study submission. The synthetic fixture
+approves the exact seal and interrupts the explicit submit after the create
+receipt is retained. Fresh processes project that receipt using sealed
+`batch status --refresh` and complete collection using sealed
+`batch collect --wait`. Every cell records one upload and one create. A fresh
+R process checks the original handle, compares receipt-backed audit cuts, and
+verifies 12 logical scores and reported usage once per physical member. It also
+checks the existing R refusal to submit once the original job is visible.
+
+The fixture exercises sealed controls through the upstream test transport.
+`submit_scoring_batch()` supplies no study approval or seal. Public use of this
+study submission path follows JudgmentLLM's separate owner-approved CLI
+contract. Scientific retry stays gated. Provider serving, billing, and study
+qualification require separate evidence. The next step is maintainer review
+of the scoped local evidence. [Installed check](documentation-release.md#direct-openai-responses-batch-pin) ·
+[JudgmentLLM approval contract](https://github.com/shmercer/judgmentllm/blob/359dcfc496618fccdb1fa192e0d57bbb1ff4a856/docs/cli-spec.md#openai-responses-study-admission)
+
 ### Scoped rendered preview for direct Gemini Developer native Batch
 
 The rendered view first reached merged JudgmentLLM main in

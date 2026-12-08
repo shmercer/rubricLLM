@@ -3,12 +3,12 @@ set -euo pipefail
 
 study_flag=${3-}
 case "$study_flag" in
-  --openai-study|--openai-combined-study|--anthropic-study|--decisions-study|--terra-batch-preview|--luna-batch-preview) is_study=true ;;
+  --openai-study|--openai-combined-study|--anthropic-study|--decisions-study|--terra-batch-preview|--luna-batch-preview|--openai-direct-batch) is_study=true ;;
   *) is_study=false ;;
 esac
 if [[ ( $# != 2 && $# != 3 && $# != 4 ) ||
       ( $is_study == true && $# != 4 ) ]]; then
-  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [AUDIT_CHECKOUT | WAIT_WHEEL WAIT_VENV | --prepared-preview [STUDY_CHECKOUT] | --openai-study STUDY_CHECKOUT | --openai-combined-study STUDY_CHECKOUT | --anthropic-study STUDY_CHECKOUT | --decisions-study STUDY_CHECKOUT | --terra-batch-preview BACKEND_CHECKOUT | --luna-batch-preview BACKEND_CHECKOUT]" >&2
+  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [AUDIT_CHECKOUT | WAIT_WHEEL WAIT_VENV | --prepared-preview [STUDY_CHECKOUT] | --openai-study STUDY_CHECKOUT | --openai-combined-study STUDY_CHECKOUT | --anthropic-study STUDY_CHECKOUT | --decisions-study STUDY_CHECKOUT | --terra-batch-preview BACKEND_CHECKOUT | --luna-batch-preview BACKEND_CHECKOUT | --openai-direct-batch BACKEND_CHECKOUT]" >&2
   exit 2
 fi
 if [[ ! -f "$1" ]]; then

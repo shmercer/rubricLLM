@@ -265,6 +265,31 @@ R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
   --luna-batch-preview /path/to/JudgmentLLM
 ```
 
+#### Direct OpenAI Responses Batch pin
+
+The scoped `openai_direct_batch_backend` pin uses merged JudgmentLLM #180 at
+`359dcfc496618fccdb1fa192e0d57bbb1ff4a856`, tree
+`b30b2b62a643b00b47c6aa4116c41865c821b306`. Two offline builds with uv 0.13.6,
+CPython 3.11.18, Hatchling 1.33.0 and `SOURCE_DATE_EPOCH=1580601600` produced
+SHA-256 `dcfd07534dc14f32543d6c1f41829a98780cdcacb6571726c0e69e45ced60b70`.
+Use the Terra wheel procedure with this source commit and the locked OpenAI
+extra. Verification used OpenAI SDK 3.42.1 and HTTPX2 2.16.0.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/direct-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/direct-venv \
+  --openai-direct-batch /path/to/JudgmentLLM
+```
+
+The opt-in Linux check verifies the installed wheel and console before
+extracting the synthetic rubric, prompts, and SDK fixture from the pinned Git
+object. It uses an isolated home and blocks network sockets. The test matrix
+crosses both exact models with all three explanation orders. It uses the
+original installed R preparation receipt, the pinned fixture's one accepted
+create, and fresh CLI processes for projection and collection. A fresh R
+process verifies the audit, reopens the original handle, and checks scores and
+usage. See the [contract and scope](backend-contract.md#scoped-synthetic-direct-openai-responses-batch-lifecycle).
+
 ## CRAN-specific design
 
 CRAN policies and checklist: https://cran.r-project.org/web/packages/policies.html and https://cran.r-project.org/web/packages/submission_checklist.html. Review again immediately before submission. R strong dependencies must come from CRAN/Bioconductor; JudgmentLLM is external software documented in SystemRequirements, not an R Imports entry. Use CRAN-hosted processx, jsonlite, cli and tibble as initial candidate Imports; add only demonstrated dependencies. testthat, withr, knitr, rmarkdown as Suggests; covr/pkgdown/roxygen2 are development tooling, not runtime imports. Keep R-only functions useful without external backend. No software installation, downloads, provider calls or writes outside permitted locations in load/build/check; use tempdir for tests; explicit user-directed persistent paths for actual scoring. No compulsory external service, key or Python installation during checks. Excel import/export uses optional CRAN Suggests; ordinary checks and authoring examples work without Excel dependencies. Markdown import/export is required and offline. Test complete supported field inventory on each backend pin change. Bound CRAN examples to seconds, check processes to reasonable duration and at most two cores where applicable. Use `\dontrun`/`\donttest` judiciously; demonstrate offline functionality and test live examples separately with approved synthetic fixtures. Network failures during optional execution provide clear diagnostics, not fabricated success.
