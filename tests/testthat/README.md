@@ -98,6 +98,12 @@ It checks both study models against the console and independently sealed prompt
 bytes, the withholding marker, and the prepared refusal.
 [Scoped preview check](../../docs/documentation-release.md#prepared-preview-pin)
 
+The opt-in `--terra-batch-preview BACKEND_CHECKOUT` lane uses the separate
+Terra wheel to verify exact prompt, payload and LF-terminated Batch row bytes
+against a local preparation with run ID `preview`. It tests withheld and
+minimal capture responses and the whole-plan physical request bound.
+[Terra Batch preview check](../../docs/documentation-release.md#terra-batch-preview-pin)
+
 ## Credentials and handoff
 
 `test-0113-credentials.R` exercises presence, route isolation, malformed

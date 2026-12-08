@@ -35,6 +35,10 @@
   ordered partitions, native bodies, numeric scale mappings, and commitments.
   Verify the combined prompt and native question order, and accept named
   response IDs while preserving their exact characters.
+* Inspect the exact prompt and native JSON Schema body for cache-off V3
+  `gpt-6.1-terra` OpenAI Responses Batch with `preview_scoring(prepared = TRUE)`
+  and the scoped Terra wheel. The offline view includes the initial member
+  and LF-terminated row commitment (#28).
 * Use `preview_scoring()` with the same scoped wheel to inspect rendered
   Gemini Developer native Batch prompts. The backend reports whether the
   local prompt text is exact or withheld.

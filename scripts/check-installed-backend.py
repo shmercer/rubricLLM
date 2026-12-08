@@ -176,6 +176,26 @@ def verify_scoped_wheel(scripts, wheel, pin_name):
     ]
     verify_wheel = runpy.run_path(str(scripts / "check-scoring-contract.py"))["verify_wheel"]
     verify_wheel(wheel, pin, check_console=True)
+    return pin
+
+
+def check_terra_batch_preview(scripts, console, wheel, home, checkout):
+    pin = verify_scoped_wheel(scripts, wheel, "terra_batch_preview_backend")
+    git = ["git", "-C", checkout]
+    tree = subprocess.check_output([*git, "rev-parse", f"{pin['commit']}^{{tree}}"], text=True).strip()
+    if tree != pin["tree"]:
+        raise SystemExit("The Terra preview fixture checkout does not match the pinned tree.")
+    study = home / "original-study"
+    for name in ("responses_demo.csv", "rubric_12_traits.yaml", "prompts/all_12_score_explanation.txt"):
+        relative = f"sources/rubric/{name}"
+        target = study / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(subprocess.check_output([
+            *git, "show", f"{pin['commit']}:examples/study-native/{relative}",
+        ]))
+    subprocess.run([
+        "Rscript", "--vanilla", scripts / "check-terra-batch-preview.R", console, study,
+    ], check=True)
 
 
 def check_study_inputs(scripts, console, home, study_checkout, fixture):
@@ -225,6 +245,9 @@ if __name__ == "__main__":
         sys.exit()
     if sys.argv[2:3] == ["--prepared-preview"]:
         check_scoped_previews(scripts, console, Path(sys.argv[1]), home, *sys.argv[3:])
+        sys.exit()
+    if sys.argv[2:3] == ["--terra-batch-preview"]:
+        check_terra_batch_preview(scripts, console, Path(sys.argv[1]), home, sys.argv[3])
         sys.exit()
     if len(sys.argv) == 3:
         check_saved_batch_audit(scripts, home, console, Path(sys.argv[1]), sys.argv[2])
