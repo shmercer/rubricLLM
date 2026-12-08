@@ -682,27 +682,30 @@ synthetic artifacts. These checks cover local initial V4 Decisions
 preparation.
 [JudgmentLLM #149](https://github.com/shmercer/judgmentllm/pull/149)
 
-### Scoped exact prepared preview for Terra Responses native Batch
+### Scoped exact prepared preview for Responses native Batch
 
-Use the separate `terra_batch_preview_backend` wheel for the same prepared
-preview command on V3 direct rubric `openai/responses`, `gpt-6.1-terra`,
-`batch_native`. The scope uses `openai.responses.text.format` with native
+Use `preview_scoring(prepared = TRUE)` for V3 direct rubric `openai/responses`
+in `batch_native` mode with the scoped `terra_batch_preview_backend` wheel
+for `gpt-6.1-terra` or the scoped `luna_batch_preview_backend` wheel for
+`gpt-6-luna`. The scope uses `openai.responses.text.format` with native
 structured output, cache off, no requested tier and a built-in or simple
 template. R validates the version-1 envelope, request and member shape, UTF-8
 prompt and body commitments, the body prompt and strict native schema marker.
 It preserves the exact strings and decodes the body for inspection. The
 member's row commitment includes the final LF. Unavailable views use the
 same empty-request envelope as Decisions.
-[JudgmentLLM #173](https://github.com/shmercer/judgmentllm/pull/173)
+[JudgmentLLM #173](https://github.com/shmercer/judgmentllm/pull/173),
+[JudgmentLLM #176](https://github.com/shmercer/judgmentllm/pull/176)
 
-The [installed fixture](../scripts/check-terra-batch-preview.R) compares the
+The [installed fixture](../scripts/check-responses-batch-preview.R) compares the
 R view to the CLI and to a separately prepared run with ID `preview`. The
 public audit locates the captured prompt, body and framed row. The check
 verifies the native explanation-first schema and ordered scored exemplars,
 including a rationale, while preserving the approved source files. It
 checks redaction for private text on an unselected item and rejects a
-72-request plan when selecting a single trait. The evidence covers initial
-offline preparation with zero accepted jobs.
+72-request plan when selecting a single trait. The older Terra wheel refuses
+the Luna prepared route with `unsupported_capability`. The evidence covers
+initial offline preparation with zero accepted jobs.
 
 ### Scoped rendered preview for direct Gemini Developer native Batch
 

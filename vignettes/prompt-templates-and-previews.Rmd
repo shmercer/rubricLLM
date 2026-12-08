@@ -271,19 +271,21 @@ The backend screens for recognizable credential formats and private paths.
 Inspect successful previews as sensitive assessment data.
 [JudgmentLLM #149](https://github.com/shmercer/judgmentllm/pull/149)
 
-## Exact prepared Terra Batch requests
+## Exact prepared Responses Batch requests
 
-Use the console from the hash-verified `terra_batch_preview_backend` wheel
-for V3 direct rubric scoring with `gpt-6.1-terra` on OpenAI Responses native
-Batch. Use native Responses JSON Schema, cache off, no requested service tier,
+For V3 direct rubric scoring on OpenAI Responses native Batch, use the
+hash-verified `luna_batch_preview_backend` wheel for `gpt-6-luna` or
+`terra_batch_preview_backend` for `gpt-6.1-terra`. Use native Responses
+JSON Schema, cache off, no requested service tier,
 and a built-in or simple template. Supply the response ID. A trait selects the
 whole request containing that trait, and omitting the trait shows all initial
 requests for that response in preparation order.
-[Wheel and verification procedure](../docs/documentation-release.md#terra-batch-preview-pin)
+[Luna wheel and verification procedure](../docs/documentation-release.md#luna-batch-preview-pin),
+[Terra wheel and verification procedure](../docs/documentation-release.md#terra-batch-preview-pin)
 
 ```{r, eval = FALSE}
-terra <- scoring_spec(
-  "openai", "responses", "gpt-6.1-terra", input, rubric,
+luna <- scoring_spec(
+  "openai", "responses", "gpt-6-luna", input, rubric,
   prompt = prompt_spec(structured_output = "native",
                        native_mechanism = "openai.responses.text.format",
                        output_order = "explanations_first"),
@@ -292,7 +294,7 @@ terra <- scoring_spec(
   generation = generation_spec(max_output_tokens = 8192L),
   capture = "full"
 )
-report <- preview_scoring(terra, "001", backend = terra_console, prepared = TRUE)$data
+report <- preview_scoring(luna, "001", backend = luna_console, prepared = TRUE)$data
 if (identical(report$availability, "exact")) {
   request <- report$requests[[1L]]
   request$prompt_text
@@ -307,7 +309,7 @@ hashes and byte lengths. The Batch member supplies a shard ID, the
 length of the complete JSONL row including its final LF. For an offline
 artifact comparison, prepare the same configuration and sources locally
 with run ID `preview`.
-[Prepared request preview v1](https://github.com/shmercer/judgmentllm/blob/a27a1b8eb27a0f29de15e12b31c7bbe4db570821/docs/data-contracts.md#prepared-request-preview-v1)
+[Prepared request preview v1](https://github.com/shmercer/judgmentllm/blob/fb6b08b3eb909b065339c7a8612dae09f5407979/docs/data-contracts.md#prepared-request-preview-v1)
 
 The CLI applies a whole-plan limit of 64 physical requests and 768 logical
 tasks, and a 1 MiB combined source limit. These apply even when one trait is
@@ -315,4 +317,4 @@ selected. The backend screens the bounded assessment inputs, including
 unselected responses. An unavailable preview returns empty requests and null
 route metadata. The exact view describes local initial compilation. Provider
 acceptance, output order, cache activity and serving require provider evidence.
-[Offline prepared-request preview contract](https://github.com/shmercer/judgmentllm/blob/a27a1b8eb27a0f29de15e12b31c7bbe4db570821/docs/cli-spec.md#offline-prepared-request-preview)
+[Offline prepared-request preview contract](https://github.com/shmercer/judgmentllm/blob/fb6b08b3eb909b065339c7a8612dae09f5407979/docs/cli-spec.md#offline-prepared-request-preview)

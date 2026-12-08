@@ -187,11 +187,11 @@ Gemini Decisions, or TypeSafe Jev. Select `console` from the separately
 pinned prepared-preview wheel. [Exact prepared Decisions
 requests](vignettes/prompt-templates-and-previews.Rmd#exact-prepared-decisions-requests)
 
-With the scoped Terra wheel, the same call exposes the prompt, native
-schema, and initial Batch member commitment for cache-off
-`gpt-6.1-terra` OpenAI Responses native Batch. [Exact prepared Terra
+Use the model’s scoped wheel to inspect the prompt, native schema and
+initial Batch member commitment for cache-off OpenAI Responses native
+Batch on `gpt-6.1-terra` or `gpt-6-luna`. [Exact prepared Responses
 Batch
-requests](vignettes/prompt-templates-and-previews.Rmd#exact-prepared-terra-batch-requests)
+requests](vignettes/prompt-templates-and-previews.Rmd#exact-prepared-responses-batch-requests)
 
 ## Try live scoring with the mock provider
 

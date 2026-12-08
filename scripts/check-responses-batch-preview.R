@@ -3,7 +3,7 @@ library(rubricLLM)
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
 source(file.path(dirname(script), "study-input-fixture.R"))
 
-check_terra_batch_preview <- function(console, study) {
+check_responses_batch_preview <- function(console, study, model) {
   before <- setwd(dirname(study))
   on.exit(setwd(before))
   fixture <- read_study_rubric(basename(study))
@@ -25,7 +25,7 @@ check_terra_batch_preview <- function(console, study) {
                "Synthetic scored example with no introduction.")
   rationale <- "It introduces the topic directly."
   mechanism <- "openai.responses.text.format"
-  spec <- scoring_spec("openai", "responses", "gpt-6.1-terra", input, rubric,
+  spec <- scoring_spec("openai", "responses", model, input, rubric,
     prompt = prompt_spec(file = "scored-exemplars.txt", structured_output = "native",
       native_mechanism = mechanism, output_order = "explanations_first"),
     execution = execution_spec(mode = "batch_native", grouping = "grouped",
@@ -38,7 +38,7 @@ check_terra_batch_preview <- function(console, study) {
     ),
     strict_capabilities = FALSE, capture = "full", output_path = "unused-output")
   config <- scoring_json(spec)
-  writeLines(config, "terra-scoring.json", useBytes = TRUE)
+  writeLines(config, "scoring.json", useBytes = TRUE)
 
   cli <- function(args, status = 0L) {
     result <- rubricLLM:::run_backend_process(console, c(args, "--json"),
@@ -54,6 +54,17 @@ check_terra_batch_preview <- function(console, study) {
     cli(c("templates", "preview", "--config", config, "--item-id", item,
           if (!is.null(trait)) c("--trait", trait), "--prepared"), status)
   }
+  if (identical(model, "gpt-6.1-terra")) {
+    old_tuple <- spec
+    old_tuple$model <- "gpt-6-luna"
+    error <- tryCatch(preview(old_tuple), rubricllm_backend_command_error = identity)
+    stopifnot(inherits(error, "rubricllm_backend_command_error"),
+              identical(error$category, "unsupported_capability"),
+              identical(error$exit_status, 2L),
+              grepl("luna_batch_preview_backend", conditionMessage(error), fixed = TRUE))
+    cat("The pinned Terra console refuses the exact Luna route.\n")
+  }
+
   plan <- plan_scoring(spec, console)$data
   stopifnot(identical(plan$response_count, 1L), identical(plan$logical_tasks, 12L),
             identical(plan$requests, 1L))
@@ -74,11 +85,11 @@ check_terra_batch_preview <- function(console, study) {
   body <- request$body
   report$data$requests[[1L]]$body <- NULL
   attr(report, "backend_version") <- attr(report, "exit_status") <- NULL
-  stopifnot(identical(report, direct("terra-scoring.json", trait)))
+  stopifnot(identical(report, direct("scoring.json", trait)))
 
   # Freeze the same configuration separately. The public audit locates the committed bytes.
   run <- c("--store", "independent", "--run", "preview")
-  prepared <- cli(c("batch", "prepare", "--config", "terra-scoring.json", run))
+  prepared <- cli(c("batch", "prepare", "--config", "scoring.json", run))
   stopifnot(identical(prepared$data$batch$accepted_jobs, 0L))
   provenance <- cli(c("results", "provenance", run))
   audit <- read_rubric_audit(provenance$data$manifest_path)
@@ -138,10 +149,9 @@ check_terra_batch_preview <- function(console, study) {
             all(vapply(branches, function(branch) {
               identical(branch$properties$category_label$enum, as.list(fixture$labels))
             }, logical(1))))
-  cat("Terra grouped: 12 traits, one exact native request, and zero accepted jobs.\n")
-  cat("Terra byte commitments:", request$prompt$sha256, request$payload$sha256, member$row_sha256, "\n")
-  cat("Terra byte lengths:", request$prompt$byte_length, request$payload$byte_length, member$row_bytes, "\n")
-  cat("Terra requested config ", config, "\n", sep = "")
+  cat(model, "grouped: 12 traits, one exact native request, and zero accepted jobs.\n")
+  cat(model, "byte commitments:", request$prompt$sha256, request$payload$sha256, member$row_sha256, "\n")
+  cat(model, "byte lengths:", request$prompt$byte_length, request$payload$byte_length, member$row_bytes, "\n")
 
   failure <- function(expression, category, private) {
     error <- tryCatch(force(expression), error = identity)
@@ -154,8 +164,14 @@ check_terra_batch_preview <- function(console, study) {
           c("missing-private-selector", anchors, getwd()))
   with_tier <- spec
   with_tier$execution$tier <- "default"
-  writeLines(scoring_json(with_tier), "terra-with-tier.json", useBytes = TRUE)
-  refused <- direct("terra-with-tier.json", trait, status = 2L)
+  writeLines(scoring_json(with_tier), "unsupported.json", useBytes = TRUE)
+  refused <- direct("unsupported.json", trait, status = 2L)
+  stopifnot(identical(refused$error$category, "unsupported_capability"), !length(refused$data))
+  alias <- spec
+  alias$model <- "gpt-6-luna-latest"
+  alias$rubric <- "missing-rubric.yaml"
+  writeLines(scoring_json(alias), "unsupported.json", useBytes = TRUE)
+  refused <- direct("unsupported.json", trait, status = 2L)
   stopifnot(identical(refused$error$category, "unsupported_capability"), !length(refused$data))
   minimal <- spec
   minimal$capture <- "minimal"
@@ -169,7 +185,9 @@ check_terra_batch_preview <- function(console, study) {
   withheld$input <- "responses.jsonl"
   # The screened text is outside the selected item's physical request.
   jsonl(c(item, "unselected"), c(essay, private))
+  before_denials <- list.files(all.files = TRUE)
   denials <- list(preview(minimal)$data, preview(withheld, trait)$data)
+  stopifnot(identical(before_denials, list.files(all.files = TRUE)))
   for (denial in denials) {
     stopifnot(!length(denial$requests),
               all(vapply(denial[setdiff(names(denial), c("prepared_request_preview_version",
@@ -177,7 +195,7 @@ check_terra_batch_preview <- function(console, study) {
               !grepl(private, jsonlite::toJSON(denial), fixed = TRUE))
   }
   stopifnot(identical(vapply(denials, `[[`, "", "availability"), c("minimal_capture", "withheld")))
-  cat("Terra refusals and redaction: requested tier, missing selector, minimal capture,",
+  cat(model, "refusals and redaction: requested tier, model alias, missing selector, minimal capture,",
       "and private text on an unselected item.\n")
 
   many <- spec
@@ -193,16 +211,16 @@ check_terra_batch_preview <- function(console, study) {
   counts <- plan_scoring(many, console)$data
   stopifnot(identical(counts$response_count, 6L), identical(counts$logical_tasks, 72L),
             identical(counts$requests, 72L))
-  writeLines(scoring_json(many), "terra-over-limit.json", useBytes = TRUE)
-  refused <- direct("terra-over-limit.json", trait, status = 2L)
+  writeLines(scoring_json(many), "over-limit.json", useBytes = TRUE)
+  refused <- direct("over-limit.json", trait, status = 2L)
   stopifnot(identical(refused$error$category, "validation"), !length(refused$data),
             grepl("64 requests", refused$error$message, fixed = TRUE))
   failure(preview(many, trait), "validation", c(essay, getwd()))
   stopifnot(identical(source_hashes, tools::md5sum(sources)), identical(config, scoring_json(spec)),
             !file.exists("unused-output"),
             !length(Sys.glob(file.path(tempdir(), "rubricllm-preflight-*"))))
-  cat("Terra whole-plan limit: 60 requests admitted, 72 refused even with one selected trait.\n")
+  cat(model, "whole-plan limit: 60 requests admitted, 72 refused even with one selected trait.\n")
 }
 
 args <- commandArgs(trailingOnly = TRUE)
-check_terra_batch_preview(args[[1L]], args[[2L]])
+check_responses_batch_preview(args[[1L]], args[[2L]], args[[3L]])

@@ -247,6 +247,24 @@ R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
   --terra-batch-preview /path/to/JudgmentLLM
 ```
 
+#### Luna Batch preview pin
+
+The scoped `luna_batch_preview_backend` pin records merged JudgmentLLM #176
+at commit `fb6b08b3eb909b065339c7a8612dae09f5407979` and tree
+`a8c5ea232dd64ddef2d4251bb22ebb6cbd4e67cc`. Two offline builds from separate
+archives produced SHA-256
+`d53f6990f2de70eab5649807491f08670175f790311796deb5619c8e414eeb07`.
+Use the same offline wheel procedure as for Terra, with uv 0.13.6, CPython
+3.11.18, Hatchling 1.33.0 and OpenAI SDK 3.42.1. Both consoles report
+JudgmentLLM 0.1.0a3. The launcher verifies the wheel, installed files and
+console, and runs the shared fixture under Linux socket isolation.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/luna-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/luna-venv \
+  --luna-batch-preview /path/to/JudgmentLLM
+```
+
 ## CRAN-specific design
 
 CRAN policies and checklist: https://cran.r-project.org/web/packages/policies.html and https://cran.r-project.org/web/packages/submission_checklist.html. Review again immediately before submission. R strong dependencies must come from CRAN/Bioconductor; JudgmentLLM is external software documented in SystemRequirements, not an R Imports entry. Use CRAN-hosted processx, jsonlite, cli and tibble as initial candidate Imports; add only demonstrated dependencies. testthat, withr, knitr, rmarkdown as Suggests; covr/pkgdown/roxygen2 are development tooling, not runtime imports. Keep R-only functions useful without external backend. No software installation, downloads, provider calls or writes outside permitted locations in load/build/check; use tempdir for tests; explicit user-directed persistent paths for actual scoring. No compulsory external service, key or Python installation during checks. Excel import/export uses optional CRAN Suggests; ordinary checks and authoring examples work without Excel dependencies. Markdown import/export is required and offline. Test complete supported field inventory on each backend pin change. Bound CRAN examples to seconds, check processes to reasonable duration and at most two cores where applicable. Use `\dontrun`/`\donttest` judiciously; demonstrate offline functionality and test live examples separately with approved synthetic fixtures. Network failures during optional execution provide clear diagnostics, not fabricated success.

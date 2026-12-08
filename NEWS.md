@@ -39,7 +39,11 @@
   `gpt-6.1-terra` OpenAI Responses Batch with `preview_scoring(prepared = TRUE)`
   and the scoped Terra wheel. The offline view includes the initial member
   and LF-terminated row commitment (#28).
-* Use `preview_scoring()` with the same scoped wheel to inspect rendered
+* Inspect the same exact offline V3 Responses Batch preview on `gpt-6-luna`
+  with the separate `luna_batch_preview_backend` wheel. The installed fixture
+  checks explanations-first schemas, human-scored synthetic exemplars, exact
+  UTF-8 prompt and body bytes, and the initial JSONL row commitment (#28).
+* Use `preview_scoring()` with the scoped Decisions preview wheel to inspect rendered
   Gemini Developer native Batch prompts. The backend reports whether the
   local prompt text is exact or withheld.
 * Verify the original #39 rubric and synthetic Gemini Developer Batch prompts
