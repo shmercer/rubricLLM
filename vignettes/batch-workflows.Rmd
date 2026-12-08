@@ -209,14 +209,16 @@ publications lack snapshot attestation and remain readable as `"not_verified"`.
 |---|---|---|
 | V2 `mock/synthetic` | Installed synthetic check | Installed synthetic check |
 | V3 `openai/responses` and `openai/chat.completions` | Installed offline check with the reviewed OpenAI extra | Public CLI and scoped credential handoff. Accepted production jobs require separate qualification. |
+| Sealed native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic matrix verifies R preparation, local status, and audit | The sealed CLI handles approval, submission, refresh, and collection; live qualification is separate. |
 | V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Disabled in the pinned wheel |
 | V3 `gemini/models.generate_content` | Installed offline V15 check | Gemini's sealed remote admission requires a keyring module absent from the pinned wheel |
 | Decisions routes, TypeSafe Jev and other routes | Unsupported by this workflow | Unsupported by this workflow |
 
 The mock configuration uses its built-in V2 prompt. V3 configurations use
 `prompt_spec()` and pass the chosen model, output mode and execution settings
-through to JudgmentLLM for validation. The installed production preparation
-fixtures use text output. Study qualification for native structured output and
+through to JudgmentLLM for validation. The general V3 preparation fixtures
+use text output. The separate sealed Luna and Terra fixture uses native JSON
+Schema. Study qualification for native structured output and
 exact provider models is tracked in
 [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).
 
