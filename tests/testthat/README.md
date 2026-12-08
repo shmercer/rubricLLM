@@ -153,6 +153,13 @@ original accepted mock job to the installed CLI's provenance export. A
 synthetic lost create acknowledgment stays unresolved, and a new session
 cannot repeat the submission.
 
+The separate [`--openai-direct-batch` installed check](../../docs/documentation-release.md#direct-openai-responses-batch-pin)
+uses JudgmentLLM #180 and the upstream synthetic SDK fixture for direct Luna
+and Terra scoring. It compares the exact prepared preview, sealed JSONL and
+uploaded bytes for all three explanation orders. Fresh processes recover the
+retained create receipt and verify normalized results and physical usage.
+The synthetic ledger checks one upload and one create for every case.
+
 ### Original study ledger diagnostic (#17)
 
 The [saved OpenAI Batch audit lane](../../docs/documentation-release.md#saved-batch-audit-pin)

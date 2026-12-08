@@ -12,7 +12,7 @@ jobs:
   linux:
     name: Linux installed backend
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: rubricllm
@@ -25,7 +25,7 @@ jobs:
         id: pin
         run: |
           set -euo pipefail
-          for pin in backend saved_batch_audit_backend batch_wait_backend prepared_preview_backend; do
+          for pin in backend saved_batch_audit_backend batch_wait_backend prepared_preview_backend openai_direct_batch_backend; do
             commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
             printf '%s=%s\n' "$pin" "$commit" >> "$GITHUB_OUTPUT"
           done
@@ -57,6 +57,12 @@ jobs:
           ref: ${{ steps.pin.outputs.prepared_preview_backend }}
           path: prepared_preview_backend
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: shmercer/judgmentllm
+          ref: ${{ steps.pin.outputs.openai_direct_batch_backend }}
+          path: openai_direct_batch_backend
+          persist-credentials: false
       - name: Rebuild, verify and install the pinned JudgmentLLM wheels
         env:
           UV_PYTHON: '3.11.18'
@@ -64,7 +70,7 @@ jobs:
         run: |
           set -euo pipefail
           uv python install --no-bin "$UV_PYTHON"
-          for pin in backend saved_batch_audit_backend batch_wait_backend prepared_preview_backend; do
+          for pin in backend saved_batch_audit_backend batch_wait_backend prepared_preview_backend openai_direct_batch_backend; do
             build="$RUNNER_TEMP/$pin"
             commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
             wheel_name=$(jq -er --arg pin "$pin" '.[$pin].wheel' inst/compatibility.json)
@@ -74,6 +80,9 @@ jobs:
             (
               cd "$GITHUB_WORKSPACE/$pin"
               test "$(git rev-parse HEAD)" = "$commit"
+              if [[ "$pin" == openai_direct_batch_backend ]]; then
+                export SOURCE_DATE_EPOCH=1580601600
+              fi
               uv export --locked --only-group dev --no-emit-project -o "$build/build-requirements.txt" >/dev/null
               uv build --wheel --force-pep517 --build-constraints "$build/build-requirements.txt" \
                 --require-hashes --out-dir "$build/wheel"
@@ -85,6 +94,9 @@ jobs:
               fi
               if [[ "$pin" == prepared_preview_backend ]]; then
                 extras=(--extra openai --extra typesafe --extra google)
+              fi
+              if [[ "$pin" == openai_direct_batch_backend ]]; then
+                extras=(--extra openai)
               fi
               uv sync --locked --no-default-groups --no-install-project --no-build "${extras[@]}"
               uv pip install --offline --no-index --no-deps --python "$UV_PROJECT_ENVIRONMENT/bin/python" "$wheel"
@@ -121,6 +133,14 @@ jobs:
           wheel="$preview/wheel/$(jq -er '.prepared_preview_backend.wheel' inst/compatibility.json)"
           R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
             "$wheel" "$preview/venv" --prepared-preview
+      - name: Check six direct OpenAI Responses Batch cases offline
+        if: ${{ !cancelled() && steps.r_install.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          direct="$RUNNER_TEMP/openai_direct_batch_backend"
+          wheel="$direct/wheel/$(jq -er '.openai_direct_batch_backend.wheel' inst/compatibility.json)"
+          R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
+            "$wheel" "$direct/venv" --openai-direct-batch "$GITHUB_WORKSPACE/openai_direct_batch_backend"
       - name: Check the installed CLI and Batch wait offline
         if: ${{ !cancelled() && steps.r_install.outcome == 'success' }}
         run: |

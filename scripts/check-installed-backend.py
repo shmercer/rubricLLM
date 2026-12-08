@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 from ctypes import CDLL, c_char_p, c_int, c_uint, c_uint32, c_void_p
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 
@@ -198,6 +199,104 @@ def check_responses_batch_preview(scripts, console, wheel, home, checkout, pin_n
     ], check=True)
 
 
+def check_openai_direct_batch(scripts, console, wheel, home, checkout):
+    pin = verify_scoped_wheel(scripts, wheel, "openai_direct_batch_backend")
+    git = ["git", "--no-replace-objects", "-C", checkout]
+    tree = subprocess.check_output([*git, "rev-parse", f"{pin['commit']}^{{tree}}"], text=True).strip()
+    if tree != pin["tree"]:
+        raise SystemExit("The direct Responses Batch fixture checkout does not match the pinned tree.")
+    fixture = home / "openai_batch_fixture.py"
+    fixture.write_bytes(subprocess.check_output([
+        *git, "show", f"{pin['commit']}:scripts/openai_batch_fixture.py",
+    ]))
+    study = home / "original-study"
+    for name in ("responses_demo.csv", "rubric_12_traits.yaml", "prompts/all_12_score_explanation.txt",
+                 "prompts/one_trait_score_explanation.txt"):
+        target = study / "sources" / "rubric" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(subprocess.check_output([
+            *git, "show", f"{pin['commit']}:examples/study-native/sources/rubric/{name}",
+        ]))
+    service_type = runpy.run_path(str(fixture))["Service"]
+    for model in ("gpt-6-luna", "gpt-6.1-terra"):
+        payloads = set()
+        for order in ("together", "scores_first", "explanations_first"):
+            case = home / f"{model}-{order}"
+            case.mkdir(mode=0o700)
+            evidence = case / "prepared.json"
+            r_check = ["Rscript", "--vanilla", scripts / "check-openai-direct-batch.R",
+                       console, study, case, model, order]
+            subprocess.run([*r_check, "prepare"], check=True, timeout=60)
+            prepared = json.loads(evidence.read_text(encoding="utf-8"))
+            payloads.add(tuple(prepared["payloads"]))
+            store = case / "store"
+            handle = store / "run-handle.json"
+            handle_bytes = handle.read_bytes()
+            selection = ["--run", prepared["run_id"], "--store", store, "--json"]
+            config = ["--config", store / "scoring.json"]
+            seal = prepared["seal"]
+            sealed = ["--openai-study-seal", seal]
+            service = service_type(case / "service.sqlite")
+            # Seed only the synthetic provider ledger, using public prepared member keys.
+            with service.connect() as ledger:
+                ledger.executemany("INSERT INTO outputs VALUES (?,?)", (
+                    (key, json.dumps(output, ensure_ascii=False))
+                    for key, output in prepared["outputs"].items()
+                ))
+
+            def cli(*args, status=0, synthetic=False, cut=""):
+                command = [console]
+                env = os.environ.copy()
+                if synthetic:
+                    command = [sys.executable, "-IB", fixture, "cli", case, console]
+                    env.update(JUDGMENTLLM_TEST_OPENAI_STUDY="1", JUDGMENTLLM_TEST_OPENAI_CUT=cut,
+                               OPENAI_API_KEY="synthetic-batch-key")
+                reply = subprocess.run([*command, *args, *selection], env=env, encoding="utf-8",
+                                       capture_output=True, timeout=65)
+                assert not (case / "forbidden-io").exists()
+                assert "synthetic-batch-key" not in reply.stdout + reply.stderr
+                assert reply.returncode == status, (args[:2], reply.stdout, reply.stderr)
+                if status == 77:
+                    assert not reply.stdout
+                    return None
+                envelope = json.loads(reply.stdout)
+                assert envelope["schema_version"] == 1
+                assert envelope["command"] == " ".join(args[:2])
+                return envelope
+
+            denied = cli("batch", "submit", *config, status=2)
+            assert denied["error"]["category"] == "validation", denied["error"]
+            assert "requires its exact seal and owner approval" in denied["error"]["message"]
+            cli("batch", "approve-openai-submit", *config, "--manifest-sha256", seal,
+                "--credential-selector", "OPENAI_API_KEY", "--expires-at",
+                (datetime.now(UTC) + timedelta(minutes=10)).isoformat(timespec="seconds"),
+                "--max-members", str(len(prepared["outputs"])), "--max-input-bytes",
+                str(prepared["input_bytes"]), "--max-output-tokens", "8192", synthetic=True)
+            assert not [event for event in service.events() if event[0] != "LOOKUP"]
+            cli("batch", "submit", *config, *sealed, synthetic=True, cut="create_receipt", status=77)
+            assert cli("batch", "status")["data"]["batch"]["accepted_jobs"] == 0
+            interrupted = cli("results", "provenance")["data"]
+            recovered = cli("batch", "status", *config, *sealed, "--refresh", synthetic=True)
+            assert recovered["data"]["batch"]["accepted_jobs"] == 1
+            partial = cli("batch", "collect", *config, *sealed, "--wait", synthetic=True, status=3)
+            assert partial["data"]["batch"]["accepted_jobs"] == 1
+            final = cli("batch", "collect", *config, *sealed, "--wait", synthetic=True)
+            assert final["run_id"] == prepared["run_id"]
+            assert final["data"]["source_manifest_sha256"] == seal
+            assert final["data"]["batch"]["accepted_jobs"] == 1
+            assert not final["data"]["batch"]["recovery_required"]
+            completed = cli("results", "provenance")["data"]
+            subprocess.run([*r_check, "reopen", interrupted["manifest_path"],
+                            completed["manifest_path"]], check=True, timeout=60)
+            assert handle.read_bytes() == handle_bytes
+            assert service.file("file-input_1")[0] == Path(prepared["input_path"]).read_bytes()
+            assert [event for event in service.events() if event[0] == "POST"] == [
+                ("POST", "/v1/files"), ("POST", "/v1/batches"),
+            ]
+            print(f"{model} {order}: one upload, one create, recovered batch_1; seal {seal}.", flush=True)
+        assert len(payloads) == 3, f"{model} must seal three distinct explanation orders"
+
+
 def check_study_inputs(scripts, console, home, study_checkout, fixture):
     study = home / "original-study"
     original = "80c89603884483b10935047c26aec6d685d1c01c:examples/study-native"
@@ -254,6 +353,9 @@ if __name__ == "__main__":
         check_responses_batch_preview(
             scripts, console, Path(sys.argv[1]), home, sys.argv[3], *responses_batch_checks[sys.argv[2]]
         )
+        sys.exit()
+    if sys.argv[2:3] == ["--openai-direct-batch"]:
+        check_openai_direct_batch(scripts, console, Path(sys.argv[1]), home, sys.argv[3])
         sys.exit()
     if len(sys.argv) == 3:
         check_saved_batch_audit(scripts, home, console, Path(sys.argv[1]), sys.argv[2])

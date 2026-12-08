@@ -53,6 +53,17 @@ point `accepted_jobs` is zero. After explicit submission, each accepted job
 reported in the handle has its original shard, submission and remote job ID.
 Submission acknowledgment can arrive before scoring finishes.
 
+The scoped `openai_direct_batch_backend` check verifies synthetic direct
+Responses Batch on GPT-6 Luna and GPT-6.1 Terra with explicit reasoning, scored
+exemplars, and all three explanation orders. Installed R prepares the runs,
+reads local status, and verifies the saved audit. The upstream synthetic fixture
+exercises sealed approval, submission, refresh, and collection through the
+installed JudgmentLLM CLI. Refresh recovers the original job after interruption.
+The R collector, `collect_scoring_batch()`, is outside this matrix.
+Operator-approved study submission follows the JudgmentLLM CLI's own approval
+workflow.
+[JudgmentLLM study approval](https://github.com/shmercer/judgmentllm/blob/359dcfc496618fccdb1fa192e0d57bbb1ff4a856/docs/cli-spec.md#openai-responses-study-admission)
+
 `submit_scoring_batch()` defaults to a 30-second backend deadline and 1,024
 backend I/O steps. Set `deadline_seconds` and `max_io_steps` before submitting
 when the work needs different bounds. The R subprocess `timeout` defaults to
@@ -198,14 +209,16 @@ publications lack snapshot attestation and remain readable as `"not_verified"`.
 |---|---|---|
 | V2 `mock/synthetic` | Installed synthetic check | Installed synthetic check |
 | V3 `openai/responses` and `openai/chat.completions` | Installed offline check with the reviewed OpenAI extra | Public CLI and scoped credential handoff. Accepted production jobs require separate qualification. |
+| Sealed native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic matrix verifies R preparation, local status, and audit | The sealed CLI handles approval, submission, refresh, and collection; live qualification is separate. |
 | V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Disabled in the pinned wheel |
 | V3 `gemini/models.generate_content` | Installed offline V15 check | Gemini's sealed remote admission requires a keyring module absent from the pinned wheel |
 | Decisions routes, TypeSafe Jev and other routes | Unsupported by this workflow | Unsupported by this workflow |
 
 The mock configuration uses its built-in V2 prompt. V3 configurations use
 `prompt_spec()` and pass the chosen model, output mode and execution settings
-through to JudgmentLLM for validation. The installed production preparation
-fixtures use text output. Study qualification for native structured output and
+through to JudgmentLLM for validation. The general V3 preparation fixtures
+use text output. The separate sealed Luna and Terra fixture uses native JSON
+Schema. Study qualification for native structured output and
 exact provider models is tracked in
 [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).
 
