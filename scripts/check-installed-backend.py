@@ -469,7 +469,8 @@ if __name__ == "__main__":
         check_openai_direct_batch(scripts, console, Path(sys.argv[1]), home, sys.argv[3],
                                   collect_only=sys.argv[2] == "--openai-direct-batch-collect")
         sys.exit()
-    if len(sys.argv) == 3:
+    scoring_receipt = sys.argv[2:] == ["--scoring-receipt"]
+    if len(sys.argv) == 3 and not scoring_receipt:
         check_saved_batch_audit(scripts, home, console, Path(sys.argv[1]), sys.argv[2])
         sys.exit()
     probe = home / "console-check"
@@ -491,20 +492,22 @@ if __name__ == "__main__":
             scripts / "check-scoring-contract.py", wait_wheel, json.dumps(pin), probe / "expected-wait.json",
         ], check=True)
         wait_backend["RUBRICLLM_TEST_BATCH_WAIT_CONSOLE"] = str(wait_venv / "bin/judgmentllm")
-    subprocess.run(
-        [sys.executable, "-IB", scripts / "check-scoring-contract.py", sys.argv[1], "--console-check", probe],
-        check=True,
-    )
+    pin_name = "scoring_receipt_backend" if scoring_receipt else "backend"
+    subprocess.run([sys.executable, "-IB", scripts / "check-scoring-contract.py", sys.argv[1],
+                    "--console-check", probe, "--pin", pin_name], check=True)
     r_check = ["Rscript", "--vanilla", scripts / "check-scoring-config.R", console, probe]
-    subprocess.run(r_check, check=True)
-    for phase in ("prepare", "recover"):
-        subprocess.run([*r_check, scripts / "check-credentials.R", phase],
-                       env={**os.environ, **wait_backend}, check=True)
-    for phase in ("score", "reopen"):
-        subprocess.run([*r_check, scripts / "check-live-scoring.R", phase], check=True)
-    for phase in ("prepare", "submit", "reopen"):
-        subprocess.run([*r_check, scripts / "check-batch-scoring.R", phase],
-                       env={**os.environ, **wait_backend}, check=True)
+    if scoring_receipt:
+        (probe / "scoring-receipt").touch()
+        for phase in ("score", "reopen"):
+            subprocess.run([*r_check, scripts / "check-live-scoring.R", phase], check=True)
+    else:
+        subprocess.run(r_check, check=True)
+        for phase in ("prepare", "recover"):
+            subprocess.run([*r_check, scripts / "check-credentials.R", phase],
+                           env={**os.environ, **wait_backend}, check=True)
+        for phase in ("prepare", "submit", "reopen"):
+            subprocess.run([*r_check, scripts / "check-batch-scoring.R", phase],
+                           env={**os.environ, **wait_backend}, check=True)
     expected = json.loads((probe / "expected.json").read_text(encoding="utf-8"))
     verify_cache_inventory = runpy.run_path(str(scripts / "check-scoring-contract.py"))["verify_cache_inventory"]
     verify_cache_inventory(probe / "cache", expected["cache_files"])

@@ -24,6 +24,25 @@ live_test_response <- function(store, exit = 0L, run_id = "007", run_status = "c
   list(status = exit, stdout = rubric_encode_json(envelope), stderr = "private synthetic stderr")
 }
 
+scoring_test_id <- "0123456789ab4def8123456789abcdef"
+
+grouped_test_process <- function(response, exit = 0L) {
+  list(stdout = jsonlite::toJSON(response, auto_unbox = TRUE, null = "null"),
+       stderr = "", status = exit)
+}
+
+scoring_test_receipt <- function(exit = 0L, id = scoring_test_id, mode = "live",
+                                 status = "completed", category = NULL) {
+  previous <- live_test_response("unused", exit, id, status, category)
+  receipt <- jsonlite::parse_json(previous$stdout)
+  receipt$artifacts <- setNames(list(), character())
+  receipt$data <- list(schema_version = 1L, mode = mode,
+                       task_kind = if (!is.null(status)) "rubric",
+                       counts = if (!is.null(status)) receipt$data[live_count_fields])
+  if (!is.null(category)) receipt$error$message <- scoring_receipt_error_message
+  grouped_test_process(receipt, exit)
+}
+
 test_that("live scoring stages the original typed config and dispatches exactly one run", {
   root <- withr::local_tempdir(pattern = "live caf\u00e9 & ")
   withr::local_dir(root)
@@ -53,13 +72,13 @@ test_that("live scoring stages the original typed config and dispatches exactly 
       store <- args[[5L]]
       expect_identical(executable, "fixture")
       expect_identical(args, c("run", "--config", file.path(store, "scoring.json"), "--store", store,
-                              "--mock-fixture", fixture_path, "--json"))
+                              "--mock-fixture", fixture_path, "--json", "--scoring-receipt"))
       expect_identical(timeout, 42)
       expect_false("OPENAI_API_KEY" %in% names(env))
       expect_identical(read_scoring_run(store)$outcome, "unknown")
       wire <- jsonlite::read_json(args[[3L]])
       expect_identical(wire, expected)
-      live_test_response(store)
+      scoring_test_receipt()
     }
   )
   run <- score_responses(spec, "new store", backend = list(executable = "fixture"),
@@ -67,7 +86,7 @@ test_that("live scoring stages the original typed config and dispatches exactly 
   expect_identical(checked, 1L)
   expect_identical(runs, 1L)
   expect_s3_class(run, "rubricllm_run")
-  expect_identical(run$run_id, "007")
+  expect_identical(run$run_id, scoring_test_id)
   expect_identical(run$outcome, "completed")
   expect_identical(run$counts$successful_results, 2L)
   expect_identical(run, read_scoring_run("new store"))
@@ -75,6 +94,13 @@ test_that("live scoring stages the original typed config and dispatches exactly 
   expect_error(score_responses(spec, "new store", backend = "fixture"), "new run directory")
   expect_identical(runs, 1L)
   expect_identical(run, read_scoring_run("new store"))
+
+  # Earlier handles used the lifecycle ID grammar and the same saved layout.
+  historical <- run
+  historical$run_id <- "007"
+  jsonlite::write_json(unclass(historical), file.path(run$store, "run-handle.json"),
+                       auto_unbox = TRUE, null = "null")
+  expect_identical(read_scoring_run(run$store), historical)
 })
 
 test_that("modes, malformed keys, and mock controls are rejected before dispatch", {
@@ -97,11 +123,6 @@ test_that("modes, malformed keys, and mock controls are rejected before dispatch
   expect_error(score_responses(gemini, store, timeout = 0), "positive finite")
   expect_false(dir.exists(store))
 })
-
-grouped_test_process <- function(response, exit = 0L) {
-  list(stdout = jsonlite::toJSON(response, auto_unbox = TRUE, null = "null"),
-       stderr = "", status = exit)
-}
 
 grouped_test_launch <- function(spec, store) {
   score_responses(spec, store, timeout = 30, recovery_safe = TRUE)
@@ -172,11 +193,12 @@ test_that("managed bulk-live stages grouping and limits and preserves a rejected
       store <- args[[5L]]
       saved <- read_scoring_run(store)
       expect_null(saved$run_id)
-      expect_identical(args, c("run", "--config", file.path(store, "scoring.json"), "--store", store, "--json"))
+      expect_identical(args, c("run", "--config", file.path(store, "scoring.json"), "--store", store,
+                              "--json", "--scoring-receipt"))
       expect_identical(jsonlite::read_json(args[[3L]])$execution, requested)
       expect_identical(saved$mode, "bulk_live")
-      live_test_response(store, exit = 2L, run_id = NULL, run_status = NULL,
-                         category = "unsupported_capability")
+      scoring_test_receipt(exit = 2L, id = NULL, status = NULL, mode = "bulk_live",
+                           category = "unsupported_capability")
     }
   )
   store <- file.path(root, "bulk")
@@ -369,7 +391,7 @@ test_that("an explicit single-question baseline uses the original wire mode", {
       expect_identical(args[[1L]], "run")
       grouping <- jsonlite::read_json(args[[3L]])$execution$request_grouping
       expect_identical(grouping, list(mode = "single", max_questions_per_request = 1L))
-      live_test_response(args[[5L]])
+      scoring_test_receipt()
     }
   )
   run <- score_responses(spec, file.path(withr::local_tempdir(), "single"))
@@ -391,7 +413,7 @@ test_that("public auto grouping forwards custom mock fixtures in both live modes
       wire <- jsonlite::read_json(args[[3L]])
       expect_identical(wire$execution$mode, mode)
       expect_identical(wire$execution$request_grouping, grouping)
-      live_test_response(args[[5L]])
+      scoring_test_receipt(mode = mode)
     }
   )
   grouping <- list(mode = "auto", max_questions_per_request = 2L)
@@ -468,14 +490,14 @@ test_that("partial, rejected, interrupted, and ambiguous runs retain distinct ha
     run_backend_process = function(executable, args, ...) handler(args[[5L]])
   )
   score <- function(name) score_responses(live_test_spec(), file.path(root, name))
-  handler <- function(store) live_test_response(store, 3L, run_status = "partial",
-                                                category = "partial_completion")
+  handler <- function(store) scoring_test_receipt(3L, status = "partial", category = "partial_completion")
   partial <- score("partial")
   expect_s3_class(partial, "rubricllm_partial_run")
   expect_identical(partial$counts$unsuccessful_results, 1L)
   expect_identical(partial, read_scoring_run(partial$store))
 
-  handler <- function(store) live_test_response(store, 2L, NULL, NULL, "validation")
+  handler <- function(store) scoring_test_receipt(2L, id = NULL, mode = NULL, status = NULL,
+                                                 category = "validation")
   rejected <- expect_error(score("rejected"), class = "rubricllm_backend_command_error")
   expect_identical(rejected$category, "validation")
   expect_null(rejected$run$run_id)
@@ -483,15 +505,16 @@ test_that("partial, rejected, interrupted, and ambiguous runs retain distinct ha
   expect_identical(rejected$run, read_scoring_run(rejected$run$store))
   expect_false(grepl("private synthetic", conditionMessage(rejected)))
 
-  handler <- function(store) live_test_response(store, 1L, run_status = "failed", category = "execution")
+  handler <- function(store) scoring_test_receipt(1L, status = NULL, category = "execution")
   failure <- expect_error(score("failed"), class = "rubricllm_backend_command_error")
-  expect_identical(failure$run$run_id, "007")
+  expect_identical(failure$run$run_id, scoring_test_id)
   expect_identical(failure$run$outcome, "failed")
   expect_identical(failure$run, read_scoring_run(failure$run$store))
 
-  handler <- function(store) live_test_response(store, 130L, run_status = "running", category = "interrupted")
+  handler <- function(store) scoring_test_receipt(130L, status = NULL, category = "interrupted")
   stopped <- expect_error(score("stopped"), class = "rubricllm_scoring_interrupted")
-  expect_identical(stopped$run$run_status, "running")
+  expect_null(stopped$run$run_status)
+  expect_identical(stopped$run$run_id, scoring_test_id)
   expect_identical(stopped$run, read_scoring_run(stopped$run$store))
 
   handler <- function(store) {
@@ -501,7 +524,7 @@ test_that("partial, rejected, interrupted, and ambiguous runs retain distinct ha
   expect_identical(timeout$run$outcome, "unknown")
   expect_identical(timeout$run, read_scoring_run(timeout$run$store))
 
-  handler <- function(store) live_test_response(paste0(store, "-wrong"))
+  handler <- function(store) live_test_response(store)
   protocol <- expect_error(score("protocol"), class = "rubricllm_backend_protocol_error")
   expect_identical(protocol$run$outcome, "unknown")
   expect_identical(protocol$run, read_scoring_run(protocol$run$store))
@@ -545,4 +568,80 @@ test_that("live scoring scopes the explicit key and shields its output on failur
   }
   expect_identical(Sys.getenv("GOOGLE_API_KEY"), "synthetic-parent-higher")
   expect_identical(Sys.getenv("GEMINI_API_KEY"), "synthetic-parent-alias")
+})
+
+test_that("scoring receipt v1 rejects open, malformed and inconsistent control data", {
+  good <- scoring_test_receipt()
+  receipt <- jsonlite::parse_json(good$stdout)
+  modify <- function(path, value) {
+    # `[<-` preserves explicit JSON nulls in negative cases.
+    replacement <- receipt
+    replacement[path] <- list(value)
+    grouped_test_process(replacement)
+  }
+  set_data <- function(field, value) modify("data", c(receipt$data[setdiff(names(receipt$data), field)],
+                                                      setNames(list(value), field)))
+  set_count <- function(field, value) set_data("counts", c(
+    receipt$data$counts[setdiff(names(receipt$data$counts), field)], setNames(list(value), field)))
+  raw <- function(text) list(status = 0L, stdout = text, stderr = "")
+  invalid <- list(
+    raw("{}"), raw(paste0(good$stdout, good$stdout)),
+    raw(sub('"command":', '"command":"run","command":', good$stdout, fixed = TRUE)),
+    raw(sub('"planned_tasks":2', '"planned_tasks":2.00000000000000001', good$stdout, fixed = TRUE)),
+    modify("schema_version", 2L), modify("run_id", "007"), modify("run_status", "running"),
+    modify("artifacts", list()), modify("artifacts", list(store = "/tmp/other")),
+    modify("error", list(category = "internal")), modify("surprise", "value"),
+    set_data("schema_version", 2L), set_data("mode", "bulk_live"), set_data("task_kind", "pairwise"),
+    set_data("model", "untrusted"), set_count("pending_tasks", NULL), set_count("attempts", TRUE),
+    set_count("attempts", -1L), set_count("attempts", 2^53), set_count("unresolved_submissions", 3L),
+    set_count("successful_results", 5L), set_count("planned_tasks", 3L), set_count("attempts", 0L),
+    scoring_test_receipt(2L, status = NULL, category = "execution"))
+  for (process in invalid) expect_null(read_scoring_receipt(process, "live"))
+  expect_identical(read_scoring_receipt(good, "live"), receipt)
+
+  counts <- receipt$data$counts
+  counts[c("planned_tasks", "pending_tasks")] <- list(NULL, NULL)
+  expect_true(scoring_receipt_counts(counts))
+  counts$planned_tasks <- 2^53 - 1
+  counts$pending_tasks <- 2^53 - 3
+  counts$attempts <- 1L
+  counts$successful_results <- 2^53 - 1
+  expect_true(scoring_receipt_counts(counts))
+  counts$unsuccessful_results <- 1L
+  expect_false(scoring_receipt_counts(counts))
+})
+
+test_that("only validated receipt tokens can match a selected credential", {
+  root <- withr::local_tempdir()
+  spec <- live_test_spec("gemini", "decisions")
+  reply <- scoring_test_receipt(3L, status = "partial", category = "partial_completion")
+  withr::local_envvar(GOOGLE_API_KEY = "partial", GEMINI_API_KEY = "synthetic-receipt-alias",
+                      OPENAI_API_KEY = "synthetic-unrelated-key")
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
+      expect_identical(env[["GOOGLE_API_KEY"]], "partial")
+      expect_identical(env[["GEMINI_API_KEY"]], "synthetic-receipt-alias")
+      expect_false("OPENAI_API_KEY" %in% names(env))
+      reply
+    }
+  )
+  good <- score_responses(spec, file.path(root, "one"))
+  expect_identical(good$outcome, "partial")
+  expect_identical(good$run_id, scoring_test_id)
+  expect_identical(good, read_scoring_run(good$store))
+
+  reply$stderr <- '{"event":"diagnostic","message":"synthetic-receipt-alias"}'
+  error <- expect_error(score_responses(spec, file.path(root, "two")),
+                        class = "rubricllm_backend_output_invalid")
+  expect_identical(error$run$outcome, "unknown")
+  expect_false(grepl("synthetic-receipt-alias", paste(capture.output(str(error)), collapse = "")))
+  reply$stderr <- ""
+  reply$stdout <- sub('"command":"run"', '"command":"run","extra":"partial"', reply$stdout, fixed = TRUE)
+  expect_error(score_responses(spec, file.path(root, "three")), class = "rubricllm_backend_output_invalid")
+
+  reply <- scoring_test_receipt()
+  error <- expect_error(live_run_outcome(reply, good, keys = scoring_test_id),
+                        class = "rubricllm_backend_output_invalid")
+  expect_false(grepl(scoring_test_id, conditionMessage(error), fixed = TRUE))
 })

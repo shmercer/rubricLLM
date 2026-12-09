@@ -19,9 +19,11 @@
 #'   status, and available result counts. A partial handle also inherits from
 #'   `rubricllm_partial_run`. `read_scoring_run()` reads the saved handle using
 #'   only R.
-#' @details Ordinary scoring blocks until one backend `run` command returns. The version
-#'   probe is credential-free. Scoring with a real provider can send assessment
-#'   data and incur charges. Use the `mock` provider for offline exercises.
+#' @details Ordinary scoring uses the `scoring_receipt_backend` wheel in
+#'   `compatibility.json` and blocks until one backend `run` command returns its
+#'   typed scoring receipt. The version probe is credential-free. Scoring with
+#'   a real provider can send assessment data and incur charges. Use the `mock`
+#'   provider for offline exercises.
 #'   Managed bulk-live schedules ordinary live requests with optional
 #'   `execution_spec()` concurrency and bulk limits. JudgmentLLM validates
 #'   capabilities for the requested mode. Native Batch uses a separate CLI
@@ -93,10 +95,12 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   config <- file.path(store, "scoring.json")
   handle_path <- file.path(store, "run-handle.json")
 
-  args <- c("run", "--config", config, "--store", store, fixture_args, "--json")
-  process <- tryCatch(
-    run_backend_credential_process(backend$executable, args, provider, api_key,
-                                   timeout = timeout, env = env),
+  args <- c("run", "--config", config, "--store", store, fixture_args, "--json", "--scoring-receipt")
+  run <- tryCatch({
+    process <- run_backend_process(backend$executable, args, timeout = timeout, env = env)
+    keys <- env[intersect(backend_key_variables[[wire$provider]], names(env))]
+    live_run_outcome(process, run, keys[nzchar(keys)])
+  },
     rubricllm_backend_process_error = function(e) {
       e$run <- run
       stop(e)
@@ -106,7 +110,6 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
                           class = c("rubricllm_scoring_interrupted", "interrupt"), run = run))
     }
   )
-  run <- live_run_outcome(process, run)
   write_live_handle(run, handle_path)
   if (run$outcome %in% c("failed", "interrupted")) {
     kind <- if (run$outcome == "interrupted") "rubricllm_scoring_interrupted"
@@ -166,48 +169,6 @@ live_fixture_args <- function(run, mock_fixture) {
   }
   path <- scoring_value(mock_fixture, "path", "mock_fixture")
   c("--mock-fixture", normalizePath(path.expand(path), winslash = "/", mustWork = TRUE))
-}
-
-live_run_outcome <- function(process, run) {
-  invalid <- function() {
-    stop(errorCondition("JudgmentLLM run returned no compatible control response. Inspect the original store.",
-                        class = "rubricllm_backend_protocol_error", command = "run",
-                        exit_status = process$status, run = run))
-  }
-  envelope <- tryCatch(jsonlite::parse_json(process$stdout), error = function(e) NULL)
-  fields <- c("schema_version", "command", "status", "run_id", "run_status", "artifacts", "data", "error")
-  if (!result_has_fields(envelope, fields) || !identical(envelope$schema_version, 1L) ||
-      !identical(envelope$command, "run") ||
-      !live_run_identity(envelope$run_id, envelope$run_status)) invalid()
-
-  state <- live_exit_outcome(process$status)
-  if (is.null(process$status) || is.null(state)) invalid()
-  expected <- switch(state, completed = "ok", partial = "partial", "error")
-  if (!identical(envelope$status, expected)) invalid()
-
-  error <- envelope$error
-  if (state == "completed") {
-    if (!identical(envelope$run_status, "completed") || !is.null(error)) invalid()
-  } else if (!result_has_fields(error, c("category", "message", "retryable")) ||
-             !credential_choice(error$category, live_error_categories) ||
-             !result_string(error$message) || !live_flag(error$retryable) ||
-             (state == "interrupted") != (error$category == "interrupted") ||
-             (state == "partial") != (error$category == "partial_completion") ||
-             (state == "partial" && is.null(envelope$run_status))) invalid()
-
-  counts <- NULL
-  if (is.null(envelope$run_status)) {
-    if (!result_has_fields(envelope$artifacts, character()) ||
-        !result_has_fields(envelope$data, character())) invalid()
-  } else {
-    if (!live_run_scope(envelope$artifacts, envelope$data, run)) invalid()
-    counts <- envelope$data[live_count_fields]
-  }
-  # Keep typed metadata only. Diagnostic strings and process streams stay private.
-  run[c("run_id", "run_status", "outcome", "exit_status", "category", "retryable", "counts")] <-
-    list(envelope$run_id, envelope$run_status, state, process$status,
-         error$category, error$retryable, counts)
-  scoring_run(run)
 }
 
 live_run_identity <- function(id, status) {
@@ -311,7 +272,7 @@ read_scoring_run <- function(run_dir) {
   } else if (!live_counts(run$counts)) invalid()
   if (run$outcome %in% c("completed", "unknown", "prepared")) {
     if (!is.null(run$category) || !is.null(run$retryable)) invalid()
-  } else if (!credential_choice(run$category, live_error_categories) || !live_flag(run$retryable)) invalid()
+  } else if (!credential_choice(run$category, scoring_receipt_error_categories) || !live_flag(run$retryable)) invalid()
   if (bound) run <- read_grouped_decisions_receipt(run, invalid)
   scoring_run(run)
 }

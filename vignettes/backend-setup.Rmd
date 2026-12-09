@@ -42,6 +42,12 @@ Set `options(rubricllm.backend = "/absolute/path/to/judgmentllm")` for the
 session or set `RUBRICLLM_BACKEND` to the console path. Discovery tries the
 explicit path, then the option, then the environment variable, then `PATH`.
 
+For ordinary `score_responses()`, install the exact `scoring_receipt_backend`
+wheel by file path and select its console. The compatibility record identifies
+the wheel by SHA-256 because the public backend version is shared with other
+pins. Follow the [scoring receipt build procedure](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#original-scoring-receipt-pin)
+to build and verify it from source.
+
 To publish and verify an OpenAI Batch v2, Anthropic Messages Batch v3 or
 Gemini Developer Batch v4 cut, install the
 `saved_batch_audit_backend` wheel by file path in a separate virtual

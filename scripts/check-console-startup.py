@@ -28,13 +28,22 @@ def verify_startup(expected):
 
 def verify_live_handoff(probe):
     marker = probe / "live-handoff"
-    if sys.argv[1:2] not in (["run"], ["resume"], ["runs"]) or not marker.exists():
+    args = sys.argv[1:]
+    if args[:1] == ["run"] and len(args) > 1 and args[-2:] != ["--json", "--scoring-receipt"]:
+        if (probe / "scoring-receipt").exists():
+            raise ValueError("The scoring launch did not request the typed receipt.")
+    if not marker.exists():
         return
     route = marker.read_text(encoding="utf-8").strip()
-    sentinel = "synthetic-live-child-only"
-    expected = sentinel if route == "openai" and sys.argv[1] in {"run", "resume"} else None
-    if (os.environ.get("OPENAI_API_KEY") != expected or "GEMINI_API_KEY" in os.environ
-            or any("synthetic-live-" in arg for arg in sys.argv[1:])):
+    expected = None
+    if route == "openai" and args[:1] in (["run"], ["resume"]):
+        expected = "synthetic-live-child-only"
+    if route == "configured-openai" and args[:1] == ["run"]:
+        expected = "synthetic-live-parent"
+    other_keys = {"ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
+                  "JUDGMENTLLM_VERTEX_API_KEY", "TOGETHER_API_KEY", "TYPESAFE_API_KEY"}
+    if (os.environ.get("OPENAI_API_KEY") != expected or other_keys.intersection(os.environ)
+            or any("synthetic-live-" in arg for arg in args)):
         raise ValueError("The live command did not receive only the scoped credentials.")
 
 

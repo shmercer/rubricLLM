@@ -176,8 +176,8 @@ def verify_cache_inventory(cache, approved_files):
         raise SystemExit("The private bytecode cache differs from the approved wheel inventory.")
 
 
-def check_contract(wheel, console_check=None):
-    pin = json.loads((ROOT / "inst/compatibility.json").read_text())["backend"]
+def check_contract(wheel, console_check=None, pin_name="backend"):
+    pin = json.loads((ROOT / "inst/compatibility.json").read_text())[pin_name]
     digest, origin, target, console_identity, python_files = verify_wheel(
         wheel, pin, check_console=console_check is not None
     )
@@ -191,10 +191,25 @@ def check_contract(wheel, console_check=None):
             cache_files.append(target_file.relative_to(cache).as_posix())
             py_compile.compile(str(source), cfile=str(target_file), doraise=True,
                                invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
-    from judgmentllm.config import RunSpecV3, RunSpecV4
+        console, launcher_digest = console_identity
+        verify_cache_inventory(cache, cache_files)
+        expected = {
+            "python": sys.executable, "console": str(console), "launcher_sha256": launcher_digest,
+            "origin": str(origin), "home": os.environ["HOME"], "cache_files": sorted(cache_files),
+        }
+        (console_check / "expected.json").write_text(json.dumps(expected), encoding="utf-8")
+        print("Verified the R console launcher against the distribution RECORD, interpreter and entry point.")
 
     if cli(origin, target, "--version").strip() != f"judgmentllm {pin['version']}":
         raise SystemExit("Use the reviewed installed JudgmentLLM wheel.")
+    if pin_name == "scoring_receipt_backend":
+        if "--scoring-receipt" not in cli(origin, target, "run", "--help"):
+            raise SystemExit("The reviewed console is missing the public scoring receipt option.")
+        print(f"Verified scoring receipt {pin['commit']} wheel {digest}.", flush=True)
+        return
+
+    from judgmentllm.config import RunSpecV3, RunSpecV4
+
     schemas = {str(i): model.model_json_schema()
                for i, model in ((3, RunSpecV3), (4, RunSpecV4))}
     with (ROOT / "inst/scoring-coverage.tsv").open(encoding="utf-8") as source:
@@ -223,24 +238,16 @@ def check_contract(wheel, console_check=None):
         print(json.dumps(actual, indent=2))
         raise SystemExit("Review scoring contract changes: " + (", ".join(drift) or "pin/version"))
     print("Pinned V3/V4 public field inventory, schema and CLI fingerprints match.")
-    if console_check is not None:
-        console, launcher_digest = console_identity
-        verify_cache_inventory(cache, cache_files)
-        expected = {
-            "python": sys.executable, "console": str(console), "launcher_sha256": launcher_digest,
-            "origin": str(origin), "home": os.environ["HOME"], "cache_files": sorted(cache_files),
-        }
-        (console_check / "expected.json").write_text(json.dumps(expected), encoding="utf-8")
-        print("Verified the R console launcher against the distribution RECORD, interpreter and entry point.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wheel", type=Path, help="Local reviewed JudgmentLLM wheel")
     parser.add_argument("--console-check", type=Path, help="Write the verified console startup expectations here")
+    parser.add_argument("--pin", choices=("backend", "scoring_receipt_backend"), default="backend")
     args = parser.parse_args()
     # Start with a clean cache before verifying the installed wheel sources.
     with tempfile.TemporaryDirectory() as cache:
         sys.pycache_prefix = cache
         sys.dont_write_bytecode = True
-        check_contract(args.wheel, args.console_check)
+        check_contract(args.wheel, args.console_check, args.pin)

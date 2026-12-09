@@ -12,7 +12,13 @@ configuration. Both modes run in the foreground. Managed bulk-live uses
 JudgmentLLM to schedule and limit ordinary live requests at live pricing.
 A provider-native Batch job has its own submission and collection workflow.
 A real provider can receive response text and incur charges. The examples
-here use the offline mock route with the reviewed installed console.
+here use the offline mock route with the `scoring_receipt_backend` console.
+Use the exact reviewed wheel in [the compatibility record](https://github.com/shmercer/rubricLLM/blob/main/inst/compatibility.json).
+
+The original CLI receipt provides the run ID, typed outcome and available
+counts. Exit 3 returns a partial handle. Keep the original directory if the
+reply is lost or invalid. `scoring_status()` can inspect current local state,
+and resume requires the original run identity recorded in the saved handle.
 
 ## Plan independent and grouped requests
 

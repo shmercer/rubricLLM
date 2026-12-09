@@ -69,8 +69,18 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "686d58a8e80517500a98d12d69225d5b4d43554f1e01d9f8fb35d2253e934723"
   },
+  "scoring_receipt_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "commit": "71d4ce498cf37bad5ec0ec4a7c710549dbb3579f",
+    "tree": "05b223090250a822df825d20fe558606447f7c5f",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "3393e51129fa3a9ea45330cb130ef0658f28ca5703509d1b1fa1996f0dd517ba"
+  },
   "schemas": {
     "control_envelope": 1,
+    "scoring_receipt": 1,
     "stderr_event": 1,
     "normalized_result": 1,
     "decisions_plan": 1,

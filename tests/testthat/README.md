@@ -129,9 +129,12 @@ for the remaining accepted-job verification.
 `test-2000-live-scoring.R` exercises the public R entry point with scoped
 process fixtures, including one-command dispatch, typed outcomes, directory
 reuse rejection, pending handles on local interruption, and secret-free
-diagnostics. The installed Linux check runs `scripts/check-live-scoring.R`.
+diagnostics. The [scoped Linux scoring receipt check](../../docs/documentation-release.md#original-scoring-receipt-pin)
+runs `scripts/check-live-scoring.R` with the reviewed `scoring_receipt_backend`.
 It verifies V4 mock scoring for two synthetic responses and two traits, reads
-completed and partial exports, checks a failure with a durable backend ID,
+completed and partial exports, checks a failure with a durable backend ID and
+rejects a malformed reply after the original run has committed. It verifies
+configured credential isolation on a route that stops before provider access
 and reopens handles in a fresh R session. `test-2001-scoring-lifecycle.R`
 checks same-run targeting, rejected and unbound receipts, local versus
 remote stop, resume interruption and credential scope. The installed check

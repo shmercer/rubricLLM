@@ -29,12 +29,15 @@ result. A per-call key can be checked offline by supplying `provider` and
 unit tests check the R dispatch and response handling. The socket-isolated
 installed credential check uses `auth status --json`.
 
-Scoring and authentication verification reject process output that echoes an
-explicit key. The check covers raw text, the complete stdout JSON document
-even when it spans several lines, and each stderr JSONL record. An unsafe
-response raises `rubricllm_backend_output_invalid` without attaching the
-output. Offline authentication status returns validated labels and replaces
-free-form error messages with a package diagnostic.
+Ordinary scoring checks stderr, unrecognized stdout and the validated receipt's
+variable run ID for echoes of selected credentials in the execution child.
+The complete, validated receipt has fixed keys and protocol labels, and its
+only variable text is the original run ID. An unsafe response raises
+`rubricllm_backend_output_invalid` without attaching process output.
+Authentication verification checks raw text, the complete stdout JSON document,
+and each stderr JSONL record for explicit key echoes. Offline authentication
+status returns validated labels and replaces free-form error messages with a
+package diagnostic.
 
 The [installed check](documentation-release.md#installed-backend-integration)
 uses JudgmentLLM 0.1.0a3 at commit
@@ -50,11 +53,15 @@ subprocess. An accepted job is needed to observe credential use for
 authenticated polling.
 
 `score_responses(spec, run_dir, api_key = key)` uses the selected route's
-child-only environment and saves a handle without credentials. The Linux
-installed check confirms a synthetic override in the live command's process
-using a configuration rejected before provider access. It also verifies mock
-route isolation, checks that the parent values are unchanged, scans synthetic
-artifacts for sentinels, and opens handles in a fresh credential-free R session.
+child-only environment and saves a handle without credentials. Omit `api_key`
+to use the permitted variables configured in the current R session. The
+[installed scoring receipt check](documentation-release.md#original-scoring-receipt-pin)
+confirms both a synthetic explicit OpenAI override and the configured OpenAI
+key in the selected execution child. The selected commands stop before
+provider access. The startup probe also checks unrelated key exclusion, mock
+route isolation and credential-free local commands. The R check verifies
+unchanged parent values, scans synthetic artifacts for sentinels, and opens
+handles in a fresh credential-free R session.
 
 `scoring_status()` and `stop_scoring()` use the credential-free launch
 environment. `resume_scoring(run, api_key = key)` checks the original run

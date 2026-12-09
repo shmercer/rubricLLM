@@ -13,6 +13,10 @@
 
 ## Offline checks
 
+* Use JudgmentLLM's closed v1 receipt for ordinary live and managed bulk-live
+  scoring. Preserve original run IDs and partial outcomes and reject incompatible
+  replies before updating the saved handle. The installed offline check also
+  verifies configured session credentials in the selected execution child (#35).
 * Add `score_responses(recovery_safe = TRUE)` for eligible auto-grouped V4
   Decisions in live and managed bulk-live modes. It uses durable preparation
   identity and verified same-run recovery. The ordinary lifecycle remains

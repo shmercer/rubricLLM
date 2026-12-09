@@ -159,8 +159,9 @@ Batch member commitment for cache-off OpenAI Responses native Batch on
 
 ## Try live scoring with the mock provider
 
-With the reviewed backend installed, this runs the bundled synthetic responses
-locally. `live` selects a foreground operation. `mock` selects JudgmentLLM's
+With the [reviewed scoring receipt backend](docs/documentation-release.md#original-scoring-receipt-pin)
+installed, this runs the bundled synthetic responses locally.
+`live` selects a foreground operation. `mock` selects JudgmentLLM's
 offline synthetic service. A real provider can receive the assessment text
 and incur charges.
 

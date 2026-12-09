@@ -98,7 +98,8 @@ unsupported route and output combinations, and submits a synthetic run.
 It verifies the accepted job against the backend's provenance and checks
 that an unresolved synthetic create prevents repeat submission in fresh R.
 Use the same [test entry point](../tests/testthat/README.md#typed-scoring-configuration)
-on Linux with an already prepared environment.
+on Linux with an already prepared environment. The original scoring checks
+use the separate receipt pin below.
 
 For Extended verification (R6-03), run the same R fixtures on macOS and Windows
 with the same verified wheel, fresh credential-free environments and each
@@ -106,6 +107,31 @@ runner's network isolation verified before executing tests. Include paths with
 spaces and non-ASCII characters and exercise minimum and current supported
 Python versions alongside the documented R matrix. Expand installed coverage
 to scoring and Batch as their R lifecycle APIs land.
+
+#### Original scoring receipt pin
+
+Use `scoring_receipt_backend` for ordinary `score_responses()` in either live
+mode. It pins JudgmentLLM [#189](https://github.com/shmercer/judgmentllm/pull/189)
+at `71d4ce498cf37bad5ec0ec4a7c710549dbb3579f`. Two offline PEP 517 builds from
+that source with uv 0.13.6 and CPython 3.11.18 produced SHA-256
+`3393e51129fa3a9ea45330cb130ef0658f28ca5703509d1b1fa1996f0dd517ba`.
+Use the hash-checked build and install procedure below with this commit and
+the OpenAI and Google extras, then run the focused check with installed R.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/scoring-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/scoring-venv \
+  --scoring-receipt
+```
+
+The socket-denied check uses R 4.6.2, OpenAI 3.42.1 and google-genai 3.5.0
+in the local qualification. It verifies the installed wheel and console, exercises
+closed receipts in both live modes, and reopens successful, partial and
+uncertain synthetic runs. It checks that recovery keeps the original
+attempts and that a malformed reply leaves a read-only candidate. Synthetic
+configured OpenAI credentials reach only the selected execution child.
+Production-route checks stop before provider invocation. The grouped
+recovery opt-in and native Batch have their own compatibility records.
 
 #### Grouped Decisions pin
 

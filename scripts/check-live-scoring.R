@@ -38,7 +38,7 @@ check_live_scoring <- function(backend, probe) {
   launches <- function() length(readLines(receipts))
   score_once <- function(...) {
     before <- launches()
-    result <- tryCatch(score_responses(..., backend = backend), error = identity)
+    result <- tryCatch(score_responses(..., backend = backend, timeout = 30), error = identity)
     # One credential-free version probe and one scoring process for all inputs.
     count <- launches() - before
     if (count != 2L) {
@@ -95,7 +95,7 @@ check_live_scoring <- function(backend, probe) {
   failure <- score_once(missing, "failed")
   stopifnot(inherits(failure, "rubricllm_backend_command_error"), identical(failure$exit_status, 1L),
             identical(failure$category, "execution"), identical(failure$run$outcome, "failed"),
-            identical(failure$run$run_status, "created"), nzchar(failure$run$run_id),
+            is.null(failure$run$run_status), is.null(failure$run$counts), nzchar(failure$run$run_id),
             identical(failure$run, read_scoring_run("failed")))
 
   # Responses is invalid for RunSpec V4. The installed backend rejects this
@@ -118,28 +118,43 @@ check_live_scoring <- function(backend, probe) {
   unavailable$provider <- "openai"
   unavailable$endpoint <- "decisions"
   unavailable$model <- "gpt-6-luna"
-  original <- score_once(unavailable, "unavailable", api_key = "synthetic-live-child-only")
-  stopifnot(inherits(original, "rubricllm_backend_command_error"), nzchar(original$run$run_id))
+  writeLines("configured-openai", marker)
+  original <- score_once(unavailable, "unavailable")
+  stopifnot(inherits(original, "rubricllm_backend_command_error"), original$exit_status == 1L,
+            nzchar(original$run$run_id), identical(original$run, read_scoring_run("unavailable")),
+            identical(Sys.getenv("OPENAI_API_KEY"), "synthetic-live-parent"),
+            identical(Sys.getenv("GEMINI_API_KEY"), "synthetic-live-unrelated"),
+            !any(grepl("synthetic-live-", capture.output(str(original)), fixed = TRUE)))
   unlink(marker)
 
-  # Discard the R-side receipt after a real synthetic command returns. This
-  # simulates interruption between the durable backend write and R recording
-  # the response.
-  lose_receipt <- function() {
-    transport <- getFromNamespace("run_backend_credential_process", "rubricLLM")
-    assignInNamespace("run_backend_credential_process", function(...) {
-      response <- transport(...)
-      stopifnot(identical(response$status, 3L))
-      signalCondition(structure(list(), class = c("interrupt", "condition")))
+  # Change only the reply after the real installed console writes the store.
+  alter_receipt <- function(alter, score) {
+    transport <- getFromNamespace("run_backend_process", "rubricLLM")
+    assignInNamespace("run_backend_process", function(executable, args, ...) {
+      response <- transport(executable, args, ...)
+      if (identical(args[[1L]], "run")) alter(response) else response
     }, "rubricLLM")
-    on.exit(assignInNamespace("run_backend_credential_process", transport, "rubricLLM"))
-    tryCatch(score_responses(spec, "interrupted", backend = backend,
-                             mock_fixture = "source files/uncertain fixture.json"),
-             interrupt = identity)
+    on.exit(assignInNamespace("run_backend_process", transport, "rubricLLM"))
+    score()
   }
+  malformed <- alter_receipt(function(response) {
+    stopifnot(response$status == 0L, identical(response$stderr, ""))
+    receipt <- jsonlite::parse_json(response$stdout)
+    receipt$data$counts$pending_tasks <- 1L
+    response$stdout <- jsonlite::toJSON(receipt, auto_unbox = TRUE, null = "null")
+    response
+  }, function() score_once(spec, "malformed"))
+  stopifnot(inherits(malformed, "rubricllm_backend_protocol_error"),
+            identical(malformed$run, read_scoring_run("malformed")),
+            identical(malformed$run$outcome, "unknown"), is.null(malformed$run$run_id))
+
   uncertain_fixture <- "source files/uncertain fixture.json"
   writeLines('{"fixture_version":1,"transport":"timeout_before"}', uncertain_fixture)
-  interrupted <- lose_receipt()
+  interrupted <- alter_receipt(function(response) {
+    stopifnot(response$status == 3L, identical(response$stderr, ""))
+    signalCondition(structure(list(), class = c("interrupt", "condition")))
+  }, function() tryCatch(score_responses(spec, "interrupted", backend = backend, timeout = 30,
+                                        mock_fixture = uncertain_fixture), interrupt = identity))
   stopifnot(inherits(interrupted, "rubricllm_scoring_interrupted"),
             is.null(interrupted$run$run_id), identical(interrupted$run$outcome, "unknown"),
             identical(interrupted$run, read_scoring_run("interrupted")))
@@ -171,7 +186,7 @@ check_live_scoring <- function(backend, probe) {
   check_bulk_scoring(spec, backend, score_once, export)
 
   check_no_live_sentinels(root)
-  cat("Live R scoring: four completed tasks, mixed partial outcomes, retained failure and scoped validation rejection.\n")
+  cat("Live R scoring: complete, partial, failure, malformed receipt and scoped configured credentials.\n")
 }
 
 check_bulk_scoring <- function(spec, backend, score_once, export) {
@@ -292,6 +307,7 @@ reopen_live_scoring <- function(backend, probe) {
   stopifnot(identical(complete$run_id, status$run_id), identical(status$run_id, resumed$run_id),
             identical(resumed$status, "ok"), identical(resumed$run_status, "completed"),
             identical(status$data$attempts, resumed$data$attempts),
+            identical(status$data$decisions$known_invocations, resumed$data$decisions$known_invocations),
             identical(status$data$submission_certainty, resumed$data$submission_certainty))
   failed <- scoring_status(failure, backend)
   stopifnot(identical(failed$status, "ok"), identical(failed$run_id, failure$run_id))
@@ -324,12 +340,17 @@ reopen_live_scoring <- function(backend, probe) {
             inspection$data$submission_certainty$unknown > 0L)
   fixture <- file.path(root, "source files", "uncertain fixture.json")
   receipts <- file.path(probe, "launches")
+  malformed <- read_scoring_run(file.path(root, "malformed"))
+  candidate <- scoring_status(malformed, backend)$candidate_status
+  stopifnot(identical(candidate$run_status, "completed"), candidate$data$attempts == 4L)
   launches <- length(readLines(receipts))
   blocked_resume <- tryCatch(resume_scoring(interrupted, backend, mock_fixture = fixture),
                              error = identity)
   blocked_stop <- tryCatch(stop_scoring(interrupted, backend), error = identity)
+  blocked_malformed <- tryCatch(resume_scoring(malformed, backend), error = identity)
   stopifnot(inherits(blocked_resume, "rubricllm_run_identity_error"),
             inherits(blocked_stop, "rubricllm_run_identity_error"),
+            inherits(blocked_malformed, "rubricllm_run_identity_error"),
             identical(launches, length(readLines(receipts))),
             identical(read_scoring_run(interrupted$store), interrupted))
 
@@ -337,6 +358,12 @@ reopen_live_scoring <- function(backend, probe) {
   before <- scoring_status(uncertain, backend)
   stopifnot(identical(before$run_id, uncertain$run_id),
             before$data$unresolved_submissions > 0L, identical(before$data$results, 0L))
+  still_uncertain <- resume_scoring(uncertain, backend, mock_fixture = fixture)
+  stopifnot(identical(still_uncertain$status, "partial"),
+            identical(still_uncertain$run_id, before$run_id),
+            identical(still_uncertain$data$attempts, before$data$attempts),
+            identical(still_uncertain$data$submission_certainty, before$data$submission_certainty),
+            identical(still_uncertain$data$unresolved_submissions, before$data$unresolved_submissions))
   stopped <- stop_scoring(uncertain, backend)
   stopifnot(identical(stopped$command, "runs cancel"), identical(stopped$run_id, before$run_id),
             identical(stopped$run_status, "cancelled"),

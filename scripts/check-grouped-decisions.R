@@ -75,8 +75,6 @@ if (phase == "initial") {
       schema_version = 4L, capture = "full",
       execution = execution_spec(mode, concurrency = 2L, request_grouping = grouping))
   }
-  fixture <- file.path(root, "custom-mock.json")
-  writeLines('{"fixture_version":1,"members":{"01":{"outcome":"invalid_distribution"}}}', fixture)
   for (mode in modes) {
     grouped <- spec(mock, mode)
     plan <- plan_scoring(grouped, backend)$data
@@ -85,10 +83,6 @@ if (phase == "initial") {
     preview <- preview_scoring(grouped, "007", backend = backend)$data
     stopifnot(plan$logical_tasks == 4L, plan$requests == 2L, single_plan$requests == 4L,
               identical(vapply(preview$questions, `[[`, "", "trait_id"), c("02", "01")))
-    ordinary <- score_responses(grouped, path_for(mode, "ordinary"), backend,
-                                mock_fixture = fixture, timeout = 30)
-    stopifnot(identical(ordinary$schema_version, 1L), identical(ordinary$outcome, "partial"),
-              ordinary$counts$successful_results == 2L, ordinary$counts$unsuccessful_results == 2L)
     scored <- score_bound_fixture(grouped, path_for(mode, "complete"), backend)
     stopifnot(identical(scored, read_scoring_run(scored$store)),
               identical(scored$outcome, "completed"), scored$counts$planned_requests == 2L)

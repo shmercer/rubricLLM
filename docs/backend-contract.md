@@ -113,16 +113,20 @@ store path.
 `spec` already contains the response source and rubric. Set the provider,
 endpoint, model and execution mode explicitly. Use `"live"` or `"bulk_live"`.
 The package stages typed JSON in a newly created local store. One scoring
-process runs `judgmentllm run --config FILE --store STORE --json` after the
-credential-free version probe. The optional `--mock-fixture FILE` goes only
-to `mock/synthetic`. JudgmentLLM assigns the run ID for this default path,
-including for explicit V4 auto grouping.
+process runs `judgmentllm run --config FILE --store STORE --json --scoring-receipt`
+after the credential-free version probe. Use the `scoring_receipt_backend`
+wheel from the compatibility record. The optional `--mock-fixture FILE` goes
+only to `mock/synthetic`. JudgmentLLM assigns the run ID for this default path,
+including for explicit V4 auto grouping. The closed v1 receipt carries only
+the original ID, typed command outcome and available processing state and
+counts. The R handle keeps the caller's original store and route. Older saved
+handles remain readable. [JudgmentLLM receipt schema](https://github.com/shmercer/judgmentllm/blob/71d4ce498cf37bad5ec0ec4a7c710549dbb3579f/docs/data-contracts.md#original-scoring-receipt-v1)
 
 The ordinary store contains `scoring.json`, version 1 `run-handle.json` and backend
 records. The handle records the absolute store and backend version, route,
 requested mode, available run ID and state, exit status, outcome and counts. It starts
 with `outcome = "unknown"` before launch and is replaced atomically when the
-CLI returns compatible output. A signal or timeout can leave the run ID
+CLI returns a valid receipt. A malformed receipt, signal or timeout can leave the run ID
 unknown. Open a saved handle with `read_scoring_run()` for the recorded
 outcome. Use `scoring_status()` for current status. If interruption or an
 unknown outcome left the handle without an ID, R uses local
