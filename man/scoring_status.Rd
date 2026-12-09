@@ -85,6 +85,18 @@ A candidate is read-only. Resume and stop require the original ID in
 the saved launch receipt. Store membership and a matching route alone
 cannot establish that identity.
 
+For bound grouped Decisions, status and recovery verify the original
+preparation identity and seal before using the run. Status is read-only
+and does not require receipt synchronization. A lost prepare or
+start reply can be recovered from the original directory in a fresh R
+session. An unverifiable preparation signals
+\code{rubricllm_run_identity_error} and requires reconciliation. Stock mock
+recovery uses the same sealed start. The backend preserves unresolved
+sends without creating another attempt for them. Bound recovery uses
+the original inputs and omits keys, fixtures, snapshot and explicit
+retry options. Bound production dispatch is unavailable in JudgmentLLM
+#186.
+
 \code{resume_scoring()} uses the original ID and store with the original mode,
 grouping and limits. Preserve the staged configuration and source files
 for ordinary resume. Explicit snapshot recovery uses the sealed

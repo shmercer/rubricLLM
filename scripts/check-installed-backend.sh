@@ -7,8 +7,9 @@ case "$study_flag" in
   *) is_study=false ;;
 esac
 if [[ ( $# != 2 && $# != 3 && $# != 4 ) ||
+      ( $study_flag == --grouped-decisions && $# != 3 ) ||
       ( $is_study == true && $# != 4 ) ]]; then
-  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [AUDIT_CHECKOUT | WAIT_WHEEL WAIT_VENV | --prepared-preview [STUDY_CHECKOUT] | --openai-study STUDY_CHECKOUT | --openai-combined-study STUDY_CHECKOUT | --anthropic-study STUDY_CHECKOUT | --decisions-study STUDY_CHECKOUT | --terra-batch-preview BACKEND_CHECKOUT | --luna-batch-preview BACKEND_CHECKOUT | --openai-direct-batch BACKEND_CHECKOUT | --openai-direct-batch-collect BACKEND_CHECKOUT]" >&2
+  echo "Usage: bash scripts/check-installed-backend.sh REVIEWED_WHEEL BACKEND_VENV [AUDIT_CHECKOUT | WAIT_WHEEL WAIT_VENV | --grouped-decisions | --prepared-preview [STUDY_CHECKOUT] | --openai-study STUDY_CHECKOUT | --openai-combined-study STUDY_CHECKOUT | --anthropic-study STUDY_CHECKOUT | --decisions-study STUDY_CHECKOUT | --terra-batch-preview BACKEND_CHECKOUT | --luna-batch-preview BACKEND_CHECKOUT | --openai-direct-batch BACKEND_CHECKOUT | --openai-direct-batch-collect BACKEND_CHECKOUT]" >&2
   exit 2
 fi
 if [[ ! -f "$1" ]]; then
@@ -24,7 +25,7 @@ wheel=$(realpath -- "$1")
 venv=$(realpath -- "$2")
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 extra=()
-if [[ $study_flag == --prepared-preview || $is_study == true ]]; then
+if [[ $study_flag == --prepared-preview || $study_flag == --grouped-decisions || $is_study == true ]]; then
   extra=("$3")
   if [[ $# == 4 ]]; then
     extra+=("$(realpath -- "$4")")

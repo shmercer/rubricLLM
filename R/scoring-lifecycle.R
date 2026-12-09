@@ -44,6 +44,18 @@
 #'   the saved launch receipt. Store membership and a matching route alone
 #'   cannot establish that identity.
 #'
+#'   For bound grouped Decisions, status and recovery verify the original
+#'   preparation identity and seal before using the run. Status is read-only
+#'   and does not require receipt synchronization. A lost prepare or
+#'   start reply can be recovered from the original directory in a fresh R
+#'   session. An unverifiable preparation signals
+#'   `rubricllm_run_identity_error` and requires reconciliation. Stock mock
+#'   recovery uses the same sealed start. The backend preserves unresolved
+#'   sends without creating another attempt for them. Bound recovery uses
+#'   the original inputs and omits keys, fixtures, snapshot and explicit
+#'   retry options. Bound production dispatch is unavailable in JudgmentLLM
+#'   #186.
+#'
 #'   `resume_scoring()` uses the original ID and store with the original mode,
 #'   grouping and limits. Preserve the staged configuration and source files
 #'   for ordinary resume. Explicit snapshot recovery uses the sealed
@@ -101,6 +113,17 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
     }
   }
   run <- scoring_saved_handle(run)
+  if (grouped_decisions_handle(run)) {
+    if (!is.null(retry_task_ids) || isTRUE(use_frozen_snapshot) ||
+        !is.null(mock_fixture) || !is.null(api_key)) {
+      grouped_decisions_unsupported(
+        "Bound grouped Decisions recovery uses the original inputs and supports no key, fixture, snapshot or explicit retry options.",
+        run
+      )
+    }
+    target <- scoring_lifecycle_target(run, backend)
+    return(start_grouped_decisions(target$run, target$backend, timeout))
+  }
   if (identical(run$mode, "bulk_live") && !is.null(retry_task_ids)) {
     stop(errorCondition("Explicit retry requires an ordinary live run on the reviewed JudgmentLLM pin.",
                         class = "rubricllm_scoring_retry_unsupported", run = run))
@@ -163,12 +186,15 @@ cancel_scoring <- function(run) {
   ))
 }
 
-scoring_identity_fields <- c("run_id", "backend_version", "provider", "endpoint", "model", "mode")
+scoring_identity_fields <- c("schema_version", "run_id", "backend_version", "provider", "endpoint", "model", "mode")
 
 scoring_saved_handle <- function(run) {
   if (!inherits(run, "rubricllm_run")) return(read_scoring_run(run))
   saved <- read_scoring_run(run[["store"]])
   if (!identical(unclass(run)[scoring_identity_fields], unclass(saved)[scoring_identity_fields]) ||
+      (grouped_decisions_handle(saved) &&
+       ((!is.null(run$preparation_identity) && !identical(run$preparation_identity, saved$preparation_identity)) ||
+        (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, saved$source_manifest_sha256)))) ||
       (!is.null(run$batch) && !identical(run$batch$manifest_sha256, saved$batch$manifest_sha256))) {
     stop(errorCondition("The supplied handle disagrees with the original run-handle.json.",
                         class = "rubricllm_run_storage_error", run = saved))
@@ -184,6 +210,11 @@ reject_batch_in_live_lifecycle <- function(run) {
 
 scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
   reject_batch_in_live_lifecycle(run)
+  if (grouped_decisions_handle(run)) {
+    if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
+    backend <- scoring_run_backend(run, backend)
+    return(prove_grouped_decisions(run, backend, inspect = inspect))
+  }
   identity_error <- function(message) {
     stop(errorCondition(message, class = "rubricllm_run_identity_error", run = run))
   }
@@ -256,9 +287,10 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
   if (response$status == "error") {
     error <- response$error
     kind <- if (error$category == "interrupted") "rubricllm_scoring_interrupted"
+    hint <- if (name == "runs prepare-identity") grouped_decisions_backend_hint else "Inspect the original store."
     stop(errorCondition(
-      sprintf("JudgmentLLM %s returned %s (exit %d). Inspect the original store.",
-              name, error$category, process$status),
+      sprintf("JudgmentLLM %s returned %s (exit %d). %s",
+              name, error$category, process$status, hint),
       class = c(kind, "rubricllm_backend_command_error"), command = name, run = run,
       exit_status = process$status, category = error$category, retryable = error$retryable,
       response = response
@@ -269,7 +301,8 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
 
 scoring_lifecycle_response <- function(process, command, run, run_id) {
   invalid <- function() {
-    stop(errorCondition("JudgmentLLM returned no compatible lifecycle response. Inspect the original store.",
+    hint <- if (command == "runs prepare-identity") grouped_decisions_backend_hint else "Inspect the original store."
+    stop(errorCondition(paste("JudgmentLLM returned no compatible lifecycle response.", hint),
                         class = "rubricllm_backend_protocol_error", command = command,
                         exit_status = process$status, run = run))
   }
@@ -296,6 +329,11 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
     response$error$message <- "See the original store for lifecycle evidence."
   }
 
+  if (grouped_decisions_handle(run) && outcome == "completed" &&
+      command %in% c("runs prepare-identity", "runs preparation-proof")) {
+    if (!valid_grouped_decisions_binding(response, run)) invalid()
+    return(response)
+  }
   if (!is.null(response$run_status)) {
     data <- response$data
     if (!live_run_scope(response$artifacts, data, run)) invalid()
@@ -315,6 +353,6 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
     } else if (outcome %in% c("completed", "partial") ||
                !result_has_fields(response$data, character())) invalid()
   }
-  if (outcome == "partial" && command != "resume") invalid()
+  if (outcome == "partial" && !command %in% c("resume", "runs start")) invalid()
   response
 }

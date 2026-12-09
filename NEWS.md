@@ -13,6 +13,11 @@
 
 ## Offline checks
 
+* Add `score_responses(recovery_safe = TRUE)` for eligible auto-grouped V4
+  Decisions in live and managed bulk-live modes. It uses durable preparation
+  identity and verified same-run recovery. The ordinary lifecycle remains
+  the default. The scoped JudgmentLLM #186 wheel executes stock mock runs
+  and prepares production routes offline (#89).
 * Verify the scoped OpenAI Responses collection credential in a fresh R
   session using the pinned CLI and a prepared Batch store with zero submissions.
 * Add a smoke test that verifies the package loads without a backend, and

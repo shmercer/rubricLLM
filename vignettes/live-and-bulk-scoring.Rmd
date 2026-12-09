@@ -21,7 +21,8 @@ V4 Decisions defaults to one question per request. Set
 to let JudgmentLLM pack up to two eligible questions that share the same
 response occurrence. JudgmentLLM applies endpoint limits and preserves rubric
 order. Each response is handled separately, including identical text in
-different rows.
+different rows. The cap limits questions per request. Read the actual
+planned count from `plan_scoring()`.
 
 ```{r, eval=FALSE}
 library(rubricLLM)
@@ -67,18 +68,46 @@ run$counts
 saved <- read_scoring_run(run_dir)
 state <- scoring_status(saved)
 state$data$decisions
+resume_scoring(saved)$run_status
 ```
 
 A partial run can carry valid observations beside unsuccessful or unresolved
-work. Keep the original run directory and inputs for `resume_scoring(saved)`.
-Keep the same synthetic fixture for resume if you used one. Resume uses the
+work. For ordinary runs, keep the original run directory and inputs for
+`resume_scoring(saved)`. Keep the same synthetic fixture if you used one. Resume uses the
 original run ID and configuration. Interrupt an active foreground call in its R
 session. Use `stop_scoring(saved)` for an idle run to stop local scheduling.
 Inspect the original run's status after a timeout or interruption. Local
 interruption leaves provider outcomes to subsequent reconciliation. If the
 saved receipt lacks a run ID, status may show a read-only candidate.
 
-If a source or the staged configuration for a full-capture run is missing,
+### Opt into recovery-safe grouped Decisions
+
+Use the reviewed `grouped_decisions_backend` wheel and the installed R
+receipt-sync helper on persistent Linux storage. This workflow was
+verified on ext4. Use the explicit V4 auto-grouped spec from above and the
+stock mock route.
+[Install the reviewed wheel](../docs/documentation-release.md#grouped-decisions-pin)
+
+```{r, eval=FALSE}
+bound_dir <- tempfile("bound-rubric-run-")
+run <- score_responses(grouped, bound_dir, recovery_safe = TRUE)
+
+# Open the same directory in a fresh R session after a lost reply.
+saved <- read_scoring_run(bound_dir)
+state <- scoring_status(saved)
+state$data$submission_certainty
+resume_scoring(saved)$run_status
+```
+
+The opt-in saves the original preparation identity and seal before
+dispatch. Keep the original inputs and store files. A timeout or lost
+reply leaves the launch outcome unknown until inspected. Recovery checks
+the original proof and preserves prior successful and unresolved attempts.
+A missing or conflicting proof blocks recovery. The opt-in omits
+`mock_fixture` and `api_key`. OpenAI Decisions, Gemini Decisions and
+TypeSafe Jev return a local `prepared` outcome on this pin.
+
+For an ordinary full-capture run with a missing source or staged configuration,
 `resume_scoring(saved, use_frozen_snapshot = TRUE)` authorizes JudgmentLLM
 to verify and restore its sealed configuration from the original snapshots,
 even when the staged configuration still exists. Minimal capture requires
@@ -86,7 +115,7 @@ ordinary resume with the unchanged sources.
 
 ### Retry selected tasks
 
-For ordinary live runs on `mock` / `synthetic`, find task IDs in the original
+For unbound ordinary live runs on `mock` / `synthetic`, find task IDs in the original
 run's results export. Select tasks from one original request. Supply a stable
 retry ID and reuse it with the same selection and permission to recover that
 retry after interruption.

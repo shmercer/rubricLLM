@@ -373,12 +373,75 @@ def check_scoped_previews(scripts, console, wheel, home, study_checkout=None):
         subprocess.run(["Rscript", "--vanilla", scripts / fixture, console], check=True)
 
 
+def check_grouped_decisions(scripts, console, wheel, home):
+    pin = verify_scoped_wheel(scripts, wheel, "grouped_decisions_backend")
+    print(f"Verified grouped Decisions {pin['commit']} wheel {pin['wheel_sha256']}.", flush=True)
+    # Intercept only the control reply from the real installed console. No
+    # provider fixtures or Python module substitutions are involved.
+    wrapper = home / "interrupt-grouped-console"
+    r_environment = {key: os.environ[key] for key in ("R_LIBS", "R_LIBS_USER", "R_LIBS_SITE")
+                     if key in os.environ}
+    r_environment["HOME"] = str(home)
+    wrapper.write_text(
+        f"#!{sys.executable} -IB\n"
+        "import json, os, pathlib, signal, subprocess, sys\n"
+        f"console = {str(console)!r}\n"
+        f"fixture = {str(scripts / 'check-grouped-decisions.R')!r}\n"
+        f"r_environment = {r_environment!r}\n"
+        "args = sys.argv[1:]\n"
+        "if '--store' in args:\n"
+        "    store = pathlib.Path(args[args.index('--store') + 1])\n"
+        "    if args[:2] == ['runs', 'prepare-identity'] and store.name == 'sync-failure':\n"
+        "        reply = subprocess.check_output([console, *args], timeout=30)\n"
+        "        config = store / 'scoring.json'\n"
+        "        config.rename(store / 'scoring-original.json')\n"
+        "        config.mkdir()\n"
+        "        sys.stdout.buffer.write(reply)\n"
+        "        sys.exit()\n"
+        "    if args[:2] == ['runs', 'status'] and store.name in "
+        "('live-conflict-lost-prepare', 'bulk_live-match-lost-prepare'):\n"
+        "        reply = subprocess.check_output([console, *args], timeout=30)\n"
+        "        seal = json.loads(reply)['data']['preparation']['source_manifest_sha256']\n"
+        "        subprocess.run(['Rscript', '--vanilla', fixture, str(store), seal, 'compete'],\n"
+        "                       env={**os.environ, **r_environment}, check=True, timeout=15)\n"
+        "        sys.stdout.buffer.write(reply)\n"
+        "        sys.exit()\n"
+        "    if args[:2] == ['runs', 'prepare'] and store.name == 'sync-failure':\n"
+        "        (store / 'unexpected-prepare').touch()\n"
+        "    if args[:2] == ['runs', 'start'] and store.name == 'live-conflict-lost-prepare':\n"
+        "        (store / 'unexpected-start').touch()\n"
+        "if args[:2] in (['runs', 'prepare'], ['runs', 'start']):\n"
+        "    if store.name == 'unproved' and args[1] == 'prepare':\n"
+        "        sys.exit(79)\n"
+        "    if store.name.endswith('-timed-out-start') and args[1] == 'start':\n"
+        "        subprocess.run([console, *args], capture_output=True, check=True, timeout=30)\n"
+        "        (store / 'timed-out-after-commit').touch()\n"
+        "        signal.pause()\n"
+        "    if store.name.endswith('-lost-' + args[1]):\n"
+        "        subprocess.run([console, *args], capture_output=True, check=True, timeout=30)\n"
+        "        (store / 'interrupted-after-commit').touch()\n"
+        "        os.kill(os.getppid(), signal.SIGINT)\n"
+        "        signal.pause()\n"
+        "os.execv(console, [console, *args])\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o700)
+    for phase in ("initial", "reopen"):
+        subprocess.run(
+            ["Rscript", "--vanilla", scripts / "check-grouped-decisions.R", console, wrapper, phase],
+            check=True,
+        )
+
+
 if __name__ == "__main__":
     block_sockets()
     home = Path(os.environ["HOME"])
     os.chdir(home)
     scripts = Path(__file__).resolve().parent
     console = Path(sys.executable).with_name("judgmentllm")
+    if sys.argv[2:] == ["--grouped-decisions"]:
+        check_grouped_decisions(scripts, console, Path(sys.argv[1]), home)
+        sys.exit()
     study_checks = {
         "--openai-study": ("saved_batch_audit_backend", "check-openai-study-inputs.R"),
         "--openai-combined-study": ("saved_batch_audit_backend", "check-openai-combined-study.R"),
