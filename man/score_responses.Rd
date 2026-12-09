@@ -32,7 +32,8 @@ path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_back
 \item{api_key}{Optional explicit key for the selected route. It goes only
 in the scoring subprocess environment. The backend resolves credentials.}
 
-\item{timeout}{Positive finite time limit in seconds for the scoring process.}
+\item{timeout}{Positive finite time limit in seconds for each preparation or
+execution subprocess.}
 
 \item{mock_fixture}{Optional path to a synthetic fixture for the installed
 CLI's \code{--mock-fixture} option. Available for \code{mock} / \code{synthetic} only.}
@@ -52,7 +53,7 @@ only R.
 Score responses in a live or managed bulk-live JudgmentLLM run
 }
 \details{
-Scoring blocks until one backend \code{run} command returns. The version
+Ordinary scoring blocks until one backend \code{run} command returns. The version
 probe is credential-free. Scoring with a real provider can send assessment
 data and incur charges. Use the \code{mock} provider for offline exercises.
 Managed bulk-live schedules ordinary live requests with optional
@@ -64,9 +65,20 @@ V4 Decisions defaults to one question per request. To let JudgmentLLM
 group eligible questions for the same response, set \code{request_grouping}
 to a list with \code{mode = "auto"} and a positive
 \code{max_questions_per_request}. Use \code{\link[=plan_scoring]{plan_scoring()}} to inspect logical
-task and physical request counts before starting. Read logical attempts
+task and physical request counts before starting. The cap is the maximum
+questions in a request. Read logical attempts
 with \code{\link[=read_rubric_results]{read_rubric_results()}} and supported physical evidence bundles
 with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
+
+Explicit V4 auto grouping uses the \code{grouped_decisions_backend} pin in
+\code{compatibility.json}. R saves the run ID and original preparation identity
+before preparing, then saves the verified seal in \code{preparation-proof.json}.
+The stock mock route starts from that seal in either live mode. OpenAI
+Decisions, Gemini Decisions and TypeSafe Jev return \code{outcome = "prepared"}
+with local counts because JudgmentLLM #186 limits bound production runs
+to local preparation. Omit \code{api_key} and \code{mock_fixture} on this path.
+\code{\link[=scoring_status]{scoring_status()}} and \code{\link[=resume_scoring]{resume_scoring()}} use the original proof after
+interruption. Preserve the original store and inputs.
 
 Relative source paths refer to the working directory at submission. The
 explicit \code{run_dir} controls the backend store, taking precedence over
@@ -84,7 +96,7 @@ failure raises \code{rubricllm_backend_command_error} with \code{run}, \code{exi
 \code{rubricllm_scoring_interrupted}. Process and protocol errors also carry the
 \code{run} reference once the store is staged. If no compatible final response
 arrives, the saved outcome stays \code{"unknown"} and the run ID can be \code{NULL}.
-Inspect the original store before submitting again. A local interruption
+Inspect or recover the original store. A local interruption
 or timeout does not establish a provider outcome.
 }
 \seealso{

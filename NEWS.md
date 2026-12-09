@@ -13,6 +13,10 @@
 
 ## Offline checks
 
+* Save and verify grouped V4 Decisions preparation identity before dispatch
+  in live and managed bulk-live scoring. Recover the original stock mock run
+  from a fresh session. Bound production Decisions runs return a verified
+  local preparation at JudgmentLLM #186 (#89).
 * Verify the scoped OpenAI Responses collection credential in a fresh R
   session using the pinned CLI and a prepared Batch store with zero submissions.
 * Add a smoke test that verifies the package loads without a backend, and

@@ -238,9 +238,12 @@ Use `execution_spec(mode = "bulk_live")` for backend-managed scheduling
 of ordinary live requests. V4 Decisions defaults to one question per
 request. For eligible same-response groups, set
 `request_grouping = list(mode = "auto", max_questions_per_request = 2L)`
-and inspect the request count with `plan_scoring()` before starting. See
-the [live and bulk scoring guide](vignettes/live-and-bulk-scoring.Rmd)
-for rate limits, recovery and per-request accounting.
+and inspect the request count with `plan_scoring()` before starting. Use
+the scoped `grouped_decisions_backend` wheel for explicit auto grouping.
+It supports proof-based stock mock start and recovery, and verified
+local preparation on the production Decisions routes. See the [live and
+bulk scoring guide](vignettes/live-and-bulk-scoring.Rmd) for rate
+limits, recovery and per-request accounting.
 
 ## Prepare and submit a native Batch
 

@@ -8,7 +8,8 @@
 #'   path, or a descriptor returned by [rubricllm_backend()].
 #' @param api_key Optional explicit key for the selected route. It goes only
 #'   in the scoring subprocess environment. The backend resolves credentials.
-#' @param timeout Positive finite time limit in seconds for the scoring process.
+#' @param timeout Positive finite time limit in seconds for each preparation or
+#'   execution subprocess.
 #' @param mock_fixture Optional path to a synthetic fixture for the installed
 #'   CLI's `--mock-fixture` option. Available for `mock` / `synthetic` only.
 #' @return A `rubricllm_run` handle. It records the store, exact character run
@@ -16,7 +17,7 @@
 #'   status, and available result counts. A partial handle also inherits from
 #'   `rubricllm_partial_run`. `read_scoring_run()` reads the saved handle using
 #'   only R.
-#' @details Scoring blocks until one backend `run` command returns. The version
+#' @details Ordinary scoring blocks until one backend `run` command returns. The version
 #'   probe is credential-free. Scoring with a real provider can send assessment
 #'   data and incur charges. Use the `mock` provider for offline exercises.
 #'   Managed bulk-live schedules ordinary live requests with optional
@@ -28,9 +29,20 @@
 #'   group eligible questions for the same response, set `request_grouping`
 #'   to a list with `mode = "auto"` and a positive
 #'   `max_questions_per_request`. Use [plan_scoring()] to inspect logical
-#'   task and physical request counts before starting. Read logical attempts
+#'   task and physical request counts before starting. The cap is the maximum
+#'   questions in a request. Read logical attempts
 #'   with [read_rubric_results()] and supported physical evidence bundles
 #'   with [read_rubric_audit()].
+#'
+#'   Explicit V4 auto grouping uses the `grouped_decisions_backend` pin in
+#'   `compatibility.json`. R saves the run ID and original preparation identity
+#'   before preparing, then saves the verified seal in `preparation-proof.json`.
+#'   The stock mock route starts from that seal in either live mode. OpenAI
+#'   Decisions, Gemini Decisions and TypeSafe Jev return `outcome = "prepared"`
+#'   with local counts because JudgmentLLM #186 limits bound production runs
+#'   to local preparation. Omit `api_key` and `mock_fixture` on this path.
+#'   [scoring_status()] and [resume_scoring()] use the original proof after
+#'   interruption. Preserve the original store and inputs.
 #'
 #'   Relative source paths refer to the working directory at submission. The
 #'   explicit `run_dir` controls the backend store, taking precedence over
@@ -48,7 +60,7 @@
 #'   `rubricllm_scoring_interrupted`. Process and protocol errors also carry the
 #'   `run` reference once the store is staged. If no compatible final response
 #'   arrives, the saved outcome stays `"unknown"` and the run ID can be `NULL`.
-#'   Inspect the original store before submitting again. A local interruption
+#'   Inspect or recover the original store. A local interruption
 #'   or timeout does not establish a provider outcome.
 #' @seealso [validate_scoring()], [scoring_status()], [read_rubric_results()]
 #' @export
@@ -60,6 +72,9 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
     scoring_invalid("execution.mode", "must be explicitly set to 'live' or 'bulk_live'")
   }
   live_timeout(timeout)
+  if (grouped_decisions_spec(wire)) {
+    return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture))
+  }
   fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
   env <- backend_credential_env(provider, api_key)
@@ -97,7 +112,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   run
 }
 
-stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL) {
+stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE) {
   config <- rubric_encode_json(wire)
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
@@ -105,7 +120,7 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL) {
   }
   store <- normalizePath(run_dir, winslash = "/", mustWork = TRUE)
   run <- scoring_run(list(
-    schema_version = 1L, store = store, backend_version = backend$version,
+    schema_version = if (bound) 2L else 1L, store = store, backend_version = backend$version,
     provider = wire$provider, endpoint = wire$endpoint, model = wire$model, mode = wire$execution$mode,
     run_id = run_id, run_status = NULL, outcome = "unknown", exit_status = NULL,
     category = NULL, retryable = NULL, counts = NULL
@@ -113,18 +128,22 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL) {
   if (identical(run$mode, "batch_native")) {
     run["batch"] <- list(NULL)
   }
+  if (bound) run["preparation_identity"] <- list(NULL)
   write_live_document(config, file.path(store, "scoring.json"), run)
   write_live_handle(run, file.path(store, "run-handle.json"))
   run
 }
 
 live_modes <- c("live", "bulk_live")
+new_scoring_run_id <- function() digest::digest(list(tempfile(), Sys.getpid(), Sys.time()), algo = "sha256")
+
 live_run_states <- c("created", "submitted", "running", "completed", "partial", "failed", "cancelled")
 live_error_categories <- c("usage", "validation", "unsupported_capability", "not_found",
                            "execution", "partial_completion", "interrupted", "internal")
 live_count_fields <- c("planned_tasks", "completed_tasks", "failed_tasks", "cancelled_tasks",
                        "blocked_tasks", "pending_tasks", "attempts", "successful_results",
                        "unsuccessful_results", "unresolved_submissions")
+grouped_decisions_count_fields <- c(live_count_fields, "planned_requests")
 
 live_timeout <- function(timeout) {
   if (!result_number(timeout) || timeout <= 0) {
@@ -193,13 +212,17 @@ live_object <- function(x) is.list(x) && !is.null(names(x)) && !anyDuplicated(na
 
 live_run_scope <- function(artifacts, data, run) {
   if (!live_object(artifacts) || !live_object(data)) return(FALSE)
-  store <- artifacts[["store"]]
-  if (.Platform$OS.type == "windows" && result_string(store)) store <- chartr("\\", "/", store)
-  identical(store, run$store) && identical(data[["task_kind"]], "rubric") &&
+  live_store_matches(artifacts, run) && identical(data[["task_kind"]], "rubric") &&
     is.null(data[["batch"]]) &&
     all(vapply(c("provider", "endpoint", "model"), function(field) {
       identical(data[[field]], run[[field]])
     }, logical(1))) && live_counts(data[intersect(live_count_fields, names(data))])
+}
+
+live_store_matches <- function(artifacts, run) {
+  store <- artifacts[["store"]]
+  if (.Platform$OS.type == "windows" && result_string(store)) store <- chartr("\\", "/", store)
+  identical(store, run$store)
 }
 
 live_flag <- function(x) identical(x, TRUE) || identical(x, FALSE)
@@ -234,7 +257,9 @@ write_live_document <- function(json, path, run) {
 }
 
 write_live_handle <- function(run, path) {
-  json <- jsonlite::toJSON(unclass(run), auto_unbox = TRUE, null = "null", digits = NA)
+  document <- unclass(run)
+  if (grouped_decisions_handle(run)) document$source_manifest_sha256 <- NULL
+  json <- jsonlite::toJSON(document, auto_unbox = TRUE, null = "null", digits = NA)
   if (nchar(json, type = "bytes") >= scoring_handle_max_bytes) {
     stop(errorCondition("Scoring metadata exceeds the run handle size limit. Inspect the original store.",
                         class = "rubricllm_run_storage_error", run = run))
@@ -255,13 +280,20 @@ read_scoring_run <- function(run_dir) {
   store <- tryCatch(normalizePath(run_dir, winslash = "/", mustWork = TRUE), error = function(e) invalid())
   run <- read_scoring_run_file(file.path(store, "run-handle.json"), store, invalid)
   if (run$mode == "batch_native") return(read_scoring_batch_handle(run, invalid))
-  if (!identical(run$outcome, live_exit_outcome(run$exit_status))) invalid()
+  bound <- grouped_decisions_handle(run)
+  prepared <- bound && identical(run$outcome, "prepared")
+  if (prepared) {
+    if (!identical(run$exit_status, 0L) || !identical(run$run_status, "submitted")) invalid()
+  } else if (!identical(run$outcome, live_exit_outcome(run$exit_status))) invalid()
   if (is.null(run$run_status)) {
     if (!is.null(run$counts) || run$outcome %in% c("completed", "partial")) invalid()
+  } else if (bound) {
+    if (!grouped_decisions_counts(run$counts)) invalid()
   } else if (!live_counts(run$counts)) invalid()
-  if (run$outcome %in% c("completed", "unknown")) {
+  if (run$outcome %in% c("completed", "unknown", "prepared")) {
     if (!is.null(run$category) || !is.null(run$retryable)) invalid()
   } else if (!credential_choice(run$category, live_error_categories) || !live_flag(run$retryable)) invalid()
+  if (bound) run <- read_grouped_decisions_receipt(run, invalid)
   scoring_run(run)
 }
 
@@ -272,7 +304,11 @@ read_scoring_run_file <- function(path, store, invalid) {
   fields <- c("schema_version", "store", "backend_version", "provider", "endpoint", "model", "mode",
               "run_id", "run_status", "outcome", "exit_status", "category", "retryable", "counts")
   if (is.list(run) && identical(run[["mode"]], "batch_native")) fields <- c(fields, "batch")
-  if (!result_has_fields(run, fields) || !identical(run$schema_version, 1L) ||
+  bound <- is.list(run) && grouped_decisions_handle(run)
+  if (bound) fields <- c(fields, "preparation_identity")
+  if (!result_has_fields(run, fields) ||
+      (!bound && !identical(run$schema_version, 1L)) ||
+      (bound && (!grouped_decisions_route(run) || !credential_choice(run$mode, live_modes))) ||
       !identical(run$store, store) || !credential_choice(run$mode, c(live_modes, "batch_native")) ||
       !all(vapply(run[c("backend_version", "provider", "endpoint", "model")],
                   function(x) result_string(x) && nzchar(x), logical(1))) ||

@@ -107,6 +107,32 @@ spaces and non-ASCII characters and exercise minimum and current supported
 Python versions alongside the documented R matrix. Expand installed coverage
 to scoring and Batch as their R lifecycle APIs land.
 
+#### Grouped Decisions pin
+
+The scoped `grouped_decisions_backend` wheel comes from merged JudgmentLLM
+[#186](https://github.com/shmercer/judgmentllm/pull/186) at
+`489a413bb97933efb0db8a07c668397cf16f3f5b`. Two offline PEP 517 builds from
+the committed source with uv 0.13.6 and CPython 3.11.18 produced the same
+SHA-256 `686d58a8e80517500a98d12d69225d5b4d43554f1e01d9f8fb35d2253e934723`.
+Use the hash-checked build and install procedure below with an archive of this
+commit and a dedicated virtual environment. The local check used R 4.6.2,
+OpenAI 3.42.1 and google-genai 3.5.0.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /tmp/grouped-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/grouped-venv \
+  --grouped-decisions
+```
+
+The launcher verifies the installed wheel, clears startup state and blocks
+socket creation. The installed R check interrupts the foreground call
+after the actual console commits preparation or execution, withholding the
+reply. A fresh R process verifies the original proofs and counts and recovers
+both modes. Repeated starts retain four results and two physical invocations
+on the original two attempts. A missing preparation blocks status and
+recovery. Production bound dispatch in #186 stops at the backend's local
+preparation boundary. [Study scope](study-integration.md#offline-bound-grouped-decisions)
+
 #### Saved Batch audit pin
 
 The scoped `saved_batch_audit_backend` pin uses merged JudgmentLLM commit

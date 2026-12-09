@@ -98,6 +98,54 @@ test_that("modes, malformed keys, and mock controls are rejected before dispatch
   expect_false(dir.exists(store))
 })
 
+grouped_test_process <- function(response, exit = 0L) {
+  list(stdout = jsonlite::toJSON(response, auto_unbox = TRUE, null = "null"),
+       stderr = "", status = exit)
+}
+
+grouped_test_rejection <- function(run, command, category) {
+  grouped_test_process(list(schema_version = 1L, command = command, status = "error",
+    run_id = run$run_id, run_status = NULL, artifacts = structure(list(), names = character()),
+    data = structure(list(), names = character()),
+    error = list(category = category, message = "synthetic rejection", retryable = FALSE)), 2L)
+}
+
+grouped_test_binding <- function(run, command, identity = "opaque-original", seal = strrep("a", 64L)) {
+  data <- if (command == "runs prepare-identity") {
+    list(preparation_identity_version = 1L, preparation_identity = identity)
+  } else {
+    list(preparation_proof_version = 1L, preparation_identity = identity, source_manifest_sha256 = seal)
+  }
+  grouped_test_process(list(schema_version = 1L, command = command, status = "ok",
+    run_id = run$run_id, run_status = NULL, artifacts = list(store = run$store), data = data, error = NULL))
+}
+
+grouped_test_status <- function(run, command, seal, partial = FALSE) {
+  exit <- if (partial) 3L else 0L
+  response <- live_test_response(run$store, exit = exit, run_id = run$run_id,
+    run_status = if (partial) "partial" else "completed",
+    category = if (partial) "partial_completion")
+  response <- jsonlite::parse_json(response$stdout)
+  response$command <- command
+  response$data$planned_requests <- 1L
+  response$data$results <- 2L
+  response$data$executor_active <- FALSE
+  response$data$recovery_required <- partial
+  response$data$submission_certainty <- list(not_started = 0L, not_submitted = 0L, unknown = 0L, accepted = 1L)
+  response$data$preparation <- list(preparation_version = 1L, source_manifest_sha256 = seal)
+  if (partial) {
+    response$data$submission_certainty$unknown <- 1L
+    response$data$unresolved_submissions <- 1L
+  }
+  if (command == "runs prepare") {
+    response$run_status <- "submitted"
+    response$data$results <- 0L
+    response$data$submission_certainty$accepted <- 0L
+    response$data$decisions <- list(known_invocations = 0L)
+  }
+  grouped_test_process(response, exit)
+}
+
 test_that("managed bulk-live stages grouping and limits and preserves a rejected mode", {
   root <- withr::local_tempdir()
   spec <- live_test_spec("openai", "decisions", "bulk_live")
@@ -107,17 +155,24 @@ test_that("managed bulk-live stages grouping and limits and preserves a rejected
     request_grouping = list(mode = "auto", max_questions_per_request = 2L)
   )
   requested <- jsonlite::parse_json(scoring_json(spec))$execution
-  calls <- 0L
+  calls <- character()
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
-      calls <<- calls + 1L
-      store <- args[[5L]]
-      expect_identical(args, c("run", "--config", file.path(store, "scoring.json"),
-                              "--store", store, "--json"))
-      expect_identical(jsonlite::read_json(args[[3L]])$execution, requested)
-      expect_identical(read_scoring_run(store)$mode, "bulk_live")
-      live_test_response(store, 2L, NULL, NULL, "unsupported_capability")
+      command <- paste(args[1:2], collapse = " ")
+      calls <<- c(calls, command)
+      store <- args[[6L]]
+      saved <- read_scoring_run(store)
+      expect_identical(saved$run_id, args[[4L]])
+      if (command == "runs prepare-identity") {
+        return(grouped_test_binding(saved, command))
+      }
+      expect_identical(args, c("runs", "prepare", "--run", saved$run_id, "--store", store,
+                              "--config", file.path(store, "scoring.json"),
+                              "--preparation-identity", saved$preparation_identity, "--json"))
+      expect_identical(jsonlite::read_json(args[[8L]])$execution, requested)
+      expect_identical(saved$mode, "bulk_live")
+      grouped_test_rejection(saved, command, "unsupported_capability")
     }
   )
   store <- file.path(root, "bulk")
@@ -125,7 +180,104 @@ test_that("managed bulk-live stages grouping and limits and preserves a rejected
   expect_identical(error$category, "unsupported_capability")
   expect_identical(error$run$mode, "bulk_live")
   expect_identical(error$run, read_scoring_run(store))
-  expect_identical(calls, 1L)
+  expect_identical(calls, c("runs prepare-identity", "runs prepare"))
+})
+
+test_that("grouped preparation proof governs recovery after a lost reply", {
+  store <- file.path(withr::local_tempdir(), "original")
+  spec <- live_test_spec()
+  spec$execution <- execution_spec("live",
+    request_grouping = list(mode = "auto", max_questions_per_request = 9L))
+  seal <- strrep("a", 64L)
+  proof <- "missing"
+  commands <- character()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      command <- paste(args[1:2], collapse = " ")
+      commands <<- c(commands, command)
+      saved <- read_scoring_run(store)
+      expect_identical(saved$run_id, args[[4L]])
+      switch(command,
+        "runs prepare-identity" = {
+          expect_null(saved$preparation_identity)
+          grouped_test_binding(saved, command)
+        },
+        "runs prepare" = {
+          expect_identical(saved$preparation_identity, "opaque-original")
+          expect_null(saved$source_manifest_sha256)
+          backend_process_error("Lost prepare reply.", "rubricllm_backend_timeout")
+        },
+        "runs preparation-proof" = {
+          expect_identical(args[7:8], c("--preparation-identity", "opaque-original"))
+          switch(proof,
+            missing = grouped_test_rejection(saved, command, "not_found"),
+            ambiguous = grouped_test_binding(saved, command, identity = "other"),
+            conflict = grouped_test_binding(saved, command, seal = strrep("b", 64L)),
+            grouped_test_binding(saved, command))
+        },
+        "runs status" = grouped_test_status(saved, command, seal),
+        "runs start" = {
+          expect_identical(saved$source_manifest_sha256, seal)
+          expect_identical(args[7:8], c("--preparation-seal", seal))
+          grouped_test_status(saved, command, seal, partial = TRUE)
+        },
+        stop("Unexpected command")
+      )
+    }
+  )
+  expect_error(score_responses(spec, store), class = "rubricllm_backend_timeout")
+  expect_identical(read_scoring_run(store)$outcome, "unknown")
+  expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
+  proof <- "ambiguous"
+  expect_error(scoring_status(store), class = "rubricllm_run_identity_error")
+  expect_identical(commands, c("runs prepare-identity", "runs prepare", rep("runs preparation-proof", 2L)))
+  proof <- "match"
+  recovered <- resume_scoring(store, allow_completed = FALSE, use_frozen_snapshot = FALSE)
+  expect_identical(recovered$status, "partial")
+  expect_identical(recovered$data$submission_certainty$unknown, 1L)
+  expect_identical(read_scoring_run(store)$source_manifest_sha256, seal)
+  expect_identical(tail(commands, 3L), c("runs preparation-proof", "runs status", "runs start"))
+  proof <- "conflict"
+  expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
+  expect_identical(tail(commands, 2L), c("runs start", "runs preparation-proof"))
+})
+
+test_that("an explicit single-question baseline uses the original wire mode", {
+  spec <- live_test_spec()
+  spec$execution <- execution_spec("live",
+    request_grouping = list(mode = "single", max_questions_per_request = 1L))
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      expect_identical(args[[1L]], "run")
+      grouping <- jsonlite::read_json(args[[3L]])$execution$request_grouping
+      expect_identical(grouping, list(mode = "single", max_questions_per_request = 1L))
+      live_test_response(args[[5L]])
+    }
+  )
+  run <- score_responses(spec, file.path(withr::local_tempdir(), "single"))
+  expect_identical(run$schema_version, 1L)
+  expect_identical(run$outcome, "completed")
+})
+
+test_that("an explicit auto cap of one still requires the original preparation identity", {
+  spec <- live_test_spec()
+  spec$execution <- execution_spec("live",
+    request_grouping = list(mode = "auto", max_questions_per_request = 1L))
+  launches <- character()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      launches <<- c(launches, paste(args[1:2], collapse = " "))
+      backend_process_error("Lost identity reply.", "rubricllm_backend_timeout")
+    }
+  )
+  store <- file.path(withr::local_tempdir(), "auto")
+  expect_error(score_responses(spec, store), class = "rubricllm_backend_timeout")
+  expect_null(read_scoring_run(store)$preparation_identity)
+  expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
+  expect_identical(launches, "runs prepare-identity")
 })
 
 test_that("partial, rejected, interrupted, and ambiguous runs retain distinct handles", {

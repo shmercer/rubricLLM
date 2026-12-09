@@ -79,6 +79,24 @@ receipt, 12 category codes and explanations, and one physical usage record.
 Provider serving and Gate B are separate acceptance steps.
 [Reproduce the installed check](documentation-release.md#direct-openai-responses-batch-pin)
 
+### Offline bound grouped Decisions
+
+On the JudgmentLLM #186 pin, public R live and managed bulk-live scoring
+saves the original preparation identity before the backend seals explicit
+V4 auto grouping. The installed socket-denied check uses two synthetic
+responses and two ordered rubric traits with numeric codes `1`, `2`, `7`.
+The stock mock run has four logical results, two physical invocations and
+zero retries in both modes, including after fresh-session recovery from
+lost prepare and start replies. The cap of nine questions per request
+is recorded separately from the two scheduled physical requests.
+
+OpenAI Decisions, Gemini Decisions and TypeSafe Jev reach verified local
+preparation with zero invocations in both modes. The next dependency is
+public bound production start under the existing route, account and
+reconciliation checks. The original 12-question study input check below
+provides separate evidence.
+[Reproduce the installed check](documentation-release.md#grouped-decisions-pin)
+
 ### Offline native Decisions study inputs
 
 Run from the rubricLLM root on Linux with the installed R package, the verified

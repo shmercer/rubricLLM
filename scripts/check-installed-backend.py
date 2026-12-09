@@ -373,12 +373,46 @@ def check_scoped_previews(scripts, console, wheel, home, study_checkout=None):
         subprocess.run(["Rscript", "--vanilla", scripts / fixture, console], check=True)
 
 
+def check_grouped_decisions(scripts, console, wheel, home):
+    pin = verify_scoped_wheel(scripts, wheel, "grouped_decisions_backend")
+    print(f"Verified grouped Decisions {pin['commit']} wheel {pin['wheel_sha256']}.", flush=True)
+    # Intercept only the control reply from the real installed console. No
+    # provider fixtures or Python module substitutions are involved.
+    wrapper = home / "interrupt-grouped-console"
+    wrapper.write_text(
+        f"#!{sys.executable} -IB\n"
+        "import os, pathlib, signal, subprocess, sys\n"
+        f"console = {str(console)!r}\n"
+        "args = sys.argv[1:]\n"
+        "if args[:2] in (['runs', 'prepare'], ['runs', 'start']):\n"
+        "    store = pathlib.Path(args[args.index('--store') + 1])\n"
+        "    if store.name == 'unproved' and args[1] == 'prepare':\n"
+        "        sys.exit(79)\n"
+        "    if store.name.endswith('-lost-' + args[1]):\n"
+        "        subprocess.run([console, *args], capture_output=True, check=True, timeout=30)\n"
+        "        (store / 'interrupted-after-commit').touch()\n"
+        "        os.kill(os.getppid(), signal.SIGINT)\n"
+        "        signal.pause()\n"
+        "os.execv(console, [console, *args])\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o700)
+    for phase in ("initial", "reopen"):
+        subprocess.run(
+            ["Rscript", "--vanilla", scripts / "check-grouped-decisions.R", console, wrapper, phase],
+            check=True,
+        )
+
+
 if __name__ == "__main__":
     block_sockets()
     home = Path(os.environ["HOME"])
     os.chdir(home)
     scripts = Path(__file__).resolve().parent
     console = Path(sys.executable).with_name("judgmentllm")
+    if sys.argv[2:] == ["--grouped-decisions"]:
+        check_grouped_decisions(scripts, console, Path(sys.argv[1]), home)
+        sys.exit()
     study_checks = {
         "--openai-study": ("saved_batch_audit_backend", "check-openai-study-inputs.R"),
         "--openai-combined-study": ("saved_batch_audit_backend", "check-openai-combined-study.R"),

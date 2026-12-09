@@ -67,7 +67,7 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   fixture <- live_fixture_args(wire, mock_fixture)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  run_id <- digest::digest(list(tempfile(), Sys.getpid(), Sys.time()), algo = "sha256")
+  run_id <- new_scoring_run_id()
   run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id)
   response <- batch_call("prepare", run, backend,
                          c("--config", file.path(run$store, "scoring.json"), fixture))
