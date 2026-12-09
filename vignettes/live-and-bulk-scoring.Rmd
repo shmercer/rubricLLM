@@ -30,6 +30,11 @@ order. Each response is handled separately, including identical text in
 different rows. The cap limits questions per request. Read the actual
 planned count from `plan_scoring()`.
 
+Choose a new directory on persistent local storage for the response CSV and
+the example runs. Keep that directory and its inputs for recovery. Run this
+setup once. It stops if the directory already exists to protect the original
+response file.
+
 ```{r, eval=FALSE}
 library(rubricLLM)
 
@@ -39,7 +44,11 @@ sample_file <- function(name) {
 rubric <- read_rubric(sample_file("example-rubric.md"))
 responses <- read.csv(sample_file("example-responses.csv"), colClasses = "character",
                       fileEncoding = "UTF-8")
-input <- tempfile(fileext = ".csv")
+example_dir <- path.expand("~/rubricllm-decisions-example")
+if (!dir.create(example_dir, mode = "0700", showWarnings = FALSE)) {
+  stop("Choose a new example directory with an existing parent.")
+}
+input <- file.path(example_dir, "responses.csv")
 write.csv(data.frame(item_id = responses$ID, text = responses$text), input,
           row.names = FALSE, fileEncoding = "UTF-8")
 
@@ -65,7 +74,7 @@ covers installation and credential handling.
 ## Run, inspect and recover
 
 ```{r, eval=FALSE}
-run_dir <- tempfile("rubric-run-") # Choose a new persistent local path for your work.
+run_dir <- file.path(example_dir, "mock-run")
 run <- score_responses(grouped, run_dir)
 run$mode
 run$outcome
@@ -95,10 +104,10 @@ stock mock route.
 [Install the reviewed wheel](../docs/documentation-release.md#grouped-decisions-pin)
 
 ```{r, eval=FALSE}
-bound_dir <- tempfile("bound-rubric-run-")
+bound_dir <- file.path(example_dir, "bound-mock-run")
 run <- score_responses(grouped, bound_dir, recovery_safe = TRUE)
 
-# Open the same directory in a fresh R session after a lost reply.
+# Inspect the same saved run after a lost reply.
 saved <- read_scoring_run(bound_dir)
 state <- scoring_status(saved)
 state$data$submission_certainty
@@ -116,8 +125,8 @@ A missing or conflicting proof blocks recovery.
 For grouped `openai` / `decisions`, use the verified
 `ordinary_grouped_openai_decisions_backend` console from JudgmentLLM #190.
 Configure `OPENAI_API_KEY` in your R session using [Backend Setup](backend-setup.html).
-Use the original account when reopening a run. Keep the response and prompt
-files and select a new persistent local directory for the initial call.
+Use the response CSV created above and keep it in place. Use the original
+account and the same verified console when reopening a run.
 The example below can incur provider charges.
 [Install the reviewed wheel](../docs/documentation-release.md#ordinary-grouped-openai-decisions-pin)
 
@@ -130,10 +139,18 @@ openai_grouped <- scoring_spec(
   ))
 )
 plan_scoring(openai_grouped, backend)$data[c("logical_tasks", "requests")]
-run_dir <- "openai-decisions-run"
+run_dir <- file.path(example_dir, "openai-decisions-run")
 run <- score_responses(openai_grouped, run_dir, backend, recovery_safe = TRUE)
+```
 
-# In a fresh session, select the same backend and reopen the original store.
+In a fresh R session, open the saved run directly. If you chose a different
+example directory, point `run_dir` to the saved run inside it. The original
+CSV stays in place.
+
+```{r, eval=FALSE}
+library(rubricLLM)
+backend <- rubricllm_backend() # Select the same verified #190 console.
+run_dir <- path.expand("~/rubricllm-decisions-example/openai-decisions-run")
 saved <- read_scoring_run(run_dir)
 scoring_status(saved, backend)$data$decisions
 resume_scoring(saved, backend)$data$submission_certainty
