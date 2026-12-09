@@ -37,6 +37,10 @@
 #'   Explicit V4 auto grouping uses the `grouped_decisions_backend` pin in
 #'   `compatibility.json`. R saves the run ID and original preparation identity
 #'   before preparing, then saves the verified seal in `preparation-proof.json`.
+#'   Bound preparation and start require the installed Linux sync helper and
+#'   persistent local ext-family storage. A synchronization failure stops
+#'   the operation before dispatch. The original identity remains in
+#'   `run-handle.json`. R records the outcome separately in `run-outcome.json`.
 #'   The stock mock route starts from that seal in either live mode. OpenAI
 #'   Decisions, Gemini Decisions and TypeSafe Jev return `outcome = "prepared"`
 #'   with local counts because JudgmentLLM #186 limits bound production runs
@@ -281,6 +285,17 @@ read_scoring_run <- function(run_dir) {
   run <- read_scoring_run_file(file.path(store, "run-handle.json"), store, invalid)
   if (run$mode == "batch_native") return(read_scoring_batch_handle(run, invalid))
   bound <- grouped_decisions_handle(run)
+  if (bound) {
+    outcome_path <- file.path(store, "run-outcome.json")
+    # The launch outcome is optional. An incomplete outcome after a crash
+    # must leave the original receipt available for proof-based recovery.
+    outcome <- read_scoring_run_file(outcome_path, store, function() NULL)
+    if (!is.null(outcome)) {
+      identity <- c(scoring_identity_fields, "preparation_identity")
+      if (!identical(run[identity], outcome[identity])) invalid()
+      run <- outcome
+    }
+  }
   prepared <- bound && identical(run$outcome, "prepared")
   if (prepared) {
     if (!identical(run$exit_status, 0L) || !identical(run$run_status, "submitted")) invalid()
@@ -299,7 +314,7 @@ read_scoring_run <- function(run_dir) {
 
 read_scoring_run_file <- function(path, store, invalid) {
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
-  if (!isTRUE(info$type == "file") || !isTRUE(info$size <= scoring_handle_max_bytes)) invalid()
+  if (!isTRUE(info$type == "file") || !isTRUE(info$size <= scoring_handle_max_bytes)) return(invalid())
   run <- tryCatch(jsonlite::parse_json(rubric_read_text(path, "Run handle")), error = function(e) invalid())
   fields <- c("schema_version", "store", "backend_version", "provider", "endpoint", "model", "mode",
               "run_id", "run_status", "outcome", "exit_status", "category", "retryable", "counts")
@@ -313,7 +328,7 @@ read_scoring_run_file <- function(path, store, invalid) {
       !all(vapply(run[c("backend_version", "provider", "endpoint", "model")],
                   function(x) result_string(x) && nzchar(x), logical(1))) ||
       !live_run_identity(run$run_id, run$run_status) ||
-      !result_string(run$outcome)) invalid()
+      !result_string(run$outcome)) return(invalid())
   run
 }
 

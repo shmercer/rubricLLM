@@ -59,7 +59,9 @@ covers installation and credential handling.
 ## Run, inspect and recover
 
 Use the installed `grouped_decisions_backend` wheel for the explicit
-auto-grouped example. [Install the reviewed wheel](../docs/documentation-release.md#grouped-decisions-pin)
+auto-grouped example. Run on Linux with the installed R package's sync helper
+and persistent local ext-family storage.
+[Install the reviewed wheel](../docs/documentation-release.md#grouped-decisions-pin)
 
 ```{r, eval=FALSE}
 run_dir <- tempfile("rubric-run-") # Choose a new persistent local path for your work.

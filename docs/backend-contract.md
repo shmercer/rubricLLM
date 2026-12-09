@@ -222,11 +222,17 @@ both `live` and `bulk_live`.
 1. R stages the original configuration and a version-2 `run-handle.json`
    with a preassigned string run ID and resolved store. It calls
    `runs prepare-identity` and saves the returned identity before the single
-   `runs prepare` call.
+   `runs prepare` call. The installed Linux helper synchronizes the
+   configuration file, identity file, store directory and its parent before
+   that call. R keeps the identity file in place and records the outcome in
+   `run-outcome.json`.
 2. `runs preparation-proof` must match the saved ID, store and identity.
    R checks the returned seal against the prepare or status response and
    records it as `source_manifest_sha256` in `preparation-proof.json`. The
-   proof file includes the original address and identity. JudgmentLLM
+   proof file includes the original address and identity. Atomic hard-link
+   publication keeps an existing receipt intact. R reuses it only when the
+   original address, identity and seal agree. The same helper synchronizes
+   the identity and proof files and directories before bound start. JudgmentLLM
    seals the source files, execution mode, rubric questions and ordered
    grouping. The backend's `planned_requests` reports the scheduled count.
 3. For stock `mock/synthetic`, `runs start` receives the sealed identity.
@@ -235,6 +241,11 @@ both `live` and `bulk_live`.
    Resume replays only the original bound start. Missing or inconsistent
    proof requires reconciliation. An unresolved acknowledgment stays on
    the original attempt under backend recovery rules.
+
+Bound preparation and start currently require the installed Linux helper
+and a persistent local ext-family filesystem. An unsupported platform or
+filesystem, or a synchronization failure, blocks dispatch. Host-crash
+persistence depends on the storage device honoring successful flushes.
 
 OpenAI Decisions, Gemini Decisions and TypeSafe Jev stop at local
 preparation. R returns `outcome = "prepared"`. A backend state of

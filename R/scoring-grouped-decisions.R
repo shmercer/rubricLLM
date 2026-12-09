@@ -19,6 +19,7 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
       "Bound grouped Decisions uses stock synthetic execution or offline production preparation. Omit api_key and mock_fixture."
     )
   }
+  grouped_receipt_helper()
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE)
@@ -26,6 +27,7 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   identity <- scoring_lifecycle_call(c("runs", "prepare-identity"), run, backend)
   run$preparation_identity <- identity$data$preparation_identity
   write_live_handle(run, handle_path)
+  sync_grouped_receipts(run, c("scoring.json", "run-handle.json"))
 
   prepared <- scoring_lifecycle_call(c("runs", "prepare"), run, backend,
     extra = c("--config", file.path(run$store, "scoring.json"),
@@ -50,7 +52,9 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
     response$run_status, outcome, attr(response, "exit_status"), response$error$category,
     response$error$retryable, response$data[grouped_decisions_count_fields]
   )
-  write_live_handle(run, handle_path)
+  # Keep the synchronized pre-dispatch identity in its original directory
+  # entry. The launch outcome can be reconstructed from backend status.
+  write_live_handle(run, file.path(run$store, "run-outcome.json"))
   scoring_run(run)
 }
 
@@ -69,6 +73,37 @@ grouped_decisions_identity_error <- function(run, cause = NULL) {
     "Could not verify the original grouped Decisions preparation. Preserve the original store for reconciliation.",
     class = "rubricllm_run_identity_error", run = run, cause = cause
   ))
+}
+
+grouped_receipt_storage_error <- function(message, run = NULL) {
+  stop(errorCondition(message, class = "rubricllm_run_storage_error", run = run))
+}
+
+grouped_receipt_helper <- function(run = NULL) {
+  helper <- if (identical(unname(Sys.info()[["sysname"]]), "Linux")) backend_exec_helper()
+  if (is.null(helper)) {
+    grouped_receipt_storage_error(
+    "Bound grouped Decisions requires the verified Linux receipt sync helper and a persistent local ext-family filesystem.",
+      run
+    )
+  }
+  helper
+}
+
+sync_grouped_receipts <- function(run, files) {
+  helper <- grouped_receipt_helper(run)
+  synced <- tryCatch(
+    processx::run(helper, c("--sync-receipts", run$store, files),
+                  env = backend_process_env(), timeout = as.difftime(30, units = "secs"),
+                  error_on_status = FALSE),
+    error = function(e) NULL
+  )
+  if (!identical(synced$status, 0L)) {
+    grouped_receipt_storage_error(
+      "Could not synchronize grouped Decisions receipts and their directories. Preserve the original store.",
+      run
+    )
+  }
 }
 
 valid_grouped_decisions_identity <- function(x) result_string(x) && nzchar(x)
@@ -103,16 +138,34 @@ prove_grouped_decisions <- function(run, backend, status = NULL) {
     rubricllm_backend_protocol_error = function(e) grouped_decisions_identity_error(run, e)
   )
   require_grouped_decisions_seal(status, run, seal)
-  if (is.null(run$source_manifest_sha256)) {
-    # Recovery may record this proof while the original R process is still
-    # running. Keep the immutable binding separate from its launch outcome.
-    receipt <- grouped_decisions_proof_address(run)
-    receipt$source_manifest_sha256 <- seal
-    write_live_document(rubric_encode_json(receipt), grouped_decisions_proof_path(run), run)
-    run$source_manifest_sha256 <- seal
-  }
+  run <- publish_grouped_decisions_proof(run, seal)
   list(run = run, backend = backend, status = status)
 }
+
+publish_grouped_decisions_proof <- function(run, seal) {
+  path <- grouped_decisions_proof_path(run)
+  if (is.na(fs::file_info(path, follow = FALSE, fail = FALSE)$type)) {
+    receipt <- grouped_decisions_proof_address(run)
+    receipt$source_manifest_sha256 <- seal
+    staged <- tempfile(".rubricllm-proof-", tmpdir = run$store)
+    on.exit(unlink(staged))
+    write_live_document(rubric_encode_json(receipt), staged, run)
+    # The target appears as a complete file. A racing publisher can win, but
+    # this call cannot replace its receipt.
+    linked <- link_grouped_decisions_proof(staged, path)
+    unlink(staged)
+    if (!linked && is.na(fs::file_info(path, follow = FALSE, fail = FALSE)$type)) {
+      grouped_receipt_storage_error("Could not publish the grouped Decisions preparation proof.", run)
+    }
+  }
+  saved <- read_grouped_decisions_receipt(run, function() grouped_decisions_identity_error(run))
+  if (!identical(saved$source_manifest_sha256, seal)) grouped_decisions_identity_error(run)
+  # A receipt published by another session may still need synchronization.
+  sync_grouped_receipts(run, c("run-handle.json", basename(path)))
+  saved
+}
+
+link_grouped_decisions_proof <- function(from, to) suppressWarnings(file.link(from, to))
 
 require_grouped_decisions_seal <- function(response, run, seal) {
   data <- response$data
@@ -157,6 +210,7 @@ read_grouped_decisions_receipt <- function(run, invalid) {
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
   if (is.na(info$type)) {
     if (run$outcome != "unknown") invalid()
+    run$source_manifest_sha256 <- NULL
     return(run)
   }
   if (is.null(run$preparation_identity) || !isTRUE(info$type == "file") ||

@@ -73,6 +73,10 @@ with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
 Explicit V4 auto grouping uses the \code{grouped_decisions_backend} pin in
 \code{compatibility.json}. R saves the run ID and original preparation identity
 before preparing, then saves the verified seal in \code{preparation-proof.json}.
+Bound preparation and start require the installed Linux sync helper and
+persistent local ext-family storage. A synchronization failure stops
+the operation before dispatch. The original identity remains in
+\code{run-handle.json}. R records the outcome separately in \code{run-outcome.json}.
 The stock mock route starts from that seal in either live mode. OpenAI
 Decisions, Gemini Decisions and TypeSafe Jev return \code{outcome = "prepared"}
 with local counts because JudgmentLLM #186 limits bound production runs

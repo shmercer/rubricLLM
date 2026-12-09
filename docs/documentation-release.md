@@ -130,7 +130,10 @@ after the actual console commits preparation or execution, withholding the
 reply. A fresh R process verifies the original proofs and counts and recovers
 both modes. Repeated starts retain four results and two physical invocations
 on the original two attempts. A missing preparation blocks status and
-recovery. Production bound dispatch in #186 stops at the backend's local
+recovery. The check runs on Linux ext4 and verifies that a failed receipt
+sync blocks prepare and that a competing fresh session's receipt is kept
+intact. Only an exact match can be reused for start. Production bound
+dispatch in #186 stops at the backend's local
 preparation boundary. [Study scope](study-integration.md#offline-bound-grouped-decisions)
 
 #### Saved Batch audit pin

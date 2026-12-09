@@ -157,6 +157,8 @@ test_that("managed bulk-live stages grouping and limits and preserves a rejected
   requested <- jsonlite::parse_json(scoring_json(spec))$execution
   calls <- character()
   local_mocked_bindings(
+    grouped_receipt_helper = function(...) "synthetic-helper",
+    sync_grouped_receipts = function(...) NULL,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       command <- paste(args[1:2], collapse = " ")
@@ -190,8 +192,29 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
     request_grouping = list(mode = "auto", max_questions_per_request = 9L))
   seal <- strrep("a", 64L)
   proof <- "missing"
+  publication <- "fail"
+  sync_proof <- TRUE
   commands <- character()
+  winner <- raw()
   local_mocked_bindings(
+    grouped_receipt_helper = function(...) "synthetic-helper",
+    sync_grouped_receipts = function(run, files) {
+      if ("preparation-proof.json" %in% files && !sync_proof) {
+        grouped_receipt_storage_error("Synthetic receipt sync failure.", run)
+      }
+    },
+    link_grouped_decisions_proof = function(from, to) {
+      if (publication == "fail") return(FALSE)
+      competing <- jsonlite::read_json(from)
+      if (publication == "conflict") competing$source_manifest_sha256 <- strrep("b", 64L)
+      # Publish between staging and the original session's atomic link.
+      rival <- tempfile(tmpdir = dirname(to))
+      on.exit(unlink(rival))
+      writeLines(jsonlite::toJSON(competing, auto_unbox = TRUE), rival)
+      expect_true(file.link(rival, to))
+      winner <<- readBin(to, "raw", n = file.size(to))
+      suppressWarnings(file.link(from, to))
+    },
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       command <- paste(args[1:2], collapse = " ")
@@ -233,6 +256,20 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
   expect_error(scoring_status(store), class = "rubricllm_run_identity_error")
   expect_identical(commands, c("runs prepare-identity", "runs prepare", rep("runs preparation-proof", 2L)))
   proof <- "match"
+  path <- file.path(store, "preparation-proof.json")
+  expect_error(resume_scoring(store), class = "rubricllm_run_storage_error")
+  expect_false(file.exists(path))
+  publication <- "conflict"
+  expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
+  expect_identical(readBin(path, "raw", n = file.size(path)), winner)
+  expect_false("runs start" %in% commands)
+  unlink(path)
+  publication <- "match"
+  sync_proof <- FALSE
+  expect_error(resume_scoring(store), class = "rubricllm_run_storage_error")
+  expect_false("runs start" %in% commands)
+  expect_identical(readBin(path, "raw", n = file.size(path)), winner)
+  sync_proof <- TRUE
   recovered <- resume_scoring(store, allow_completed = FALSE, use_frozen_snapshot = FALSE)
   expect_identical(recovered$status, "partial")
   expect_identical(recovered$data$submission_certainty$unknown, 1L)
@@ -267,6 +304,7 @@ test_that("an explicit auto cap of one still requires the original preparation i
     request_grouping = list(mode = "auto", max_questions_per_request = 1L))
   launches <- character()
   local_mocked_bindings(
+    grouped_receipt_helper = function(...) "synthetic-helper",
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       launches <<- c(launches, paste(args[1:2], collapse = " "))
@@ -278,6 +316,43 @@ test_that("an explicit auto cap of one still requires the original preparation i
   expect_null(read_scoring_run(store)$preparation_identity)
   expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
   expect_identical(launches, "runs prepare-identity")
+})
+
+test_that("grouped preparation never launches if the identity cannot be synchronized", {
+  spec <- live_test_spec()
+  spec$execution <- execution_spec("bulk_live",
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L))
+  store <- file.path(withr::local_tempdir(), "grouped")
+  launches <- character()
+  local_mocked_bindings(
+    grouped_receipt_helper = function(...) "synthetic-helper",
+    sync_grouped_receipts = function(run, files) {
+      expect_identical(files, c("scoring.json", "run-handle.json"))
+      expect_identical(read_scoring_run(store)$preparation_identity, "opaque-original")
+      grouped_receipt_storage_error("Synthetic receipt sync failure.", run)
+    },
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      command <- paste(args[1:2], collapse = " ")
+      launches <<- c(launches, command)
+      grouped_test_binding(read_scoring_run(store), command)
+    }
+  )
+  expect_error(score_responses(spec, store), class = "rubricllm_run_storage_error")
+  expect_identical(launches, "runs prepare-identity")
+})
+
+test_that("grouped scoring fails closed without a receipt sync helper", {
+  spec <- live_test_spec()
+  spec$execution <- execution_spec("live",
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L))
+  store <- file.path(withr::local_tempdir(), "grouped")
+  local_mocked_bindings(
+    backend_exec_helper = function() NULL,
+    rubricllm_backend = function(...) stop("Unexpected backend lookup")
+  )
+  expect_error(score_responses(spec, store), class = "rubricllm_run_storage_error")
+  expect_false(dir.exists(store))
 })
 
 test_that("partial, rejected, interrupted, and ambiguous runs retain distinct handles", {

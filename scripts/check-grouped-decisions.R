@@ -2,6 +2,18 @@
 library(rubricLLM)
 
 args <- commandArgs(trailingOnly = TRUE)
+if (args[[3L]] == "compete") {
+  store <- args[[1L]]
+  run <- read_scoring_run(store)
+  seal <- if (basename(store) == "live-conflict-lost-prepare") strrep("b", 64L) else args[[2L]]
+  stopifnot(is.null(run$source_manifest_sha256))
+  receipt <- list(schema_version = 1L, run_id = run$run_id, store = run$store,
+                  preparation_identity = run$preparation_identity, source_manifest_sha256 = seal)
+  winner <- file.path(store, "winning-proof.json")
+  jsonlite::write_json(receipt, winner, auto_unbox = TRUE, pretty = TRUE)
+  stopifnot(file.link(winner, file.path(store, "preparation-proof.json")))
+  quit(save = "no")
+}
 backend <- rubricllm_backend(args[[1L]])
 interrupt_console <- args[[2L]]
 phase <- args[[3L]]
@@ -14,6 +26,9 @@ routes <- list(c("openai", "decisions", "gpt-6-luna"),
                c("typesafe", "systemone", "jev-1.14.0"))
 mock <- c("mock", "synthetic", "synthetic-decisions")
 unproved <- file.path(root, "unproved")
+sync_failure <- file.path(root, "sync-failure")
+competing <- list(live = path_for("live", "conflict-lost-prepare"),
+                  bulk_live = path_for("bulk_live", "match-lost-prepare"))
 cap <- 9L
 
 check_identity <- function(run, state) {
@@ -65,7 +80,12 @@ if (phase == "initial") {
     stopifnot(plan$logical_tasks == 4L, plan$requests == 2L, single_plan$requests == 4L,
               identical(vapply(preview$questions, `[[`, "", "trait_id"), c("02", "01")))
     scored <- score_responses(grouped, path_for(mode, "complete"), backend = backend, timeout = 30)
-    stopifnot(identical(scored$outcome, "completed"), scored$counts$planned_requests == 2L)
+    stopifnot(identical(scored, read_scoring_run(scored$store)),
+              identical(scored$outcome, "completed"), scored$counts$planned_requests == 2L)
+    # An outcome write may be interrupted after dispatch. Keep the original
+    # synchronized identity and proof usable in the fresh-session phase.
+    writeLines("{", file.path(scored$store, "run-outcome.json"))
+    stopifnot(identical(read_scoring_run(scored$store)$outcome, "unknown"))
     for (event in c("lost-prepare", "lost-start")) {
       dir <- path_for(mode, event)
       interrupted <- tryCatch(
@@ -83,7 +103,18 @@ if (phase == "initial") {
       stopifnot(identical(prepared$outcome, "prepared"), prepared$counts$planned_requests == 2L,
                 prepared$counts$successful_results == 0L)
     }
+    interrupted <- tryCatch(
+      score_responses(grouped, competing[[mode]], backend = interrupt_console, timeout = 30),
+      rubricllm_scoring_interrupted = identity
+    )
+    stopifnot(inherits(interrupted, "rubricllm_scoring_interrupted"),
+              is.null(interrupted$run$source_manifest_sha256))
   }
+  denied <- tryCatch(score_responses(spec(mock, "live"), sync_failure, backend = interrupt_console),
+                     rubricllm_run_storage_error = identity)
+  stopifnot(inherits(denied, "rubricllm_run_storage_error"),
+            dir.exists(file.path(sync_failure, "scoring.json")),
+            !file.exists(file.path(sync_failure, "unexpected-prepare")))
   failed <- tryCatch(score_responses(spec(mock, "live"), unproved, backend = interrupt_console),
                      rubricllm_backend_protocol_error = identity)
   stopifnot(inherits(failed, "rubricllm_backend_protocol_error"),
@@ -123,9 +154,26 @@ if (phase == "initial") {
               identical(refused$cause$category, "not_found"))
   }
   stopifnot(!file.exists(file.path(unproved, "preparation-proof.json")))
+  for (mode in modes) {
+    dir <- competing[[mode]]
+    resumed <- tryCatch(resume_scoring(dir, interrupt_console),
+                        rubricllm_run_identity_error = identity)
+    receipt <- file.path(dir, "preparation-proof.json")
+    winner <- file.path(dir, "winning-proof.json")
+    sha <- function(path) digest::digest(path, file = TRUE, algo = "sha256")
+    stopifnot(identical(sha(receipt), sha(winner)))
+    if (mode == "live") {
+      stopifnot(inherits(resumed, "rubricllm_run_identity_error"),
+                !file.exists(file.path(dir, "unexpected-start")))
+    } else {
+      check_identity(read_scoring_run(dir), resumed)
+      check_observations(resumed, TRUE)
+    }
+  }
   cat(paste(
     "Fresh R verified both modes on the original seals and replayed the same attempts.",
     "Each completed run had four results, two physical invocations and zero retries.",
-    "Production stayed locally prepared and missing proof blocked recovery.\n"
+    "Production stayed locally prepared and missing proof blocked recovery.",
+    "Sync failure blocked prepare. A fresh session's exact receipt was reused and its conflicting receipt blocked start.\n"
   ))
 }
