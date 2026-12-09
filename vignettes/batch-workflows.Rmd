@@ -13,9 +13,10 @@ ordinary live requests with the live service's pricing and controls.
 
 ## Try the synthetic workflow
 
-Install the reviewed JudgmentLLM wheel as described in
-[Backend Setup](backend-setup.html), then run the example. The mock route
-uses a local synthetic service and needs no credentials.
+Use the `backend` descriptor from the [Getting Started walkthrough](getting-started.html#use-one-reviewed-backend-for-the-offline-walkthrough).
+This example uses the built-in mock route and needs no fixture, credentials
+or provider connection. Run it from a writable project directory on a
+local filesystem.
 
 ```{r, eval=FALSE}
 library(rubricLLM)
@@ -26,7 +27,7 @@ example_file <- function(name) {
 rubric <- read_rubric(example_file("example-rubric.md"))
 responses <- read.csv(example_file("example-responses.csv"), colClasses = "character",
                       fileEncoding = "UTF-8")
-input <- tempfile(fileext = ".csv")
+input <- tempfile("mock-input-", tmpdir = getwd(), fileext = ".csv")
 write.csv(data.frame(item_id = responses$ID, text = responses$text),
           input, row.names = FALSE, fileEncoding = "UTF-8")
 spec <- scoring_spec(
@@ -36,35 +37,32 @@ spec <- scoring_spec(
   execution = execution_spec(mode = "batch_native", grouping = "grouped")
 )
 
-# Use a persistent local path for runs you want to reopen in other sessions.
-run_dir <- tempfile("native-batch-")
-prepared <- prepare_scoring_batch(spec, run_dir)
-prepared$outcome
-scoring_status(prepared)$data$batch
+run_dir <- tempfile("mock-batch-", tmpdir = getwd())
+prepared <- prepare_scoring_batch(spec, run_dir, backend = backend)
+scoring_status(prepared, backend = backend)$data$batch$accepted_jobs
 
-submitted <- submit_scoring_batch(prepared)
-submitted$outcome
+submitted <- submit_scoring_batch(prepared, backend = backend)
 submitted$batch$accepted_jobs
+collected <- collect_scoring_batch(submitted, backend = backend,
+                                   deadline_seconds = 5, max_polls = 1L)
+if (identical(collected$status, "partial")) {
+  collected <- collect_scoring_batch(submitted, backend = backend,
+                                     deadline_seconds = 10, max_polls = 2L)
+}
+collected$status
+collected$run_status
+run_dir
 ```
+
+A bounded pass can be partial even when `missing_members` is zero. Check
+the run status and continue collection on the original receipt if it
+still needs recovery.
 
 Preparation freezes the original requests locally. The backend may set
 `run_status` to `"submitted"` as soon as the preparation is sealed. At that
 point `accepted_jobs` is zero. After explicit submission, each accepted job
 reported in the handle has its original shard, submission and remote job ID.
 Submission acknowledgment can arrive before scoring finishes.
-
-The scoped `openai_direct_batch_backend` check verifies synthetic direct
-Responses Batch on GPT-6 Luna and GPT-6.1 Terra with explicit reasoning, scored
-exemplars, and all three explanation orders. Installed R prepares the runs,
-reads local status, and verifies the saved audit. The upstream synthetic fixture
-exercises sealed approval, submission, and refresh through the
-installed JudgmentLLM CLI. Refresh recovers the original job after interruption.
-For grouped Luna with explanations first, the matrix exercises
-`collect_scoring_batch()` in fresh R processes on the original accepted job.
-The other cells use the CLI for collection.
-Operator-approved study submission follows the JudgmentLLM CLI's own approval
-workflow.
-[JudgmentLLM study approval](https://github.com/shmercer/judgmentllm/blob/359dcfc496618fccdb1fa192e0d57bbb1ff4a856/docs/cli-spec.md#openai-responses-study-admission)
 
 `submit_scoring_batch()` defaults to a 30-second backend deadline and 1,024
 backend I/O steps. Set `deadline_seconds` and `max_io_steps` before submitting
@@ -74,10 +72,18 @@ allow time for startup and reporting the outcome.
 
 ## Reopen the original store
 
+In a fresh R session, use the same verified console and the printed store
+path. The handle keeps the submission acknowledgment. Local status shows
+the current state.
+
 ```{r, eval=FALSE}
-saved <- read_scoring_run(run_dir)
+library(rubricLLM)
+backend <- rubricllm_backend()  # Discover the same verified console in this session.
+saved <- read_scoring_run("/path/to/the/printed/mock-batch-directory")
 saved$batch$accepted_jobs
-scoring_status(saved)$data$batch
+status <- scoring_status(saved, backend = backend)
+status$run_status
+status$data$batch
 ```
 
 Keep the original store and its source files. The R receipt records the
@@ -100,10 +106,31 @@ The store's public `judgmentllm results provenance --run RUN_ID --store STORE --
 command provides the job evidence once export is available. For a verifiable
 OpenAI Batch audit, use the audit console described below to publish the cut.
 
+## Where the R-only study workflow stops
+
+1. **Sealed Luna owner approval and submission.** R can prepare a
+   local Luna Batch and read its status. The sealed job requires owner
+   approval and submission through the documented JudgmentLLM CLI admission
+   workflow. R collection of an already accepted study job requires its
+   original store, exact seal and approved credential. Offline preview,
+   preparation and mock collection leave live qualification open. Real
+   submission can send assessment data and incur charges. Token and cost
+   estimates were unavailable for the verified Luna plan.
+   [JudgmentLLM study approval](https://github.com/shmercer/judgmentllm/blob/359dcfc496618fccdb1fa192e0d57bbb1ff4a856/docs/cli-spec.md#openai-responses-study-admission)
+2. **Publishing scores and usage.** The preparation manifest at
+   `saved$batch$manifest` freezes requests before submission. A published
+   result export carries score rows, and a published audit captures
+   results and usage evidence at a specific cut. R readers require those
+   published artifacts. The supported publisher is a separate JudgmentLLM
+   CLI step. A completed mock status supplies neither artifact, and
+   `scoring_batch_usage()` requires a supported provider audit.
+
 ## Wait for the original jobs
 
-Build and verify the `batch_wait_backend` wheel from the exact commit and
-SHA-256 in `compatibility.json`. Use its installed console explicitly.
+For the mock walkthrough, reuse the verified #180 console as shown
+above. The separate general wait workflow uses the reviewed
+`batch_wait_backend` wheel recorded in `compatibility.json`. Pass the
+appropriate verified console explicitly when collecting.
 
 ```{r, eval=FALSE}
 wait_console <- "/absolute/path/to/wait-venv/bin/judgmentllm"

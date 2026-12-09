@@ -5,6 +5,12 @@
 * Add an installable R package skeleton with package help and an MIT license.
   Scoring and live provider support are planned.
 
+## Documentation
+
+* Document one reviewed backend for the offline Luna preview and mock Batch
+  walkthrough, with fresh-session status and the remaining R-only study stops
+  (#89).
+
 ## Offline checks
 
 * Verify the scoped OpenAI Responses collection credential in a fresh R

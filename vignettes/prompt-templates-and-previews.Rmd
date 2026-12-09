@@ -273,17 +273,22 @@ Inspect successful previews as sensitive assessment data.
 
 ## Exact prepared Responses Batch requests
 
-For V3 direct rubric scoring on OpenAI Responses native Batch, use the
-hash-verified `luna_batch_preview_backend` wheel for `gpt-6-luna` or
-`terra_batch_preview_backend` for `gpt-6.1-terra`. Use native Responses
-JSON Schema, cache off, no requested service tier,
-and a built-in or simple template. Supply the response ID. A trait selects the
-whole request containing that trait, and omitting the trait shows all initial
+For the Luna first-run example, use the `rubric`, `responses` and
+`backend` objects from
+[Getting Started](getting-started.html#use-one-reviewed-backend-for-the-offline-walkthrough).
+The verified #180 console supports exact Luna preview in grouped and
+independent mode when passed explicitly. For the separate Terra preview
+workflow, use the hash-verified `terra_batch_preview_backend` wheel.
+Use native Responses JSON Schema, cache off, no requested service tier,
+and a built-in or simple template. Supply the response ID. A trait selects
+the whole request containing that trait. Omit the trait to see all initial
 requests for that response in preparation order.
-[Luna wheel and verification procedure](../docs/documentation-release.md#luna-batch-preview-pin),
 [Terra wheel and verification procedure](../docs/documentation-release.md#terra-batch-preview-pin)
 
 ```{r, eval = FALSE}
+input <- tempfile(fileext = ".csv")
+write.csv(data.frame(item_id = responses$ID, text = responses$text), input,
+          row.names = FALSE, fileEncoding = "UTF-8")
 luna <- scoring_spec(
   "openai", "responses", "gpt-6-luna", input, rubric,
   prompt = prompt_spec(structured_output = "native",
@@ -291,15 +296,15 @@ luna <- scoring_spec(
                        output_order = "explanations_first"),
   execution = execution_spec(mode = "batch_native", grouping = "grouped",
                              explanations = TRUE, cache_policy = "off"),
-  generation = generation_spec(max_output_tokens = 8192L),
+  generation = generation_spec(effort = "medium", max_output_tokens = 8192L),
   capture = "full"
 )
-report <- preview_scoring(luna, "001", backend = luna_console, prepared = TRUE)$data
+report <- preview_scoring(luna, "001", backend = backend, prepared = TRUE)$data
 if (identical(report$availability, "exact")) {
   request <- report$requests[[1L]]
-  request$prompt_text
-  request$body$text$format$schema
-  request$batch_member
+  print(request$prompt_text)
+  print(request$body$text$format$schema)
+  print(request$batch_member)
 }
 ```
 
