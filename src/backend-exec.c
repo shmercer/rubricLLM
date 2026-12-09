@@ -5,10 +5,17 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#ifdef __linux__
+#if defined(__linux__) && defined(__has_include)
+#if __has_include(<linux/magic.h>) && __has_include(<sys/vfs.h>)
 #include <linux/magic.h>
 #include <sys/vfs.h>
+#if defined(EXT4_SUPER_MAGIC) && defined(O_DIRECTORY) && defined(O_CLOEXEC) && defined(O_NOFOLLOW)
+#define RUBRICLLM_RECEIPT_SYNC 1
+#endif
+#endif
+#endif
 
+#ifdef RUBRICLLM_RECEIPT_SYNC
 /* A successful fsync on a volatile filesystem is insufficient. Qualify the
    ext-family filesystem used by the installed check. */
 static int local_receipt_fs(int fd)
@@ -57,7 +64,7 @@ static int notify(char byte)
 
 int main(int argc, char *argv[])
 {
-#ifdef __linux__
+#ifdef RUBRICLLM_RECEIPT_SYNC
     if (argc > 1 && strcmp(argv[1], "--sync-receipts") == 0)
         return sync_receipts(argc, argv);
 #endif

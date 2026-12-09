@@ -115,8 +115,8 @@ endpoint, model and execution mode explicitly. Use `"live"` or `"bulk_live"`.
 The package stages typed JSON in a newly created local store. One scoring
 process runs `judgmentllm run --config FILE --store STORE --json` after the
 credential-free version probe. The optional `--mock-fixture FILE` goes only
-to `mock/synthetic`. JudgmentLLM assigns the run ID for this ordinary path.
-Explicit V4 auto grouping uses the bound workflow below.
+to `mock/synthetic`. JudgmentLLM assigns the run ID for this path, including
+for explicit V4 auto grouping.
 
 The ordinary store contains `scoring.json`, version 1 `run-handle.json` and backend
 records. The handle records the absolute store and backend version, route,
@@ -213,10 +213,11 @@ See [Live and Bulk Scoring](../vignettes/live-and-bulk-scoring.Rmd).
 
 #### Bound V4 auto grouping
 
-Use the scoped `grouped_decisions_backend` wheel. R keeps omitted grouping
-and explicit `mode = "single"` on the ordinary execution path. Explicit
-`mode = "auto"` uses the following installed JudgmentLLM CLI contract in
-both `live` and `bulk_live`.
+The scoped `grouped_decisions_backend` wheel supports the following bound
+contract for V4 `mode = "auto"` in both live modes. The installed R check
+creates bound fixtures internally. Public `score_responses()` uses the
+ordinary path for all grouping modes. The choice of public entry point
+for creating new bound runs is pending review.
 [JudgmentLLM #186](https://github.com/shmercer/judgmentllm/pull/186)
 
 1. R stages the original configuration and a version-2 `run-handle.json`
@@ -227,8 +228,9 @@ both `live` and `bulk_live`.
    that call. R keeps the identity file in place and records the outcome in
    `run-outcome.json`.
 2. `runs preparation-proof` must match the saved ID, store and identity.
-   R checks the returned seal against the prepare or status response and
-   records it as `source_manifest_sha256` in `preparation-proof.json`. The
+   R checks the returned seal against the prepare or status response. For
+   bound dispatch it records `source_manifest_sha256` in
+   `preparation-proof.json`. The
    proof file includes the original address and identity. Atomic hard-link
    publication keeps an existing receipt intact. R reuses it only when the
    original address, identity and seal agree. The same helper synchronizes
@@ -239,16 +241,18 @@ both `live` and `bulk_live`.
    It rechecks the original inputs under executor ownership. On a lost
    prepare or start reply, status or resume verifies the original proof.
    Resume replays only the original bound start. Missing or inconsistent
-   proof requires reconciliation. An unresolved acknowledgment stays on
-   the original attempt under backend recovery rules.
+   proof requires reconciliation. Verified status checks any existing proof
+   receipt and leaves the store unchanged, including when sync is unavailable.
+   An unresolved acknowledgment stays on the original attempt under backend
+   recovery rules.
 
 Bound preparation and start currently require the installed Linux helper
 and a persistent local ext-family filesystem. An unsupported platform or
 filesystem, or a synchronization failure, blocks dispatch. Host-crash
 persistence depends on the storage device honoring successful flushes.
 
-OpenAI Decisions, Gemini Decisions and TypeSafe Jev stop at local
-preparation. R returns `outcome = "prepared"`. A backend state of
+Bound runs for OpenAI Decisions, Gemini Decisions and TypeSafe Jev stop
+at local preparation with `outcome = "prepared"`. A backend state of
 `submitted` here records a local seal. Provider disposition comes from
 `submission_certainty` and `decisions`. JudgmentLLM #186 does not admit
 bound production rubric dispatch. Bound recovery uses original inputs

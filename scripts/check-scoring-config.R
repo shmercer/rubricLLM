@@ -6,22 +6,6 @@ if (!length(args) %in% c(1L, 2L, 4L)) {
 }
 library(rubricLLM)
 
-# Generate legacy grouped fixtures for the baseline-pinned preview, audit and
-# receipt compatibility checks. Bound grouped scoring has its own R check.
-historical_grouped_fixture <- function(spec, run_dir, backend, mock_fixture = NULL, timeout = 30) {
-  run <- rubricLLM:::stage_scoring_run(rubricLLM:::scoring_wire(spec, rebase = TRUE), run_dir, backend)
-  process <- tryCatch(
-    rubricLLM:::run_backend_process(backend$executable,
-      c("run", "--config", file.path(run$store, "scoring.json"), "--store", run$store,
-        rubricLLM:::live_fixture_args(run, mock_fixture), "--json"), timeout = timeout),
-    rubricllm_backend_timeout = function(error) NULL
-  )
-  if (is.null(process)) return(run)
-  run <- rubricLLM:::live_run_outcome(process, run)
-  rubricLLM:::write_live_handle(run, file.path(run$store, "run-handle.json"))
-  run
-}
-
 check_scoring_config <- function(backend) {
   cat(R.version.string, "| installed JudgmentLLM", backend$version, "\n")
   directory <- tempfile("scoring caf\u00e9 & ")
@@ -410,7 +394,8 @@ check_preview_commitments <- function(backend, generative, decisions, direct, in
   # The pinned CLI enters the synthetic scheduler after sealing Decisions.
   # The public provenance is available at the prepared cut, even if that
   # scheduler has yet to finish when the bounded local process stops.
-  run <- historical_grouped_fixture(decisions, "mock-decisions", backend, timeout = 15)
+  run <- tryCatch(score_responses(decisions, "mock-decisions", backend, timeout = 15),
+                  rubricllm_backend_timeout = function(error) error$run)
   if (is.null(run$run_id)) {
     runs <- invoke(c("runs", "list", "--store", run$store))$data$runs
     stopifnot(length(runs) == 1L)

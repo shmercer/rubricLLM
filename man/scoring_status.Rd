@@ -86,7 +86,8 @@ the saved launch receipt. Store membership and a matching route alone
 cannot establish that identity.
 
 For bound grouped Decisions, status and recovery verify the original
-preparation identity and seal before using the run. A lost prepare or
+preparation identity and seal before using the run. Status is read-only
+and does not require receipt synchronization. A lost prepare or
 start reply can be recovered from the original directory in a fresh R
 session. An unverifiable preparation signals
 \code{rubricllm_run_identity_error} and requires reconciliation. Stock mock

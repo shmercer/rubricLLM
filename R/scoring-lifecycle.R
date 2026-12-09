@@ -45,7 +45,8 @@
 #'   cannot establish that identity.
 #'
 #'   For bound grouped Decisions, status and recovery verify the original
-#'   preparation identity and seal before using the run. A lost prepare or
+#'   preparation identity and seal before using the run. Status is read-only
+#'   and does not require receipt synchronization. A lost prepare or
 #'   start reply can be recovered from the original directory in a fresh R
 #'   session. An unverifiable preparation signals
 #'   `rubricllm_run_identity_error` and requires reconciliation. Stock mock
@@ -212,7 +213,7 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
   if (grouped_decisions_handle(run)) {
     if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
     backend <- scoring_run_backend(run, backend)
-    return(prove_grouped_decisions(run, backend))
+    return(prove_grouped_decisions(run, backend, inspect = inspect))
   }
   identity_error <- function(message) {
     stop(errorCondition(message, class = "rubricllm_run_identity_error", run = run))

@@ -32,8 +32,7 @@ path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_back
 \item{api_key}{Optional explicit key for the selected route. It goes only
 in the scoring subprocess environment. The backend resolves credentials.}
 
-\item{timeout}{Positive finite time limit in seconds for each preparation or
-execution subprocess.}
+\item{timeout}{Positive finite time limit in seconds for the scoring process.}
 
 \item{mock_fixture}{Optional path to a synthetic fixture for the installed
 CLI's \code{--mock-fixture} option. Available for \code{mock} / \code{synthetic} only.}
@@ -69,20 +68,6 @@ task and physical request counts before starting. The cap is the maximum
 questions in a request. Read logical attempts
 with \code{\link[=read_rubric_results]{read_rubric_results()}} and supported physical evidence bundles
 with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
-
-Explicit V4 auto grouping uses the \code{grouped_decisions_backend} pin in
-\code{compatibility.json}. R saves the run ID and original preparation identity
-before preparing, then saves the verified seal in \code{preparation-proof.json}.
-Bound preparation and start require the installed Linux sync helper and
-persistent local ext-family storage. A synchronization failure stops
-the operation before dispatch. The original identity remains in
-\code{run-handle.json}. R records the outcome separately in \code{run-outcome.json}.
-The stock mock route starts from that seal in either live mode. OpenAI
-Decisions, Gemini Decisions and TypeSafe Jev return \code{outcome = "prepared"}
-with local counts because JudgmentLLM #186 limits bound production runs
-to local preparation. Omit \code{api_key} and \code{mock_fixture} on this path.
-\code{\link[=scoring_status]{scoring_status()}} and \code{\link[=resume_scoring]{resume_scoring()}} use the original proof after
-interruption. Preserve the original store and inputs.
 
 Relative source paths refer to the working directory at submission. The
 explicit \code{run_dir} controls the backend store, taking precedence over

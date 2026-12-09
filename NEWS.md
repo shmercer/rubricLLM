@@ -13,12 +13,10 @@
 
 ## Offline checks
 
-* Save and verify grouped V4 Decisions preparation identity before dispatch
-  in live and managed bulk-live scoring. Recover the original stock mock run
-  from a fresh session. Bound production Decisions runs return a verified
-  local preparation at JudgmentLLM #186. Bound dispatch requires synchronized
-  receipts on persistent Linux ext-family storage. Concurrent proof publication
-  preserves the first receipt and rejects conflicts (#89).
+* Verify read-only status and conflict-safe recovery for existing bound
+  grouped Decisions receipts. Status works without the receipt-sync helper.
+  New public auto-grouped scoring continues to use the ordinary lifecycle
+  while selection of the bound workflow is under review (#89).
 * Verify the scoped OpenAI Responses collection credential in a fresh R
   session using the pinned CLI and a prepared Batch store with zero submissions.
 * Add a smoke test that verifies the package loads without a backend, and

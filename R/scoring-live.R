@@ -8,8 +8,7 @@
 #'   path, or a descriptor returned by [rubricllm_backend()].
 #' @param api_key Optional explicit key for the selected route. It goes only
 #'   in the scoring subprocess environment. The backend resolves credentials.
-#' @param timeout Positive finite time limit in seconds for each preparation or
-#'   execution subprocess.
+#' @param timeout Positive finite time limit in seconds for the scoring process.
 #' @param mock_fixture Optional path to a synthetic fixture for the installed
 #'   CLI's `--mock-fixture` option. Available for `mock` / `synthetic` only.
 #' @return A `rubricllm_run` handle. It records the store, exact character run
@@ -33,20 +32,6 @@
 #'   questions in a request. Read logical attempts
 #'   with [read_rubric_results()] and supported physical evidence bundles
 #'   with [read_rubric_audit()].
-#'
-#'   Explicit V4 auto grouping uses the `grouped_decisions_backend` pin in
-#'   `compatibility.json`. R saves the run ID and original preparation identity
-#'   before preparing, then saves the verified seal in `preparation-proof.json`.
-#'   Bound preparation and start require the installed Linux sync helper and
-#'   persistent local ext-family storage. A synchronization failure stops
-#'   the operation before dispatch. The original identity remains in
-#'   `run-handle.json`. R records the outcome separately in `run-outcome.json`.
-#'   The stock mock route starts from that seal in either live mode. OpenAI
-#'   Decisions, Gemini Decisions and TypeSafe Jev return `outcome = "prepared"`
-#'   with local counts because JudgmentLLM #186 limits bound production runs
-#'   to local preparation. Omit `api_key` and `mock_fixture` on this path.
-#'   [scoring_status()] and [resume_scoring()] use the original proof after
-#'   interruption. Preserve the original store and inputs.
 #'
 #'   Relative source paths refer to the working directory at submission. The
 #'   explicit `run_dir` controls the backend store, taking precedence over
@@ -76,9 +61,6 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
     scoring_invalid("execution.mode", "must be explicitly set to 'live' or 'bulk_live'")
   }
   live_timeout(timeout)
-  if (grouped_decisions_spec(wire)) {
-    return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture))
-  }
   fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
   env <- backend_credential_env(provider, api_key)

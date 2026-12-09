@@ -103,6 +103,11 @@ grouped_test_process <- function(response, exit = 0L) {
        stderr = "", status = exit)
 }
 
+grouped_test_launch <- function(spec, store) {
+  score_grouped_decisions(scoring_wire(spec, rebase = TRUE), store,
+                          backend = NULL, api_key = NULL, timeout = 30, mock_fixture = NULL)
+}
+
 grouped_test_rejection <- function(run, command, category) {
   grouped_test_process(list(schema_version = 1L, command = command, status = "error",
     run_id = run$run_id, run_status = NULL, artifacts = structure(list(), names = character()),
@@ -157,24 +162,18 @@ test_that("managed bulk-live stages grouping and limits and preserves a rejected
   requested <- jsonlite::parse_json(scoring_json(spec))$execution
   calls <- character()
   local_mocked_bindings(
-    grouped_receipt_helper = function(...) "synthetic-helper",
-    sync_grouped_receipts = function(...) NULL,
+    grouped_receipt_helper = function(...) stop("Unexpected bound lifecycle lookup"),
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
-      command <- paste(args[1:2], collapse = " ")
-      calls <<- c(calls, command)
-      store <- args[[6L]]
+      calls <<- c(calls, args[[1L]])
+      store <- args[[5L]]
       saved <- read_scoring_run(store)
-      expect_identical(saved$run_id, args[[4L]])
-      if (command == "runs prepare-identity") {
-        return(grouped_test_binding(saved, command))
-      }
-      expect_identical(args, c("runs", "prepare", "--run", saved$run_id, "--store", store,
-                              "--config", file.path(store, "scoring.json"),
-                              "--preparation-identity", saved$preparation_identity, "--json"))
-      expect_identical(jsonlite::read_json(args[[8L]])$execution, requested)
+      expect_null(saved$run_id)
+      expect_identical(args, c("run", "--config", file.path(store, "scoring.json"), "--store", store, "--json"))
+      expect_identical(jsonlite::read_json(args[[3L]])$execution, requested)
       expect_identical(saved$mode, "bulk_live")
-      grouped_test_rejection(saved, command, "unsupported_capability")
+      live_test_response(store, exit = 2L, run_id = NULL, run_status = NULL,
+                         category = "unsupported_capability")
     }
   )
   store <- file.path(root, "bulk")
@@ -182,7 +181,7 @@ test_that("managed bulk-live stages grouping and limits and preserves a rejected
   expect_identical(error$category, "unsupported_capability")
   expect_identical(error$run$mode, "bulk_live")
   expect_identical(error$run, read_scoring_run(store))
-  expect_identical(calls, c("runs prepare-identity", "runs prepare"))
+  expect_identical(calls, "run")
 })
 
 test_that("grouped preparation proof governs recovery after a lost reply", {
@@ -249,7 +248,7 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
       )
     }
   )
-  expect_error(score_responses(spec, store), class = "rubricllm_backend_timeout")
+  expect_error(grouped_test_launch(spec, store), class = "rubricllm_backend_timeout")
   expect_identical(read_scoring_run(store)$outcome, "unknown")
   expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
   proof <- "ambiguous"
@@ -257,18 +256,27 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
   expect_identical(commands, c("runs prepare-identity", "runs prepare", rep("runs preparation-proof", 2L)))
   proof <- "match"
   path <- file.path(store, "preparation-proof.json")
+  sync_proof <- FALSE
+  verified <- scoring_status(store)
+  expect_identical(verified$data$preparation$source_manifest_sha256, seal)
+  expect_false(file.exists(path))
+  expect_identical(tail(commands, 2L), c("runs preparation-proof", "runs status"))
   expect_error(resume_scoring(store), class = "rubricllm_run_storage_error")
   expect_false(file.exists(path))
   publication <- "conflict"
   expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
+  expect_error(scoring_status(store), class = "rubricllm_run_identity_error")
   expect_identical(readBin(path, "raw", n = file.size(path)), winner)
   expect_false("runs start" %in% commands)
   unlink(path)
   publication <- "match"
-  sync_proof <- FALSE
   expect_error(resume_scoring(store), class = "rubricllm_run_storage_error")
+  expect_identical(scoring_status(store)$data$preparation$source_manifest_sha256, seal)
   expect_false("runs start" %in% commands)
   expect_identical(readBin(path, "raw", n = file.size(path)), winner)
+  previous <- commands
+  expect_error(score_responses(spec, store), "new run directory")
+  expect_identical(commands, previous)
   sync_proof <- TRUE
   recovered <- resume_scoring(store, allow_completed = FALSE, use_frozen_snapshot = FALSE)
   expect_identical(recovered$status, "partial")
@@ -298,7 +306,33 @@ test_that("an explicit single-question baseline uses the original wire mode", {
   expect_identical(run$outcome, "completed")
 })
 
-test_that("an explicit auto cap of one still requires the original preparation identity", {
+test_that("public auto grouping forwards custom mock fixtures in both live modes", {
+  root <- withr::local_tempdir()
+  fixture <- file.path(root, "fixture.json")
+  writeLines("{}", fixture)
+  fixture <- normalizePath(fixture, winslash = "/", mustWork = TRUE)
+  local_mocked_bindings(
+    grouped_receipt_helper = function(...) stop("Unexpected bound lifecycle lookup"),
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      expect_identical(args[[1L]], "run")
+      expect_identical(args[6:7], c("--mock-fixture", fixture))
+      wire <- jsonlite::read_json(args[[3L]])
+      expect_identical(wire$execution$mode, mode)
+      expect_identical(wire$execution$request_grouping, grouping)
+      live_test_response(args[[5L]])
+    }
+  )
+  grouping <- list(mode = "auto", max_questions_per_request = 2L)
+  for (mode in c("live", "bulk_live")) {
+    spec <- live_test_spec()
+    spec$execution <- execution_spec(mode, request_grouping = grouping)
+    run <- score_responses(spec, file.path(root, mode), mock_fixture = fixture)
+    expect_identical(run$schema_version, 1L)
+  }
+})
+
+test_that("bound auto grouping with a cap of one requires the original preparation identity", {
   spec <- live_test_spec()
   spec$execution <- execution_spec("live",
     request_grouping = list(mode = "auto", max_questions_per_request = 1L))
@@ -312,7 +346,7 @@ test_that("an explicit auto cap of one still requires the original preparation i
     }
   )
   store <- file.path(withr::local_tempdir(), "auto")
-  expect_error(score_responses(spec, store), class = "rubricllm_backend_timeout")
+  expect_error(grouped_test_launch(spec, store), class = "rubricllm_backend_timeout")
   expect_null(read_scoring_run(store)$preparation_identity)
   expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
   expect_identical(launches, "runs prepare-identity")
@@ -338,7 +372,7 @@ test_that("grouped preparation never launches if the identity cannot be synchron
       grouped_test_binding(read_scoring_run(store), command)
     }
   )
-  expect_error(score_responses(spec, store), class = "rubricllm_run_storage_error")
+  expect_error(grouped_test_launch(spec, store), class = "rubricllm_run_storage_error")
   expect_identical(launches, "runs prepare-identity")
 })
 
@@ -351,7 +385,7 @@ test_that("grouped scoring fails closed without a receipt sync helper", {
     backend_exec_helper = function() NULL,
     rubricllm_backend = function(...) stop("Unexpected backend lookup")
   )
-  expect_error(score_responses(spec, store), class = "rubricllm_run_storage_error")
+  expect_error(grouped_test_launch(spec, store), class = "rubricllm_run_storage_error")
   expect_false(dir.exists(store))
 })
 

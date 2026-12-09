@@ -58,11 +58,6 @@ covers installation and credential handling.
 
 ## Run, inspect and recover
 
-Use the installed `grouped_decisions_backend` wheel for the explicit
-auto-grouped example. Run on Linux with the installed R package's sync helper
-and persistent local ext-family storage.
-[Install the reviewed wheel](../docs/documentation-release.md#grouped-decisions-pin)
-
 ```{r, eval=FALSE}
 run_dir <- tempfile("rubric-run-") # Choose a new persistent local path for your work.
 run <- score_responses(grouped, run_dir)
@@ -75,22 +70,6 @@ state <- scoring_status(saved)
 state$data$decisions
 resume_scoring(saved)$run_status
 ```
-
-A grouped run saves its preparation identity before preparation and its
-verified seal before starting. If the prepare or start reply is lost, open
-the same directory in a fresh R session. `scoring_status()` checks the
-original proof and `resume_scoring()` reopens the same stock mock run. Keep
-the original inputs, `run-handle.json` and `preparation-proof.json` in
-place. If R cannot verify the original preparation, preserve the directory
-for reconciliation. Replaying a verified start leaves uncertain submissions
-with the original attempts.
-
-OpenAI Decisions, Gemini Decisions and TypeSafe Jev with explicit auto
-grouping return `outcome = "prepared"` at this pin. Status reports the local
-plan and submission certainty. Bound production dispatch remains upstream.
-The bound path uses the original inputs and supports the stock mock route.
-Omit `api_key` and `mock_fixture`.
-[JudgmentLLM #186](https://github.com/shmercer/judgmentllm/pull/186)
 
 A partial run can carry valid observations beside unsuccessful or unresolved
 work. For ordinary runs, keep the original run directory and inputs for

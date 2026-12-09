@@ -14,6 +14,9 @@ grouped_decisions_backend_hint <-
   "Use the installed JudgmentLLM console from the grouped_decisions_backend wheel in compatibility.json."
 
 score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture) {
+  if (!grouped_decisions_spec(wire) || !credential_choice(wire$execution$mode, live_modes)) {
+    grouped_decisions_unsupported("Bound grouped Decisions requires explicit V4 auto grouping in a live mode.")
+  }
   if (!is.null(mock_fixture) || !is.null(api_key)) {
     grouped_decisions_unsupported(
       "Bound grouped Decisions uses stock synthetic execution or offline production preparation. Omit api_key and mock_fixture."
@@ -83,7 +86,7 @@ grouped_receipt_helper <- function(run = NULL) {
   helper <- if (identical(unname(Sys.info()[["sysname"]]), "Linux")) backend_exec_helper()
   if (is.null(helper)) {
     grouped_receipt_storage_error(
-    "Bound grouped Decisions requires the verified Linux receipt sync helper and a persistent local ext-family filesystem.",
+      "Bound grouped Decisions requires the verified Linux receipt sync helper and a persistent local ext-family filesystem.",
       run
     )
   }
@@ -123,7 +126,7 @@ valid_grouped_decisions_binding <- function(response, run) {
     result_sha256(data$source_manifest_sha256)
 }
 
-prove_grouped_decisions <- function(run, backend, status = NULL) {
+prove_grouped_decisions <- function(run, backend, status = NULL, inspect = FALSE) {
   seal <- tryCatch({
     proof <- scoring_lifecycle_call(c("runs", "preparation-proof"), run, backend,
                                     extra = c("--preparation-identity", run$preparation_identity))
@@ -138,7 +141,14 @@ prove_grouped_decisions <- function(run, backend, status = NULL) {
     rubricllm_backend_protocol_error = function(e) grouped_decisions_identity_error(run, e)
   )
   require_grouped_decisions_seal(status, run, seal)
-  run <- publish_grouped_decisions_proof(run, seal)
+  if (inspect) {
+    run <- read_grouped_decisions_receipt(run, function() grouped_decisions_identity_error(run))
+    if (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, seal)) {
+      grouped_decisions_identity_error(run)
+    }
+  } else {
+    run <- publish_grouped_decisions_proof(run, seal)
+  }
   list(run = run, backend = backend, status = status)
 }
 

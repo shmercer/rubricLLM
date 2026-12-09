@@ -84,7 +84,7 @@ check_live_scoring <- function(backend, probe) {
   grouped <- spec
   grouped$execution <- execution_spec("live",
     request_grouping = list(mode = "auto", max_questions_per_request = 2L))
-  partial <- historical_grouped_fixture(grouped, "partial", backend, fixture)
+  partial <- score_once(grouped, "partial", mock_fixture = fixture)
   stopifnot(inherits(partial, "rubricllm_partial_run"), identical(partial$outcome, "partial"),
             identical(partial$run_status, "partial"), identical(partial$exit_status, 3L),
             identical(partial$counts$successful_results, 2L), identical(partial$counts$unsuccessful_results, 2L),
@@ -205,7 +205,6 @@ check_bulk_scoring <- function(spec, backend, score_once, export) {
               "execution.bulk_limits.tokens_per_minute" %in%
                 vapply(rejected$data$issues, `[[`, "", "field"))
     if (production$provider == "openai") {
-      production$execution$request_grouping <- NULL
       failure <- score_once(production, "unsupported-bulk")
       stopifnot(inherits(failure, "rubricllm_backend_command_error"), failure$exit_status == 2L,
                 identical(failure$category, "unsupported_capability"), is.null(failure$run$run_id),
@@ -219,7 +218,7 @@ check_bulk_scoring <- function(spec, backend, score_once, export) {
                     '"usage":{"usage_source":"synthetic.reported_usage","input_tokens":10,',
                     '"output_tokens":4,"reported_cost":{"amount":"0.125","currency":"USD",',
                     '"source":"synthetic.reported_cost"}}}'), fixture)
-  run <- historical_grouped_fixture(spec, "bulk", backend, fixture)
+  run <- score_once(spec, "bulk", mock_fixture = fixture)
   stopifnot(inherits(run, "rubricllm_partial_run"), identical(run$mode, "bulk_live"),
             identical(run, read_scoring_run("bulk")), identical(run$counts$attempts, 2L),
             identical(run$counts$successful_results, 2L), identical(run$counts$unsuccessful_results, 2L))

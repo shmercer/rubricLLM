@@ -33,9 +33,9 @@ cap <- 9L
 
 check_identity <- function(run, state) {
   data <- state$data
-  seal <- run$source_manifest_sha256
+  seal <- data$preparation$source_manifest_sha256
   stopifnot(identical(state$run_id, run$run_id), identical(state$artifacts$store, run$store),
-            identical(data$preparation$source_manifest_sha256, seal),
+            is.null(run$source_manifest_sha256) || identical(run$source_manifest_sha256, seal),
             identical(digest::digest(state$artifacts$manifest, file = TRUE, algo = "sha256"), seal),
             data$planned_tasks == 4L, data$planned_requests == 2L)
   manifest <- jsonlite::read_json(state$artifacts$manifest)
@@ -48,6 +48,12 @@ check_identity <- function(run, state) {
   for (trait in manifest$traits) {
     stopifnot(identical(vapply(trait$categories, `[[`, 0, "numeric_value"), c(1, 2, 7)))
   }
+}
+
+score_bound_fixture <- function(spec, dir, backend, timeout = 30) {
+  wire <- rubricLLM:::scoring_wire(spec, rebase = TRUE)
+  rubricLLM:::score_grouped_decisions(wire, dir, backend, api_key = NULL,
+                                     timeout = timeout, mock_fixture = NULL)
 }
 
 check_observations <- function(state, complete) {
@@ -79,7 +85,7 @@ if (phase == "initial") {
     preview <- preview_scoring(grouped, "007", backend = backend)$data
     stopifnot(plan$logical_tasks == 4L, plan$requests == 2L, single_plan$requests == 4L,
               identical(vapply(preview$questions, `[[`, "", "trait_id"), c("02", "01")))
-    scored <- score_responses(grouped, path_for(mode, "complete"), backend = backend, timeout = 30)
+    scored <- score_bound_fixture(grouped, path_for(mode, "complete"), backend)
     stopifnot(identical(scored, read_scoring_run(scored$store)),
               identical(scored$outcome, "completed"), scored$counts$planned_requests == 2L)
     # An outcome write may be interrupted after dispatch. Keep the original
@@ -89,7 +95,7 @@ if (phase == "initial") {
     for (event in c("lost-prepare", "lost-start")) {
       dir <- path_for(mode, event)
       interrupted <- tryCatch(
-        score_responses(grouped, dir, backend = interrupt_console, timeout = 30),
+        score_bound_fixture(grouped, dir, interrupt_console),
         rubricllm_scoring_interrupted = identity
       )
       stopifnot(inherits(interrupted, "rubricllm_scoring_interrupted"),
@@ -99,23 +105,23 @@ if (phase == "initial") {
                 is.null(interrupted$run$source_manifest_sha256) == (event == "lost-prepare"))
     }
     for (route in routes) {
-      prepared <- score_responses(spec(route, mode), path_for(mode, route[[1L]]), backend = backend)
+      prepared <- score_bound_fixture(spec(route, mode), path_for(mode, route[[1L]]), backend)
       stopifnot(identical(prepared$outcome, "prepared"), prepared$counts$planned_requests == 2L,
                 prepared$counts$successful_results == 0L)
     }
     interrupted <- tryCatch(
-      score_responses(grouped, competing[[mode]], backend = interrupt_console, timeout = 30),
+      score_bound_fixture(grouped, competing[[mode]], interrupt_console),
       rubricllm_scoring_interrupted = identity
     )
     stopifnot(inherits(interrupted, "rubricllm_scoring_interrupted"),
               is.null(interrupted$run$source_manifest_sha256))
   }
-  denied <- tryCatch(score_responses(spec(mock, "live"), sync_failure, backend = interrupt_console),
+  denied <- tryCatch(score_bound_fixture(spec(mock, "live"), sync_failure, interrupt_console),
                      rubricllm_run_storage_error = identity)
   stopifnot(inherits(denied, "rubricllm_run_storage_error"),
             dir.exists(file.path(sync_failure, "scoring.json")),
             !file.exists(file.path(sync_failure, "unexpected-prepare")))
-  failed <- tryCatch(score_responses(spec(mock, "live"), unproved, backend = interrupt_console),
+  failed <- tryCatch(score_bound_fixture(spec(mock, "live"), unproved, interrupt_console),
                      rubricllm_backend_protocol_error = identity)
   stopifnot(inherits(failed, "rubricllm_backend_protocol_error"),
             nzchar(read_scoring_run(unproved)$preparation_identity))
@@ -127,11 +133,14 @@ if (phase == "initial") {
       before <- scoring_status(first, backend)
       run <- read_scoring_run(first$store)
       stopifnot(identical(first$run_id, run$run_id),
-                identical(first$preparation_identity, run$preparation_identity))
+                identical(first$preparation_identity, run$preparation_identity),
+                identical(first$source_manifest_sha256, run$source_manifest_sha256))
       check_identity(run, before)
       check_observations(before, event != "lost-prepare")
       for (i in seq_len(2L)) {
         resumed <- resume_scoring(run, backend, timeout = 30)
+        run <- read_scoring_run(first$store)
+        stopifnot(!is.null(run$source_manifest_sha256))
         check_identity(run, resumed)
         check_observations(resumed, TRUE)
       }
