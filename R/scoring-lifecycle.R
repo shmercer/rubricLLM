@@ -50,11 +50,12 @@
 #'   start reply can be recovered from the original directory in a fresh R
 #'   session. An unverifiable preparation signals
 #'   `rubricllm_run_identity_error` and requires reconciliation. Stock mock
-#'   recovery uses the same sealed start. The backend preserves unresolved
-#'   sends without creating another attempt for them. Bound recovery uses
-#'   the original inputs and omits keys, fixtures, snapshot and explicit
-#'   retry options. Bound production dispatch is unavailable in JudgmentLLM
-#'   #186.
+#'   and grouped OpenAI Decisions recovery use the same sealed start. Use the
+#'   `ordinary_grouped_openai_decisions_backend` wheel and the configured OpenAI
+#'   credential in the recovery session for grouped OpenAI Decisions. The
+#'   backend preserves successful and unresolved sends without creating another
+#'   attempt for them. Keep the original inputs and omit `api_key`, `mock_fixture`,
+#'   frozen snapshot and explicit retry options in the bound workflow.
 #'
 #'   `resume_scoring()` uses the original ID and store with the original mode,
 #'   grouping and limits. Preserve the staged configuration and source files
@@ -122,6 +123,12 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
       )
     }
     target <- scoring_lifecycle_target(run, backend)
+    if (!grouped_decisions_can_start(target$run, target$backend)) {
+      grouped_decisions_unsupported(
+        "Bound production rubric dispatch is unavailable for this route on the selected backend. The original local preparation is saved.",
+        target$run
+      )
+    }
     return(start_grouped_decisions(target$run, target$backend, timeout))
   }
   if (identical(run$mode, "bulk_live") && !is.null(retry_task_ids)) {
@@ -267,6 +274,9 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     if (identical(name, "resume")) {
       provider <- if (run$provider != "mock") run$provider
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout)
+    } else if (identical(name, "runs start") && grouped_openai_decisions(run)) {
+      run_backend_credential_process(backend$executable, args, "openai",
+                                     check_configured = TRUE, timeout = timeout)
     } else {
       run_backend_process(backend$executable, args, timeout = timeout)
     },

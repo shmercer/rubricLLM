@@ -164,6 +164,45 @@ intact. Only an exact match can be reused for start. Production bound
 dispatch in #186 stops at the backend's local
 preparation boundary. [Study scope](study-integration.md#offline-bound-grouped-decisions)
 
+#### Ordinary grouped OpenAI Decisions pin
+
+The `ordinary_grouped_openai_decisions_backend` wheel pins merged JudgmentLLM
+[#190](https://github.com/shmercer/judgmentllm/pull/190) at
+`0139a3d86f006cdeb6b3c257311f114b32da1af6`, tree
+`a5f5d6626f6c85671ca812d17c6de7d2d4d4c820`. Two offline PEP 517 builds from
+separate archives produced SHA-256
+`bbdf3cf4f03d2795721e9a815402c043ec4b4cae6b5f88c107dca9e2e9cb8e8d`.
+Use the hash-checked build and install procedure below with `SOURCE_DATE_EPOCH=1580601600`
+and the locked OpenAI extra. Verification used uv 0.13.6, CPython 3.11.18,
+OpenAI 3.42.1, HTTPX2 2.16.0 and R 4.6.2 on Linux ext4.
+
+```sh
+TMPDIR=/path/to/ext4-scratch R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/venv \
+  --ordinary-grouped-openai-decisions /path/to/JudgmentLLM
+```
+
+The focused check verifies the installed console and wheel, then extracts
+the original #39 synthetic rubric, response and prompt context and the
+installed SDK interception and crash fixtures from the pinned tree.
+[Upstream synthetic fixture](https://github.com/shmercer/judgmentllm/blob/0139a3d86f006cdeb6b3c257311f114b32da1af6/tests/fixtures/openai_decisions/sitecustomize.py)
+
+With sockets blocked and stdin closed, `score_responses(recovery_safe = TRUE)`
+starts one request of 12 ordered rubric traits in each live mode. The fresh
+R session uses `resume_scoring()` on the original stores and checks that no
+completed or uncertain send is repeated. It checks the configured synthetic
+key is scoped to starts and scans outputs and saved artifacts for echoes.
+Usage is 120 input and 4 output tokens for one settled physical request.
+The uncertain send retains unknown usage and exit 3. The fixture's offline
+export step feeds the existing R result reader for score and probability
+assertions. Publishing live result files from an R handle remains tracked
+under [rubricLLM #89](https://github.com/shmercer/rubricLLM/issues/89).
+
+This is Linux synthetic evidence for the grouped OpenAI Decisions workflow.
+For the backend's admission and recovery evidence, see the [merged CLI
+contract](https://github.com/shmercer/judgmentllm/blob/0139a3d86f006cdeb6b3c257311f114b32da1af6/docs/cli-spec.md#grouped-decisions-rubric-preparation)
+and [public execution policy](https://github.com/shmercer/judgmentllm/blob/0139a3d86f006cdeb6b3c257311f114b32da1af6/docs/public-execution.md).
+
 #### Saved Batch audit pin
 
 The scoped `saved_batch_audit_backend` pin uses merged JudgmentLLM commit

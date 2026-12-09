@@ -13,15 +13,39 @@ grouped_decisions_handle <- function(run) identical(run[["schema_version"]], 2L)
 grouped_decisions_backend_hint <-
   "Use the installed JudgmentLLM console from the grouped_decisions_backend wheel in compatibility.json."
 
+grouped_openai_decisions <- function(run) {
+  identical(run$provider, "openai") && identical(run$endpoint, "decisions")
+}
+
+grouped_decisions_can_start <- function(run, backend) {
+  if (!grouped_openai_decisions(run)) return(identical(run$provider, "mock"))
+
+  # Both scoped wheels report 0.1.0a3. The public help distinguishes the
+  # older preparation-only wheel without trying a credentialed command.
+  help <- run_backend_process(backend$executable, c("runs", "start", "--help"),
+    env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"))
+  if (identical(help$status, 0L)) {
+    if (grepl("Start or recover an eligible grouped preparation", help$stdout, fixed = TRUE)) {
+      return(TRUE)
+    }
+    if (grepl("Start or recover an admitted run using its original preparation seal",
+              help$stdout, fixed = TRUE)) return(FALSE)
+  }
+  grouped_decisions_unsupported(paste(
+    "Could not identify the grouped OpenAI Decisions start contract.",
+    "Use the ordinary_grouped_openai_decisions_backend wheel in compatibility.json."
+  ), run)
+}
+
 score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture) {
   if (!is.null(mock_fixture) || !is.null(api_key)) {
     grouped_decisions_unsupported(
-      "Bound grouped Decisions uses stock synthetic execution or offline production preparation. Omit api_key and mock_fixture."
+      "Bound grouped Decisions uses configured session credentials. Omit api_key and mock_fixture."
     )
   }
   target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout)
   run <- target$run
-  if (identical(run$provider, "mock")) {
+  if (grouped_decisions_can_start(run, target$backend)) {
     response <- start_grouped_decisions(run, target$backend, timeout)
     outcome <- live_exit_outcome(attr(response, "exit_status"))
   } else {
@@ -199,12 +223,6 @@ require_grouped_decisions_seal <- function(response, run, seal) {
 }
 
 start_grouped_decisions <- function(run, backend, timeout) {
-  if (!identical(run$provider, "mock")) {
-    grouped_decisions_unsupported(
-      "Bound production rubric dispatch is unavailable in JudgmentLLM #186. The original local preparation is saved.",
-      run
-    )
-  }
   seal <- run$source_manifest_sha256
   response <- scoring_lifecycle_call(c("runs", "start"), run, backend,
                                      extra = c("--preparation-seal", seal), timeout = timeout)

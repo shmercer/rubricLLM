@@ -1,5 +1,14 @@
 # rubricLLM 0.0.0.9000
 
+## Scoring and recovery
+
+* Start and recover supported auto-grouped OpenAI Decisions rubric runs via
+  `score_responses(recovery_safe = TRUE)` and `resume_scoring()` in live and
+  managed bulk-live mode. The scoped JudgmentLLM #190 wheel verifies the
+  original preparation and uses the configured OpenAI credential in the
+  execution child, with no separate approval artifact. Verified with the
+  original synthetic rubric on Linux ext4 (#89).
+
 ## Package scaffold
 
 * Add an installable R package skeleton with package help and an MIT license.

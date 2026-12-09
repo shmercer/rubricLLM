@@ -91,11 +91,16 @@ lost prepare and start replies. The cap of nine questions per request
 is recorded separately from the two scheduled physical requests.
 
 OpenAI Decisions, Gemini Decisions and TypeSafe Jev reach verified local
-preparation with zero invocations in both modes. The next dependency is
-public bound production start under the existing route, account and
-reconciliation checks. The original 12-question study input check below
-provides separate evidence.
-[Reproduce the installed check](documentation-release.md#grouped-decisions-pin)
+preparation with zero invocations on #186.
+[Reproduce the #186 installed check](documentation-release.md#grouped-decisions-pin)
+
+On the scoped #190 pin, the original #39 synthetic essay and all 12 traits
+complete through `score_responses(recovery_safe = TRUE)` in live and managed
+bulk-live, one physical request per run. Fresh R sessions recover a saved
+response and preserve an uncertain send on the original attempts. The check
+uses the configured synthetic OpenAI credential with the pinned SDK fixture
+on Linux ext4. Provider serving and Gate B remain separate acceptance steps.
+[Reproduce the #190 installed check](documentation-release.md#ordinary-grouped-openai-decisions-pin)
 
 ### Offline native Decisions study inputs
 

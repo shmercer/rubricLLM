@@ -77,18 +77,23 @@ with \code{\link[=read_rubric_results]{read_rubric_results()}} and supported phy
 with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
 
 \code{recovery_safe = TRUE} requires explicit V4 auto grouping in \code{"live"}
-or \code{"bulk_live"}, the scoped \code{grouped_decisions_backend} wheel in
-\code{compatibility.json}, and the installed Linux receipt-sync helper on
+or \code{"bulk_live"} and the installed Linux receipt-sync helper on
 persistent local storage. Receipt synchronization was verified on ext4.
-Omit \code{api_key} and \code{mock_fixture}. The stock \code{mock} / \code{synthetic} route
-executes offline. OpenAI Decisions, Gemini Decisions and TypeSafe Jev
-return a verified local preparation with \code{outcome = "prepared"} at this
-pin. Unsupported configurations and synchronization failures stop the
-bound path before dispatch.
+Use the \code{ordinary_grouped_openai_decisions_backend} wheel in
+\code{compatibility.json} to execute supported grouped \code{openai} / \code{decisions}
+runs. Calling this function starts execution with the session's configured
+OpenAI credential, including from Rscript. Omit \code{api_key} and \code{mock_fixture}.
+Preparation and identity checks are credential-free. JudgmentLLM verifies
+and starts the original preparation without a separate approval artifact.
+The earlier \code{grouped_decisions_backend} wheel supports stock mock execution
+and local OpenAI preparation. Gemini Decisions and TypeSafe Jev return
+\code{outcome = "prepared"}. Unsupported configurations and synchronization
+failures stop the bound path before dispatch.
 
 After a lost reply, keep the original store and inputs. In a fresh R
 session, inspect the original preparation with \code{\link[=scoring_status]{scoring_status()}} and use
-\code{\link[=resume_scoring]{resume_scoring()}} for stock mock recovery. The saved identity and seal
+\code{\link[=resume_scoring]{resume_scoring()}} for OpenAI Decisions or stock mock recovery with the
+corresponding wheel. The saved identity and seal
 bind recovery to the same run. Uncertain submissions stay with the
 original attempts.
 

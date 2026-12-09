@@ -39,18 +39,23 @@
 #'   with [read_rubric_audit()].
 #'
 #'   `recovery_safe = TRUE` requires explicit V4 auto grouping in `"live"`
-#'   or `"bulk_live"`, the scoped `grouped_decisions_backend` wheel in
-#'   `compatibility.json`, and the installed Linux receipt-sync helper on
+#'   or `"bulk_live"` and the installed Linux receipt-sync helper on
 #'   persistent local storage. Receipt synchronization was verified on ext4.
-#'   Omit `api_key` and `mock_fixture`. The stock `mock` / `synthetic` route
-#'   executes offline. OpenAI Decisions, Gemini Decisions and TypeSafe Jev
-#'   return a verified local preparation with `outcome = "prepared"` at this
-#'   pin. Unsupported configurations and synchronization failures stop the
-#'   bound path before dispatch.
+#'   Use the `ordinary_grouped_openai_decisions_backend` wheel in
+#'   `compatibility.json` to execute supported grouped `openai` / `decisions`
+#'   runs. Calling this function starts execution with the session's configured
+#'   OpenAI credential, including from Rscript. Omit `api_key` and `mock_fixture`.
+#'   Preparation and identity checks are credential-free. JudgmentLLM verifies
+#'   and starts the original preparation without a separate approval artifact.
+#'   The earlier `grouped_decisions_backend` wheel supports stock mock execution
+#'   and local OpenAI preparation. Gemini Decisions and TypeSafe Jev return
+#'   `outcome = "prepared"`. Unsupported configurations and synchronization
+#'   failures stop the bound path before dispatch.
 #'
 #'   After a lost reply, keep the original store and inputs. In a fresh R
 #'   session, inspect the original preparation with [scoring_status()] and use
-#'   [resume_scoring()] for stock mock recovery. The saved identity and seal
+#'   [resume_scoring()] for OpenAI Decisions or stock mock recovery with the
+#'   corresponding wheel. The saved identity and seal
 #'   bind recovery to the same run. Uncertain submissions stay with the
 #'   original attempts.
 #'
