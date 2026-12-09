@@ -81,10 +81,9 @@ Provider serving and Gate B are separate acceptance steps.
 
 ### Offline bound grouped Decisions
 
-On the JudgmentLLM #186 pin, the installed check exercises bound fixture
-creation and public R recovery in both live modes. The choice of public
-entry point for creating bound runs is pending review. The socket-denied
-check uses two synthetic
+On the JudgmentLLM #186 pin, the installed check exercises public R
+creation with `score_responses(recovery_safe = TRUE)` and same-run recovery
+in both live modes. The Linux ext4 check denies sockets and uses two synthetic
 responses and two ordered rubric traits with numeric codes `1`, `2`, `7`.
 The stock mock run has four logical results, two physical invocations and
 zero retries in both modes, including after fresh-session recovery from

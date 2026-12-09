@@ -12,7 +12,8 @@ score_responses(
   backend = NULL,
   api_key = NULL,
   timeout = 3600,
-  mock_fixture = NULL
+  mock_fixture = NULL,
+  recovery_safe = FALSE
 )
 
 read_scoring_run(run_dir)
@@ -32,10 +33,14 @@ path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_back
 \item{api_key}{Optional explicit key for the selected route. It goes only
 in the scoring subprocess environment. The backend resolves credentials.}
 
-\item{timeout}{Positive finite time limit in seconds for the scoring process.}
+\item{timeout}{Positive finite time limit in seconds for the scoring process.
+For recovery-safe scoring it applies separately to prepare and start.}
 
 \item{mock_fixture}{Optional path to a synthetic fixture for the installed
 CLI's \code{--mock-fixture} option. Available for \code{mock} / \code{synthetic} only.}
+
+\item{recovery_safe}{Logical. Set to \code{TRUE} to require a durable preparation
+identity and verified seal before starting an eligible grouped V4 run.}
 
 \item{x}{A scoring handle.}
 
@@ -68,6 +73,22 @@ task and physical request counts before starting. The cap is the maximum
 questions in a request. Read logical attempts
 with \code{\link[=read_rubric_results]{read_rubric_results()}} and supported physical evidence bundles
 with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
+
+\code{recovery_safe = TRUE} requires explicit V4 auto grouping in \code{"live"}
+or \code{"bulk_live"}, the scoped \code{grouped_decisions_backend} wheel in
+\code{compatibility.json}, and the installed Linux receipt-sync helper on
+persistent local storage. Receipt synchronization was verified on ext4.
+Omit \code{api_key} and \code{mock_fixture}. The stock \code{mock} / \code{synthetic} route
+executes offline. OpenAI Decisions, Gemini Decisions and TypeSafe Jev
+return a verified local preparation with \code{outcome = "prepared"} at this
+pin. Unsupported configurations and synchronization failures stop the
+bound path before dispatch.
+
+After a lost reply, keep the original store and inputs. In a fresh R
+session, inspect the original preparation with \code{\link[=scoring_status]{scoring_status()}} and use
+\code{\link[=resume_scoring]{resume_scoring()}} for stock mock recovery. The saved identity and seal
+bind recovery to the same run. Uncertain submissions stay with the
+original attempts.
 
 Relative source paths refer to the working directory at submission. The
 explicit \code{run_dir} controls the backend store, taking precedence over

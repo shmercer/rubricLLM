@@ -9,8 +9,11 @@
 #' @param api_key Optional explicit key for the selected route. It goes only
 #'   in the scoring subprocess environment. The backend resolves credentials.
 #' @param timeout Positive finite time limit in seconds for the scoring process.
+#'   For recovery-safe scoring it applies separately to prepare and start.
 #' @param mock_fixture Optional path to a synthetic fixture for the installed
 #'   CLI's `--mock-fixture` option. Available for `mock` / `synthetic` only.
+#' @param recovery_safe Logical. Set to `TRUE` to require a durable preparation
+#'   identity and verified seal before starting an eligible grouped V4 run.
 #' @return A `rubricllm_run` handle. It records the store, exact character run
 #'   ID, backend version, requested route and mode, backend run state, exit
 #'   status, and available result counts. A partial handle also inherits from
@@ -33,6 +36,22 @@
 #'   with [read_rubric_results()] and supported physical evidence bundles
 #'   with [read_rubric_audit()].
 #'
+#'   `recovery_safe = TRUE` requires explicit V4 auto grouping in `"live"`
+#'   or `"bulk_live"`, the scoped `grouped_decisions_backend` wheel in
+#'   `compatibility.json`, and the installed Linux receipt-sync helper on
+#'   persistent local storage. Receipt synchronization was verified on ext4.
+#'   Omit `api_key` and `mock_fixture`. The stock `mock` / `synthetic` route
+#'   executes offline. OpenAI Decisions, Gemini Decisions and TypeSafe Jev
+#'   return a verified local preparation with `outcome = "prepared"` at this
+#'   pin. Unsupported configurations and synchronization failures stop the
+#'   bound path before dispatch.
+#'
+#'   After a lost reply, keep the original store and inputs. In a fresh R
+#'   session, inspect the original preparation with [scoring_status()] and use
+#'   [resume_scoring()] for stock mock recovery. The saved identity and seal
+#'   bind recovery to the same run. Uncertain submissions stay with the
+#'   original attempts.
+#'
 #'   Relative source paths refer to the working directory at submission. The
 #'   explicit `run_dir` controls the backend store, taking precedence over
 #'   `spec$output_path` for that purpose.
@@ -54,13 +73,16 @@
 #' @seealso [validate_scoring()], [scoring_status()], [read_rubric_results()]
 #' @export
 score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
-                            timeout = 3600, mock_fixture = NULL) {
+                            timeout = 3600, mock_fixture = NULL, recovery_safe = FALSE) {
   wire <- scoring_wire(spec, rebase = TRUE)
   mode <- wire$execution$mode
   if (!credential_choice(mode, live_modes)) {
     scoring_invalid("execution.mode", "must be explicitly set to 'live' or 'bulk_live'")
   }
   live_timeout(timeout)
+  if (scoring_value(recovery_safe, "bool", "recovery_safe")) {
+    return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture))
+  }
   fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
   env <- backend_credential_env(provider, api_key)

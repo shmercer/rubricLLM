@@ -104,8 +104,7 @@ grouped_test_process <- function(response, exit = 0L) {
 }
 
 grouped_test_launch <- function(spec, store) {
-  score_grouped_decisions(scoring_wire(spec, rebase = TRUE), store,
-                          backend = NULL, api_key = NULL, timeout = 30, mock_fixture = NULL)
+  score_responses(spec, store, timeout = 30, recovery_safe = TRUE)
 }
 
 grouped_test_rejection <- function(run, command, category) {
@@ -132,13 +131,17 @@ grouped_test_status <- function(run, command, seal, partial = FALSE) {
     category = if (partial) "partial_completion")
   response <- jsonlite::parse_json(response$stdout)
   response$command <- command
-  response$data$planned_requests <- 1L
+  response$data$planned_requests <- 2L
   response$data$results <- 2L
   response$data$executor_active <- FALSE
   response$data$recovery_required <- partial
   response$data$submission_certainty <- list(not_started = 0L, not_submitted = 0L, unknown = 0L, accepted = 1L)
   response$data$preparation <- list(preparation_version = 1L, source_manifest_sha256 = seal)
   if (partial) {
+    response$data$results <- 1L
+    response$data$failed_tasks <- 0L
+    response$data$pending_tasks <- 1L
+    response$data$unsuccessful_results <- 0L
     response$data$submission_certainty$unknown <- 1L
     response$data$unresolved_submissions <- 1L
   }
@@ -286,6 +289,74 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
   proof <- "conflict"
   expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
   expect_identical(tail(commands, 2L), c("runs start", "runs preparation-proof"))
+})
+
+test_that("the recovery-safe first call requires publication and retains a partial outcome", {
+  root <- withr::local_tempdir()
+  spec <- live_test_spec()
+  spec$execution <- execution_spec("bulk_live",
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L))
+  seal <- strrep("a", 64L)
+  commands <- character()
+  publish <- FALSE
+  local_mocked_bindings(
+    grouped_receipt_helper = function(...) "synthetic-helper",
+    sync_grouped_receipts = function(...) NULL,
+    link_grouped_decisions_proof = function(from, to) publish && file.link(from, to),
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      command <- paste(args[1:2], collapse = " ")
+      commands <<- c(commands, command)
+      saved <- read_scoring_run(args[[6L]])
+      switch(command,
+        "runs prepare-identity" = grouped_test_binding(saved, command),
+        "runs prepare" = grouped_test_status(saved, command, seal),
+        "runs preparation-proof" = grouped_test_binding(saved, command),
+        "runs start" = {
+          expect_identical(saved$source_manifest_sha256, seal)
+          expect_identical(args[7:8], c("--preparation-seal", seal))
+          grouped_test_status(saved, command, seal, partial = TRUE)
+        },
+        stop("Unexpected command")
+      )
+    }
+  )
+  store <- file.path(root, "original")
+  expect_error(grouped_test_launch(spec, store), class = "rubricllm_run_storage_error")
+  expect_identical(commands, c("runs prepare-identity", "runs prepare", "runs preparation-proof"))
+  expect_identical(read_scoring_run(store)$outcome, "unknown")
+  publish <- TRUE
+  partial <- grouped_test_launch(spec, file.path(root, "another"))
+  expect_s3_class(partial, "rubricllm_partial_run")
+  expect_identical(partial, read_scoring_run(partial$store))
+  expect_identical(partial$counts$unresolved_submissions, 1L)
+  expect_identical(commands[4:7], c("runs prepare-identity", "runs prepare", "runs preparation-proof", "runs start"))
+})
+
+test_that("the recovery-safe opt-in rejects unsupported requests before backend lookup", {
+  store <- file.path(withr::local_tempdir(), "store")
+  local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend lookup"))
+  spec <- live_test_spec()
+  for (value in list(NA, NULL, 1, "TRUE")) {
+    expect_error(score_responses(spec, store, recovery_safe = value), "`recovery_safe` must be TRUE or FALSE")
+  }
+  for (grouping in list(NULL, list(mode = "single"))) {
+    spec$execution <- if (is.null(grouping)) execution_spec("live") else {
+      execution_spec("live", request_grouping = grouping)
+    }
+    error <- expect_error(grouped_test_launch(spec, store), "requires explicit V4 auto grouping")
+    expect_identical(error$category, "unsupported_capability")
+  }
+  spec$execution <- execution_spec("live",
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L))
+  expect_error(score_responses(spec, store, mock_fixture = "fixture.json", recovery_safe = TRUE),
+               "Omit api_key and mock_fixture")
+  expect_error(score_responses(spec, store, api_key = "synthetic-key", recovery_safe = TRUE),
+               "Omit api_key and mock_fixture")
+  spec$provider <- "gemini"
+  spec$endpoint <- "models.generate_content"
+  expect_error(grouped_test_launch(spec, store), "requires explicit V4 auto grouping")
+  expect_false(dir.exists(store))
 })
 
 test_that("an explicit single-question baseline uses the original wire mode", {

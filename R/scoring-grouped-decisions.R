@@ -14,13 +14,36 @@ grouped_decisions_backend_hint <-
   "Use the installed JudgmentLLM console from the grouped_decisions_backend wheel in compatibility.json."
 
 score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture) {
-  if (!grouped_decisions_spec(wire) || !credential_choice(wire$execution$mode, live_modes)) {
-    grouped_decisions_unsupported("Bound grouped Decisions requires explicit V4 auto grouping in a live mode.")
-  }
   if (!is.null(mock_fixture) || !is.null(api_key)) {
     grouped_decisions_unsupported(
       "Bound grouped Decisions uses stock synthetic execution or offline production preparation. Omit api_key and mock_fixture."
     )
+  }
+  target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout)
+  run <- target$run
+  if (identical(run$provider, "mock")) {
+    response <- start_grouped_decisions(run, target$backend, timeout)
+    outcome <- live_exit_outcome(attr(response, "exit_status"))
+  } else {
+    response <- target$status
+    outcome <- "prepared"
+  }
+  run[c("run_status", "outcome", "exit_status", "category", "retryable", "counts")] <- list(
+    response$run_status, outcome, attr(response, "exit_status"), response$error$category,
+    response$error$retryable, response$data[grouped_decisions_count_fields]
+  )
+  # Keep the synchronized pre-dispatch identity in its original directory
+  # entry. The launch outcome can be reconstructed from backend status.
+  write_live_handle(run, file.path(run$store, "run-outcome.json"))
+  scoring_run(run)
+}
+
+prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout) {
+  if (!grouped_decisions_spec(wire) || !credential_choice(wire$execution$mode, live_modes)) {
+    grouped_decisions_unsupported(paste(
+      "`recovery_safe = TRUE` requires explicit V4 auto grouping in live or bulk-live mode",
+      "on mock/synthetic, OpenAI Decisions, Gemini Decisions or TypeSafe Jev."
+    ))
   }
   grouped_receipt_helper()
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
@@ -42,23 +65,7 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
       !identical(prepared$data$submission_certainty$accepted, 0L)) {
     grouped_decisions_identity_error(run)
   }
-  target <- prove_grouped_decisions(run, backend, status = prepared)
-  run <- target$run
-  if (identical(run$provider, "mock")) {
-    response <- start_grouped_decisions(run, backend, timeout)
-    outcome <- live_exit_outcome(attr(response, "exit_status"))
-  } else {
-    response <- target$status
-    outcome <- "prepared"
-  }
-  run[c("run_status", "outcome", "exit_status", "category", "retryable", "counts")] <- list(
-    response$run_status, outcome, attr(response, "exit_status"), response$error$category,
-    response$error$retryable, response$data[grouped_decisions_count_fields]
-  )
-  # Keep the synchronized pre-dispatch identity in its original directory
-  # entry. The launch outcome can be reconstructed from backend status.
-  write_live_handle(run, file.path(run$store, "run-outcome.json"))
-  scoring_run(run)
+  prove_grouped_decisions(run, backend, status = prepared)
 }
 
 grouped_decisions_counts <- function(counts) {
@@ -103,7 +110,9 @@ sync_grouped_receipts <- function(run, files) {
   )
   if (!identical(synced$status, 0L)) {
     grouped_receipt_storage_error(
-      "Could not synchronize grouped Decisions receipts and their directories. Preserve the original store.",
+      paste("Could not synchronize grouped Decisions receipts and their directories.",
+            "Use the installed Linux receipt sync helper on persistent local storage (verified on ext4).",
+            "Preserve the original store for reconciliation."),
       run
     )
   }

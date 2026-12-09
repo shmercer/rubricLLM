@@ -51,9 +51,7 @@ check_identity <- function(run, state) {
 }
 
 score_bound_fixture <- function(spec, dir, backend, timeout = 30) {
-  wire <- rubricLLM:::scoring_wire(spec, rebase = TRUE)
-  rubricLLM:::score_grouped_decisions(wire, dir, backend, api_key = NULL,
-                                     timeout = timeout, mock_fixture = NULL)
+  score_responses(spec, dir, backend = backend, timeout = timeout, recovery_safe = TRUE)
 }
 
 check_observations <- function(state, complete) {
@@ -77,6 +75,8 @@ if (phase == "initial") {
       schema_version = 4L, capture = "full",
       execution = execution_spec(mode, concurrency = 2L, request_grouping = grouping))
   }
+  fixture <- file.path(root, "custom-mock.json")
+  writeLines('{"fixture_version":1,"members":{"01":{"outcome":"invalid_distribution"}}}', fixture)
   for (mode in modes) {
     grouped <- spec(mock, mode)
     plan <- plan_scoring(grouped, backend)$data
@@ -85,6 +85,10 @@ if (phase == "initial") {
     preview <- preview_scoring(grouped, "007", backend = backend)$data
     stopifnot(plan$logical_tasks == 4L, plan$requests == 2L, single_plan$requests == 4L,
               identical(vapply(preview$questions, `[[`, "", "trait_id"), c("02", "01")))
+    ordinary <- score_responses(grouped, path_for(mode, "ordinary"), backend,
+                                mock_fixture = fixture, timeout = 30)
+    stopifnot(identical(ordinary$schema_version, 1L), identical(ordinary$outcome, "partial"),
+              ordinary$counts$successful_results == 2L, ordinary$counts$unsuccessful_results == 2L)
     scored <- score_bound_fixture(grouped, path_for(mode, "complete"), backend)
     stopifnot(identical(scored, read_scoring_run(scored$store)),
               identical(scored$outcome, "completed"), scored$counts$planned_requests == 2L)
@@ -103,6 +107,16 @@ if (phase == "initial") {
                 identical(interrupted$run, read_scoring_run(dir)),
                 identical(interrupted$run$outcome, "unknown"),
                 is.null(interrupted$run$source_manifest_sha256) == (event == "lost-prepare"))
+    }
+    if (mode == "bulk_live") {
+      dir <- path_for(mode, "timed-out-start")
+      expired <- tryCatch(score_bound_fixture(grouped, dir, interrupt_console, timeout = 12),
+                          rubricllm_backend_timeout = identity)
+      stopifnot(inherits(expired, "rubricllm_backend_timeout"),
+                file.exists(file.path(dir, "timed-out-after-commit")),
+                identical(expired$run, read_scoring_run(dir)),
+                identical(expired$run$outcome, "unknown"),
+                !is.null(expired$run$source_manifest_sha256))
     }
     for (route in routes) {
       prepared <- score_bound_fixture(spec(route, mode), path_for(mode, route[[1L]]), backend)
@@ -125,10 +139,11 @@ if (phase == "initial") {
                      rubricllm_backend_protocol_error = identity)
   stopifnot(inherits(failed, "rubricllm_backend_protocol_error"),
             nzchar(read_scoring_run(unproved)$preparation_identity))
-  cat("Initial R session verified both live modes, lost replies and production preparations.\n")
+  cat("Initial R session verified both live modes, lost replies, timeout and production preparations.\n")
 } else {
   for (mode in modes) {
-    for (event in c("complete", "lost-prepare", "lost-start")) {
+    events <- c("complete", "lost-prepare", "lost-start", if (mode == "bulk_live") "timed-out-start")
+    for (event in events) {
       first <- read_scoring_run(path_for(mode, event))
       before <- scoring_status(first, backend)
       run <- read_scoring_run(first$store)

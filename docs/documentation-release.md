@@ -125,10 +125,10 @@ R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
 ```
 
 The launcher verifies the installed wheel, clears startup state and blocks
-socket creation. It uses internal bound fixture creation while the public
-start interface is under review. The installed R check interrupts the foreground call
-after the actual console commits preparation or execution, withholding the
-reply. A fresh R process verifies the original proofs and counts and recovers
+socket creation. The installed R check uses `recovery_safe = TRUE` and
+withholds replies after the actual console commits preparation or execution
+to exercise interruption and timeout. A fresh R process verifies the
+original proofs and counts and recovers
 both modes. Repeated starts retain four results and two physical invocations
 on the original two attempts. A missing preparation blocks status and
 recovery. Verified status remains read-only with or without receipt sync.
