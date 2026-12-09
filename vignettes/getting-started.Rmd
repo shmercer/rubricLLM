@@ -25,61 +25,45 @@ responses$ID
 summary(rubric)
 ```
 
-Use the same readers for your own rubric and responses. See
-[Creating and Editing Rubrics](creating-and-editing-rubrics.html) to edit a
-spreadsheet or Markdown rubric. See
+See [Creating and Editing Rubrics](creating-and-editing-rubrics.html) for
+Markdown and spreadsheet CSV round trips. Native Excel (`.xlsx`) requires
+the optional `openxlsx2` package (1.30 or later). See
 [Reference Examples and Exemplars](reference-examples-and-exemplars.html) to
-add optional reference examples. To validate a scoring configuration or
-preview a prompt, install the reviewed JudgmentLLM console using
-[Backend Setup](backend-setup.html).
-Use [Model Compatibility](model-compatibility.html) to choose a route,
-execution mode and output contract.
+add human scores and rationales to your reference examples.
 
-## Score the synthetic responses
+## Use one reviewed backend for the offline walkthrough
 
-The offline mock route scores both bundled responses in one foreground run.
-The example requires the reviewed backend and can run with sockets disabled.
+With R 4.4 or later and the package dependencies available, install an
+approved local rubricLLM source tarball with
+`R CMD INSTALL /path/to/rubricLLM_0.0.0.9000.tar.gz`. The walkthrough
+was verified on Pop!_OS with rubricLLM at
+`b4c18a0fe273a2cc0d7c5561e474471e60db82f0` and an existing JudgmentLLM
+installation. Obtaining the artifacts from an external repository was
+outside that verification.
+
+Use the approved `openai_direct_batch_backend` wheel from JudgmentLLM
+[#180](https://github.com/shmercer/judgmentllm/pull/180), commit
+`359dcfc496618fccdb1fa192e0d57bbb1ff4a856`, with the locked OpenAI extra.
+Verify the wheel SHA-256 before installation against the
+[compatibility record](https://github.com/shmercer/rubricLLM/blob/b4c18a0fe273a2cc0d7c5561e474471e60db82f0/inst/compatibility.json).
+See the [#180 wheel procedure](https://github.com/shmercer/rubricLLM/blob/b4c18a0fe273a2cc0d7c5561e474471e60db82f0/docs/documentation-release.md#direct-openai-responses-batch-pin)
+for the exact artifact and [Backend Setup](backend-setup.html) for virtual
+environments and executable selection. Several wheels report version 0.1.0a3. Use the
+verified artifact and put its installed console on `PATH` before starting
+R, or select its absolute path with the `rubricllm.backend` option.
 
 ```{r, eval=FALSE}
-input <- tempfile(fileext = ".csv")
-write.csv(data.frame(item_id = responses$ID, text = responses$text), input,
-          row.names = FALSE, fileEncoding = "UTF-8")
-spec <- scoring_spec("mock", "synthetic", "offline-demo", input, rubric,
-                     schema_version = 4L, execution = execution_spec(mode = "live"))
-run_dir <- tempfile("rubric-run-")
-run <- score_responses(spec, run_dir)
-run$counts
-
-# Open the original directory in a fresh R process.
-saved <- read_scoring_run(run_dir)
-status <- scoring_status(saved)
-status$run_id
-status$data$submission_certainty
-resume_scoring(saved)$run_status
+backend <- rubricllm_backend()
+backend
 ```
 
-For your own run, use a new persistent directory on a local filesystem.
-Check `run$outcome` for `completed` or `partial`. A partial run can retain
-unsuccessful or unresolved tasks. Once the store is staged, a scoring error
-carries the handle in its `run` field. A timeout can leave the outcome unknown.
-Use `read_scoring_run()` to inspect the original launch receipt and
-`scoring_status()` to query current backend state without credentials. If
-interruption left the ID unknown, status can show a sole matching record as
-`candidate_run_id` with its state in `candidate_status`. Candidates are
-read-only. Resume and stop require the original ID in the saved receipt.
-A failed launch receipt without an ID cannot be used to select a run. Check
-`data$executor_active` and `data$unresolved_submissions` before recovering.
-
-`resume_scoring()` uses the original run and staged configuration. Keep the
-original sources and provide the same synthetic fixture if you used one.
-Recovery on a real route can incur charges for eligible unfinished work.
-Interrupt an active foreground call in its R session. To stop scheduling an
-idle run, use `stop_scoring(saved)`. The provider might still have accepted
-work. The pinned CLI offers provider cancellation for supported native Batch
-routes only.
-
-Use [Results and Reproducibility](results-and-reproducibility.html) to inspect
-saved scores, choose attempts, and compare categories with human ratings.
+Keep that descriptor for this R session and pass `backend = backend`
+explicitly for [exact Luna Batch preview](prompt-templates-and-previews.html#exact-prepared-responses-batch-requests)
+and [mock Batch collection](batch-workflows.html#try-the-synthetic-workflow).
+Those examples use the same installed console and work offline without
+credentials. For other routes and modes, see
+[Model Compatibility](model-compatibility.html) and
+[Live and Bulk Scoring](live-and-bulk-scoring.html).
 
 ## Check provider setup from R
 
