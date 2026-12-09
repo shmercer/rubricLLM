@@ -217,9 +217,9 @@ See [Live and Bulk Scoring](../vignettes/live-and-bulk-scoring.Rmd).
 
 #### Bound V4 auto grouping
 
-Set `score_responses(recovery_safe = TRUE)` with the scoped
-`grouped_decisions_backend` wheel and explicit V4 auto grouping in either
-live mode. The opt-in selects the receipt lifecycle for this call, leaving
+Set `score_responses(recovery_safe = TRUE)` with a scoped grouped Decisions
+wheel and explicit V4 auto grouping in either live mode. The opt-in selects
+the receipt lifecycle for this call, leaving
 the serialized scoring specification and ordinary default unchanged.
 A failed bound attempt leaves the original store for reconciliation.
 [JudgmentLLM #186](https://github.com/shmercer/judgmentllm/pull/186)
@@ -241,7 +241,8 @@ A failed bound attempt leaves the original store for reconciliation.
    the identity and proof files and directories before bound start. JudgmentLLM
    seals the source files, execution mode, rubric questions and ordered
    grouping. The backend's `planned_requests` reports the scheduled count.
-3. For stock `mock/synthetic`, `runs start` receives the sealed identity.
+3. For stock `mock/synthetic` or supported OpenAI Decisions on #190, `runs start`
+   receives the original run ID, store and expected seal.
    It rechecks the original inputs under executor ownership. On a lost
    prepare or start reply, status or resume verifies the original proof.
    Resume replays only the original bound start. Missing or inconsistent
@@ -257,14 +258,21 @@ helper's scope remain unqualified for bound dispatch. A synchronization
 failure blocks dispatch. Host-crash persistence depends on the storage
 device honoring successful flushes.
 
-Bound runs for OpenAI Decisions, Gemini Decisions and TypeSafe Jev stop
-at local preparation with `outcome = "prepared"`. A backend state of
-`submitted` here records a local seal. Provider disposition comes from
-`submission_certainty` and `decisions`. JudgmentLLM #186 does not admit
-bound production rubric dispatch. Bound recovery uses original inputs
-and the stock mock route, so omit custom fixtures, credential overrides,
-snapshot recovery and explicit retry controls.
-[Installed verification](documentation-release.md#grouped-decisions-pin)
+Use the `ordinary_grouped_openai_decisions_backend` wheel for bound
+OpenAI Decisions execution. R passes the configured OpenAI credential
+only to `runs start`, including when resuming. The backend verifies the
+committed preparation under executor ownership and requires no separate
+approval artifact. A probe of public start help distinguishes the #186
+preparation-only contract from the #190 start contract at the same nominal
+version. Verify wheel identity independently of the help and version probes.
+
+Gemini Decisions and TypeSafe Jev return `outcome = "prepared"`, as does
+OpenAI Decisions on #186. A backend state of `submitted` for these local
+preparations records the seal. Read `submission_certainty` and `decisions`
+to distinguish physical sends, unresolved evidence and reported usage.
+Keep the original inputs and omit custom fixtures, credential overrides,
+snapshot recovery and explicit retry controls for bound recovery.
+[Installed verification](documentation-release.md#ordinary-grouped-openai-decisions-pin)
 
 ##### Shared console progress acceptance
 

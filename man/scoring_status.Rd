@@ -91,11 +91,12 @@ and does not require receipt synchronization. A lost prepare or
 start reply can be recovered from the original directory in a fresh R
 session. An unverifiable preparation signals
 \code{rubricllm_run_identity_error} and requires reconciliation. Stock mock
-recovery uses the same sealed start. The backend preserves unresolved
-sends without creating another attempt for them. Bound recovery uses
-the original inputs and omits keys, fixtures, snapshot and explicit
-retry options. Bound production dispatch is unavailable in JudgmentLLM
-#186.
+and grouped OpenAI Decisions recovery use the same sealed start. Use the
+\code{ordinary_grouped_openai_decisions_backend} wheel and the configured OpenAI
+credential in the recovery session for grouped OpenAI Decisions. The
+backend preserves successful and unresolved sends without creating another
+attempt for them. Keep the original inputs and omit \code{api_key}, \code{mock_fixture},
+frozen snapshot and explicit retry options in the bound workflow.
 
 \code{resume_scoring()} uses the original ID and store with the original mode,
 grouping and limits. Preserve the staged configuration and source files

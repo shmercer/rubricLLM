@@ -433,6 +433,43 @@ def check_grouped_decisions(scripts, console, wheel, home):
         )
 
 
+def check_ordinary_grouped_openai_decisions(scripts, wheel, home, checkout):
+    pin = verify_scoped_wheel(scripts, wheel, "ordinary_grouped_openai_decisions_backend")
+    git = ["git", "--no-replace-objects", "-C", checkout]
+    commit = pin["commit"]
+    tree = subprocess.check_output([*git, "rev-parse", f"{commit}^{{tree}}"], text=True).strip()
+    if tree != pin["tree"]:
+        raise SystemExit("The ordinary grouped OpenAI Decisions fixture tree does not match the pin.")
+    print(f"Verified JudgmentLLM {commit} wheel {pin['wheel_sha256']}.", flush=True)
+
+    def extract(source, target):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(subprocess.check_output([*git, "show", f"{commit}:{source}"]))
+
+    for name in ("responses_demo.csv", "rubric_12_traits.yaml", "prompts/one_trait_score_only.txt"):
+        path = f"sources/rubric/{name}"
+        extract(f"examples/study-native/{path}", home / path)
+    extract("tests/fixtures/decisions_parity/run_offline.py", home / "run_offline.py")
+    extract("tests/fixtures/openai_decisions/sitecustomize.py", home / "sitecustomize.py")
+
+    wrapper = home / "judgmentllm-fixture"
+    wrapper.write_text(
+        f"#!{sys.executable} -IB\n"
+        + (scripts / "ordinary-decisions-console.py").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o700)
+    r_check = scripts / "check-ordinary-grouped-openai-decisions.R"
+    for phase in ("score", "recover", "results"):
+        subprocess.run(["Rscript", "--vanilla", r_check, wrapper, phase],
+                       stdin=subprocess.DEVNULL, check=True, timeout=180)
+    sentinels = (b"synthetic-decisions-key", b"r89-unrelated-key")
+    for path in home.rglob("*"):
+        if path.is_file() and any(key in path.read_bytes() for key in sentinels):
+            raise SystemExit(f"Synthetic key found in {path.relative_to(home)}.")
+    print("Verified child-only credentials and scanned the fixture artifacts for key echoes.", flush=True)
+
+
 if __name__ == "__main__":
     block_sockets()
     home = Path(os.environ["HOME"])
@@ -441,6 +478,9 @@ if __name__ == "__main__":
     console = Path(sys.executable).with_name("judgmentllm")
     if sys.argv[2:] == ["--grouped-decisions"]:
         check_grouped_decisions(scripts, console, Path(sys.argv[1]), home)
+        sys.exit()
+    if sys.argv[2:3] == ["--ordinary-grouped-openai-decisions"]:
+        check_ordinary_grouped_openai_decisions(scripts, Path(sys.argv[1]), home, sys.argv[3])
         sys.exit()
     study_checks = {
         "--openai-study": ("saved_batch_audit_backend", "check-openai-study-inputs.R"),

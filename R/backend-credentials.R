@@ -85,10 +85,15 @@ backend_credential_env <- function(provider, api_key, offline_status = FALSE) {
 # Local status, preflight and version checks use run_backend_process().
 run_backend_credential_process <- function(executable, args, provider, api_key = NULL,
                                            offline_status = FALSE, ...,
+                                           check_configured = FALSE,
                                            env = backend_credential_env(provider, api_key, offline_status)) {
   result <- run_backend_process(executable, args, env = env, ...)
-  if (!is.null(api_key) && !offline_status &&
-      backend_output_has_key(result$stdout, result$stderr, enc2utf8(api_key))) {
+  keys <- if (!is.null(api_key)) enc2utf8(api_key) else if (check_configured) {
+    env[intersect(names(env), backend_key_variables[[provider]])]
+  }
+  if (!offline_status && any(vapply(keys[nzchar(keys)], function(key) {
+    backend_output_has_key(result$stdout, result$stderr, key)
+  }, logical(1)))) {
     backend_process_error("JudgmentLLM returned unsafe process output.",
                           "rubricllm_backend_output_invalid")
   }

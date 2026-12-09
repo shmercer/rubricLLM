@@ -132,19 +132,23 @@ test_that("credential transport withholds echoed process output and survives int
   expect_identical(Sys.getenv("OPENAI_API_KEY"), "synthetic-parent-key")
 })
 
-test_that("credential transport catches JSON encodings of an echoed override", {
+test_that("credential transport catches JSON encodings of scoped key echoes", {
   stderr <- paste0('{"event":"diagnostic"}\n',
                    '{"message":"scoped-credential-\\u00e9\\/key"}\n')
   local_mocked_bindings(run_backend_process = function(...) {
     list(status = 1L, stdout = "", stderr = stderr)
   })
   key <- "scoped-credential-\u00e9/key"
+  local_credential_fixture(OPENAI_API_KEY = key)
   for (output in c(stderr, '{"message":"prefix\\u0000scoped-credential-\\u00e9\\/key"}')) {
     stderr <- output
-    failure <- tryCatch(run_backend_credential_process("synthetic-console", "resume", "openai", key),
-                        error = identity)
-    expect_s3_class(failure, "rubricllm_backend_output_invalid")
-    expect_false(any(grepl("scoped-credential", capture.output(str(failure)), fixed = TRUE)))
+    for (override in list(key, NULL)) {
+      failure <- tryCatch(run_backend_credential_process(
+        "synthetic-console", "resume", "openai", override, check_configured = is.null(override)
+      ), error = identity)
+      expect_s3_class(failure, "rubricllm_backend_output_invalid")
+      expect_false(any(grepl("scoped-credential", capture.output(str(failure)), fixed = TRUE)))
+    }
   }
 })
 
