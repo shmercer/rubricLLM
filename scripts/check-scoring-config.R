@@ -394,8 +394,14 @@ check_preview_commitments <- function(backend, generative, decisions, direct, in
   # The pinned CLI enters the synthetic scheduler after sealing Decisions.
   # The public provenance is available at the prepared cut, even if that
   # scheduler has yet to finish when the bounded local process stops.
-  run <- tryCatch(score_responses(decisions, "mock-decisions", backend, timeout = 15),
-                  rubricllm_backend_timeout = function(error) error$run)
+  store <- file.path(getwd(), "mock-decisions")
+  config <- file.path(getwd(), "mock-decisions.json")
+  writeLines(enc2utf8(scoring_json(decisions)), config, useBytes = TRUE)
+  process <- tryCatch(rubricLLM:::run_backend_process(backend$executable,
+    c("run", "--config", config, "--store", store, "--json"), timeout = 15),
+    rubricllm_backend_timeout = function(error) NULL)
+  if (!is.null(process)) stopifnot(process$status == 0L)
+  run <- list(store = store, run_id = if (!is.null(process)) jsonlite::parse_json(process$stdout)$run_id)
   if (is.null(run$run_id)) {
     runs <- invoke(c("runs", "list", "--store", run$store))$data$runs
     stopifnot(length(runs) == 1L)

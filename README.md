@@ -195,10 +195,12 @@ requests](vignettes/prompt-templates-and-previews.Rmd#exact-prepared-responses-b
 
 ## Try live scoring with the mock provider
 
-With the reviewed backend installed, this runs the bundled synthetic
-responses locally. `live` selects a foreground operation. `mock` selects
-JudgmentLLM’s offline synthetic service. A real provider can receive the
-assessment text and incur charges.
+With the [reviewed scoring receipt
+backend](docs/documentation-release.md#original-scoring-receipt-pin)
+installed, this runs the bundled synthetic responses locally. `live`
+selects a foreground operation. `mock` selects JudgmentLLM’s offline
+synthetic service. A real provider can receive the assessment text and
+incur charges.
 
 ``` r
 input <- tempfile(fileext = ".csv")

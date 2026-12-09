@@ -57,9 +57,11 @@ only R.
 Score responses in a live or managed bulk-live JudgmentLLM run
 }
 \details{
-Ordinary scoring blocks until one backend \code{run} command returns. The version
-probe is credential-free. Scoring with a real provider can send assessment
-data and incur charges. Use the \code{mock} provider for offline exercises.
+Ordinary scoring uses the \code{scoring_receipt_backend} wheel in
+\code{compatibility.json} and blocks until one backend \code{run} command returns its
+typed scoring receipt. The version probe is credential-free. Scoring with
+a real provider can send assessment data and incur charges. Use the \code{mock}
+provider for offline exercises.
 Managed bulk-live schedules ordinary live requests with optional
 \code{execution_spec()} concurrency and bulk limits. JudgmentLLM validates
 capabilities for the requested mode. Native Batch uses a separate CLI
