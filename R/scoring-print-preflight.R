@@ -69,7 +69,11 @@ preflight_issue_summary <- function(issue) {
     invalid_inputs = "Check the local response, rubric, exemplar and template sources.",
     incompatible_generation = "Review the requested reasoning and sampling controls together.",
     generation_out_of_range = "Review the supported range for the requested generation control.",
-    invalid_grouping = "Check that the requested groups cover each rubric trait exactly once.",
+    invalid_grouping = paste(
+      "Use nonempty fixed groups that cover each rubric trait exactly once.",
+      "Split any fixed group that exceeds the configured or backend max_traits_per_request limit.",
+      "For automatic grouping, set max_traits_per_request if the backend has no known limit."
+    ),
     incompatible_levels = "Check the route's supported number of score levels per trait.",
     score_only = "Disable explanations or choose a route that supports them.",
     unsupported_cache_policy = "Check cache policy support for the exact route and installed backend.",

@@ -30,6 +30,8 @@
 * Use `print_scoring_preflight()` to inspect existing validation and plan
   results. The compact view shows capability diagnostics, logical tasks,
   physical requests and available backend token and cost estimates (#89).
+  Grouping guidance covers trait coverage, fixed group size and the limit
+  required for automatic grouping.
 
 * Use JudgmentLLM's closed v1 receipt for ordinary live and managed bulk-live
   scoring. Preserve original run IDs and partial outcomes and reject incompatible

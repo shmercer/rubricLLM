@@ -539,6 +539,42 @@ test_that("preflight preserves validation rejection and raises typed command fai
   expect_false(dir.exists(dirname(config)))
 })
 
+test_that("preflight guides researchers when a complete fixed partition exceeds the trait limit", {
+  rubric <- rubric_spec("001", "Writing", list(
+    rubric_trait("01", "Clarity", "Synthetic clarity guidance.", c(Low = 0, High = 3)),
+    rubric_trait("02", "Evidence", "Synthetic evidence guidance.", c(Low = 0, High = 7))))
+  groups <- list(c("02", "01"))
+  spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.jsonl", rubric,
+    generation = generation_spec(effort = "none"),
+    prompt = prompt_spec(structured_output = "text"),
+    execution = execution_spec(grouping = "grouped", groups = groups, max_traits_per_request = 1L))
+  issue <- list(code = "invalid_grouping", field = "execution.grouping",
+    message = paste("execution.groups exceed known max_traits_per_request=1;",
+                    "fixed groups cannot be split. Private diagnostic fixture."),
+    severity = "error")
+  rejection <- list(category = "validation", message = "Input validation failed.", retryable = FALSE)
+  invalid <- list(valid = FALSE, issues = list(issue), total_issues = 1L)
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env) {
+      wire <- jsonlite::read_json(args[[3L]])
+      expect_identical(wire$execution$groups, lapply(groups, as.list))
+      expect_identical(wire$execution$max_traits_per_request, 1L)
+      preflight_process(preflight_envelope("validate", invalid, rejection), 2L)
+    }
+  )
+  result <- validate_scoring(spec)
+  expect_identical(result$data$issues, list(issue))
+  expect_identical(capture.output(print_scoring_preflight(result)), c(
+    "Scoring validation rejected [validation].",
+    "Validation issues: 1",
+    paste("- [invalid_grouping / execution.grouping]",
+          "Use nonempty fixed groups that cover each rubric trait exactly once.",
+          "Split any fixed group that exceeds the configured or backend max_traits_per_request limit.",
+          "For automatic grouping, set max_traits_per_request if the backend has no known limit.")
+  ))
+})
+
 test_that("preflight rejects malformed, mismatched or incompatible output", {
   data <- list(plan_version = 1L, run_spec_version = 4L, logical_tasks = 2L,
                requests = 1L, estimated_cost = NULL)
