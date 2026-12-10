@@ -27,17 +27,21 @@ path to its original store.}
 \code{\link[=rubricllm_backend]{rubricllm_backend()}} for that console. Use the \code{openai_direct_batch_backend}
 wheel in \code{compatibility.json} for the sealed GPT-6 Luna study workflow
 and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
-\code{batch_progress_backend}. Verify the wheel SHA-256 at installation because
+\code{batch_progress_backend}. Use \code{ordinary_haiku_batch_backend} for the
+ordinary Haiku workflow. For Haiku, \code{NULL} uses \code{\link[=rubricllm_backend]{rubricllm_backend()}}
+discovery. Verify the wheel SHA-256 at installation because
 reviewed wheels can report the same version.}
 
 \item{wait_seconds}{Optional positive finite total wait in seconds, up
-to 86,400. \code{NULL} uses the backend's short wait (30 seconds).}
+to 86,400. \code{NULL} uses the backend's short wait (30 seconds). Haiku
+acknowledgment recovery can add one separately bounded status refresh
+before this collection wait.}
 
 \item{poll_interval_seconds}{Optional positive finite interval between
 polls in seconds. \code{NULL} uses the backend's cadence. For an extended
 wait, the backend uses at least 30 seconds between passes.}
 
-\item{api_key}{Optional OpenAI key for the original account, sent only in
+\item{api_key}{Optional OpenAI or Anthropic key for the original job, sent only in
 the child environment.}
 
 \item{mock_fixture}{Optional original synthetic fixture for
@@ -73,14 +77,23 @@ whose \verb{batch collect --help} lists \code{--progress-jsonl}.}
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
 \code{exit_status}, and \code{run} attributes. Exit 3 gives \code{status = "partial"}
 with the original receipt in \code{attr(result, "run")}. Inspect \code{data$batch}
-and use the same store for a later collection.
+and use the same store for a later collection. For ordinary Haiku,
+\code{attr(result, "bundle_id")} identifies the verified v3 audit cut for
+\code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.
 }
 \description{
 Wait for and collect accepted native Batch jobs
 }
 \details{
 The collector waits on original accepted jobs in \code{mock/synthetic}
-and the supported OpenAI Responses and Chat Completions routes.
+and the supported OpenAI Responses, Chat Completions and ordinary Haiku
+Messages routes. Haiku uses the same Anthropic key used to submit the original
+job. If R stopped before saving the acknowledgment, a fresh collection
+from the original store can bind an already committed acknowledgment
+from verified v3 provenance. When the backend has yet to publish that
+acceptance, a bounded status refresh can retrieve the original job.
+Unknown acceptance remains unresolved. Each Haiku pass is bounded by
+30 seconds, 1,024 I/O steps and 128 result rows.
 JudgmentLLM verifies the original scope and retains durable evidence.
 A short wait on a sealed study job requires the accepted job to be visible
 in the original store.

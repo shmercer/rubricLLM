@@ -331,7 +331,11 @@ Verified with rubricLLM 0.0.0.9000, R 4.6.2, CPython 3.11.18, Anthropic SDK
 2.3.0, HTTPX2 2.16.0 and JudgmentLLM 0.1.0a3 at
 `8596b51567ea76f78876ae1b2ecc0aacc2e4f831`. The saved V3 usage evidence is
 limited to offline accounting from the synthetic Sonnet 4.6 text-mode
-fixture. Production Anthropic dispatch remains disabled. Exact-model
+fixture. This historical audit wheel does not expose ordinary Haiku dispatch.
+The scoped [#192 lifecycle](documentation-release.md#ordinary-haiku-batch-pin)
+adds installed public R submit and fresh-session collection for the single-row,
+one-criterion #39 Haiku score-only case with native schema, cache off,
+omitted reasoning and a 2,048-token cap. Exact-model
 native structured-output serving for Haiku 5.5 (`claude-haiku-5-5`) and
 Sonnet 5.5 (`claude-sonnet-5-5`) still requires live qualification.
 [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114) tracks

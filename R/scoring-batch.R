@@ -23,7 +23,9 @@
 #'   jobs, or `"partial"` when the CLI reports unresolved or unsuccessful
 #'   work. `batch$summary` carries the CLI counts, and `batch$accepted_jobs`
 #'   lists the original accepted shard, submission and remote job IDs from
-#'   the backend's public provenance export. Reopen the handle in a fresh R
+#'   the backend's public provenance export. For ordinary Haiku, the handle
+#'   also keeps `batch$create_receipt` with the original create acknowledgment
+#'   and `batch$accepted_bundle_id` with the verified v3 cut. Reopen the handle in a fresh R
 #'   session with [read_scoring_run()] and inspect current local counts with
 #'   [scoring_status()].
 #' @details Preparation stages the typed configuration and freezes the work
@@ -35,9 +37,14 @@
 #'   `batch$summary$accepted_jobs` is zero. Keep the store and original
 #'   inputs. Submit is the step that can send data and incur charges.
 #'
-#'   The reviewed backend supports preparation and submit for the synthetic
-#'   mock and OpenAI generative Batch routes. Anthropic Messages and Gemini
-#'   Developer support local preparation and status at this pin. Unsupported
+#'   The reviewed backends support preparation and submit for the synthetic
+#'   mock, OpenAI generative Batch and ordinary Haiku Messages routes.
+#'   Use the `ordinary_haiku_batch_backend` wheel in `compatibility.json` with
+#'   one response and one criterion, independent score-only native schema,
+#'   cache off, omitted reasoning, and a positive explicit output cap of
+#'   at most 2,048 tokens. Submission uses a workspace-scoped Anthropic key.
+#'   Other Anthropic Messages scope and Gemini Developer support local
+#'   preparation and status in this R workflow. Unsupported
 #'   routes or operations raise `rubricllm_scoring_batch_unsupported`.
 #'   JudgmentLLM validates the exact model and requested features.
 #'
@@ -48,6 +55,8 @@
 #'   submit raises `rubricllm_batch_submission_state_error`. Use status to
 #'   inspect the original store. Preserve any unresolved operations as
 #'   reported by the backend. A partial handle can include accepted jobs.
+#'   For ordinary Haiku, [collect_scoring_batch()] can recover a verified
+#'   acknowledgment that JudgmentLLM committed before R stopped.
 #'   The command never waits for scoring results.
 #'
 #'   Backend errors after staging include the run handle. The backend also
@@ -85,7 +94,7 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
 submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
                                  mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L) {
   run <- scoring_saved_handle(run)
-  if (run$mode != "batch_native" || !run$provider %in% c("mock", "openai") || !batch_route(run)) {
+  if (!batch_execution_route(run)) {
     batch_unsupported("This run's route has no supported native Batch submission on the pinned backend.", run)
   }
   if (run$outcome != "prepared") batch_submission_state_error(run)
@@ -98,6 +107,13 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   batch <- status$data$batch
   if (batch$jobs == 0L || batch$local_stop || batch$cancel_all ||
       !batch_without_submissions(batch) || batch$conflicts > 0L) batch_submission_state_error(run)
+  haiku <- batch_ordinary_haiku(run)
+  if (haiku) {
+    check_haiku_batch_scope(run)
+    if (deadline_seconds > 30 || max_io_steps > 1024L) {
+      batch_unsupported("Haiku Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
+    }
+  }
 
   config <- file.path(run$store, "scoring.json")
   if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
@@ -122,10 +138,20 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   # Save the acknowledgment before asking the local exporter for identities.
   run$batch["summary"] <- list(batch)
   if (!is.null(batch) && batch$accepted_jobs == 0L) run$batch$accepted_jobs <- list()
+  if (haiku && !is.null(batch) && batch$accepted_jobs > 0L) {
+    receipt <- response$data[["create_receipt"]]
+    if (batch$accepted_jobs != 1L || !haiku_create_receipt(receipt) ||
+        !identical(response$data[["source_manifest_sha256"]], run$batch$manifest_sha256)) {
+      batch_protocol_error("batch submit", run, attr(response, "exit_status"))
+    }
+    run$batch$create_receipt <- receipt
+  }
   run <- save_batch_handle(run, response, "submitted")
   if (!is.null(batch) && batch$accepted_jobs > 0L) {
-    run$batch$accepted_jobs <- batch_accepted_jobs(run, backend)
-    write_live_handle(run, file.path(run$store, "run-handle.json"))
+    if (haiku) run <- bind_haiku_batch_jobs(run, backend) else {
+      run$batch$accepted_jobs <- batch_accepted_jobs(run, backend)
+      write_live_handle(run, file.path(run$store, "run-handle.json"))
+    }
   }
   if (response$status == "error") batch_command_error(response, run)
   run
@@ -154,6 +180,11 @@ batch_route <- function(run) {
   endpoint <- switch(run$provider, mock = "synthetic", openai = c("responses", "chat.completions"),
                      anthropic = "messages", gemini = "models.generate_content")
   run$endpoint %in% endpoint
+}
+
+batch_execution_route <- function(run) {
+  identical(run$mode, "batch_native") && batch_route(run) &&
+    (run$provider %in% c("mock", "openai") || batch_ordinary_haiku(run))
 }
 
 batch_unsupported <- function(message, run = NULL) {
@@ -187,7 +218,10 @@ scoring_batch_status <- function(run, backend, checked = FALSE) {
 
 batch_call <- function(action, run, backend, extra = character(), api_key = NULL, env = NULL,
                         timeout = 30, progress = NULL) {
-  command <- if (action == "provenance") c("results", action) else c("batch", action)
+  refresh <- action == "haiku_refresh"
+  command <- switch(action, provenance = c("results", "provenance"),
+                    haiku_refresh = c("batch", "status"), c("batch", action))
+  if (refresh) extra <- c("--refresh", "--max-polls", "1", extra)
   name <- paste(command, collapse = " ")
   process <- tryCatch({
     if (action == "collect") backend <- batch_wait_backend(run, backend, extra, progress)
@@ -195,7 +229,7 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
     args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json",
               if (stream) "--progress-jsonl")
     stderr_callback <- if (stream) batch_progress_reader()
-    if (action %in% c("submit", "collect") && run$provider != "mock") {
+    if ((refresh || action %in% c("submit", "collect")) && run$provider != "mock") {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      timeout = timeout, env = env, stderr_callback = stderr_callback)
     } else {
@@ -214,13 +248,13 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
                           command = name, run = run))
     }
   )
-  response <- batch_response(process, name, run)
+  response <- batch_response(process, name, run, refresh = refresh)
   attr(response, "backend_version") <- backend$version
   attr(response, "exit_status") <- process$status
   response
 }
 
-batch_response <- function(process, command, run) {
+batch_response <- function(process, command, run, refresh = FALSE) {
   invalid <- function() batch_protocol_error(command, run, process$status)
   response <- tryCatch(jsonlite::parse_json(process$stdout), error = function(e) NULL)
   fields <- c("schema_version", "command", "status", "run_id", "run_status", "artifacts", "data", "error")
@@ -229,7 +263,7 @@ batch_response <- function(process, command, run) {
       !result_has_fields(response, fields) || !identical(response$schema_version, 1L) ||
       !identical(response$command, command) ||
       !identical(response$status, switch(outcome, completed = "ok", partial = "partial", "error")) ||
-      (outcome == "partial" && !command %in% c("batch submit", "batch collect")) ||
+      (outcome == "partial" && !refresh && !command %in% c("batch submit", "batch collect")) ||
       !live_run_identity(response$run_id, response$run_status) ||
       (!is.null(run$run_id) && !is.null(response$run_id) &&
        !identical(response$run_id, run$run_id)) ||
@@ -355,13 +389,23 @@ read_scoring_batch_handle <- function(run, invalid) {
   }
 
   batch <- run$batch
+  fields <- c("manifest", "manifest_sha256", "summary", "accepted_jobs")
+  if (batch_ordinary_haiku(run)) {
+    fields <- c(fields, intersect(c("create_receipt", "accepted_bundle_id"), names(batch)))
+  }
   if (!result_string(run$run_id) || is.null(run$run_status) ||
-      !result_has_fields(batch, c("manifest", "manifest_sha256", "summary", "accepted_jobs")) ||
+      !result_has_fields(batch, fields) ||
       !result_string(batch$manifest) || !result_sha256(batch$manifest_sha256) ||
       (!is.null(batch$summary) && !batch_summary(batch$summary)) ||
       (!is.null(batch$accepted_jobs) &&
        (!batch_job_identities(batch$accepted_jobs) || is.null(batch$summary) ||
         length(batch$accepted_jobs) != batch$summary$accepted_jobs))) invalid()
+  if (!is.null(batch$create_receipt) &&
+      (!batch_ordinary_haiku(run) || !haiku_create_receipt(batch$create_receipt) ||
+       !identical(batch$summary$accepted_jobs, 1L))) invalid()
+  if (!is.null(batch$accepted_bundle_id) &&
+      (is.null(batch$create_receipt) || !result_sha256(batch$accepted_bundle_id) ||
+       !identical(length(batch$accepted_jobs), 1L))) invalid()
 
   state <- live_exit_outcome(run$exit_status)
   if (identical(state, "completed")) {
@@ -407,28 +451,21 @@ batch_accepted_jobs <- function(run, backend) {
   response <- batch_call("provenance", run, backend)
   if (response$status == "error") batch_command_error(response, run)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
-  manifest <- response$data[["manifest"]]
-  version <- if (run$provider == "mock") 1L else 2L
-  path <- batch_path(response$data[["manifest_path"]])
-  if (!live_object(manifest) ||
-      !identical(manifest$schema_version, version) || !identical(manifest$kind, "native_batch_audit") ||
-      !identical(manifest$run_id, run$run_id) || !is.list(manifest$cut) ||
-      !identical(manifest$cut$source_manifest_sha256, run$batch$manifest_sha256) ||
-      !result_sha256(manifest$bundle_id) ||
-      !identical(path, file.path(dirname(run$batch$manifest), "batch", "audits",
-                                 paste0(manifest$bundle_id, ".json"))) ||
-      !identical(path, batch_path(response$artifacts[["export"]])) ||
-      !is.list(manifest$files) || !is.null(names(manifest$files))) invalid()
-
-  entry <- Filter(function(file) live_object(file) && identical(file[["name"]], "jobs.jsonl"),
-                  manifest$files)
-  if (length(entry) != 1L) invalid()
-  rows <- tryCatch(read_audit_records(entry[[1L]], dirname(run$batch$manifest)),
-                   error = function(e) invalid())
+  manifest <- batch_audit_manifest(response, run)
+  rows <- batch_audit_records(manifest, "jobs.jsonl", run, invalid)
   jobs <- batch_audit_job_ids(rows, run, invalid)
   if (length(rows) != run$batch$summary$jobs ||
       length(jobs) != run$batch$summary$accepted_jobs) invalid()
   jobs
+}
+
+batch_audit_records <- function(manifest, name, run, invalid) {
+  files <- manifest[["files"]]
+  if (!is.list(files) || !is.null(names(files))) invalid()
+  entry <- Filter(function(file) live_object(file) && identical(file[["name"]], name), files)
+  if (length(entry) != 1L) invalid()
+  tryCatch(read_audit_records(entry[[1L]], dirname(run$batch$manifest)),
+           error = function(e) invalid())
 }
 
 batch_audit_job_ids <- function(rows, run, invalid) {

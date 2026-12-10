@@ -2,6 +2,14 @@
 
 ## Scoring and recovery
 
+* Prepare, submit and collect one independent, score-only native-schema
+  Haiku 5.5 Batch request through the public R workflow with JudgmentLLM #192.
+  Fresh sessions verify the original create acknowledgment and v3 job identity
+  and can read normalized results and per-member usage from the collection cut.
+  Collection can recover a committed acknowledgment after interruption or
+  a named-receipt publication error while preserving unresolved acceptance.
+  Verified with the synthetic #39 case (#89, #13, #17).
+
 * Show progress during `collect_scoring_batch()` with the reviewed JudgmentLLM
   #185 console in interactive POSIX R sessions. Use `progress = FALSE` for a
   quiet wait or `progress = TRUE` to enable messages in a POSIX script.

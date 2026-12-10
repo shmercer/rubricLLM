@@ -16,7 +16,9 @@ Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.}
 
 \item{backend}{Explicit path to the JudgmentLLM console installed from the
 \code{saved_batch_audit_backend} wheel in \code{compatibility.json}, or a result
-from \code{\link[=rubricllm_backend]{rubricllm_backend()}} for that console. Check the wheel's SHA-256 at
+from \code{\link[=rubricllm_backend]{rubricllm_backend()}} for that console. For ordinary Haiku, use the
+\code{ordinary_haiku_batch_backend} console and the bundle ID returned by
+\code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. Check the wheel's SHA-256 at
 installation because the general wheel reports the same version.}
 }
 \value{

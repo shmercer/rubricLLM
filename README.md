@@ -274,6 +274,18 @@ while waiting. Use `progress = FALSE` to suppress messages or
 workflows guide](vignettes/batch-workflows.Rmd) for a synthetic example
 and the pinned route matrix.
 
+For one independent score-only Haiku 5.5 request, use the reviewed
+`ordinary_haiku_batch_backend` wheel for preparation, submission,
+fresh-session collection and audit. Use native schema, cache off,
+omitted reasoning and an explicit output cap of at most 2,048 tokens.
+With the original Anthropic credential configured, collect from the
+original run store. A fresh session can recover a committed
+acknowledgment from verified v3 evidence. Pass
+`attr(collected, "bundle_id")` to the audit and usage readers below. The
+[Haiku
+workflow](vignettes/batch-workflows.Rmd#submit-and-collect-one-haiku-job)
+shows the exact supported setup and collection steps.
+
 Use the reviewed audit console to publish the current OpenAI Batch v2,
 Anthropic Messages Batch v3 or Gemini Developer Batch v4 cut, then
 verify the returned bundle ID in the original store with

@@ -203,6 +203,38 @@ For the backend's admission and recovery evidence, see the [merged CLI
 contract](https://github.com/shmercer/judgmentllm/blob/0139a3d86f006cdeb6b3c257311f114b32da1af6/docs/cli-spec.md#grouped-decisions-rubric-preparation)
 and [public execution policy](https://github.com/shmercer/judgmentllm/blob/0139a3d86f006cdeb6b3c257311f114b32da1af6/docs/public-execution.md).
 
+#### Ordinary Haiku Batch pin
+
+The `ordinary_haiku_batch_backend` wheel installs JudgmentLLM 0.1.0a3 from
+merged [#192](https://github.com/shmercer/judgmentllm/pull/192), commit
+`fffba6813df4c4b164c13ea862981c1517d77a92`, tree
+`3aba45a5efdb9d5b78c93a586d32a17b13c5f5e7`. The committed source produced
+the reviewed wheel byte-for-byte, SHA-256
+`52218159f5837687ca03f91882c56457d1cd5f289277432e3cd95dbce936d258`.
+Use CPython 3.11.18, the locked Anthropic extra (Anthropic SDK 2.3.0 and
+HTTPX2 2.16.0), and an installed rubricLLM in the R library path.
+
+```sh
+bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/haiku-venv \
+  --ordinary-haiku-batch /path/to/JudgmentLLM
+```
+
+The independent `Linux installed Haiku Batch` job verifies the wheel,
+installed launcher and fixture tree. It
+uses the upstream guarded synthetic transport with socket creation blocked.
+Installed public R prepares and submits the exact single-trait #39 request.
+A fresh R session collects the original job, reads the verified v3 cut,
+and reconciles one category score and one member usage row. The test checks
+one create, the archived request bytes, an unchanged R acknowledgment and
+receipt bytes, and refusal of unsupported requests and replacement keys.
+It also interrupts the installed backend before and after projecting
+committed acceptance, and fails named receipt publication after commit
+to exercise a typed submit error. Fresh R binds the same receipt in
+each case, with one create per run. A lost
+acknowledgment stays unresolved without further transport.
+Account-specific provider serving and billing await separate qualification.
+
 #### Saved Batch audit pin
 
 The scoped `saved_batch_audit_backend` pin uses merged JudgmentLLM commit

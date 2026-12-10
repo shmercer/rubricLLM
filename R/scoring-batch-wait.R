@@ -6,14 +6,18 @@
 #'   [rubricllm_backend()] for that console. Use the `openai_direct_batch_backend`
 #'   wheel in `compatibility.json` for the sealed GPT-6 Luna study workflow
 #'   and `batch_wait_backend` for the general waiter. For POSIX progress, use
-#'   `batch_progress_backend`. Verify the wheel SHA-256 at installation because
+#'   `batch_progress_backend`. Use `ordinary_haiku_batch_backend` for the
+#'   ordinary Haiku workflow. For Haiku, `NULL` uses [rubricllm_backend()]
+#'   discovery. Verify the wheel SHA-256 at installation because
 #'   reviewed wheels can report the same version.
 #' @param wait_seconds Optional positive finite total wait in seconds, up
-#'   to 86,400. `NULL` uses the backend's short wait (30 seconds).
+#'   to 86,400. `NULL` uses the backend's short wait (30 seconds). Haiku
+#'   acknowledgment recovery can add one separately bounded status refresh
+#'   before this collection wait.
 #' @param poll_interval_seconds Optional positive finite interval between
 #'   polls in seconds. `NULL` uses the backend's cadence. For an extended
 #'   wait, the backend uses at least 30 seconds between passes.
-#' @param api_key Optional OpenAI key for the original account, sent only in
+#' @param api_key Optional OpenAI or Anthropic key for the original job, sent only in
 #'   the child environment.
 #' @param mock_fixture Optional original synthetic fixture for
 #'   `mock/synthetic`.
@@ -41,9 +45,18 @@
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   with the original receipt in `attr(result, "run")`. Inspect `data$batch`
-#'   and use the same store for a later collection.
+#'   and use the same store for a later collection. For ordinary Haiku,
+#'   `attr(result, "bundle_id")` identifies the verified v3 audit cut for
+#'   [scoring_batch_provenance()] and [scoring_batch_usage()].
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
-#'   and the supported OpenAI Responses and Chat Completions routes.
+#'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
+#'   Messages routes. Haiku uses the same Anthropic key used to submit the original
+#'   job. If R stopped before saving the acknowledgment, a fresh collection
+#'   from the original store can bind an already committed acknowledgment
+#'   from verified v3 provenance. When the backend has yet to publish that
+#'   acceptance, a bounded status refresh can retrieve the original job.
+#'   Unknown acceptance remains unresolved. Each Haiku pass is bounded by
+#'   30 seconds, 1,024 I/O steps and 128 result rows.
 #'   JudgmentLLM verifies the original scope and retains durable evidence.
 #'   A short wait on a sealed study job requires the accepted job to be visible
 #'   in the original store.
@@ -78,11 +91,12 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   interval <- batch_wait_seconds(poll_interval_seconds, "poll_interval_seconds")
   deadline <- batch_wait_seconds(deadline_seconds, "deadline_seconds",
                                  maximum = if (is.null(wait_seconds)) Inf else 30)
-  bounds <- c(deadline, batch_wait_count(max_polls, "max_polls", maximum = 30),
-              batch_wait_count(max_io_steps, "max_io_steps"),
+  polls <- batch_wait_count(max_polls, "max_polls", maximum = 30)
+  io <- batch_wait_count(max_io_steps, "max_io_steps")
+  bounds <- c(deadline, polls, io,
               batch_wait_count(max_result_rows, "max_result_rows"))
   run <- scoring_saved_handle(run)
-  if (run$mode != "batch_native" || !run$provider %in% c("mock", "openai") || !batch_route(run)) {
+  if (!batch_execution_route(run)) {
     batch_unsupported("This run's route has no supported native Batch collector in rubricLLM.", run)
   }
   if (isTRUE(progress) && .Platform$OS.type != "unix") {
@@ -112,6 +126,22 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     study_args <- c("--config", config, "--openai-study-seal", openai_study_seal)
   }
   fixture <- live_fixture_args(run, mock_fixture)
+  haiku <- batch_ordinary_haiku(run)
+  if (haiku) {
+    check_haiku_batch_scope(run)
+    if ((deadline_seconds %||% 30) > 30 || (max_io_steps %||% 1024L) > 1024L ||
+        (max_result_rows %||% 128L) > 128L) {
+      batch_unsupported("Haiku Batch allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass.", run)
+    }
+    backend <- scoring_run_backend(run, backend)
+    if (is.null(run$batch$create_receipt)) {
+      run <- recover_haiku_batch_acknowledgment(run, backend, api_key, c(deadline, io))
+    } else if (is.null(run$batch$accepted_bundle_id)) {
+      run <- bind_haiku_batch_jobs(run, backend)
+    } else {
+      haiku_batch_audit(run, backend, run$batch$accepted_bundle_id)
+    }
+  }
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   args <- c("--wait", duration, interval, bounds, fixture, study_args)
@@ -119,6 +149,12 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
                          timeout = (wait_seconds %||% deadline_seconds %||% 30) + 30,
                          progress = progress)
   if (response$status == "error") batch_command_error(response, run)
+  if (haiku) {
+    if (!identical(response$data$batch$accepted_jobs, 1L)) {
+      batch_protocol_error("batch collect", run, attr(response, "exit_status"))
+    }
+    attr(response, "bundle_id") <- haiku_batch_audit(run, backend)$bundle_id
+  }
   attr(response, "run") <- run
   response
 }
@@ -150,7 +186,9 @@ batch_wait_backend <- function(run, backend, args, progress) {
              intersect(c("--deadline-seconds", "--max-polls", "--max-io-steps", "--max-result-rows"), args),
              if (sealed) c("--config", "--openai-study-seal"))
   required <- function() {
-    pin <- if (isTRUE(progress)) "batch_progress_backend" else if (sealed) {
+    pin <- if (batch_ordinary_haiku(run)) "ordinary_haiku_batch_backend" else if (isTRUE(progress)) {
+      "batch_progress_backend"
+    } else if (sealed) {
       "openai_direct_batch_backend"
     } else "batch_wait_backend"
     batch_unsupported(paste0(

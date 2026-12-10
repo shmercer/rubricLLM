@@ -1,6 +1,9 @@
 """Run the installed-backend tests with Linux socket creation blocked."""
 
+import base64
 import errno
+import gzip
+import hashlib
 import json
 import os
 import runpy
@@ -470,6 +473,134 @@ def check_ordinary_grouped_openai_decisions(scripts, wheel, home, checkout):
     print("Verified child-only credentials and scanned the fixture artifacts for key echoes.", flush=True)
 
 
+def check_ordinary_haiku_batch(scripts, wheel, home, checkout):
+    pin = verify_scoped_wheel(scripts, wheel, "ordinary_haiku_batch_backend")
+    git = ["git", "--no-replace-objects", "-C", checkout]
+    commit = pin["commit"]
+    tree = subprocess.check_output([*git, "rev-parse", f"{commit}^{{tree}}"], text=True).strip()
+    if tree != pin["tree"]:
+        raise SystemExit("The ordinary Haiku Batch fixture tree does not match the pin.")
+    print(f"Verified JudgmentLLM {commit} tree {tree}.", flush=True)
+
+    study = home / "examples/study-native"
+    fixture_path = home / "scripts/anthropic_batch_fixture.py"
+    bootstrap = home / "tests/fixtures/anthropic_study_batch_cli.py"
+    for target in (
+        fixture_path, bootstrap, study / "native-previews.jsonl.gz.base64",
+        study / "sources/rubric/responses_demo.csv",
+        study / "sources/rubric/rubric_12_traits.yaml",
+        study / "sources/rubric/prompts/one_trait_score_only.txt",
+    ):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(subprocess.check_output([
+            *git, "show", f"{commit}:{target.relative_to(home)}",
+        ]))
+
+    service_factory = runpy.run_path(str(fixture_path))["Service"]
+    trait = "introductory_sentence"
+    archive = gzip.decompress(base64.b64decode((study / "native-previews.jsonl.gz.base64").read_bytes()))
+    original, = (
+        row["files"]["00.payload.json"] for row in map(json.loads, archive.splitlines())
+        if (row["model"], row["scenario"], row["tier"])
+        == ("claude-haiku-5-5", "independent_scores", "standard_only")
+        and f"Trait ID: `{trait}`" in row["files"]["00.prompt.txt"]
+    )
+    scenarios = {
+        "publication_error": "receipt_publication_error",
+        "normal": "",
+        "committed": "after_ordinary_create_binding",
+        "projected": "after_batch_operation_commit",
+        "unknown": "lost_ack",
+    }
+    for case, fault in scenarios.items():
+        root = home / case
+        root.mkdir(mode=0o700)
+        service = service_factory(root / "service.sqlite")
+        service.set("message_override", json.dumps({
+            "scores": [{"trait_id": trait, "category_label": "2"}],
+        }))
+        check_haiku_batch_recovery(scripts, study, bootstrap, root, service, fault, original)
+
+
+def check_haiku_batch_recovery(scripts, study, bootstrap, root, service, fault, original):
+    console = Path(sys.executable).with_name("judgmentllm")
+    wrapper = root / "judgmentllm-fixture"
+    wrapper.write_text(f"""#!{sys.executable} -IB
+import os
+import runpy
+import sys
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+os.chdir({str(root)!r})
+assert "OPENAI_API_KEY" not in os.environ
+command = sys.argv[1:3]
+if command == ["batch", "status"] and "--refresh" in sys.argv:
+    with open("refreshes", "a", encoding="utf-8") as calls:
+        print("status --refresh", file=calls)
+fault = {fault!r} if command == ["batch", "submit"] else ""
+with ExitStack() as stack:
+    if fault == "receipt_publication_error":
+        original_link = os.link
+
+        def fail_named_receipt(source, target, *args, **kwargs):
+            if Path(target).parent.parts[-2:] == ("batch", "operations"):
+                raise OSError("synthetic named receipt publication failure")
+            return original_link(source, target, *args, **kwargs)
+
+        stack.enter_context(patch.object(os, "link", fail_named_receipt))
+        fault = ""
+    sys.argv = [{str(bootstrap)!r}, {str(console)!r}, "wheel", "ordinary", fault, *sys.argv[1:]]
+    runpy.run_path(sys.argv[0], run_name="__main__")
+""", encoding="utf-8")
+    wrapper.chmod(0o700)
+    r_check = scripts / "check-ordinary-haiku-batch.R"
+
+    committed_digest = None
+    for phase in ("submit", "collect"):
+        subprocess.run(["Rscript", "--vanilla", r_check, wrapper, study, phase, root],
+                       stdin=subprocess.DEVNULL, check=True, timeout=180)
+        assert not (root / "forbidden-io").exists()
+        posts = [path for method, path in service.events() if method == "POST"]
+        assert posts == ["/v1/messages/batches"]
+        if phase == "submit" and fault and fault != "lost_ack":
+            binding, = root.glob("store/runs/*/batch/anthropic-ordinary-haiku-create.json")
+            committed_digest = json.loads(binding.read_bytes())["receipt_sha256"]
+            if fault != "after_batch_operation_commit":
+                assert not list(root.glob("store/runs/*/batch/operations/*.json"))
+
+    body = service.body()
+    request, = json.loads(body)["requests"]
+    assert body == (
+        b'{"requests":[{"custom_id":' + json.dumps(request["custom_id"]).encode()
+        + b',"params":' + original.encode() + b"}]}"
+    )
+    refreshes = root / "refreshes"
+    if fault in ("after_ordinary_create_binding", "receipt_publication_error", "lost_ack"):
+        assert refreshes.read_text(encoding="utf-8").splitlines() == ["status --refresh"]
+    else:
+        assert not refreshes.exists()
+    batch = json.loads((root / "store/run-handle.json").read_bytes())["batch"]
+    if fault == "lost_ack":
+        assert service.events() == [("POST", "/v1/messages/batches")]
+        assert batch.get("create_receipt") is None
+    else:
+        receipt = batch["create_receipt"]
+        job = f"/v1/messages/batches/{receipt['remote_id']}"
+        assert {path for method, path in service.events() if method == "GET"} == {job, job + "/results"}
+        if fault:
+            published, = root.glob("store/runs/*/batch/operations/*.json")
+            assert hashlib.sha256(published.read_bytes()).hexdigest() == committed_digest
+    assert not list(root.glob("store/runs/*/batch/anthropic-study-approval.json"))
+    keys = (b"synthetic-anthropic-carrier-alpha-key", b"synthetic-haiku-unrelated", b"synthetic-replaced-key")
+    for file in (root / "store").rglob("*"):
+        if file.is_file():
+            content = file.read_bytes()
+            assert not any(key in content for key in keys)
+    print(f"{root.name}: one POST with the exact #39 payload and no redispatch.", flush=True)
+
+
 if __name__ == "__main__":
     block_sockets()
     home = Path(os.environ["HOME"])
@@ -487,6 +618,9 @@ if __name__ == "__main__":
         sys.exit()
     if sys.argv[2:3] == ["--ordinary-grouped-openai-decisions"]:
         check_ordinary_grouped_openai_decisions(scripts, Path(sys.argv[1]), home, sys.argv[3])
+        sys.exit()
+    if sys.argv[2:3] == ["--ordinary-haiku-batch"]:
+        check_ordinary_haiku_batch(scripts, Path(sys.argv[1]), home, sys.argv[3])
         sys.exit()
     study_checks = {
         "--openai-study": ("saved_batch_audit_backend", "check-openai-study-inputs.R"),
