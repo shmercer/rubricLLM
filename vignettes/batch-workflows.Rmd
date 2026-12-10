@@ -203,8 +203,8 @@ in this pin. Production collection qualification remains a separate gate.
 
 ## Submit and collect one Haiku job
 
-Use one verified `ordinary_haiku_batch_backend` console for the whole
-workflow. The Linux installed check exercised a one-row, one-criterion
+Use the verified `ordinary_haiku_batch_backend` console for preparation,
+submission and collection. The Linux installed check exercised a one-row, one-criterion
 projection of the synthetic JudgmentLLM #39 rubric using the native schema
 and a 2,048-token cap. For your own input, provide a one-row CSV with
 `item_id` and `text` columns and a one-criterion rubric. Use a
@@ -242,40 +242,47 @@ backend <- rubricllm_backend("/path/to/verified-haiku-venv/bin/judgmentllm")
 saved <- read_scoring_run("haiku-batch")
 collected <- collect_scoring_batch(saved, backend = backend)
 bundle_id <- attr(collected, "bundle_id")
-audit <- scoring_batch_provenance(saved, bundle_id, backend = backend)
+```
+
+Use the reviewed `named_batch_audit_backend` console described below to read
+the registered collection cut offline. Open the run directory so the reader
+uses the latest saved receipt even if collection recovered the acknowledgment.
+
+```{r, eval=FALSE}
+options(rubricllm.backend = "/path/to/verified-audit-venv/bin/judgmentllm")
+audit <- scoring_batch_provenance("haiku-batch", bundle_id)
 audit$results
-scoring_batch_usage(saved, bundle_id, backend = backend)
+scoring_batch_usage("haiku-batch", bundle_id)
 ```
 
 ## Inspect a saved Batch audit
 
 For OpenAI Batch v2, Anthropic Messages Batch v3 and Gemini Developer Batch
-v4, keep the original store and R run receipt. Install the wheel under
-`saved_batch_audit_backend` in the package's `compatibility.json` in a
-separate environment and use its console explicitly for both publication and
-reopening. Both reviewed wheels report version 0.1.0a3, so check the wheel
-SHA-256 when installing. The audit console lists `--bundle-id` in
-`results provenance --help`.
+v4, keep the original store, R run receipt and published bundle ID. Install
+the wheel under `named_batch_audit_backend` in the package's
+`compatibility.json` in a separate environment and check its wheel SHA-256
+at installation. Set the R option below once per session or use
+`RUBRICLLM_BACKEND`. An explicit `backend` argument takes precedence and
+must pass the same checks.
 
 ```{r, eval=FALSE}
 audit_console <- "/absolute/path/to/audit-venv/bin/judgmentllm"
+options(rubricllm.backend = audit_console)
 saved <- read_scoring_run("/absolute/path/to/original/batch-store")
-published <- processx::run(
-  audit_console,
-  c("results", "provenance", "--run", saved$run_id, "--store", saved$store, "--json")
-)
-publication <- jsonlite::parse_json(published$stdout)
-bundle_id <- publication$data$manifest$bundle_id
-audit <- scoring_batch_provenance(saved, bundle_id, backend = audit_console)
+bundle_id <- "<bundle ID from the published manifest>"
+audit <- scoring_batch_provenance(saved, bundle_id)
 audit$verification
 audit$manifest$cut
 audit$results
 ```
 
-Publication captures the current state of the run. Save the returned
-`bundle_id` to reopen that cut later. Both commands are local and require no
-credentials. The backend checks the exact registered cut in the original
-store. Committed results after the cut stay outside it. Check `members` for
+To publish a cut, run the reviewed console's
+`results provenance --run ID --store STORE --json` command separately and
+save `data$manifest$bundle_id`. Reopening is local and credential-free.
+It checks the selected console's package payload fingerprint from installed
+metadata and its named audit protocol and schema, then verifies the exact
+registered cut in the original store. Committed results after the cut stay
+outside it. Check `members` for
 null evidence and empty `result_ids` on an unresolved member. Existing
 unsuccessful result rows retain their recorded statuses. The control
 envelope's run status describes the run when reopened.
@@ -283,7 +290,7 @@ envelope's run status describes the run when reopened.
 For token and cost accounting, read one verified cut per run.
 
 ```{r, eval=FALSE}
-usage <- scoring_batch_usage(saved, bundle_id, backend = audit_console)
+usage <- scoring_batch_usage(saved, bundle_id)
 usage[c("attempt_id", "member_state", "n_results", "total_tokens",
         "reported_cost_amount")]
 ```

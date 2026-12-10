@@ -44,4 +44,6 @@ trap 'rm -rf -- "$test_home"' EXIT
 env -i \
   HOME="$test_home" TMPDIR="$test_home" PATH="$PATH" LANG=C.UTF-8 \
   R_LIBS="${R_LIBS-}" R_LIBS_USER="${R_LIBS_USER-}" R_LIBS_SITE="${R_LIBS_SITE-}" \
+  RUBRICLLM_TEST_NAMED_AUDIT_CONSOLE="${RUBRICLLM_TEST_NAMED_AUDIT_CONSOLE-}" \
+  RUBRICLLM_TEST_OTHER_AUDIT_CONSOLE="${RUBRICLLM_TEST_OTHER_AUDIT_CONSOLE-}" \
   "$venv/bin/python" -IB "$root/scripts/check-installed-backend.py" "$wheel" "${extra[@]}"

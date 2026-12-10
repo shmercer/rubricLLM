@@ -64,12 +64,30 @@ check_haiku_audit_receipt <- function(run, jobs, operations, invalid) {
   original %||% observed
 }
 
+haiku_batch_audit_backend <- function(run, backend) {
+  required <- function() {
+    batch_unsupported(paste0(
+      "Use the reviewed `ordinary_haiku_batch_backend` console for Haiku Batch recovery. ",
+      "Its `results provenance --help` must list `--bundle-id`."
+    ), run)
+  }
+  if (is.null(backend)) required()
+  backend <- scoring_run_backend(run, backend)
+  help <- run_backend_process(
+    backend$executable, c("results", "provenance", "--help"),
+    env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "120"), timeout = 5
+  )
+  if (!identical(help$status, 0L) || !grepl("--bundle-id", help$stdout, fixed = TRUE)) required()
+  backend
+}
+
 haiku_batch_audit <- function(run, backend, bundle_id = NULL, recovering = FALSE) {
   if (is.null(bundle_id)) {
     published <- batch_call("provenance", run, backend)
     if (published$status == "error") batch_command_error(published, run)
     bundle_id <- batch_audit_manifest(published, run)$bundle_id
   }
+  backend <- haiku_batch_audit_backend(run, backend)
   verified <- verify_batch_audit(run, backend, bundle_id)
   invalid <- function() batch_protocol_error("results provenance", run, attr(verified, "exit_status"))
   manifest <- verified$data$manifest

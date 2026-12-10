@@ -212,21 +212,25 @@ merged [#192](https://github.com/shmercer/judgmentllm/pull/192), commit
 the reviewed wheel byte-for-byte, SHA-256
 `52218159f5837687ca03f91882c56457d1cd5f289277432e3cd95dbce936d258`.
 Use CPython 3.11.18, the locked Anthropic extra (Anthropic SDK 2.3.0 and
-HTTPX2 2.16.0), and an installed rubricLLM in the R library path.
+HTTPX2 2.16.0), and an installed rubricLLM in the R library path. Also install
+the [named audit wheel](#named-batch-audit-pin) for the public saved-cut checks.
 
 ```sh
-bash scripts/check-installed-backend.sh \
+RUBRICLLM_TEST_NAMED_AUDIT_CONSOLE=/path/to/named-audit-venv/bin/judgmentllm \
+  bash scripts/check-installed-backend.sh \
   /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/haiku-venv \
   --ordinary-haiku-batch /path/to/JudgmentLLM
 ```
 
 The independent `Linux installed Haiku Batch` job verifies the wheel,
-installed launcher and fixture tree. It
-uses the upstream guarded synthetic transport with socket creation blocked.
+installed launcher and fixture tree. It uses the upstream guarded synthetic
+transport with socket creation blocked.
 Installed public R prepares and submits the exact single-trait #39 request.
-A fresh R session collects the original job, reads the verified v3 cut,
-and reconciles one category score and one member usage row. The test checks
-one create, the archived request bytes, an unchanged R acknowledgment and
+A fresh R session collects the original job with #192, then selects #193 to
+read the verified v3 cut and reconcile one category score and one member
+usage row. It checks that public named reads reject #192 and reject altered
+original receipt and job identities even with the reviewed audit console.
+The test checks one create, the archived request bytes, an unchanged R acknowledgment and
 receipt bytes, and refusal of unsupported requests and replacement keys.
 It also interrupts the installed backend before and after projecting
 committed acceptance, and fails named receipt publication after commit
@@ -258,17 +262,30 @@ uv pip install --offline --no-index --no-deps --python /tmp/audit-venv/bin/pytho
 uv pip check --python /tmp/audit-venv/bin/python
 ```
 
-From the rubricLLM root, run the existing offline launcher with the scoped
-wheel and a local JudgmentLLM
-checkout containing the pinned commit. The launcher verifies the installed
-wheel and console, then obtains the synthetic fixture helper from that
-commit. The fixture builds a partial and a final Responses audit. A fresh
-installed R session reopens both through the real console with networking
-blocked. The usage check reconciles two logical traits per observed member
-and refuses an unknown cut and a duplicated companion. A second pass with
-the same fixture service serves a duplicate provider error alongside a
-response with an explicitly zero cached-token counter. The final cut retains
-one failure, preserves its unknown counters and reports the zero separately.
+This historical wheel is used for scoped study input and preview checks. Use
+the [named Batch audit pin](#named-batch-audit-pin) for current named reads.
+
+#### Named Batch audit pin
+
+The `named_batch_audit_backend` wheel uses JudgmentLLM
+[#193](https://github.com/shmercer/judgmentllm/pull/193) at
+`3903c6c737f035c3f8d5c5f80d59c6536e5e1ab6`, tree
+`d6c613c5feab4dc243921b8471abd3cc0b3e4541`. Use the wheel build and
+installation procedure above from this tree with `SOURCE_DATE_EPOCH=1580601600`
+and the locked OpenAI, Anthropic and Google extras. The wheel SHA-256 is
+`cce6759a4c453616818de7936e769443b1e4856b29735aae10dd6e6cdc8b30d9`.
+The separate installed package payload fingerprint reported by the console is
+`47b8dbbf77ce34f53ebd889bb3891fc207135de4baa990813a39bcb401551b6b`.
+
+The Linux launcher checks the wheel hash, installed files and console before
+extracting the fixtures from the exact reviewed tree. Fresh installed R
+sessions discover the console, reopen partial and final OpenAI cuts, compare
+explicit and discovered usage, and check the original receipt and manifest
+bytes. They refuse an unregistered copy of the earlier cut and a duplicated
+companion. A second fixture retains a provider error with unknown counters
+and a successful response with an explicitly zero cached-token counter.
+An optional `RUBRICLLM_TEST_OTHER_AUDIT_CONSOLE` selects an incompatible
+same-version console for the refusal check.
 
 The same check obtains the pinned Gemini fixture and uses its synthetic service
 to prepare, submit and collect a two-member native rubric run. The ordinary
@@ -285,17 +302,14 @@ the later error leaves the earlier cut intact. [Study evidence](study-integratio
 
 ```sh
 R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
-  /tmp/audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/audit-venv /path/to/JudgmentLLM
+  /tmp/named-audit-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/named-audit-venv \
+  /path/to/JudgmentLLM-at-reviewed-audit-tree
 ```
 
-A package-wide pin upgrade needs separate compatibility review. This wheel
-accepts offline OpenAI Responses native structured-output Batch preparation,
-which the baseline installed check expects to reject. It also changes public
-Batch CLI help fingerprints. The Linux installed backend job retains the
-general-pin suite and builds and hash-verifies the audit wheel separately.
-It installs each wheel in its own environment. The scoped saved-cut check
-uses the audit wheel and exact audit checkout and runs before the baseline
-suite.
+The Linux installed backend job keeps the general-pin suite and installs the
+named audit wheel in a separate environment. The installed identity command
+uses wheel metadata. The launcher's wheel and installed-file checks establish
+artifact provenance separately from the runtime identity comparison.
 
 #### Batch wait pin
 
@@ -430,7 +444,9 @@ Use the Terra wheel procedure with this source commit and the locked OpenAI
 extra. Verification used OpenAI SDK 3.42.1 and HTTPX2 2.16.0.
 
 ```sh
-R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+R_LIBS=/path/to/r-library \
+  RUBRICLLM_TEST_NAMED_AUDIT_CONSOLE=/path/to/named-audit-venv/bin/judgmentllm \
+  bash scripts/check-installed-backend.sh \
   /tmp/direct-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/direct-venv \
   --openai-direct-batch /path/to/JudgmentLLM
 ```
@@ -442,7 +458,8 @@ SDK fixture with Git replacement objects disabled. The launcher uses an isolated
 home and blocks network sockets. The matrix crosses both exact models with all
 three explanation orders. It uses the original installed R preparation receipt
 and the pinned fixture's one accepted create. The CLI projects the receipt and
-fresh R processes verify the audit, scores and usage. The grouped Luna
+fresh R processes verify the audit, scores and usage through the reviewed
+named audit console. The grouped Luna
 explanations-first cell exercises the public R collector in fresh processes on
 that same job. To run just this cell, use `--openai-direct-batch-collect` in the
 command above.

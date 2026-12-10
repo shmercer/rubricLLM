@@ -49,12 +49,14 @@ pins. Follow the [scoring receipt build procedure](https://github.com/shmercer/r
 to build and verify it from source.
 
 To publish and verify an OpenAI Batch v2, Anthropic Messages Batch v3 or
-Gemini Developer Batch v4 cut, install the
-`saved_batch_audit_backend` wheel by file path in a separate virtual
-environment. Verify its SHA-256 in the compatibility record because the two
-wheels have the same public version string. Use that console to publish the
-current cut and pass it to `scoring_batch_provenance(backend = ...)` with the
-returned bundle ID. Both operations are credential-free. See the
+Gemini Developer Batch v4 cut, build or obtain the
+`named_batch_audit_backend` wheel and verify its SHA-256 before installing
+it by file path in a separate virtual environment. Configure its console
+using the R option or environment variable above. When you reopen a cut,
+rubricLLM checks the selected console's installed metadata fingerprint and
+its support for the named audit protocol and schema. It reports a mismatch
+on that selection. Both publishing and reopening are credential-free.
+See the
 [Batch workflows guide](batch-workflows.html#inspect-a-saved-batch-audit).
 
 ## Set up credentials in R

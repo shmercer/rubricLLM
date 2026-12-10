@@ -17,6 +17,16 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "917cd22a03bffcf8e5278c186771fd22b6a0b81a308b443d304986398bdefa8c"
   },
+  "named_batch_audit_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "commit": "3903c6c737f035c3f8d5c5f80d59c6536e5e1ab6",
+    "tree": "d6c613c5feab4dc243921b8471abd3cc0b3e4541",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "cce6759a4c453616818de7936e769443b1e4856b29735aae10dd6e6cdc8b30d9",
+    "package_payload_sha256": "47b8dbbf77ce34f53ebd889bb3891fc207135de4baa990813a39bcb401551b6b"
+  },
   "batch_wait_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
@@ -99,7 +109,7 @@
   "ordinary_haiku_batch_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
-    "scope": "Linux ordinary single-row Haiku Messages Batch lifecycle and named v3 audit",
+    "scope": "Linux ordinary single-row Haiku Messages Batch lifecycle and internal v3 receipt recovery",
     "commit": "fffba6813df4c4b164c13ea862981c1517d77a92",
     "tree": "3aba45a5efdb9d5b78c93a586d32a17b13c5f5e7",
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",

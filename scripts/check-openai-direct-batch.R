@@ -9,7 +9,8 @@ fixture <- read_study_rubric(args[[2L]])
 case <- args[[3L]]
 model <- args[[4L]]
 order <- args[[5L]]
-phase <- args[[6L]]
+audit_console <- args[[6L]]
+phase <- args[[7L]]
 store <- file.path(case, "store")
 item <- "essay_demo_001"
 labels <- setNames(rep(fixture$labels, length.out = length(fixture$traits)), fixture$traits)
@@ -19,7 +20,7 @@ groups <- if (grouped) list(fixture$traits) else as.list(fixture$traits)
 
 audit_at <- function(run, path) {
   bundle_id <- jsonlite::read_json(path)$bundle_id
-  scoring_batch_provenance(run, bundle_id, console)
+  scoring_batch_provenance(run, bundle_id, audit_console)
 }
 
 check_collect_binding <- function(run, config) {
@@ -152,11 +153,11 @@ if (identical(phase, "prepare")) {
   stopifnot(grouped, identical(order, "explanations_first"), !nzchar(Sys.getenv("OPENAI_API_KEY")))
   run <- read_scoring_run(store)
   prepared <- jsonlite::read_json(file.path(case, "prepared.json"))
-  previous <- audit_at(run, args[[8L]])
+  previous <- audit_at(run, args[[9L]])
   config <- file.path(store, "scoring.json")
   config_bytes <- check_collect_binding(run, config)
   collect <- function(target, ...) {
-    collect_scoring_batch(target, args[[7L]], api_key = "synthetic-batch-key",
+    collect_scoring_batch(target, args[[8L]], api_key = "synthetic-batch-key",
                           openai_study_seal = prepared$seal, ...)
   }
   result <- switch(phase,
@@ -201,8 +202,8 @@ if (identical(phase, "prepare")) {
   stopifnot(identical(local_status$run_id, run$run_id), identical(local_status$data$batch$accepted_jobs, 1L),
             inherits(retry, "rubricllm_scoring_batch_unsupported"),
             inherits(submit, "rubricllm_batch_submission_state_error"))
-  interrupted <- audit_at(run, args[[7L]])
-  final <- audit_at(run, args[[8L]])
+  interrupted <- audit_at(run, args[[8L]])
+  final <- audit_at(run, args[[9L]])
   operation <- function(audit, kind) Filter(function(x) identical(x$intent$kind, kind), audit$operations)[[1L]]
   create <- operation(final, "create")
   job <- final$jobs[[1L]]
@@ -223,12 +224,12 @@ if (identical(phase, "prepare")) {
             identical(scores$numeric_category_value, as.numeric(labels[scores$trait_id])),
             identical(scores$explanation, unname(explanations[scores$trait_id])),
             all(vapply(scores$probabilities, is.null, logical(1))), all(is.na(scores$expected_value)))
-  usage <- scoring_batch_usage(run, final$manifest$bundle_id, console)
+  usage <- scoring_batch_usage(run, final$manifest$bundle_id, audit_console)
   stopifnot(nrow(usage) == length(groups), identical(usage$n_results, lengths(groups)),
             all(usage$submission_id == job$submission_id), all(usage$total_tokens == 30),
             all(usage$reasoning_tokens == 2), all(is.na(usage$reported_cost_amount)))
-  if (length(args) == 10L) {
-    projected <- audit_at(run, args[[9L]])
+  if (length(args) == 11L) {
+    projected <- audit_at(run, args[[10L]])
     operation_file <- function(audit) {
       Filter(function(file) identical(file$name, "operations.jsonl"), audit$manifest$files)
     }
@@ -240,7 +241,7 @@ if (identical(phase, "prepare")) {
               identical(scores$primary_score_kind, rep("category_code", 12L)))
     # Exercise rejection after the terminal audit so the altered file's identity
     # cannot affect the successful collection on the original synthetic store.
-    collector <- args[[10L]]
+    collector <- args[[11L]]
     seal <- run$batch$manifest_sha256
     collect_error <- function(target = run, key = "synthetic-batch-key", digest = seal) {
       tryCatch(collect_scoring_batch(target, collector, api_key = key,

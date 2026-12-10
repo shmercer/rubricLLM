@@ -4,7 +4,7 @@
 \alias{scoring_batch_provenance}
 \title{Verify and read a saved provider Batch audit}
 \usage{
-scoring_batch_provenance(run, bundle_id, backend)
+scoring_batch_provenance(run, bundle_id, backend = NULL)
 }
 \arguments{
 \item{run}{The original OpenAI, Anthropic Messages or Gemini Developer native
@@ -14,12 +14,9 @@ and preparation receipt must be available.}
 \item{bundle_id}{The exact \code{bundle_id} from a published OpenAI Batch v2,
 Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.}
 
-\item{backend}{Explicit path to the JudgmentLLM console installed from the
-\code{saved_batch_audit_backend} wheel in \code{compatibility.json}, or a result
-from \code{\link[=rubricllm_backend]{rubricllm_backend()}} for that console. For ordinary Haiku, use the
-\code{ordinary_haiku_batch_backend} console and the bundle ID returned by
-\code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. Check the wheel's SHA-256 at
-installation because the general wheel reports the same version.}
+\item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
+an explicit path or backend descriptor for the reviewed
+\code{named_batch_audit_backend} wheel in \code{compatibility.json}.}
 }
 \value{
 The manifest, records and normalized results described in
@@ -37,10 +34,16 @@ the verified manifest and its JSONL companions, retaining unresolved
 members with null evidence and preserving the exact result rows at that
 cut, including unsuccessful results.
 
-Verification requires the reviewed wheel identified in the compatibility
-record and a cut registered in the original store. OpenAI v2 cuts require
+Verify the wheel SHA-256 at installation. At read time the selected
+console must report the reviewed package payload fingerprint and support
+the named verification protocol and audit schema. The fingerprint comes
+from installed wheel metadata. The selected console verifies the exact
+registered cut without publishing a new one. OpenAI v2 cuts require
 snapshot attestation. For Anthropic v3, JudgmentLLM checks the cut against
 the run seal, the published artifacts, and the retained HTTP diagnostics.
+For ordinary Haiku, pass the bundle ID returned by
+\code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. The reader also matches the saved create receipt
+to the verified audit.
 Use \code{\link[=read_rubric_audit]{read_rubric_audit()}} to inspect detached bundles or older OpenAI v2
 bundles as \code{"not_verified"}.
 A failed verification raises an error. To publish the current cut, use

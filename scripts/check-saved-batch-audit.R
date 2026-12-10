@@ -95,11 +95,20 @@ service.file("file-error_1", body=error, declared=len(error))
   final <- read_rubric_audit(args[[4L]])
   audit_dir <- dirname(args[[3L]])
   saved_cuts <- list.files(audit_dir)
-  unspecified <- tryCatch(scoring_batch_provenance(saved, args[[5L]]), error = identity)
-  stopifnot(inherits(unspecified, "rubricllm_scoring_batch_unsupported"),
-            grepl("saved_batch_audit_backend", conditionMessage(unspecified), fixed = TRUE))
-  verified <- scoring_batch_provenance(saved, args[[5L]], backend = console)
+  options(rubricllm.backend = console)
+  other_console <- Sys.getenv("RUBRICLLM_TEST_OTHER_AUDIT_CONSOLE")
+  if (nzchar(other_console)) {
+    stopifnot(identical(rubricllm_backend(other_console)$version, rubricllm_backend()$version))
+    Sys.setenv(RUBRICLLM_BACKEND = console)
+    options(rubricllm.backend = other_console)
+    incompatible <- tryCatch(scoring_batch_usage(saved, args[[5L]]), error = identity)
+    stopifnot(inherits(incompatible, "rubricllm_scoring_batch_unsupported"),
+              grepl("named_batch_audit_backend", conditionMessage(incompatible), fixed = TRUE))
+    # An explicit selection takes precedence over the incompatible option.
+  }
   finished <- scoring_batch_provenance(store, args[[6L]], backend = rubricllm_backend(console))
+  options(rubricllm.backend = console)
+  verified <- scoring_batch_provenance(saved, args[[5L]])
   stopifnot(
     identical(partial$verification, "not_verified"), identical(verified$verification, "verified"),
     identical(finished$verification, "verified"),
@@ -121,8 +130,9 @@ service.file("file-error_1", body=error, declared=len(error))
             length(reported[[1L]]$result_ids) == 2L,
             identical(vapply(paths, fingerprint, ""), old_bytes))
 
-  partial_usage <- scoring_batch_usage(saved, args[[5L]], backend = console)
-  final_usage <- scoring_batch_usage(store, args[[6L]], backend = console)
+  partial_usage <- scoring_batch_usage(saved, args[[5L]])
+  final_usage <- scoring_batch_usage(store, args[[6L]])
+  stopifnot(identical(partial_usage, scoring_batch_usage(saved, args[[5L]], backend = console)))
   stopifnot(
     nrow(partial_usage) == 2L, nrow(final_usage) == 2L,
     identical(partial_usage$attempt_id, final_usage$attempt_id),
@@ -149,8 +159,19 @@ service.file("file-error_1", body=error, declared=len(error))
               finished$manifest$cut$member_receipt_count == 2L)
   }
 
-  unknown <- tryCatch(scoring_batch_usage(store, strrep("0", 64), console), error = identity)
-  stopifnot(inherits(unknown, "rubricllm_backend_command_error"))
+  # A file-only copy of the historical partial cut has no registry entry.
+  unregistered <- partial$manifest
+  unregistered$bundle_id <- strrep("0", 64)
+  unregistered_path <- file.path(audit_dir, paste0(unregistered$bundle_id, ".json"))
+  jsonlite::write_json(unregistered, unregistered_path, auto_unbox = TRUE, null = "null")
+  detached <- read_rubric_audit(unregistered_path)
+  unregistered_bytes <- fingerprint(unregistered_path)
+  unknown <- tryCatch(scoring_batch_usage(store, unregistered$bundle_id), error = identity)
+  stopifnot(identical(detached$verification, "not_verified"),
+            identical(detached$results, partial$results),
+            inherits(unknown, "rubricllm_backend_command_error"),
+            identical(fingerprint(unregistered_path), unregistered_bytes))
+  unlink(unregistered_path)
   entry <- Filter(function(file) file$name == "members.jsonl", partial$manifest$files)[[1L]]
   path <- file.path(dirname(saved$batch$manifest), entry$artifact$relative_path)
   bytes <- readBin(path, "raw", n = entry$artifact$byte_length)
@@ -160,5 +181,5 @@ service.file("file-error_1", body=error, declared=len(error))
   stopifnot(inherits(rejected, "rubricllm_backend_command_error"),
             identical(list.files(audit_dir), saved_cuts),
             identical(vapply(paths, fingerprint, ""), old_bytes))
-  cat("Installed Batch usage reconciled partial and final cuts and rejected an unknown cut and duplicated companion.\n")
+  cat("Installed Batch usage reconciled partial and final cuts and rejected an unregistered cut and duplicated companion.\n")
 }

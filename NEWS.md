@@ -10,6 +10,12 @@
   a named-receipt publication error while preserving unresolved acceptance.
   Verified with the synthetic #39 case (#89, #13, #17).
 
+* Reopen a registered provider Batch audit with `scoring_batch_provenance()`
+  or `scoring_batch_usage()` using the configured JudgmentLLM console. Both
+  check its package payload fingerprint and named audit protocol before
+  reopening the exact bundle. An explicit compatible console still takes
+  precedence (#16, #89).
+
 * Show progress during `collect_scoring_batch()` with the reviewed JudgmentLLM
   #185 console in interactive POSIX R sessions. Use `progress = FALSE` for a
   quiet wait or `progress = TRUE` to enable messages in a POSIX script.

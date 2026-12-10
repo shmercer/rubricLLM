@@ -1,7 +1,7 @@
-read_backend_pin <- function() {
+read_backend_pin <- function(role = "backend") {
   pin_file <- system.file("compatibility.json", package = "rubricLLM",
                           mustWork = TRUE)
-  jsonlite::read_json(pin_file)$backend
+  jsonlite::read_json(pin_file)[[role]]
 }
 
 # The caller checks the process exit status before passing stdout here.

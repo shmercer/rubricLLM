@@ -9,6 +9,7 @@ console <- args[[1L]]
 study <- args[[2L]]
 phase <- args[[3L]]
 root <- args[[4L]]
+audit_console <- args[[5L]]
 case <- basename(root)
 store <- file.path(root, "store")
 receipt_hashes <- file.path(root, "receipt-hashes.txt")
@@ -28,7 +29,7 @@ original_hashes <- function(run) {
          "", algo = "sha256", file = TRUE, USE.NAMES = FALSE)
 }
 
-check_changed_identity <- function() {
+check_changed_identity <- function(check) {
   path <- file.path(store, "run-handle.json")
   original <- readBin(path, "raw", n = file.size(path))
   on.exit(writeBin(original, path))
@@ -37,8 +38,7 @@ check_changed_identity <- function() {
   changed_job$batch$accepted_jobs[[1L]]$shard_id <- "different-shard"
   for (changed in list(changed_receipt, changed_job)) {
     jsonlite::write_json(changed, path, auto_unbox = TRUE, null = "null")
-    stopifnot(inherits(tryCatch(collect_scoring_batch(store, backend), error = identity),
-                       "rubricllm_backend_protocol_error"))
+    stopifnot(inherits(tryCatch(check(), error = identity), "rubricllm_backend_protocol_error"))
   }
 }
 
@@ -131,7 +131,7 @@ if (phase == "submit") {
                                                progress = FALSE), error = identity)
     stopifnot(inherits(wrong_key, "rubricllm_backend_command_error"),
               identical(wrong_key$category, "validation"))
-    check_changed_identity()
+    check_changed_identity(function() collect_scoring_batch(store, backend))
     pending <- collect_scoring_batch(store, backend, max_result_rows = 1L, progress = FALSE)
     stopifnot(identical(pending$status, "partial"), identical(attr(pending, "exit_status"), 3L),
               identical(attr(pending, "run"), run), pending$data$batch$accepted_jobs == 1L)
@@ -154,8 +154,16 @@ if (phase == "submit") {
             identical(read_scoring_run(store), run))
 
   bundle_id <- attr(finished, "bundle_id")
-  audit <- scoring_batch_provenance(store, bundle_id, backend)
-  usage <- scoring_batch_usage(store, bundle_id, backend)
+  options(rubricllm.backend = audit_console)
+  if (case == "normal") {
+    incompatible <- tryCatch(scoring_batch_provenance(store, bundle_id, backend), error = identity)
+    stopifnot(inherits(incompatible, "rubricllm_scoring_batch_unsupported"),
+              grepl("installed build identity", conditionMessage(incompatible), fixed = TRUE))
+    check_changed_identity(function() scoring_batch_provenance(store, bundle_id))
+    stopifnot(identical(original_hashes(run), readLines(receipt_hashes)))
+  }
+  audit <- scoring_batch_provenance(store, bundle_id)
+  usage <- scoring_batch_usage(store, bundle_id, audit_console)
   result <- audit$results
   stopifnot(identical(audit$verification, "verified"), audit$manifest$schema_version == 3L,
             identical(audit$manifest$cut$source_manifest_sha256, run$batch$manifest_sha256),
