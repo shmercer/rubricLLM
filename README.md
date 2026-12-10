@@ -261,16 +261,14 @@ and per-request accounting.
 For a settled grouped OpenAI Decisions run, publish the result cut once
 with the [reviewed \#199
 console](docs/documentation-release.md#grouped-openai-decisions-results-pin).
-Save the digest alongside the original handle. Reopening in fresh R is
-credential-free and reads the exact saved cut.
+Save a reference alongside the original handle. Reopening in fresh R is
+credential-free and reads the exact saved cut from that reference.
 
 ``` r
-pin_file <- file.path(run_dir, "result-cut.sha256")
-pin <- publish_scoring_results(read_scoring_run(run_dir))
-writeLines(pin, pin_file)
+publish_scoring_results(read_scoring_run(run_dir), save_reference = TRUE)
 
 # In a fresh R session with the same verified console selected.
-cut <- scoring_results(read_scoring_run(run_dir), readLines(pin_file, n = 1L))
+cut <- scoring_results(read_scoring_run(run_dir))
 cut$results[c("item_id", "trait_id", "category_label", "probabilities", "expected_value")]
 cut$usage[c("request_uid", "input_tokens", "output_tokens", "reported_cost_amount")]
 ```

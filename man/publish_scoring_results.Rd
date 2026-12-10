@@ -5,7 +5,7 @@
 \alias{scoring_results}
 \title{Publish and reopen grouped OpenAI Decisions results}
 \usage{
-publish_scoring_results(run, backend = NULL)
+publish_scoring_results(run, backend = NULL, save_reference = FALSE)
 
 scoring_results(run, handoff_sha256, backend = NULL)
 }
@@ -18,11 +18,16 @@ original directory. The saved preparation proof must be available.}
 executable path or descriptor for the reviewed
 \code{grouped_decisions_results_backend} in \code{compatibility.json}.}
 
-\item{handoff_sha256}{The digest returned by \code{\link[=publish_scoring_results]{publish_scoring_results()}}.}
+\item{save_reference}{Logical. Set to \code{TRUE} to save one result reference
+beside the original run handle. The default returns the publication
+digest without saving a reference.}
+
+\item{handoff_sha256}{The digest returned by \code{\link[=publish_scoring_results]{publish_scoring_results()}}.
+Omit it to read the result reference saved for the original run.}
 }
 \value{
 \code{publish_scoring_results()} returns a character SHA-256 digest.
-Save it alongside the original run handle. \code{scoring_results()} returns
+\code{scoring_results()} returns
 a list with \code{results} (the normalized data frame from
 \code{\link[=read_rubric_results]{read_rubric_results()}}), \code{usage} (one row per physical submission),
 \code{handoff_sha256} and \code{bundle_id}. Join usage to results by \code{run_id},
@@ -40,6 +45,15 @@ store. The backend requires every original question to have a committed
 result and every original request to have a settled disposition.
 Invalid or unsuccessful trait results are included. Uncertain sends
 block publication.
+
+\code{save_reference = TRUE} saves the verified digest in
+\code{rubricllm-result-reference.json} beside the original run handle.
+A repeat verifies and returns the saved digest. The reference stays
+pinned to one cut even when other cuts are published. Pass an explicit
+digest to reopen a historical cut or to use a digest saved separately.
+A missing, malformed or mismatched reference stops an implicit selection.
+The Linux helper bounds reference reads and checks file identity during
+validation and synchronization.
 
 Reopening verifies the saved cut in the original store generation
 without querying the execution registry or writing files. Keep the

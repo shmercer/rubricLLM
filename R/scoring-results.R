@@ -4,11 +4,15 @@
 #'   handle from [score_responses()] with `recovery_safe = TRUE`, or its
 #'   original directory. The saved preparation proof must be available.
 #' @param handoff_sha256 The digest returned by [publish_scoring_results()].
+#'   Omit it to read the result reference saved for the original run.
+#' @param save_reference Logical. Set to `TRUE` to save one result reference
+#'   beside the original run handle. The default returns the publication
+#'   digest without saving a reference.
 #' @param backend `NULL` for [rubricllm_backend()] discovery, or an explicit
 #'   executable path or descriptor for the reviewed
 #'   `grouped_decisions_results_backend` in `compatibility.json`.
 #' @return `publish_scoring_results()` returns a character SHA-256 digest.
-#'   Save it alongside the original run handle. `scoring_results()` returns
+#'   `scoring_results()` returns
 #'   a list with `results` (the normalized data frame from
 #'   [read_rubric_results()]), `usage` (one row per physical submission),
 #'   `handoff_sha256` and `bundle_id`. Join usage to results by `run_id`,
@@ -22,6 +26,15 @@
 #'   Invalid or unsuccessful trait results are included. Uncertain sends
 #'   block publication.
 #'
+#'   `save_reference = TRUE` saves the verified digest in
+#'   `rubricllm-result-reference.json` beside the original run handle.
+#'   A repeat verifies and returns the saved digest. The reference stays
+#'   pinned to one cut even when other cuts are published. Pass an explicit
+#'   digest to reopen a historical cut or to use a digest saved separately.
+#'   A missing, malformed or mismatched reference stops an implicit selection.
+#'   The Linux helper bounds reference reads and checks file identity during
+#'   validation and synchronization.
+#'
 #'   Reopening verifies the saved cut in the original store generation
 #'   without querying the execution registry or writing files. Keep the
 #'   original directory on stable local Linux storage (verified on ext4).
@@ -31,32 +44,115 @@
 #'   Verify the pinned wheel SHA-256 at installation. Both operations check
 #'   the selected backend's installed payload fingerprint.
 #' @export
-publish_scoring_results <- function(run, backend = NULL) {
+publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE) {
+  if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
   run <- decisions_results_handle(run)
+  reference <- if (save_reference) read_decisions_result_reference(run, allow_missing = TRUE)
+  saved <- reference$digest
   backend <- decisions_results_backend(run, backend)
-  # Check the saved preparation before asking the backend to publish.
-  prove_grouped_decisions(run, backend, inspect = TRUE)
-  cut <- decisions_results_call("publish-decisions", run, backend)
-  read_decisions_handoff(cut, run)
+  if (is.null(saved)) {
+    # Check the saved preparation before asking the backend to publish.
+    prove_grouped_decisions(run, backend, inspect = TRUE)
+    cut <- decisions_results_call("publish-decisions", run, backend)
+  } else {
+    cut <- decisions_results_call("open-decisions", run, backend, saved)
+  }
+  receipt <- read_decisions_handoff(cut, run)
+  if (save_reference) {
+    verify_decisions_result_source(cut, receipt, run)
+    save_decisions_result_reference(run, cut$digest, reference)
+  }
   cut$digest
 }
 
 #' @rdname publish_scoring_results
 #' @export
 scoring_results <- function(run, handoff_sha256, backend = NULL) {
-  if (missing(handoff_sha256) || !result_sha256(handoff_sha256)) {
+  if (!missing(handoff_sha256) && !result_sha256(handoff_sha256)) {
     stop("Supply the SHA-256 digest from publish_scoring_results().", call. = FALSE)
   }
   run <- decisions_results_handle(run)
+  if (missing(handoff_sha256)) handoff_sha256 <- read_decisions_result_reference(run)$digest
   backend <- decisions_results_backend(run, backend)
   cut <- decisions_results_call("open-decisions", run, backend, handoff_sha256)
   receipt <- read_decisions_handoff(cut, run)
+  verify_decisions_result_source(cut, receipt, run)
+  read_decisions_results(cut, receipt, run)
+}
+
+verify_decisions_result_source <- function(cut, receipt, run) {
   source <- read_decisions_metadata(file.path(cut$directory, "manifest.json"),
                                     receipt$source_manifest_sha256, 1024L^2)
   if (!identical(source[["preparation_identity"]], run$preparation_identity)) {
     decisions_cut_invalid("Saved preparation identity does not match the sealed manifest.")
   }
-  read_decisions_results(cut, receipt, run)
+}
+
+decisions_result_reference_identity <- function(run) {
+  list(schema_version = 1L, store = run$store, run_id = run$run_id,
+       preparation_identity = run$preparation_identity,
+       source_manifest_sha256 = run$source_manifest_sha256)
+}
+
+decisions_result_reference_error <- function(message, run) {
+  stop(errorCondition(message, class = "rubricllm_result_reference_error", run = run))
+}
+
+decisions_result_reference_io <- function(run, args = character()) {
+  helper <- grouped_receipt_helper(run)
+  reply <- tryCatch(
+    run_backend_process(helper, c("--result-reference", run$store, args), max_output_bytes = 16L * 1024L + 384L),
+    rubricllm_backend_process_error = function(e) NULL
+  )
+  if (!identical(reply$status, 0L) || !identical(reply$stderr, "")) {
+    decisions_result_reference_error(
+      "Could not validate or synchronize the saved Decisions result reference on stable local storage.", run
+    )
+  }
+  reply$stdout
+}
+
+read_decisions_result_reference <- function(run, allow_missing = FALSE) {
+  output <- decisions_result_reference_io(run)
+  end <- regexpr("\n", output, fixed = TRUE)[[1L]]
+  ids <- strsplit(substr(output, 1L, end - 1L), " ", fixed = TRUE)[[1L]]
+  if (end < 1L || length(ids) != 2L ||
+      !grepl("^[0-9][0-9:-]*$", ids[[1L]]) ||
+      !grepl("^(-|[0-9][0-9:-]*)$", ids[[2L]])) {
+    decisions_result_reference_error("The Linux helper returned an invalid result reference identity.", run)
+  }
+  snapshot <- list(store = ids[[1L]], file = ids[[2L]], document = substring(output, end + 1L))
+  if (identical(snapshot$file, "-") && !nzchar(snapshot$document)) {
+    if (allow_missing) return(snapshot)
+    decisions_result_reference_error(paste(
+      "No saved Decisions result reference.",
+      "Publish with save_reference = TRUE or supply an explicit handoff digest."
+    ), run)
+  }
+  reference <- tryCatch(jsonlite::parse_json(snapshot$document),
+                        error = function(e) NULL, warning = function(w) NULL)
+  address <- decisions_result_reference_identity(run)
+  if (identical(snapshot$file, "-") ||
+      !result_has_fields(reference, c(names(address), "handoff_sha256")) ||
+      !result_sha256(reference$handoff_sha256)) {
+    decisions_result_reference_error("Expected one valid cut in the saved Decisions result reference.", run)
+  }
+  if (!identical(reference[names(address)], address)) {
+    decisions_result_reference_error("Saved Decisions result reference disagrees with the original preparation.", run)
+  }
+  snapshot$digest <- reference$handoff_sha256
+  snapshot
+}
+
+save_decisions_result_reference <- function(run, digest, snapshot) {
+  if (is.null(snapshot$digest)) {
+    document <- c(decisions_result_reference_identity(run), list(handoff_sha256 = digest))
+    snapshot$document <- paste0(rubric_encode_json(document), "\n")
+  } else if (!identical(snapshot$digest, digest)) {
+    decisions_result_reference_error("A different Decisions cut is already saved for this run.", run)
+  }
+  decisions_result_reference_io(run, c(snapshot$store, snapshot$file, snapshot$document))
+  invisible(NULL)
 }
 
 decisions_results_handle <- function(run) {
