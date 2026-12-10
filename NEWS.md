@@ -2,6 +2,10 @@
 
 ## Scoring and recovery
 
+* Save a fixed result cut with `publish_scoring_results(save_reference = TRUE)`.
+  Reopen it in fresh R with `scoring_results(saved)`. Explicit digest selection
+  remains available for historical cuts (#89).
+
 * Show ordinary grouped OpenAI Decisions progress in interactive POSIX R
   with the receipt-compatible JudgmentLLM #197 wheel. Quiet scripts keep
   their usual behavior. Set `progress = TRUE` to request progress in a

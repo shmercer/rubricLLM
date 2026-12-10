@@ -12,7 +12,7 @@ test_that("an older unbound handle gives a preparation-proof diagnostic", {
                class = "rubricllm_run_identity_error")
   expect_error(scoring_results(run, strrep("1", 64)), "saved preparation proof",
                class = "rubricllm_run_identity_error")
-  expect_error(scoring_results(run), "digest from publish_scoring_results")
+  expect_error(scoring_results(run, NULL), "digest from publish_scoring_results")
 })
 
 test_that("a same-version unsupported payload is refused before handoff", {
@@ -132,4 +132,80 @@ test_that("reopen binds the saved preparation identity to the sealed manifest", 
   expect_identical(file.info(files)[names(snapshot)], snapshot)
   expect_identical(calls, 2L)
   expect_identical(result_reads, 1L)
+})
+
+test_that("one exact reference is saved and explicit historical selection stays separate", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/")
+  run <- list(store = store, run_id = "007", preparation_identity = "original",
+              source_manifest_sha256 = strrep("a", 64))
+  pinned <- strrep("b", 64)
+  history <- strrep("c", 64)
+  calls <- character()
+  verified <- character()
+  available <- TRUE
+  local_mocked_bindings(
+    decisions_results_handle = function(...) run,
+    decisions_results_backend = function(...) list(executable = "fixture"),
+    prove_grouped_decisions = function(run, backend, inspect) expect_true(inspect),
+    sync_grouped_receipts = function(run, files) {
+      expect_identical(files, "rubricllm-result-reference.json")
+    },
+    decisions_results_call = function(operation, run, backend, digest = NULL) {
+      calls <<- c(calls, operation)
+      if (identical(digest, pinned) && !available) {
+        stop(errorCondition("Saved cut is unavailable.", class = "rubricllm_backend_command_error"))
+      }
+      list(digest = if (is.null(digest)) pinned else digest)
+    },
+    read_decisions_handoff = function(cut, run) cut$digest,
+    verify_decisions_result_source = function(cut, receipt, run) verified <<- c(verified, receipt),
+    read_decisions_results = function(cut, receipt, run) receipt
+  )
+  path <- decisions_result_reference_path(run)
+  expect_error(scoring_results(store), "No saved", class = "rubricllm_result_reference_error")
+  expect_length(calls, 0L)
+  expect_identical(publish_scoring_results(store), pinned)
+  expect_false(file.exists(path))
+  expect_length(verified, 0L)
+  expect_identical(publish_scoring_results(store, save_reference = TRUE), pinned)
+  before <- readLines(path)
+  expect_identical(verified, pinned)
+  expect_identical(publish_scoring_results(store, save_reference = TRUE), pinned)
+  expect_identical(scoring_results(store), pinned)
+  expect_identical(scoring_results(store, history), history)
+  expect_identical(calls, c(rep("publish-decisions", 2L), rep("open-decisions", 3L)))
+  expect_error(save_decisions_result_reference(run, history), "different Decisions cut",
+               class = "rubricllm_result_reference_error")
+  expect_identical(readLines(path), before)
+  expect_length(list.files(store, all.files = TRUE, no.. = TRUE), 1L)
+
+  available <- FALSE
+  expect_error(scoring_results(store), "unavailable", class = "rubricllm_backend_command_error")
+  expect_identical(scoring_results(store, history), history)
+  expect_identical(tail(calls, 2L), rep("open-decisions", 2L))
+  expect_identical(readLines(path), before)
+})
+
+test_that("stale and ambiguous references fail before backend selection", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/")
+  run <- list(store = store, run_id = "007", preparation_identity = "original",
+              source_manifest_sha256 = strrep("a", 64))
+  local_mocked_bindings(
+    decisions_results_handle = function(...) run,
+    decisions_results_backend = function(...) stop("Unexpected backend lookup")
+  )
+  path <- decisions_result_reference_path(run)
+  document <- c(decisions_result_reference_identity(run), list(handoff_sha256 = strrep("b", 64)))
+  stale <- document
+  stale$preparation_identity <- "another-preparation"
+  writeLines(rubric_encode_json(stale), path)
+  expect_error(scoring_results(store), "disagrees with the original preparation",
+               class = "rubricllm_result_reference_error")
+  expect_error(publish_scoring_results(store, save_reference = TRUE), "original preparation",
+               class = "rubricllm_result_reference_error")
+  ambiguous <- c(document, list(handoff_sha256 = strrep("c", 64)))
+  writeLines(rubric_encode_json(ambiguous), path)
+  expect_error(scoring_results(store), "one valid cut", class = "rubricllm_result_reference_error")
+  writeLines(strrep("a", 16L * 1024L + 1L), path)
+  expect_error(scoring_results(store), "one valid cut", class = "rubricllm_result_reference_error")
 })

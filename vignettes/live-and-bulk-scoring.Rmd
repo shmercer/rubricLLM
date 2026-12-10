@@ -167,14 +167,14 @@ invocation evidence and token usage when available.
 #### Publish and reopen the result cut
 
 When every original request is settled, explicitly publish the result cut
-from the saved recovery-safe handle. This writes derived artifacts in the
-original store. Keep the digest with the handle on Linux local storage.
-Reopening needs no provider credentials or input files and leaves the store
-untouched.
+from the saved recovery-safe handle. Set `save_reference = TRUE` to pin one
+cut in a result reference beside the handle on Linux local storage.
+Publication writes derived artifacts and leaves the original execution
+receipt intact. Reopening needs no provider credentials or input files
+and leaves the store untouched.
 
 ```{r decisions-publish-cut, eval=FALSE}
-pin_file <- file.path(run_dir, "result-cut.sha256")
-writeLines(publish_scoring_results(saved, backend), pin_file)
+publish_scoring_results(saved, backend, save_reference = TRUE)
 ```
 
 In fresh R, use the same reviewed console and the original run directory.
@@ -183,11 +183,14 @@ In fresh R, use the same reviewed console and the original run directory.
 library(rubricLLM)
 backend <- rubricllm_backend()
 run_dir <- path.expand("~/rubricllm-decisions-example/openai-decisions-run")
-pin_file <- file.path(run_dir, "result-cut.sha256")
-cut <- scoring_results(run_dir, readLines(pin_file, n = 1L), backend)
+cut <- scoring_results(run_dir, backend = backend)
 as_score_table(cut, layout = "wide", value = "expected_value")
 cut$usage[c("request_uid", "input_tokens", "output_tokens", "reported_cost_amount")]
 ```
+
+If you already saved a publication digest separately, pass it as
+`handoff_sha256` to reopen that exact historical cut. A missing or invalid
+result reference gives an error when you omit the digest.
 
 Invalid results remain available with missing scores. Uncertain sends
 prevent publication. The usage table counts each grouped request once and

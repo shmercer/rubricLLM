@@ -184,16 +184,29 @@ if (phase == "score") {
   for (case in cases) {
     run <- read_scoring_run(file.path(root, case))
     before <- read_forwards(case)
+    receipt_files <- file.path(run$store, c("scoring.json", "run-handle.json", "run-outcome.json",
+                                           "preparation-proof.json"))
+    receipt_files <- receipt_files[file.exists(receipt_files)]
+    receipt_snapshot <- tools::md5sum(receipt_files)
     if (endsWith(case, "uncertain")) {
-      error <- tryCatch(publish_scoring_results(run, backend), rubricllm_backend_command_error = identity)
+      error <- tryCatch(publish_scoring_results(run, backend, save_reference = TRUE),
+                        rubricllm_backend_command_error = identity)
       stopifnot(inherits(error, "rubricllm_backend_command_error"),
-                identical(error$category, "validation"))
+                identical(error$category, "validation"),
+                !file.exists(file.path(run$store, "rubricllm-result-reference.json")))
     } else {
-      writeLines(publish_scoring_results(run, backend), handoff_path(case))
+      pin <- publish_scoring_results(run, backend, save_reference = TRUE)
+      writeLines(pin, handoff_path(case))
+      if (case == "live-complete") {
+        snapshot <- store_snapshot(run$store)
+        stopifnot(identical(publish_scoring_results(run, backend, save_reference = TRUE), pin),
+                  identical(store_snapshot(run$store), snapshot))
+      }
     }
-    stopifnot(identical(read_forwards(case), before), identical(read_scoring_run(run$store), run))
+    stopifnot(identical(tools::md5sum(receipt_files), receipt_snapshot),
+              identical(read_forwards(case), before), identical(read_scoring_run(run$store), run))
   }
-  cat("Public R explicitly published the settled cuts and declined the uncertain send.\n")
+  cat("Public R saved references to settled cuts, preserved execution receipts, and declined the uncertain send.\n")
 } else {
   # The existing R analysis reader imports a published backend export. Only
   # the test harness invokes the exporter; scoring and recovery above use R.
@@ -219,9 +232,10 @@ if (phase == "score") {
     if (handoff_results) {
       snapshot <- store_snapshot(run$store)
       pin <- readLines(handoff_path(case))
-      reopened <- scoring_results(run$store, pin, backend)
+      reopened <- scoring_results(run$store, backend = backend)
       stopifnot(identical(reopened$handoff_sha256, pin))
       if (case == "live-complete") {
+        stopifnot(identical(scoring_results(run, pin, backend), reopened))
         wrong_pin <- readLines(handoff_path("bulk_live-complete"))
         stopifnot(!identical(pin, wrong_pin))
         error <- tryCatch(scoring_results(run, wrong_pin, backend), rubricllm_backend_command_error = identity)
@@ -270,7 +284,7 @@ if (phase == "score") {
     stopifnot(identical(read_forwards(case), before), identical(read_scoring_run(run$store), run))
   }
   if (handoff_results) {
-    cat("Fresh public R reopened exact cuts, matched trait results and physical usage, and left the stores unchanged.\n")
+    cat("Fresh public R reopened the saved cuts, matched trait results and physical usage, and left the stores unchanged.\n")
   } else if (distinct_results) {
     cat("Fresh R checked both grouped modes, the permuted reply rejection, and the uncertain send.\n")
   } else {
