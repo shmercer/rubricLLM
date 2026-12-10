@@ -14,6 +14,11 @@
 #'   CLI's `--mock-fixture` option. Available for `mock` / `synthetic` only.
 #' @param recovery_safe Logical. Set to `TRUE` to require a durable preparation
 #'   identity and verified seal before starting an eligible grouped V4 run.
+#' @param progress Logical scalar or `NULL`. The default (`NULL`) requests
+#'   progress in interactive R. Use `FALSE` for quiet scoring or `TRUE` to
+#'   request it in scripts as well. Progress is available for ordinary grouped
+#'   V4 OpenAI Decisions scoring on POSIX with a capable backend. Other calls
+#'   use their usual quiet execution.
 #' @return A `rubricllm_run` handle. It records the store, exact character run
 #'   ID, backend version, requested route and mode, backend run state, exit
 #'   status, and available result counts. A partial handle also inherits from
@@ -37,6 +42,14 @@
 #'   questions in a request. Read logical attempts
 #'   with [read_rubric_results()] and supported physical evidence bundles
 #'   with [read_rubric_audit()].
+#'
+#'   Use the `scoring_receipt_progress_backend` wheel in `compatibility.json`
+#'   for ordinary grouped OpenAI Decisions progress. The selected executable
+#'   must advertise receipt-compatible progress. Summaries go to the process's
+#'   standard error and may be dropped when that output is busy or closed.
+#'   Ordinary live reports phase changes. Managed bulk-live can also report the
+#'   first committed result group and later commits at least ten seconds apart.
+#'   JudgmentLLM sets this cadence independently of provider and scheduler timing.
 #'
 #'   `recovery_safe = TRUE` requires explicit V4 auto grouping in `"live"`
 #'   or `"bulk_live"` and the installed Linux receipt-sync helper on
@@ -80,13 +93,17 @@
 #' @seealso [validate_scoring()], [scoring_status()], [read_rubric_results()]
 #' @export
 score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
-                            timeout = 3600, mock_fixture = NULL, recovery_safe = FALSE) {
+                            timeout = 3600, mock_fixture = NULL, recovery_safe = FALSE,
+                            progress = NULL) {
   wire <- scoring_wire(spec, rebase = TRUE)
   mode <- wire$execution$mode
   if (!credential_choice(mode, live_modes)) {
     scoring_invalid("execution.mode", "must be explicitly set to 'live' or 'bulk_live'")
   }
   live_timeout(timeout)
+  if (!is.null(progress) && !live_flag(progress)) {
+    stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
+  }
   if (scoring_value(recovery_safe, "bool", "recovery_safe")) {
     return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture))
   }
@@ -101,8 +118,20 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   handle_path <- file.path(store, "run-handle.json")
 
   args <- c("run", "--config", config, "--store", store, fixture_args, "--json", "--scoring-receipt")
+  display <- NULL
+  drain_display <- FALSE
+  on.exit(scoring_progress_stop(display, drain_display), add = TRUE)
   run <- tryCatch({
-    process <- run_backend_process(backend$executable, args, timeout = timeout, env = env)
+    if (scoring_progress_supported(wire, backend, progress)) {
+      # Keep the handle reachable by on.exit even if launch is interrupted.
+      suspendInterrupts(display <- scoring_progress_display())
+    }
+    process <- if (is.null(display)) {
+      run_backend_process(backend$executable, args, timeout = timeout, env = env)
+    } else {
+      run_backend_process(backend$executable, c(args, "--progress-jsonl"), timeout = timeout,
+                          env = env, stderr_callback = scoring_progress_reader(display$write_input))
+    }
     keys <- env[intersect(backend_key_variables[[wire$provider]], names(env))]
     live_run_outcome(process, run, keys[nzchar(keys)])
   },
@@ -116,6 +145,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
     }
   )
   write_live_handle(run, handle_path)
+  drain_display <- TRUE
   if (run$outcome %in% c("failed", "interrupted")) {
     kind <- if (run$outcome == "interrupted") "rubricllm_scoring_interrupted"
     stop(errorCondition(

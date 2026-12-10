@@ -133,6 +133,37 @@ configured OpenAI credentials reach only the selected execution child.
 Production-route checks stop before provider invocation. The grouped
 recovery opt-in and native Batch have their own compatibility records.
 
+#### Scoring receipt progress pin
+
+The `scoring_receipt_progress_backend` wheel is JudgmentLLM 0.1.0a3 from
+merged [#197](https://github.com/shmercer/judgmentllm/pull/197) at
+`99f5b18c68f7c0a7766fa1d50f2691e61814b65b`, tree
+`cd5633fecbb3ff373cbaae5ddfb0a1619dfaf748`. The offline lock-pinned build
+used uv 0.13.6, CPython 3.11.18 and `SOURCE_DATE_EPOCH=1580601600`.
+Wheel SHA-256 is
+`dc4d31ec60ccf101ef16b0178ef7c1829bc37810ce66cd59df426a7ad4b04b4d`.
+Install the locked OpenAI extra in the same environment.
+
+```sh
+TMPDIR=/path/to/local-scratch R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/venv \
+  --scoring-progress /path/to/JudgmentLLM
+```
+
+The Linux check verifies the wheel and launcher's installed files, then
+uses the pinned SDK interception and synthetic #39 inputs with sockets
+blocked. It gates responses to verify progress before R returns in both
+modes, including a committed managed bulk-live result group while another
+response is pending. It checks the typed receipt and exit for completed
+and partial scoring, quiet calls, malformed frames, stalled and closed
+outputs, and original-store inspection after SIGINT. It verifies that
+the display preserves caller stderr flags and releases a stopped relay
+promptly on return and interruption. Set
+`RUBRICLLM_TEST_SCORING_LEGACY_CONSOLE` to an earlier same-version console
+to exercise its actual capability fallback. The focused R tests also
+exercise the Windows gate without requiring a Windows backend.
+[Ordinary progress contract](backend-contract.md#ordinary-grouped-decisions-progress-on-posix)
+
 #### Grouped Decisions pin
 
 The scoped `grouped_decisions_backend` wheel comes from merged JudgmentLLM

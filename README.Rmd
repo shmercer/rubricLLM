@@ -207,7 +207,13 @@ Use `execution_spec(mode = "bulk_live")` for backend-managed scheduling of
 ordinary live requests. V4 Decisions defaults to one question per request.
 For eligible same-response groups, set `request_grouping = list(mode = "auto",
 max_questions_per_request = 2L)` and inspect the request count with
-`plan_scoring()` before starting. Use `recovery_safe = TRUE` to opt into the
+`plan_scoring()` before starting. Ordinary grouped OpenAI Decisions scoring
+shows progress in interactive POSIX R with the receipt-compatible JudgmentLLM
+wheel. Use `progress = FALSE` for quiet scoring or `progress = TRUE` to
+request progress in a script.
+[Scoring progress backend](docs/documentation-release.md#scoring-receipt-progress-pin)
+
+Use `recovery_safe = TRUE` to opt into the
 reviewed bound workflow on Linux. The scoped JudgmentLLM #190 wheel starts
 grouped OpenAI Decisions in `live` and `bulk_live` with the OpenAI credential
 configured in R. Use the original run directory and inputs to resume. See the

@@ -13,7 +13,8 @@ score_responses(
   api_key = NULL,
   timeout = 3600,
   mock_fixture = NULL,
-  recovery_safe = FALSE
+  recovery_safe = FALSE,
+  progress = NULL
 )
 
 read_scoring_run(run_dir)
@@ -41,6 +42,12 @@ CLI's \code{--mock-fixture} option. Available for \code{mock} / \code{synthetic}
 
 \item{recovery_safe}{Logical. Set to \code{TRUE} to require a durable preparation
 identity and verified seal before starting an eligible grouped V4 run.}
+
+\item{progress}{Logical scalar or \code{NULL}. The default (\code{NULL}) requests
+progress in interactive R. Use \code{FALSE} for quiet scoring or \code{TRUE} to
+request it in scripts as well. Progress is available for ordinary grouped
+V4 OpenAI Decisions scoring on POSIX with a capable backend. Other calls
+use their usual quiet execution.}
 
 \item{x}{A scoring handle.}
 
@@ -75,6 +82,14 @@ task and physical request counts before starting. The cap is the maximum
 questions in a request. Read logical attempts
 with \code{\link[=read_rubric_results]{read_rubric_results()}} and supported physical evidence bundles
 with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
+
+Use the \code{scoring_receipt_progress_backend} wheel in \code{compatibility.json}
+for ordinary grouped OpenAI Decisions progress. The selected executable
+must advertise receipt-compatible progress. Summaries go to the process's
+standard error and may be dropped when that output is busy or closed.
+Ordinary live reports phase changes. Managed bulk-live can also report the
+first committed result group and later commits at least ten seconds apart.
+JudgmentLLM sets this cadence independently of provider and scheduler timing.
 
 \code{recovery_safe = TRUE} requires explicit V4 auto grouping in \code{"live"}
 or \code{"bulk_live"} and the installed Linux receipt-sync helper on

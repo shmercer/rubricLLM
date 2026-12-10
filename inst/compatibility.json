@@ -97,6 +97,15 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "3393e51129fa3a9ea45330cb130ef0658f28ca5703509d1b1fa1996f0dd517ba"
   },
+  "scoring_receipt_progress_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "commit": "99f5b18c68f7c0a7766fa1d50f2691e61814b65b",
+    "tree": "cd5633fecbb3ff373cbaae5ddfb0a1619dfaf748",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "dc4d31ec60ccf101ef16b0178ef7c1829bc37810ce66cd59df426a7ad4b04b4d"
+  },
   "ordinary_grouped_openai_decisions_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

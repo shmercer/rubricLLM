@@ -1,0 +1,107 @@
+scoring_progress_supported <- function(wire, backend, progress, os_type = .Platform$OS.type) {
+  if (os_type != "unix" || identical(progress, FALSE) ||
+      !grouped_openai_decisions(wire) || !grouped_decisions_spec(wire) ||
+      (is.null(progress) && !rubric_interactive())) return(FALSE)
+
+  capabilities <- tryCatch({
+    reply <- run_backend_process(
+      backend$executable, "--capabilities",
+      env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
+      timeout = 5, max_output_bytes = 4096L
+    )
+    if (identical(reply$status, 0L)) jsonlite::parse_json(reply$stdout)
+  }, error = function(e) NULL, warning = function(w) NULL)
+  is.list(capabilities) && is.null(names(capabilities)) &&
+    all(vapply(capabilities, result_string, logical(1))) &&
+    "openai-decisions-grouped-rubric-scoring-receipt-progress-v1" %in% capabilities
+}
+
+scoring_progress_display <- function() {
+  helper <- backend_exec_helper()
+  if (is.null(helper)) return(NULL)
+  tryCatch(suppressWarnings({
+    # processx makes inherited standard streams blocking. Pass stderr as
+    # the helper's fd 3 to keep the caller's open file status flags intact.
+    # This connection borrows fd 2. An explicit close() would close fd 2.
+    sink <- processx::conn_create_fd(2L, close = FALSE)
+    processx::process$new(helper, "--display-scoring-progress", stdin = "|",
+                          connections = list(sink), poll_connection = FALSE,
+                          env = backend_process_env(), cleanup = FALSE)
+  }), error = function(e) NULL)
+}
+
+scoring_progress_stop <- function(display, drain) {
+  if (is.null(display)) return(invisible(NULL))
+  ignore_error <- function(expr) tryCatch(suppressWarnings(expr), error = function(e) NULL)
+  # processx's kill() and automatic cleanup can wait indefinitely on POSIX.
+  # Signal the relay directly and put a deadline on reaping it.
+  on.exit(suspendInterrupts({
+    ignore_error(display$signal(tools::SIGKILL))
+    ignore_error(display$wait(50L))
+  }))
+  ignore_error(close(display$get_input_connection()))
+  if (drain) ignore_error(display$wait(50L))
+  invisible(NULL)
+}
+
+scoring_progress_reader <- function(write) {
+  pending <- raw()
+  discarding <- FALSE
+  function(bytes) {
+    if (is.null(write)) return(invisible(NULL))
+    start <- 1L
+    for (end in c(which(bytes == as.raw(10L)), length(bytes) + 1L)) {
+      size <- end - start
+      if (!discarding && size > 0L) {
+        discarding <<- length(pending) + size > 511L
+        pending <<- if (discarding) raw() else c(pending, bytes[seq.int(start, end - 1L)])
+      }
+      if (end <= length(bytes)) {
+        line <- if (!discarding && length(pending)) scoring_progress_line(pending)
+        pending <<- raw()
+        discarding <<- FALSE
+        if (!is.null(line)) {
+          # A partial write could leave a fragment in the relay. Stop sending
+          # so it cannot attach to another line. Interrupts still propagate.
+          written <- tryCatch(length(write(line)) == 0L, error = function(e) FALSE)
+          if (!written) {
+            write <<- NULL
+            break
+          }
+        }
+      }
+      start <- end + 1L
+    }
+    invisible(NULL)
+  }
+}
+
+scoring_progress_line <- function(bytes) {
+  if (any(bytes < as.raw(32L) | bytes > as.raw(126L) | bytes == as.raw(92L))) return(NULL)
+  event <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL,
+                    warning = function(w) NULL)
+  fields <- c("schema_version", "event", "mode", "stage", "elapsed_seconds", "local")
+  stages <- c(preparing = "preparing sources", executing = "executing",
+              settled = "settled", partial = "partial", failed = "failed",
+              interrupted = "interrupted")
+  counter <- function(x) is.integer(x) && result_count(x)
+  if (!result_has_fields(event, fields) || !identical(event$schema_version, 1L) ||
+      !identical(event$event, "live_progress") || !identical(event$mode, "live") ||
+      !credential_choice(event$stage, names(stages)) || !counter(event$elapsed_seconds)) return(NULL)
+
+  labels <- c(planned_tasks = "logical tasks planned", planned_requests = "physical requests planned",
+              completed_tasks = "logical tasks completed", failed_tasks = "logical tasks failed",
+              unresolved_submissions = "physical submissions unresolved")
+  local <- event$local
+  counts <- ""
+  if (!is.null(local)) {
+    if (!result_has_fields(local, names(labels)) ||
+        !all(vapply(local, function(x) is.null(x) || counter(x), logical(1)))) return(NULL)
+    available <- names(labels)[!vapply(local[names(labels)], is.null, logical(1))]
+    if (length(available)) {
+      summary <- sprintf("%s %d", labels[available], unlist(local[available], use.names = FALSE))
+      counts <- paste0(". Local counts (", paste(summary, collapse = ", "), ")")
+    }
+  }
+  sprintf("Scoring %s (%d s)%s.\n", stages[[event$stage]], event$elapsed_seconds, counts)
+}

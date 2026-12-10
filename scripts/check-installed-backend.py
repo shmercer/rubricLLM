@@ -630,6 +630,10 @@ if __name__ == "__main__":
     if sys.argv[2:3] == ["--ordinary-grouped-openai-decisions"]:
         check_ordinary_grouped_openai_decisions(scripts, Path(sys.argv[1]), home, sys.argv[3])
         sys.exit()
+    if sys.argv[2:3] == ["--scoring-progress"]:
+        check_progress = runpy.run_path(str(scripts / "check-scoring-progress.py"))["check"]
+        check_progress(scripts, Path(sys.argv[1]), home, sys.argv[3])
+        sys.exit()
     if sys.argv[2:3] == ["--ordinary-haiku-batch"]:
         check_ordinary_haiku_batch(scripts, Path(sys.argv[1]), home, sys.argv[3])
         sys.exit()
