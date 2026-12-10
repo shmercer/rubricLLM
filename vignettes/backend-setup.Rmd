@@ -42,6 +42,15 @@ Set `options(rubricllm.backend = "/absolute/path/to/judgmentllm")` for the
 session or set `RUBRICLLM_BACKEND` to the console path. Discovery tries the
 explicit path, then the option, then the environment variable, then `PATH`.
 
+For saved grouped OpenAI Decisions results on Linux, use the verified
+`grouped_decisions_results_backend` wheel. `scoring_results(run_dir)` can
+discover it without a per-call path when the reviewed console is already
+configured or is the first executable `judgmentllm` on `PATH`. The reader
+checks its installed payload fingerprint locally before opening the cut.
+If the selection is incompatible, configure the reviewed console with the
+option or environment variable above, or supply it as `backend` for that call.
+[Grouped Decisions wheel](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#grouped-openai-decisions-results-pin)
+
 For ordinary `score_responses()`, install the exact `scoring_receipt_backend`
 wheel by file path and select its console. The compatibility record identifies
 the wheel by SHA-256 because the public backend version is shared with other

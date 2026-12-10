@@ -15,27 +15,74 @@ test_that("an older unbound handle gives a preparation-proof diagnostic", {
   expect_error(scoring_results(run, NULL), "digest from publish_scoring_results")
 })
 
-test_that("a same-version unsupported payload is refused before handoff", {
+test_that("saved result access checks only the selected console's exact build", {
   skip_if_not(identical(unname(Sys.info()[["sysname"]]), "Linux"))
-  run <- list(schema_version = 2L, source_manifest_sha256 = strrep("1", 64),
+  root <- normalizePath(withr::local_tempdir(), winslash = "/")
+  compatible <- file.path(root, "compatible")
+  incompatible <- file.path(root, "incompatible")
+  unidentified <- file.path(root, "unidentified")
+  consoles <- c(compatible, incompatible, unidentified)
+  invisible(file.create(consoles))
+  Sys.chmod(consoles, mode = "0700")
+  withr::local_envvar(c(RUBRICLLM_BACKEND = compatible))
+  withr::local_options(rubricllm.backend = incompatible)
+  run <- list(schema_version = 2L, store = root, backend_version = "0.1.0a3",
+              preparation_identity = "synthetic", source_manifest_sha256 = strrep("1", 64),
               provider = "openai", endpoint = "decisions", mode = "bulk_live", run_id = "007")
+  digest <- strrep("3", 64)
+  calls <- character()
   local_mocked_bindings(
     scoring_saved_handle = identity,
-    scoring_run_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    decisions_result_reference_io = function(...) paste0("1:2 2:3\n", rubric_encode_json(
+      c(decisions_result_reference_identity(run), list(handoff_sha256 = digest))
+    )),
     run_backend_process = function(executable, args, env, ...) {
+      calls <<- c(calls, executable)
+      if (identical(args, "--version")) {
+        return(list(status = 0L, stdout = "judgmentllm 0.1.0a3\n"))
+      }
       expect_identical(args, c("installed-identity", "--json"))
       expect_identical(unname(env["PYTHONDONTWRITEBYTECODE"]), "1")
       expect_false("OPENAI_API_KEY" %in% names(env))
+      if (identical(executable, unidentified)) {
+        return(list(status = 2L, stdout = "private diagnostic"))
+      }
+      payload <- if (identical(executable, compatible)) {
+        read_backend_pin("grouped_decisions_results_backend")$package_payload_sha256
+      } else strrep("2", 64)
       list(status = 0L, stdout = paste0(
         '{"schema_version":1,"command":"installed-identity","status":"ok",',
         '"run_id":null,"run_status":null,"artifacts":{},"error":null,',
         '"data":{"installed_identity_version":1,"package_version":"0.1.0a3",',
-        '"package_payload_sha256":"', strrep("2", 64), '"}}'
+        '"package_payload_sha256":"', payload, '"}}'
       ))
-    }
+    },
+    decisions_results_call = function(operation, run, backend, digest) {
+      expect_identical(operation, "open-decisions")
+      expect_identical(backend$executable, compatible)
+      digest
+    },
+    read_decisions_handoff = function(cut, run) cut,
+    verify_decisions_result_source = function(...) NULL,
+    read_decisions_results = function(cut, receipt, run) cut
   )
-  expect_error(scoring_results(run, strrep("1", 64)), "does not match the reviewed",
+  expect_error(scoring_results(run), "does not match the reviewed",
                class = "rubricllm_backend_command_error")
+  expect_identical(calls, rep(incompatible, 2L))
+  expect_identical(scoring_results(run, backend = list(executable = compatible)), digest)
+  withr::local_options(rubricllm.backend = NULL)
+  expect_identical(scoring_results(run), digest)
+
+  error <- expect_error(scoring_results(run, backend = unidentified),
+                        "did not provide compatible installed build identity",
+                        class = "rubricllm_backend_command_error")
+  expect_false(grepl("private diagnostic", conditionMessage(error)))
+  expect_error(scoring_results(run, backend = incompatible), "does not match the reviewed",
+               class = "rubricllm_backend_command_error")
+  expect_identical(calls, rep(c(incompatible, compatible, compatible, unidentified, incompatible), each = 2L))
+  expect_error(scoring_results(run, backend = file.path(root, "missing")),
+               "executable.*argument.*grouped_decisions_results_backend",
+               class = "rubricllm_backend_not_found")
 })
 
 test_that("reopen refuses a substituted pin and changed committed bytes", {

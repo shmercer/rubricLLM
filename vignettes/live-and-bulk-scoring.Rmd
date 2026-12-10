@@ -177,13 +177,14 @@ and leaves the store untouched.
 publish_scoring_results(saved, backend, save_reference = TRUE)
 ```
 
-In fresh R, use the same reviewed console and the original run directory.
+In fresh R, use the original run directory. The reviewed #199 console must
+be configured in the session or already be the first `judgmentllm` on `PATH`.
+The reader checks its exact installed build offline.
 
 ```{r decisions-reopen-cut, eval=FALSE}
 library(rubricLLM)
-backend <- rubricllm_backend()
 run_dir <- path.expand("~/rubricllm-decisions-example/openai-decisions-run")
-cut <- scoring_results(run_dir, backend = backend)
+cut <- scoring_results(run_dir)
 summary(cut)
 as_score_table(cut, layout = "wide", value = "expected_value")
 as_probability_table(cut)

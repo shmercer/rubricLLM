@@ -262,12 +262,17 @@ For a settled grouped OpenAI Decisions run, publish the result cut once
 with the [reviewed \#199
 console](docs/documentation-release.md#grouped-openai-decisions-results-pin).
 Save a reference alongside the original handle. Reopening in fresh R is
-credential-free and reads the exact saved cut from that reference.
+credential-free and reads the exact saved cut from that reference. If
+the trusted \#199 console is the first `judgmentllm` on your existing
+`PATH`, `scoring_results()` discovers it automatically. You can also
+select it once with the `rubricllm.backend` option or
+`RUBRICLLM_BACKEND`. The reader checks the installed build even when the
+version matches.
 
 ``` r
 publish_scoring_results(read_scoring_run(run_dir), save_reference = TRUE)
 
-# In a fresh R session with the same verified console selected.
+# In a fresh R session that can discover the reviewed console.
 cut <- scoring_results(read_scoring_run(run_dir))
 summary(cut)
 as_score_table(cut)[c("item_id", "trait_id", "category_label", "expected_value", "confidence")]

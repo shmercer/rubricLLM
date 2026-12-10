@@ -14,9 +14,11 @@ scoring_results(run, handoff_sha256, backend = NULL)
 handle from \code{\link[=score_responses]{score_responses()}} with \code{recovery_safe = TRUE}, or its
 original directory. The saved preparation proof must be available.}
 
-\item{backend}{\code{NULL} for \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery, or an explicit
-executable path or descriptor for the reviewed
-\code{grouped_decisions_results_backend} in \code{compatibility.json}.}
+\item{backend}{\code{NULL} to use the \code{rubricllm.backend} option, then
+\code{RUBRICLLM_BACKEND}, then the first executable \code{judgmentllm} on \code{PATH}.
+An explicit executable path or \code{\link[=rubricllm_backend]{rubricllm_backend()}} descriptor takes
+precedence. Use the reviewed \code{grouped_decisions_results_backend} wheel
+in \code{compatibility.json}.}
 
 \item{save_reference}{Logical. Set to \code{TRUE} to save one result reference
 beside the original run handle. The default returns the publication
@@ -63,5 +65,6 @@ The backend caps the receipt at 16 KiB, metadata at 1 MiB per file and
 each JSONL file at 16 MiB. R checks the exact bytes it consumes against
 the verified cut and preserves missing scores, selections and explanations.
 Verify the pinned wheel SHA-256 at installation. Both operations check
-the selected backend's installed payload fingerprint.
+the selected backend's installed payload fingerprint. A missing or
+incompatible selection stops the operation. Only use trusted consoles.
 }
