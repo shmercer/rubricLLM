@@ -214,11 +214,27 @@ request progress in a script.
 [Scoring progress backend](docs/documentation-release.md#scoring-receipt-progress-pin)
 
 Use `recovery_safe = TRUE` to opt into the
-reviewed bound workflow on Linux. The scoped JudgmentLLM #190 wheel starts
+reviewed bound workflow on Linux. The grouped Decisions results wheel starts
 grouped OpenAI Decisions in `live` and `bulk_live` with the OpenAI credential
 configured in R. Use the original run directory and inputs to resume. See the
 [live and bulk scoring guide](vignettes/live-and-bulk-scoring.Rmd) for
 rate limits, recovery and per-request accounting.
+
+For a settled grouped OpenAI Decisions run, publish the result cut once
+with the [reviewed #199 console](docs/documentation-release.md#grouped-openai-decisions-results-pin).
+Save the digest alongside the original handle. Reopening in fresh R is
+credential-free and reads the exact saved cut.
+
+```{r, eval=FALSE}
+pin_file <- file.path(run_dir, "result-cut.sha256")
+pin <- publish_scoring_results(read_scoring_run(run_dir))
+writeLines(pin, pin_file)
+
+# In a fresh R session with the same verified console selected.
+cut <- scoring_results(read_scoring_run(run_dir), readLines(pin_file, n = 1L))
+cut$results[c("item_id", "trait_id", "category_label", "probabilities", "expected_value")]
+cut$usage[c("request_uid", "input_tokens", "output_tokens", "reported_cost_amount")]
+```
 
 ## Prepare and submit a native Batch
 

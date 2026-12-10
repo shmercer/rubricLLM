@@ -102,6 +102,14 @@ uses the configured synthetic OpenAI credential with the pinned SDK fixture
 on Linux ext4. Provider serving and Gate B remain separate acceptance steps.
 [Reproduce the #190 installed check](documentation-release.md#ordinary-grouped-openai-decisions-pin)
 
+On #199, separate installed R sessions score, publish and reopen the
+original one-essay cut for each live mode. Ordered replies retain all 12
+labeled distributions and expectations with one physical usage record
+reporting 120 input tokens, four output tokens and no charge amount.
+The rotated array retains 12 invalid outcomes. An uncertain send blocks
+publication and remains inspectable without dispatch.
+[Reproduce the #199 installed check](documentation-release.md#grouped-openai-decisions-results-pin)
+
 ### Offline native Decisions study inputs
 
 Run from the rubricLLM root on Linux with the installed R package, the verified

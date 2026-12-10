@@ -226,13 +226,55 @@ key is scoped to starts and scans outputs and saved artifacts for echoes.
 Usage is 120 input and 4 output tokens for one settled physical request.
 The uncertain send retains unknown usage and exit 3. The fixture's offline
 export step feeds the existing R result reader for score and probability
-assertions. Publishing live result files from an R handle remains tracked
-under [rubricLLM #89](https://github.com/shmercer/rubricLLM/issues/89).
+assertions. The [#199 pin](#grouped-openai-decisions-results-pin) adds public
+result publication and reopening.
 
 This is Linux synthetic evidence for the grouped OpenAI Decisions workflow.
 For the backend's admission and recovery evidence, see the [merged CLI
 contract](https://github.com/shmercer/judgmentllm/blob/0139a3d86f006cdeb6b3c257311f114b32da1af6/docs/cli-spec.md#grouped-decisions-rubric-preparation)
 and [public execution policy](https://github.com/shmercer/judgmentllm/blob/0139a3d86f006cdeb6b3c257311f114b32da1af6/docs/public-execution.md).
+
+Run the same command with the verified [#197 wheel and environment](#scoring-receipt-progress-pin)
+to check distinct probability vectors for the same essay and 12 traits. The
+fixture keys vectors by the named questions from the prepared preview. The
+installed OpenAI route accepts the ordered replies in both modes. Rotating
+the reply array produces 12 `invalid_output` rows and an `answer_order` finding.
+The uncertain-send case is inspected through `scoring_status()` in a fresh
+R process. The forwarding log must retain one request per case.
+[Ordered-array contract](https://github.com/shmercer/judgmentllm/blob/99f5b18c68f7c0a7766fa1d50f2691e61814b65b/docs/decisions-lifecycle.md)
+
+The #197 test uses the CLI to publish schema-1 results and production
+Decisions v2 provenance. Its physical companion carries one usage row
+with 120 input tokens, four output tokens and a null reported cost.
+`read_rubric_results()` imports those published results. The #197 check
+preserves export evidence from before the #199 result handoff.
+[Production Decisions provenance contract](https://github.com/shmercer/judgmentllm/blob/99f5b18c68f7c0a7766fa1d50f2691e61814b65b/docs/openai-decisions.md#production-evidence-and-privacy-filtered-recovery)
+
+#### Grouped OpenAI Decisions results pin
+
+The `grouped_decisions_results_backend` pin uses JudgmentLLM 0.1.0a3 from
+merged [#199](https://github.com/shmercer/judgmentllm/pull/199), commit
+`7caab7163f51c7709179101c3e1daa5959645027` and tree
+`d86cd5ba0d873aac110c21fe01f9bcfd6c77feb2`. Build from that commit with
+`SOURCE_DATE_EPOCH=1580601600`, the lockfile's build dependencies and
+CPython 3.11.18. The wheel SHA-256 is
+`80f94ea137fe29dd746105e5cbf514ac2f7aa29128de365a24ee0a8b7a1eddf0`.
+Install the locked OpenAI extra.
+
+Run the ordinary grouped check above with this single backend installation
+and the installed R package. The same checkout may supply the exact tree in
+an offline run. The launcher verifies the wheel, console and installed
+package files and blocks socket creation. Separate R sessions score, publish
+and reopen the original #39 runs. The checks cover trait-to-vector binding
+and expected scores, original item and run IDs, one linked usage record,
+an invalid permuted reply, a wrong cut digest and an unresolved send.
+
+The public R workflow uses a recovery-safe OpenAI Decisions grouped handle
+and its saved preparation proof on stable local Linux storage. The
+credential-free reopen reads the exact pin without querying the registry or
+writing artifacts. It checks the bounded 16 KiB receipt, 1 MiB metadata and
+16 MiB per JSONL file. Provider qualification remains separate.
+[Handoff contract](https://github.com/shmercer/judgmentllm/blob/7caab7163f51c7709179101c3e1daa5959645027/docs/data-contracts.md#grouped-decisions-result-handoff-v1)
 
 #### Ordinary Haiku Batch pin
 
