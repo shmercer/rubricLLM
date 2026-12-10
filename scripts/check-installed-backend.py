@@ -55,17 +55,17 @@ def block_sockets():
 
 
 def check_saved_batch_audit(scripts, home, console, wheel, fixture_source):
-    pin = json.loads((scripts.parent / "inst/compatibility.json").read_text())[
-        "saved_batch_audit_backend"
-    ]
-    verify_wheel = runpy.run_path(str(scripts / "check-scoring-contract.py"))["verify_wheel"]
-    verify_wheel(wheel, pin, check_console=True)
+    pin = verify_scoped_wheel(scripts, wheel, "named_batch_audit_backend")
+    git = ["git", "--no-replace-objects", "-C", fixture_source]
+    tree = subprocess.check_output([*git, "rev-parse", "HEAD^{tree}"], text=True).strip()
+    if tree != pin["tree"]:
+        raise SystemExit("The saved Batch fixture checkout does not match the reviewed tree.")
     fixture = home / "openai_batch_fixture.py"
     fixture.write_bytes(subprocess.check_output([
-        "git", "-C", fixture_source, "show", f"{pin['commit']}:scripts/openai_batch_fixture.py",
+        *git, "show", f"{tree}:scripts/openai_batch_fixture.py",
     ]))
     # The original #39 sources and archive are unchanged at the audit pin.
-    original = f"{pin['commit']}:examples/study-native"
+    original = f"{tree}:examples/study-native"
     study = home / "original-study"
     sources = ["responses_demo.csv", "rubric_12_traits.yaml"]
     for condition in ("all_12_score_only", "all_12_score_explanation"):
@@ -74,23 +74,23 @@ def check_saved_batch_audit(scripts, home, console, wheel, fixture_source):
         target = study / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(subprocess.check_output([
-            "git", "-C", fixture_source, "show", f"{original}/sources/rubric/{name}",
+            *git, "show", f"{original}/sources/rubric/{name}",
         ]))
     (study / "native-previews.jsonl.gz.base64").write_bytes(subprocess.check_output([
-        "git", "-C", fixture_source, "show", f"{original}/native-previews.jsonl.gz.base64",
+        *git, "show", f"{original}/native-previews.jsonl.gz.base64",
     ]))
     subprocess.run([
         "Rscript", "--vanilla", scripts / "check-saved-batch-audit.R", console, sys.executable,
         fixture, home, study, scripts / "check-study-ledger.R",
     ], check=True)
-    check_saved_gemini_audit(scripts, home, console, fixture_source, pin["commit"])
-    check_saved_anthropic_audit(scripts, home, console, fixture_source, pin["commit"])
+    check_saved_gemini_audit(scripts, home, console, git, tree)
+    check_saved_anthropic_audit(scripts, home, console, git, tree)
 
 
-def check_saved_gemini_audit(scripts, home, console, fixture_source, commit):
+def check_saved_gemini_audit(scripts, home, console, git, tree):
     fixture = home / "gemini_batch_fixture.py"
     fixture.write_bytes(subprocess.check_output([
-        "git", "-C", fixture_source, "show", f"{commit}:scripts/gemini_batch_fixture.py",
+        *git, "show", f"{tree}:scripts/gemini_batch_fixture.py",
     ]))
     helpers = runpy.run_path(str(fixture))
     case = home / "gemini-batch-grouped-full"
@@ -134,10 +134,10 @@ def check_saved_gemini_audit(scripts, home, console, fixture_source, commit):
     ], check=True)
 
 
-def check_saved_anthropic_audit(scripts, home, console, fixture_source, commit):
+def check_saved_anthropic_audit(scripts, home, console, git, tree):
     fixture = home / "anthropic_batch_fixture.py"
     fixture.write_bytes(subprocess.check_output([
-        "git", "-C", fixture_source, "show", f"{commit}:scripts/anthropic_batch_fixture.py",
+        *git, "show", f"{tree}:scripts/anthropic_batch_fixture.py",
     ]))
     helpers = runpy.run_path(str(fixture))
     case = home / "anthropic-batch-grouped-full"
@@ -225,8 +225,16 @@ def direct_batch_collect_console(console, fixture, case):
     return wrapper
 
 
+def installed_named_audit_console():
+    console = os.environ.get("RUBRICLLM_TEST_NAMED_AUDIT_CONSOLE")
+    if not console or not Path(console).is_absolute() or not os.access(console, os.X_OK):
+        raise SystemExit("Set RUBRICLLM_TEST_NAMED_AUDIT_CONSOLE to the reviewed named audit console.")
+    return console
+
+
 def check_openai_direct_batch(scripts, console, wheel, home, checkout, *, collect_only=False):
     pin = verify_scoped_wheel(scripts, wheel, "openai_direct_batch_backend")
+    audit_console = installed_named_audit_console()
     git = ["git", "--no-replace-objects", "-C", checkout]
     tree = subprocess.check_output([*git, "rev-parse", f"{pin['commit']}^{{tree}}"], text=True).strip()
     if tree != pin["tree"]:
@@ -254,7 +262,7 @@ def check_openai_direct_batch(scripts, console, wheel, home, checkout, *, collec
             case.mkdir(mode=0o700)
             evidence = case / "prepared.json"
             r_check = ["Rscript", "--vanilla", scripts / "check-openai-direct-batch.R",
-                       console, study, case, model, order]
+                       console, study, case, model, order, audit_console]
             subprocess.run([*r_check, "prepare"], check=True, timeout=60)
             prepared = json.loads(evidence.read_text(encoding="utf-8"))
             payloads.add(tuple(prepared["payloads"]))
@@ -475,6 +483,7 @@ def check_ordinary_grouped_openai_decisions(scripts, wheel, home, checkout):
 
 def check_ordinary_haiku_batch(scripts, wheel, home, checkout):
     pin = verify_scoped_wheel(scripts, wheel, "ordinary_haiku_batch_backend")
+    audit_console = installed_named_audit_console()
     git = ["git", "--no-replace-objects", "-C", checkout]
     commit = pin["commit"]
     tree = subprocess.check_output([*git, "rev-parse", f"{commit}^{{tree}}"], text=True).strip()
@@ -519,10 +528,12 @@ def check_ordinary_haiku_batch(scripts, wheel, home, checkout):
         service.set("message_override", json.dumps({
             "scores": [{"trait_id": trait, "category_label": "2"}],
         }))
-        check_haiku_batch_recovery(scripts, study, bootstrap, root, service, fault, original)
+        check_haiku_batch_recovery(scripts, study, bootstrap, root, service, fault, original,
+                                   audit_console)
 
 
-def check_haiku_batch_recovery(scripts, study, bootstrap, root, service, fault, original):
+def check_haiku_batch_recovery(scripts, study, bootstrap, root, service, fault, original,
+                               audit_console):
     console = Path(sys.executable).with_name("judgmentllm")
     wrapper = root / "judgmentllm-fixture"
     wrapper.write_text(f"""#!{sys.executable} -IB
@@ -559,7 +570,7 @@ with ExitStack() as stack:
 
     committed_digest = None
     for phase in ("submit", "collect"):
-        subprocess.run(["Rscript", "--vanilla", r_check, wrapper, study, phase, root],
+        subprocess.run(["Rscript", "--vanilla", r_check, wrapper, study, phase, root, audit_console],
                        stdin=subprocess.DEVNULL, check=True, timeout=180)
         assert not (root / "forbidden-io").exists()
         posts = [path for method, path in service.events() if method == "POST"]

@@ -5,12 +5,9 @@
 #'   and preparation receipt must be available.
 #' @param bundle_id The exact `bundle_id` from a published OpenAI Batch v2,
 #'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
-#' @param backend Explicit path to the JudgmentLLM console installed from the
-#'   `saved_batch_audit_backend` wheel in `compatibility.json`, or a result
-#'   from [rubricllm_backend()] for that console. For ordinary Haiku, use the
-#'   `ordinary_haiku_batch_backend` console and the bundle ID returned by
-#'   [collect_scoring_batch()]. Check the wheel's SHA-256 at
-#'   installation because the general wheel reports the same version.
+#' @param backend `NULL` to select the console via [rubricllm_backend()], or
+#'   an explicit path or backend descriptor for the reviewed
+#'   `named_batch_audit_backend` wheel in `compatibility.json`.
 #' @return The manifest, records and normalized results described in
 #'   [read_rubric_audit()], with `verification = "verified"` and the backend
 #'   control envelope in `provenance`.
@@ -21,17 +18,23 @@
 #'   members with null evidence and preserving the exact result rows at that
 #'   cut, including unsuccessful results.
 #'
-#'   Verification requires the reviewed wheel identified in the compatibility
-#'   record and a cut registered in the original store. OpenAI v2 cuts require
+#'   Verify the wheel SHA-256 at installation. At read time the selected
+#'   console must report the reviewed package payload fingerprint and support
+#'   the named verification protocol and audit schema. The fingerprint comes
+#'   from installed wheel metadata. The selected console verifies the exact
+#'   registered cut without publishing a new one. OpenAI v2 cuts require
 #'   snapshot attestation. For Anthropic v3, JudgmentLLM checks the cut against
 #'   the run seal, the published artifacts, and the retained HTTP diagnostics.
+#'   For ordinary Haiku, pass the bundle ID returned by
+#'   [collect_scoring_batch()]. The reader also matches the saved create receipt
+#'   to the verified audit.
 #'   Use [read_rubric_audit()] to inspect detached bundles or older OpenAI v2
 #'   bundles as `"not_verified"`.
 #'   A failed verification raises an error. To publish the current cut, use
 #'   the same console with `results provenance --run ID --store STORE --json`
 #'   and use `data$manifest$bundle_id` from the JSON response to reopen it.
 #' @export
-scoring_batch_provenance <- function(run, bundle_id, backend) {
+scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   original <- run
   run <- scoring_saved_handle(run)
   if (run$mode != "batch_native" || run$provider == "mock" || !batch_route(run)) {
@@ -49,7 +52,8 @@ scoring_batch_provenance <- function(run, bundle_id, backend) {
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
   }
-  if (missing(backend)) backend <- NULL
+  backend <- scoring_run_backend(run, backend)
+  check_named_batch_audit_backend(backend, batch_audit_schema(run), run)
   response <- verify_batch_audit(run, backend, bundle_id)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   # The local reader checks the consumed bytes against the named response.
@@ -68,35 +72,24 @@ scoring_batch_provenance <- function(run, bundle_id, backend) {
   audit
 }
 
+# The public reader and Haiku recovery check their selected backend before
+# sharing the same named-cut verification and manifest binding.
 verify_batch_audit <- function(run, backend, bundle_id) {
-  audit_backend_required <- function() {
-    pin <- if (is.null(run$batch$create_receipt)) "saved_batch_audit_backend" else
-      "ordinary_haiku_batch_backend"
-    batch_unsupported(paste0(
-      "Set `backend` explicitly to the JudgmentLLM console from the `", pin, "` ",
-      "wheel in `compatibility.json`. Its `results provenance --help` must list `--bundle-id`."
-    ), run)
-  }
-  if (is.null(backend)) audit_backend_required()
-  backend <- scoring_run_backend(run, backend)
-  help <- run_backend_process(
-    backend$executable, c("results", "provenance", "--help"),
-    env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "120"), timeout = 5
-  )
-  if (!identical(help$status, 0L) || !grepl("--bundle-id", help$stdout, fixed = TRUE)) {
-    audit_backend_required()
-  }
   response <- batch_call("provenance", run, backend, c("--bundle-id", bundle_id))
   if (response$status == "error") batch_command_error(response, run)
   batch_audit_manifest(response, run, bundle_id)
   response
 }
 
+batch_audit_schema <- function(run) {
+  switch(run$provider, mock = 1L, openai = 2L, anthropic = 3L, gemini = 4L)
+}
+
 batch_audit_manifest <- function(response, run, bundle_id = NULL) {
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   report <- response$data
   manifest <- report[["manifest"]]
-  version <- switch(run$provider, mock = 1L, openai = 2L, anthropic = 3L, gemini = 4L)
+  version <- batch_audit_schema(run)
   if (!live_object(manifest)) invalid()
   bundle_id <- bundle_id %||% manifest[["bundle_id"]]
   if (!result_sha256(bundle_id)) invalid()
@@ -111,4 +104,53 @@ batch_audit_manifest <- function(response, run, bundle_id = NULL) {
       !identical(batch_path(response$artifacts[["export"]]), path)) invalid()
 
   manifest
+}
+
+check_named_batch_audit_backend <- function(backend, audit_schema, run) {
+  pin <- read_backend_pin("named_batch_audit_backend")
+  unsupported <- function(detail) {
+    batch_unsupported(paste0(detail, " Select the JudgmentLLM console from the reviewed ",
+                             "`named_batch_audit_backend` wheel in `compatibility.json`."), run)
+  }
+  probe <- run_backend_process(
+    backend$executable, c("installed-identity", "--json"),
+    env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
+    timeout = 5, max_output_bytes = 4096L
+  )
+  if (!identical(probe$status, 0L)) {
+    unsupported("The selected JudgmentLLM console did not provide installed build identity.")
+  }
+  response <- tryCatch(jsonlite::parse_json(probe$stdout), error = function(e) NULL)
+  fields <- c("schema_version", "command", "status", "run_id", "run_status", "artifacts", "data", "error")
+  if (!result_has_fields(response, fields) || !identical(response$schema_version, 1L) ||
+      !identical(response$command, "installed-identity") || !identical(response$status, "ok") ||
+      !is.null(response$run_id) || !is.null(response$run_status) || !is.null(response$error) ||
+      !live_object(response$artifacts) || length(response$artifacts)) {
+    unsupported("The selected JudgmentLLM console returned an invalid installed identity envelope.")
+  }
+  identity <- response$data
+  fields <- c("installed_identity_version", "package_version", "package_payload_sha256",
+              "named_batch_audit_verification")
+  if (!result_has_fields(identity, fields) || !identical(identity$installed_identity_version, 1L) ||
+      !identical(identity$package_version, backend$version) ||
+      !identical(identity$package_version, pin$version) ||
+      !result_sha256(identity$package_payload_sha256)) {
+    unsupported("The selected JudgmentLLM console returned incompatible installed identity metadata.")
+  }
+  if (!identical(identity$package_payload_sha256, pin$package_payload_sha256)) {
+    unsupported("The selected JudgmentLLM build does not match the reviewed package payload fingerprint.")
+  }
+  verification <- identity$named_batch_audit_verification
+  schema_error <- function() {
+    unsupported(paste("The selected JudgmentLLM build does not support the named",
+                      "audit protocol and schema required for this run."))
+  }
+  if (!result_has_fields(verification, c("schema_version", "audit_schema_versions")) ||
+      !identical(verification$schema_version, 1L)) schema_error()
+  schemas <- verification$audit_schema_versions
+  if (!is.list(schemas) || !is.null(names(schemas)) ||
+      !all(vapply(schemas, function(x) is.integer(x) && result_count(x) && x > 0L, logical(1))) ||
+      anyDuplicated(schemas) || !any(vapply(schemas, identical, logical(1), audit_schema))) {
+    schema_error()
+  }
 }

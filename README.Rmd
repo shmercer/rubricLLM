@@ -238,7 +238,7 @@ example and the pinned route matrix.
 
 For one independent score-only Haiku 5.5 request, use the reviewed
 `ordinary_haiku_batch_backend` wheel for preparation, submission, fresh-session
-collection and audit. Use native schema, cache off, omitted reasoning and an
+collection and receipt recovery. Use native schema, cache off, omitted reasoning and an
 explicit output cap of at most 2,048 tokens. With the original Anthropic
 credential configured, collect from the original run store. A fresh
 session can recover a committed acknowledgment from verified v3 evidence. Pass
@@ -246,12 +246,13 @@ session can recover a committed acknowledgment from verified v3 evidence. Pass
 The [Haiku workflow](vignettes/batch-workflows.Rmd#submit-and-collect-one-haiku-job)
 shows the exact supported setup and collection steps.
 
-Use the reviewed audit console to publish the current OpenAI Batch v2,
-Anthropic Messages Batch v3 or Gemini Developer Batch v4 cut, then verify
-the returned bundle ID in the original store with
-`scoring_batch_provenance(saved, bundle_id, backend = audit_console)`. The named
-offline command uses the saved cut, including unresolved members and their
-missing evidence. Use `scoring_batch_usage(saved, bundle_id, backend = audit_console)`
+Configure the reviewed `named_batch_audit_backend` console with
+`options(rubricllm.backend = audit_console)`.
+Use `scoring_batch_provenance(saved, bundle_id)` to verify an existing
+OpenAI Batch v2, Anthropic Messages Batch v3 or Gemini Developer Batch v4
+cut in its original store. The named offline command uses the exact saved
+cut, including unresolved members and their missing evidence.
+Use `scoring_batch_usage(saved, bundle_id)`
 for a table that reports usage once per member attempt, even when each member
 produces several trait scores. `read_rubric_audit()` can inspect detached Batch files with
 `verification = "not_verified"`. See the

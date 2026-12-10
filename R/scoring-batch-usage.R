@@ -32,7 +32,7 @@
 #'   counts. Keep missing counters visible when aggregating.
 #' @seealso [scoring_batch_provenance()], [scoring_usage()]
 #' @export
-scoring_batch_usage <- function(run, bundle_id, backend) {
+scoring_batch_usage <- function(run, bundle_id, backend = NULL) {
   audit <- scoring_batch_provenance(run, bundle_id, backend)
   manifest <- audit$manifest
   invalid <- function(detail) {

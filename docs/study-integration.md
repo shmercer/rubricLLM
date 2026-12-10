@@ -282,7 +282,7 @@ temperature and top-p.
 
 ### Offline saved Gemini Developer Batch usage
 
-The [saved audit check](documentation-release.md#saved-batch-audit-pin) uses
+The [saved audit check](documentation-release.md#named-batch-audit-pin) uses
 the pinned JudgmentLLM synthetic service with two responses, two grouped
 traits and native rubric output for `gemini-3.8-flash`. The installed CLI
 publishes Batch audit v4 with normalized result schema 1. In a fresh R
@@ -306,7 +306,7 @@ evidence above. Live serving and billing qualification remain tracked in
 
 ### Offline saved Anthropic Messages Batch usage
 
-The [saved audit check](documentation-release.md#saved-batch-audit-pin) uses
+The [saved audit check](documentation-release.md#named-batch-audit-pin) uses
 the pinned JudgmentLLM fixture with two synthetic responses, two grouped
 traits and the fixture model `claude-sonnet-4-6`. The installed CLI publishes
 Batch audit v3 with normalized result schema 1. A fresh installed R process

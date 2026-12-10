@@ -412,7 +412,7 @@ using the existing checks.
 
 #### Saved OpenAI Batch audit inspection
 
-`scoring_batch_provenance(run, bundle_id, backend)` calls
+`scoring_batch_provenance(run, bundle_id, backend = NULL)` calls
 `results provenance --run ID --store STORE --bundle-id BUNDLE_ID --json`.
 Publish the current OpenAI Batch v2 cut with the same explicitly selected
 audit console and `results provenance --run ID --store STORE --json`.
@@ -431,7 +431,7 @@ reports the run's current status and the manifest describes the historical cut.
 required for a named reopen. A command failure leaves the error visible.
 
 For [#16](https://github.com/shmercer/rubricLLM/issues/16),
-`scoring_batch_usage(run, bundle_id, backend)` uses the same named verification
+`scoring_batch_usage(run, bundle_id, backend = NULL)` uses the same named verification
 for OpenAI Batch v2 rubric runs. The data frame keys the cut with the source
 manifest SHA-256, run ID and bundle ID. It reports the member receipt's usage
 once per prepared attempt, with committed result IDs and their count. It
@@ -442,17 +442,25 @@ pin disables new OpenAI scientific retry submissions. The table reads the
 verified audit companions in memory.
 [Pinned OpenAI Batch contract](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/native-batch.md)
 
-The `saved_batch_audit_backend` record in
-[`inst/compatibility.json`](../inst/compatibility.json) pins this operation to
-[8596b51](https://github.com/shmercer/judgmentllm/commit/8596b51567ea76f78876ae1b2ecc0aacc2e4f831).
-Verify the wheel hash before installation. The general wheel reports the same
-version. R requires an explicit console for reopening and checks that its
-public provenance help lists `--bundle-id`. Linux installed testing covers
-the named Responses cut using synthetic transport for setup. [Build and test evidence](documentation-release.md#saved-batch-audit-pin)
+The `named_batch_audit_backend` record in
+[`inst/compatibility.json`](../inst/compatibility.json) pins the compatible
+installed build. Verify the wheel SHA-256 before installation. The R functions
+select one console using `rubricllm_backend()` and compare the
+`installed-identity --json` package payload fingerprint with the reviewed
+value. They also require installed identity v1, named verification protocol v1
+and support for the run route's audit schema. Both a discovered and an explicit
+console must pass. A mismatch stops at that selection. The fingerprint
+describes installed wheel metadata. Wheel source and file verification are
+performed separately. [Build and test evidence](documentation-release.md#named-batch-audit-pin)
+
+Ordinary Haiku uses the #192 console for submission, collection and internal
+v3 receipt recovery. Public named reads use the #193 console with the bundle
+ID returned by collection. The reader still checks the saved Haiku create
+receipt against the cut's job and operation. [Haiku workflow](../vignettes/batch-workflows.Rmd#submit-and-collect-one-haiku-job)
 
 #### Saved Anthropic Messages Batch audit inspection
 
-The `saved_batch_audit_backend` wheel publishes native `anthropic/messages`
+The `named_batch_audit_backend` wheel publishes native `anthropic/messages`
 Batch v3 audits and reopens registered cuts with `results provenance --bundle-id`.
 The backend checks the cut against the original run seal, verifies the
 registered manifest and companion bytes, and checks retained HTTP diagnostic
@@ -460,13 +468,12 @@ facts against their source. R binds the cut to the original preparation
 digest and accepted job in the R receipt. `scoring_batch_usage()` reconciles
 the schema 1 trait results with the member receipts and keeps unreported
 counters and cost missing. `read_rubric_audit()` reads detached v3 bundles
-with `verification = "not_verified"`. Production Anthropic remote controls
-remain disabled.
+with `verification = "not_verified"`. This workflow covers offline inspection.
 [Pinned Anthropic Batch contract](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/native-batch.md#anthropic-messages-batch-m5-pr4)
 
 #### Saved Gemini Developer Batch audit inspection
 
-The same `saved_batch_audit_backend` wheel publishes and verifies native
+The same `named_batch_audit_backend` wheel publishes and verifies native
 `gemini/models.generate_content` Batch v4 audits using `results provenance`.
 Pass the original store's R receipt and the published v4 bundle ID to
 `scoring_batch_provenance()` or `scoring_batch_usage()`. The backend verifies

@@ -337,7 +337,6 @@ test_that("named OpenAI Batch inspection binds the exact receipt and cut", {
                         batch = list(manifest = file.path(run_dir, "manifest.json"),
                                      manifest_sha256 = manifest$cut$source_manifest_sha256,
                                      accepted_jobs = list())), class = "rubricllm_run")
-  original <- run
   envelope <- list(schema_version = 1L, command = "results provenance", status = "ok",
                    run_id = run$run_id, run_status = "submitted",
                    artifacts = list(store = store, export = path),
@@ -345,18 +344,32 @@ test_that("named OpenAI Batch inspection binds the exact receipt and cut", {
   returned <- envelope
   exit <- 0L
   calls <- 0L
-  supports_named_cut <- TRUE
+  console <- normalizePath(file.path(R.home("bin"), if (.Platform$OS.type == "windows") {
+    "Rscript.exe"
+  } else "Rscript"), winslash = "/", mustWork = TRUE)
+  pin <- read_backend_pin("named_batch_audit_backend")
+  identity_reply <- list(
+    schema_version = 1L, command = "installed-identity", status = "ok",
+    run_id = NULL, run_status = NULL, artifacts = structure(list(), names = character()),
+    data = list(installed_identity_version = 1L, package_version = pin$version,
+                package_payload_sha256 = pin$package_payload_sha256,
+                named_batch_audit_verification = list(schema_version = 1L,
+                                                       audit_schema_versions = list(1L, 2L, 3L, 4L))),
+    error = NULL
+  )
+  identity_metadata <- identity_reply
+  identity_status <- 0L
+  withr::local_options(rubricllm.backend = console)
   local_mocked_bindings(
     scoring_saved_handle = function(...) run,
-    scoring_run_backend = function(run, backend) {
-      expect_identical(backend, "fixture")
-      list(executable = backend, version = "0.1.0a3")
-    },
     run_backend_process = function(executable, args, env = backend_process_env(), ...) {
-      expect_identical(executable, "fixture")
+      expect_identical(executable, console)
       expect_false("OPENAI_API_KEY" %in% names(env))
-      if (identical(args, c("results", "provenance", "--help"))) {
-        return(list(status = 0L, stdout = if (supports_named_cut) "--bundle-id" else "--run"))
+      if (identical(args, "--version")) {
+        return(list(status = 0L, stdout = paste("judgmentllm", pin$version)))
+      }
+      if (identical(args, c("installed-identity", "--json"))) {
+        return(list(status = identity_status, stdout = rubric_encode_json(identity_metadata)))
       }
       expect_identical(args, c("results", "provenance", "--run", "007", "--store", store,
                               "--bundle-id", id, "--json"))
@@ -364,20 +377,38 @@ test_that("named OpenAI Batch inspection binds the exact receipt and cut", {
       list(status = exit, stdout = rubric_encode_json(returned))
     }
   )
+  run$backend_version <- pin$version
+  original <- run
   withr::local_envvar(OPENAI_API_KEY = "synthetic-inspection-key")
-  expect_error(scoring_batch_provenance(original, id), "saved_batch_audit_backend")
-  expect_error(scoring_batch_provenance(original, id, NULL), "saved_batch_audit_backend")
-  supports_named_cut <- FALSE
-  expect_error(scoring_batch_provenance(original, id, "fixture"), "saved_batch_audit_backend",
-               class = "rubricllm_scoring_batch_unsupported")
+  unsupported <- "rubricllm_scoring_batch_unsupported"
+  identity_status <- 2L
+  expect_error(scoring_batch_provenance(original, id), "installed build identity", class = unsupported)
+  identity_status <- 0L
+  identity_metadata$artifacts <- list()
+  expect_error(scoring_batch_usage(original, id), "invalid installed identity envelope", class = unsupported)
+  identity_metadata <- identity_reply
+  identity_metadata$data$installed_identity_version <- 2L
+  expect_error(scoring_batch_usage(original, id), "incompatible installed identity metadata", class = unsupported)
+  identity_metadata <- identity_reply
+  identity_metadata$data$package_payload_sha256 <- strrep("b", 64)
+  expect_error(scoring_batch_usage(original, id), "reviewed package payload fingerprint", class = unsupported)
+  expect_error(scoring_batch_usage(original, id, console), "reviewed package payload fingerprint",
+               class = unsupported)
+  identity_metadata <- identity_reply
+  identity_metadata$data$named_batch_audit_verification$schema_version <- 2L
+  expect_error(scoring_batch_usage(original, id), "named audit protocol and schema", class = unsupported)
+  identity_metadata$data$named_batch_audit_verification <- list(schema_version = 1L,
+                                                               audit_schema_versions = list(1L, 3L, 4L))
+  expect_error(scoring_batch_usage(original, id), "named audit protocol and schema", class = unsupported)
   expect_identical(calls, 0L)
-  supports_named_cut <- TRUE
-  audit <- scoring_batch_provenance(original, id, "fixture")
+  identity_metadata <- identity_reply
+  audit <- scoring_batch_provenance(original, id)
   expect_identical(audit$verification, "verified")
   expect_identical(audit$manifest$cut, manifest$cut)
   expect_identical(audit$manifest$bundle_id, id)
 
-  usage <- scoring_batch_usage(original, id, "fixture")
+  usage <- scoring_batch_usage(original, id, rubricllm_backend(console))
+  expect_identical(scoring_batch_usage(original, id), usage)
   expect_identical(usage$member_state, rep("no_accepted_job", 2))
   expect_identical(usage$input_tokens, rep(NA_real_, 2))
   expect_identical(usage$n_results, c(0L, 0L))
@@ -397,37 +428,37 @@ test_that("named OpenAI Batch inspection binds the exact receipt and cut", {
     ))
   }
   returned$data$manifest <- member_manifest(member_rows)
-  expect_error(scoring_batch_usage(original, id, "fixture"), "duplicate member or shard identity")
+  expect_error(scoring_batch_usage(original, id, console), "duplicate member or shard identity")
   member_rows <- audit$members
   member_rows[[2L]]$preparation$shard_id <- "different-shard"
   returned$data$manifest <- member_manifest(member_rows)
-  expect_error(scoring_batch_usage(original, id, "fixture"), "mismatched or duplicate member")
+  expect_error(scoring_batch_usage(original, id, console), "mismatched or duplicate member")
 
   invalid <- "rubricllm_backend_protocol_error"
   returned <- envelope
   returned$data$manifest$bundle_id <- strrep("b", 64)
-  expect_error(scoring_batch_usage(original, id, "fixture"), class = invalid)
+  expect_error(scoring_batch_usage(original, id, console), class = invalid)
   returned <- envelope
   returned$data$manifest$cut$source_manifest_sha256 <- strrep("c", 64)
-  expect_error(scoring_batch_provenance(original, id, "fixture"), class = invalid)
+  expect_error(scoring_batch_provenance(original, id, console), class = invalid)
   returned <- envelope
   returned$artifacts$store <- dirname(store)
-  expect_error(scoring_batch_provenance(original, id, "fixture"), class = invalid)
+  expect_error(scoring_batch_provenance(original, id, console), class = invalid)
   returned <- envelope
   returned$run_id <- "008"
-  expect_error(scoring_batch_provenance(original, id, "fixture"), class = invalid)
+  expect_error(scoring_batch_provenance(original, id, console), class = invalid)
   returned <- envelope
   run$batch$accepted_jobs <- list(list(shard_id = "shard", submission_id = "job", remote_id = "remote"))
-  expect_error(scoring_batch_provenance(store, id, "fixture"), class = invalid)
+  expect_error(scoring_batch_provenance(store, id, console), class = invalid)
   count <- calls
-  expect_error(scoring_batch_provenance(original, id, "fixture"), class = "rubricllm_run_identity_error")
-  expect_error(scoring_batch_provenance(store, "../other", "fixture"), "bundle_id")
+  expect_error(scoring_batch_provenance(original, id, console), class = "rubricllm_run_identity_error")
+  expect_error(scoring_batch_provenance(store, "../other", console), "bundle_id")
   expect_identical(calls, count)
 
   exit <- 1L
   returned$status <- "error"
   returned$error <- list(category = "execution", message = "Synthetic unattested cut", retryable = FALSE)
-  expect_error(scoring_batch_provenance(store, id, "fixture"), class = "rubricllm_backend_command_error")
+  expect_error(scoring_batch_provenance(store, id, console), class = "rubricllm_backend_command_error")
 })
 
 test_that("Decisions question links and unavailable physical usage stay intact", {
