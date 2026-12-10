@@ -156,7 +156,9 @@ blocked. It gates responses to verify progress before R returns in both
 modes, including a committed managed bulk-live result group while another
 response is pending. It checks the typed receipt and exit for completed
 and partial scoring, quiet calls, malformed frames, stalled and closed
-outputs, and original-store inspection after SIGINT. Set
+outputs, and original-store inspection after SIGINT. It verifies that
+the display preserves caller stderr flags and releases a stopped relay
+promptly on return and interruption. Set
 `RUBRICLLM_TEST_SCORING_LEGACY_CONSOLE` to an earlier same-version console
 to exercise its actual capability fallback. The focused R tests also
 exercise the Windows gate without requiring a Windows backend.

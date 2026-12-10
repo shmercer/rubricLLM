@@ -60,7 +60,8 @@ static int sync_receipts(int argc, char *argv[])
    Bound that wait without changing the parent's file flags or signal state. */
 static int display_scoring_progress(void)
 {
-    struct pollfd sink = { .fd = STDERR_FILENO, .events = POLLOUT };
+    /* processx maps the caller's stderr to fd 3 without making it blocking. */
+    struct pollfd sink = { .fd = 3, .events = POLLOUT };
     sigset_t deadline;
     if (signal(SIGALRM, SIG_DFL) == SIG_ERR || sigemptyset(&deadline) == -1 ||
         sigaddset(&deadline, SIGALRM) == -1 ||
@@ -74,7 +75,7 @@ static int display_scoring_progress(void)
         if (sink.revents & (POLLERR | POLLHUP | POLLNVAL)) break;
         if (!(sink.revents & POLLOUT)) continue;
         alarm(1);
-        ssize_t written = write(STDERR_FILENO, line, size);
+        ssize_t written = write(sink.fd, line, size);
         alarm(0);
         if (written != (ssize_t) size) break;
     }

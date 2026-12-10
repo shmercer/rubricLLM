@@ -19,11 +19,29 @@ scoring_progress_supported <- function(wire, backend, progress, os_type = .Platf
 scoring_progress_display <- function() {
   helper <- backend_exec_helper()
   if (is.null(helper)) return(NULL)
-  # processx supplies nonblocking input and returns any unwritten bytes.
-  # The helper owns stderr writes so R never waits on a console or message sink.
-  tryCatch(processx::process$new(helper, "--display-scoring-progress", stdin = "|",
-                                stderr = "", env = backend_process_env()),
-           error = function(e) NULL, warning = function(w) NULL)
+  tryCatch(suppressWarnings({
+    # processx makes inherited standard streams blocking. Pass stderr as
+    # the helper's fd 3 to keep the caller's open file status flags intact.
+    # This connection borrows fd 2. An explicit close() would close fd 2.
+    sink <- processx::conn_create_fd(2L, close = FALSE)
+    processx::process$new(helper, "--display-scoring-progress", stdin = "|",
+                          connections = list(sink), poll_connection = FALSE,
+                          env = backend_process_env(), cleanup = FALSE)
+  }), error = function(e) NULL)
+}
+
+scoring_progress_stop <- function(display, drain) {
+  if (is.null(display)) return(invisible(NULL))
+  ignore_error <- function(expr) tryCatch(suppressWarnings(expr), error = function(e) NULL)
+  # processx's kill() and automatic cleanup can wait indefinitely on POSIX.
+  # Signal the relay directly and put a deadline on reaping it.
+  on.exit(suspendInterrupts({
+    ignore_error(display$signal(tools::SIGKILL))
+    ignore_error(display$wait(50L))
+  }))
+  ignore_error(close(display$get_input_connection()))
+  if (drain) ignore_error(display$wait(50L))
+  invisible(NULL)
 }
 
 scoring_progress_reader <- function(write) {

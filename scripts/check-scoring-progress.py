@@ -1,6 +1,7 @@
 """Socket-isolated installed R checks for grouped Decisions receipt progress."""
 
 import csv
+import fcntl
 import os
 import runpy
 import select
@@ -39,7 +40,7 @@ def fixture_console():
             env["DECISIONS_FIXTURE_GATE_CONCURRENT"] = "1"
         if store.name.endswith("-partial"):
             env["DECISIONS_FIXTURE_STOP_BEFORE_ORDINAL"] = "1"
-        if store.name == "interrupt":
+        if store.name.endswith("interrupt"):
             env["DECISIONS_FIXTURE_CRASH"] = "after_submit"
             assert subprocess.run(command, env=env, timeout=30).returncode == 79
             os.kill(os.getppid(), signal.SIGINT)
@@ -103,6 +104,46 @@ def run_case(home, script, wrapper, case, stderr):
                     child.wait()
 
 
+def check_stderr_flags():
+    code = r"""
+library(rubricLLM)
+relay <- rubricLLM:::scoring_progress_display()
+stopifnot(relay$is_alive())
+cat("Relay running\n")
+input <- file("stdin", "r")
+stopifnot(identical(readLines(input, n = 1L), "stop"))
+close(input)
+rubricLLM:::scoring_progress_stop(relay, drain = TRUE)
+stopifnot(!relay$is_alive())
+rm(relay)
+invisible(gc())
+cat("Caller stderr still open\n", file = stderr())
+"""
+    reader, writer = os.pipe()
+    try:
+        os.set_blocking(writer, False)
+        flags = fcntl.fcntl(writer, fcntl.F_GETFL)
+        with subprocess.Popen(["Rscript", "--vanilla", "-e", code], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=writer) as child:
+            try:
+                assert select.select([child.stdout], [], [], 5)[0]
+                assert child.stdout.readline() == b"Relay running\n"
+                assert fcntl.fcntl(writer, fcntl.F_GETFL) == flags
+                child.communicate(b"stop\n", timeout=5)
+                assert fcntl.fcntl(writer, fcntl.F_GETFL) == flags
+                assert select.select([reader], [], [], 1)[0]
+                message = os.read(reader, 4096)
+                assert child.returncode == 0 and message == b"Caller stderr still open\n", message
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait()
+    finally:
+        os.close(reader)
+        os.close(writer)
+    print("Relay preserved caller stderr flags during use and after shutdown.", flush=True)
+
+
 def check(scripts, wheel, home, checkout):
     verify = runpy.run_path(str(scripts / "check-installed-backend.py"))["verify_scoped_wheel"]
     pin = verify(scripts, wheel, "scoring_receipt_progress_backend")
@@ -134,12 +175,14 @@ def check(scripts, wheel, home, checkout):
         path.write_bytes(f"#!{sys.executable} -IB\n".encode() + Path(__file__).read_bytes())
         path.chmod(0o700)
     script = scripts / "check-scoring-progress.R"
+    check_stderr_flags()
     cases = ["live-gated", "bulk-gated", "live-partial", "bulk-partial",
-             "quiet", "scripted", "explicit", "legacy", "interrupt", "reopen"]
+             "quiet", "scripted", "explicit", "legacy", "interrupt", "reopen",
+             "stopped-completion", "stopped-interrupt"]
     for case in cases:
         stderr = run_case(home, script, legacy_wrapper if case == "legacy" else wrapper,
                           case, subprocess.PIPE)
-        if case in ("quiet", "scripted", "legacy", "reopen"):
+        if case in ("quiet", "scripted", "legacy", "reopen") or case.startswith("stopped-"):
             assert not stderr, case
         else:
             lines = stderr.splitlines()

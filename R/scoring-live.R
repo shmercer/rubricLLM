@@ -118,12 +118,17 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   handle_path <- file.path(store, "run-handle.json")
 
   args <- c("run", "--config", config, "--store", store, fixture_args, "--json", "--scoring-receipt")
+  display <- NULL
+  drain_display <- FALSE
+  on.exit(scoring_progress_stop(display, drain_display), add = TRUE)
   run <- tryCatch({
-    display <- if (scoring_progress_supported(wire, backend, progress)) scoring_progress_display()
+    if (scoring_progress_supported(wire, backend, progress)) {
+      # Keep the handle reachable by on.exit even if launch is interrupted.
+      suspendInterrupts(display <- scoring_progress_display())
+    }
     process <- if (is.null(display)) {
       run_backend_process(backend$executable, args, timeout = timeout, env = env)
     } else {
-      on.exit(tryCatch(close(display$get_input_connection()), error = function(e) NULL), add = TRUE)
       run_backend_process(backend$executable, c(args, "--progress-jsonl"), timeout = timeout,
                           env = env, stderr_callback = scoring_progress_reader(display$write_input))
     }
@@ -140,6 +145,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
     }
   )
   write_live_handle(run, handle_path)
+  drain_display <- TRUE
   if (run$outcome %in% c("failed", "interrupted")) {
     kind <- if (run$outcome == "interrupted") "rubricllm_scoring_interrupted"
     stop(errorCondition(
