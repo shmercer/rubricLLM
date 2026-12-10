@@ -123,15 +123,15 @@ A missing or conflicting proof blocks recovery.
 #### Start grouped OpenAI Decisions
 
 For grouped `openai` / `decisions`, use the verified
-`ordinary_grouped_openai_decisions_backend` console from JudgmentLLM #190.
+`grouped_decisions_results_backend` console from JudgmentLLM #199.
 Configure `OPENAI_API_KEY` in your R session using [Backend Setup](backend-setup.html).
 Use the response CSV created above and keep it in place. Use the original
 account and the same verified console when reopening a run.
 The example below can incur provider charges.
-[Install the reviewed wheel](../docs/documentation-release.md#ordinary-grouped-openai-decisions-pin)
+[Install the reviewed wheel](../docs/documentation-release.md#grouped-openai-decisions-results-pin)
 
 ```{r, eval=FALSE}
-backend <- rubricllm_backend() # Select the verified #190 console.
+backend <- rubricllm_backend() # Select the verified #199 console.
 openai_grouped <- scoring_spec(
   "openai", "decisions", "gpt-6-luna", input, rubric, schema_version = 4L,
   execution = execution_spec("live", request_grouping = list(
@@ -149,7 +149,7 @@ CSV stays in place.
 
 ```{r, eval=FALSE}
 library(rubricLLM)
-backend <- rubricllm_backend() # Select the same verified #190 console.
+backend <- rubricllm_backend() # Select the same verified #199 console.
 run_dir <- path.expand("~/rubricllm-decisions-example/openai-decisions-run")
 saved <- read_scoring_run(run_dir)
 scoring_status(saved, backend)$data$decisions
@@ -162,8 +162,37 @@ or `resume_scoring()` call is sufficient to execute eligible work in Rscript.
 Omit `api_key` and `mock_fixture`. The configured credential reaches only the
 execution child. JudgmentLLM verifies the original preparation and handles
 dispatch and recovery. Local status reports logical outcomes, physical
-invocation evidence and token usage when available. The current result reader
-imports backend-published files.
+invocation evidence and token usage when available.
+
+#### Publish and reopen the result cut
+
+When every original request is settled, explicitly publish the result cut
+from the saved recovery-safe handle. This writes derived artifacts in the
+original store. Keep the digest with the handle on Linux local storage.
+Reopening needs no provider credentials or input files and leaves the store
+untouched.
+
+```{r decisions-publish-cut, eval=FALSE}
+pin_file <- file.path(run_dir, "result-cut.sha256")
+writeLines(publish_scoring_results(saved, backend), pin_file)
+```
+
+In fresh R, use the same reviewed console and the original run directory.
+
+```{r decisions-reopen-cut, eval=FALSE}
+library(rubricLLM)
+backend <- rubricllm_backend()
+run_dir <- path.expand("~/rubricllm-decisions-example/openai-decisions-run")
+pin_file <- file.path(run_dir, "result-cut.sha256")
+cut <- scoring_results(run_dir, readLines(pin_file, n = 1L), backend)
+as_score_table(cut, layout = "wide", value = "expected_value")
+cut$usage[c("request_uid", "input_tokens", "output_tokens", "reported_cost_amount")]
+```
+
+Invalid results remain available with missing scores. Uncertain sends
+prevent publication. The usage table counts each grouped request once and
+keeps unreported charges missing. See the
+[result handoff limits](../docs/documentation-release.md#grouped-openai-decisions-results-pin).
 
 On the older #186 pin, grouped OpenAI Decisions returns a local `prepared`
 outcome. Bound Gemini Decisions and TypeSafe Jev support local preparation.

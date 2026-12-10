@@ -445,23 +445,39 @@ def check_grouped_decisions(scripts, console, wheel, home):
 
 
 def check_ordinary_grouped_openai_decisions(scripts, wheel, home, checkout):
-    pin = verify_scoped_wheel(scripts, wheel, "ordinary_grouped_openai_decisions_backend")
+    compatibility = json.loads((scripts.parent / "inst/compatibility.json").read_text())
+    handoff_pin = "grouped_decisions_results_backend"
+    distinct_pins = (handoff_pin, "scoring_receipt_progress_backend")
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    pin_name = next((name for name in distinct_pins if digest == compatibility[name]["wheel_sha256"]),
+                    "ordinary_grouped_openai_decisions_backend")
+    distinct_results = pin_name in distinct_pins
+    handoff_results = pin_name == handoff_pin
+    pin = verify_scoped_wheel(scripts, wheel, pin_name)
     git = ["git", "--no-replace-objects", "-C", checkout]
     commit = pin["commit"]
-    tree = subprocess.check_output([*git, "rev-parse", f"{commit}^{{tree}}"], text=True).strip()
+    ref = commit
+    if handoff_results and subprocess.run([*git, "cat-file", "-e", commit],
+                                         stderr=subprocess.DEVNULL).returncode:
+        # An offline checkout may hold only the independently reviewed, identical tree.
+        ref = pin["tree"]
+    tree = subprocess.check_output([*git, "rev-parse", f"{ref}^{{tree}}"], text=True).strip()
     if tree != pin["tree"]:
         raise SystemExit("The ordinary grouped OpenAI Decisions fixture tree does not match the pin.")
-    print(f"Verified JudgmentLLM {commit} wheel {pin['wheel_sha256']}.", flush=True)
+    print(f"Verified JudgmentLLM tree {tree} for pin {commit} and wheel {pin['wheel_sha256']}.",
+          flush=True)
 
     def extract(source, target):
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(subprocess.check_output([*git, "show", f"{commit}:{source}"]))
+        target.write_bytes(subprocess.check_output([*git, "show", f"{tree}:{source}"]))
 
     for name in ("responses_demo.csv", "rubric_12_traits.yaml", "prompts/one_trait_score_only.txt"):
         path = f"sources/rubric/{name}"
         extract(f"examples/study-native/{path}", home / path)
     extract("tests/fixtures/decisions_parity/run_offline.py", home / "run_offline.py")
     extract("tests/fixtures/openai_decisions/sitecustomize.py", home / "sitecustomize.py")
+    if distinct_results:
+        shutil.copyfile(scripts / "ordinary-decisions-result-fixture.py", home / "result-fixture.py")
 
     wrapper = home / "judgmentllm-fixture"
     wrapper.write_text(
@@ -471,8 +487,13 @@ def check_ordinary_grouped_openai_decisions(scripts, wheel, home, checkout):
     )
     wrapper.chmod(0o700)
     r_check = scripts / "check-ordinary-grouped-openai-decisions.R"
-    for phase in ("score", "recover", "results"):
-        subprocess.run(["Rscript", "--vanilla", r_check, wrapper, phase],
+    if handoff_results:
+        phases = ("score", "publish", "results")
+    else:
+        phases = ("score", "results") if distinct_results else ("score", "recover", "results")
+    for phase in phases:
+        subprocess.run(["Rscript", "--vanilla", r_check, wrapper, phase,
+                        "handoff" if handoff_results else "export"],
                        stdin=subprocess.DEVNULL, check=True, timeout=180)
     sentinels = (b"synthetic-decisions-key", b"r89-unrelated-key")
     for path in home.rglob("*"):

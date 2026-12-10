@@ -1,0 +1,135 @@
+test_that("an older unbound handle gives a preparation-proof diagnostic", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/")
+  run <- scoring_run(list(
+    schema_version = 1L, store = store, backend_version = "0.1.0a3",
+    provider = "openai", endpoint = "decisions", model = "offline", mode = "live",
+    run_id = "007", run_status = NULL, outcome = "unknown", exit_status = NULL,
+    category = NULL, retryable = NULL, counts = NULL
+  ))
+  write_live_handle(run, file.path(store, "run-handle.json"))
+  local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend call"))
+  expect_error(publish_scoring_results(store), "saved preparation proof",
+               class = "rubricllm_run_identity_error")
+  expect_error(scoring_results(run, strrep("1", 64)), "saved preparation proof",
+               class = "rubricllm_run_identity_error")
+  expect_error(scoring_results(run), "digest from publish_scoring_results")
+})
+
+test_that("a same-version unsupported payload is refused before handoff", {
+  skip_if_not(identical(unname(Sys.info()[["sysname"]]), "Linux"))
+  run <- list(schema_version = 2L, source_manifest_sha256 = strrep("1", 64),
+              provider = "openai", endpoint = "decisions", mode = "bulk_live", run_id = "007")
+  local_mocked_bindings(
+    scoring_saved_handle = identity,
+    scoring_run_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
+      expect_identical(args, c("installed-identity", "--json"))
+      expect_identical(unname(env["PYTHONDONTWRITEBYTECODE"]), "1")
+      expect_false("OPENAI_API_KEY" %in% names(env))
+      list(status = 0L, stdout = paste0(
+        '{"schema_version":1,"command":"installed-identity","status":"ok",',
+        '"run_id":null,"run_status":null,"artifacts":{},"error":null,',
+        '"data":{"installed_identity_version":1,"package_version":"0.1.0a3",',
+        '"package_payload_sha256":"', strrep("2", 64), '"}}'
+      ))
+    }
+  )
+  expect_error(scoring_results(run, strrep("1", 64)), "does not match the reviewed",
+               class = "rubricllm_backend_command_error")
+})
+
+test_that("reopen refuses a substituted pin and changed committed bytes", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/")
+  original <- strrep("1", 64)
+  substituted <- strrep("2", 64)
+  run <- list(run_id = "007", store = store)
+  local_mocked_bindings(run_backend_process = function(executable, args, env, ...) {
+    expect_identical(args, c("results", "open-decisions", "--run", "007", "--store", store,
+                             "--handoff-sha256", original, "--json"))
+    list(status = 0L, stdout = rubric_encode_json(list(
+      schema_version = 1L, status = "ok", command = "results open-decisions",
+      run_id = "007", run_status = NULL, error = NULL,
+      data = list(handoff_version = 1L, handoff_sha256 = substituted),
+      artifacts = list(handoff = file.path(store, "cut", decisions_object_path(substituted)))
+    )))
+  })
+  expect_error(decisions_results_call("open-decisions", run, list(executable = "fixture"),
+                                      original), class = "rubricllm_backend_protocol_error")
+
+  path <- file.path(store, "receipt.json")
+  writeLines('{"handoff_version":1}', path, useBytes = TRUE)
+  digest <- digest::digest(path, algo = "sha256", file = TRUE)
+  expect_identical(read_decisions_metadata(path, digest, 64L)$handoff_version, 1L)
+  expect_error(read_decisions_metadata(path, digest, 4L), "byte commitment")
+  writeLines('{"handoff_version":2}', path, useBytes = TRUE)
+  expect_error(read_decisions_metadata(path, digest, 64L), "bytes differ",
+               class = "rubricllm_decisions_cut_invalid")
+})
+
+test_that("reopen binds the saved preparation identity to the sealed manifest", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/")
+  directory <- file.path(store, "retained-cut")
+  dir.create(directory)
+  manifest <- file.path(directory, "manifest.json")
+  writeLines('{"preparation_identity":"original-preparation"}', manifest)
+  seal <- digest::digest(manifest, algo = "sha256", file = TRUE)
+  receipt_file <- tempfile(tmpdir = directory)
+  writeLines(rubric_encode_json(list(
+    handoff_version = 1L, run_id = "007", source_manifest_sha256 = seal,
+    store_identity = "publication-identity", bundle_id = strrep("1", 64),
+    provenance_manifest = NULL, result_high_water_mark = 1L, result_rows = 1L,
+    results = NULL
+  )), receipt_file)
+  pin <- digest::digest(receipt_file, algo = "sha256", file = TRUE)
+  handoff <- file.path(directory, decisions_object_path(pin))
+  dir.create(dirname(handoff), recursive = TRUE)
+  file.rename(receipt_file, handoff)
+
+  save_fixture <- function(preparation_identity) {
+    run <- scoring_run(list(
+      schema_version = 2L, store = store, backend_version = "0.1.0a3",
+      provider = "openai", endpoint = "decisions", model = "offline", mode = "live",
+      run_id = "007", run_status = NULL, outcome = "unknown", exit_status = NULL,
+      category = NULL, retryable = NULL, counts = NULL,
+      preparation_identity = preparation_identity
+    ))
+    write_live_handle(run, file.path(store, "run-handle.json"))
+    proof <- grouped_decisions_proof_address(run)
+    proof$source_manifest_sha256 <- seal
+    writeLines(rubric_encode_json(proof), grouped_decisions_proof_path(run))
+  }
+  calls <- 0L
+  result_reads <- 0L
+  local_mocked_bindings(
+    decisions_results_backend = function(run, backend) list(executable = "fixture"),
+    run_backend_process = function(executable, args, env, ...) {
+      calls <<- calls + 1L
+      expect_identical(args, c("results", "open-decisions", "--run", "007", "--store", store,
+                               "--handoff-sha256", pin, "--json"))
+      expect_false(any(c("OPENAI_API_KEY", "ANTHROPIC_API_KEY") %in% names(env)))
+      list(status = 0L, stdout = rubric_encode_json(list(
+        schema_version = 1L, status = "ok", command = "results open-decisions",
+        run_id = "007", run_status = NULL, error = NULL,
+        data = list(handoff_version = 1L, handoff_sha256 = pin),
+        artifacts = list(handoff = handoff)
+      )))
+    },
+    read_decisions_results = function(cut, receipt, run) {
+      result_reads <<- result_reads + 1L
+      receipt$bundle_id
+    }
+  )
+
+  save_fixture("original-preparation")
+  expect_identical(scoring_results(store, pin), strrep("1", 64))
+
+  save_fixture("different-preparation")
+  files <- list.files(store, recursive = TRUE, full.names = TRUE)
+  snapshot <- file.info(files)[c("size", "mtime", "ctime")]
+  expect_error(scoring_results(store, pin), "Saved preparation identity",
+               class = "rubricllm_decisions_cut_invalid")
+  expect_identical(list.files(store, recursive = TRUE, full.names = TRUE), files)
+  expect_identical(file.info(files)[names(snapshot)], snapshot)
+  expect_identical(calls, 2L)
+  expect_identical(result_reads, 1L)
+})

@@ -23,6 +23,7 @@ store = Path(args[args.index("--store") + 1])
 root = home / "fixture-runs" / store.name
 root.mkdir(parents=True, exist_ok=True)
 env = dict(os.environ, DECISIONS_FIXTURE_ROOT=str(root))
+bootstrap = home / "sitecustomize.py"
 if start:
     run_id = args[args.index("--run") + 1]
     seal = args[args.index("--preparation-seal") + 1]
@@ -37,11 +38,13 @@ if start:
         assert not any("approval" in path.name for path in store.rglob("*"))
         crash = {"recoverable": "after_evidence_commit", "uncertain": "after_submit"}
         env["DECISIONS_FIXTURE_CRASH"] = crash.get(store.name.split("-", 1)[1], "")
+    if (root / "distributions.json").exists():
+        bootstrap = home / "result-fixture.py"
 else:
     env["DECISIONS_FIXTURE_DENY_CREDENTIAL_LOOKUP"] = "1"
 
 result = subprocess.run(
-    [sys.executable, "-IB", home / "run_offline.py", home / "sitecustomize.py", console, *args],
+    [sys.executable, "-IB", home / "run_offline.py", bootstrap, console, *args],
     env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=40,
 )
 assert all(value.encode() not in result.stdout + result.stderr for value in (key, unrelated))

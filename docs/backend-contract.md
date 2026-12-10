@@ -106,7 +106,22 @@ store path.
 | `prepare_scoring_batch(spec, run_dir, backend = NULL, mock_fixture = NULL)` | Local preparation receipt for the exact frozen native Batch run. |
 | `submit_scoring_batch(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L)` | Original Batch handle with the backend acknowledgment and known accepted job identities. The backend bounds are separate from the R subprocess timeout. |
 | `collect_scoring_batch(run, backend = NULL, wait_seconds = NULL, poll_interval_seconds = NULL, api_key = NULL, mock_fixture = NULL, openai_study_seal = NULL, deadline_seconds = NULL, max_polls = NULL, max_io_steps = NULL, max_result_rows = NULL, progress = NULL)` | One `batch collect --wait` invocation against the original receipt. Requires the explicit reviewed console. Sealed OpenAI collection also supplies the original store's `scoring.json`. Returns the validated envelope, including pending exit 3, and the original handle. |
-| `scoring_results(run, view = "r", backend = NULL)`, `scoring_audit(run, backend = NULL)` | Normalized result or audit data with export identity and explicit completeness. |
+| `publish_scoring_results(run, backend = NULL)`, `scoring_results(run, handoff_sha256, backend = NULL)` | Publish a settled grouped OpenAI Decisions cut explicitly, then reopen its exact saved digest with normalized results and linked physical usage. |
+
+### Grouped OpenAI Decisions result handoff
+
+The [#199 pin](documentation-release.md#grouped-openai-decisions-results-pin)
+adds separate credential-free `results publish-decisions` and
+`results open-decisions --handoff-sha256` commands using the original run ID
+and store. R requires the recovery-safe handle and saved preparation seal.
+Publication verifies the original preparation before creating derived
+artifacts. Reopening invokes only the backend identity probes and the
+read-only open command. R verifies the receipt and manifest digests and the
+same result and companion bytes it parses. It checks the original seal and
+joins each result to its question and physical submission at the verified
+cut. An unbound handle or a same-version wheel with a different installed
+payload receives an explicit error.
+[Public CLI contract](https://github.com/shmercer/judgmentllm/blob/7caab7163f51c7709179101c3e1daa5959645027/docs/cli-spec.md#grouped-decisions-result-handoff)
 
 ### Live run handle
 

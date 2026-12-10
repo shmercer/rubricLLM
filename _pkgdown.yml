@@ -48,6 +48,7 @@ reference:
   - scoring_status
 - title: Inspect results and provenance
   contents:
+  - publish_scoring_results
   - read_rubric_results
   - as_score_table
   - read_rubric_audit
