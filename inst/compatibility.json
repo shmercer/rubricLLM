@@ -96,6 +96,15 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "bbdf3cf4f03d2795721e9a815402c043ec4b4cae6b5f88c107dca9e2e9cb8e8d"
   },
+  "ordinary_haiku_batch_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "scope": "Linux ordinary single-row Haiku Messages Batch lifecycle and named v3 audit",
+    "commit": "fffba6813df4c4b164c13ea862981c1517d77a92",
+    "tree": "3aba45a5efdb9d5b78c93a586d32a17b13c5f5e7",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "52218159f5837687ca03f91882c56457d1cd5f289277432e3cd95dbce936d258"
+  },
   "schemas": {
     "control_envelope": 1,
     "scoring_receipt": 1,

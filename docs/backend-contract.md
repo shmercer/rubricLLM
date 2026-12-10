@@ -351,11 +351,20 @@ accepted jobs when present. An export failure leaves the acknowledgment
 saved with job ID evidence unavailable through that handle. Inspect the
 original provenance with the same public CLI command.
 
+On the scoped ordinary Haiku pin, R also preserves the complete typed
+`data.create_receipt` and matches its seal to `data.source_manifest_sha256`.
+R asks JudgmentLLM to verify the named v3 cut and checks the public jobs
+and operations companions against the accepted instance and remote IDs,
+shard, run and exact acknowledgment. Collection verifies that acceptance
+before using the original key, then exposes the verified collection cut
+ID through `attr(collected, "bundle_id")`.
+
 The pinned installed console supports mock Batch and V3 OpenAI Responses
 and Chat Completions prepare and submit. The production verification here
 ends at offline preparation. Anthropic Messages V14 and Gemini Developer
-V15 are local preparation and status scopes. Anthropic public remote
-controls are disabled. Gemini V16 sealed remote admission depends on a
+V15 are local preparation and status scopes on the general pin. The
+scoped #192 wheel supports the ordinary single-member Haiku native-schema
+route. Gemini V16 sealed remote admission depends on a
 keyring module excluded from the pinned wheel. The pin also lacks the
 study's approved native structured-output contract. These are tracked in
 [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).

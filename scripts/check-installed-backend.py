@@ -1,6 +1,8 @@
 """Run the installed-backend tests with Linux socket creation blocked."""
 
+import base64
 import errno
+import gzip
 import json
 import os
 import runpy
@@ -470,6 +472,80 @@ def check_ordinary_grouped_openai_decisions(scripts, wheel, home, checkout):
     print("Verified child-only credentials and scanned the fixture artifacts for key echoes.", flush=True)
 
 
+def check_ordinary_haiku_batch(scripts, wheel, home, checkout):
+    pin = verify_scoped_wheel(scripts, wheel, "ordinary_haiku_batch_backend")
+    git = ["git", "--no-replace-objects", "-C", checkout]
+    commit = pin["commit"]
+    tree = subprocess.check_output([*git, "rev-parse", f"{commit}^{{tree}}"], text=True).strip()
+    if tree != pin["tree"]:
+        raise SystemExit("The ordinary Haiku Batch fixture tree does not match the pin.")
+    print(f"Verified JudgmentLLM {commit} tree {tree}.", flush=True)
+
+    study = home / "examples/study-native"
+    fixture_path = home / "scripts/anthropic_batch_fixture.py"
+    bootstrap = home / "tests/fixtures/anthropic_study_batch_cli.py"
+    for target in (
+        fixture_path, bootstrap, study / "native-previews.jsonl.gz.base64",
+        study / "sources/rubric/responses_demo.csv",
+        study / "sources/rubric/rubric_12_traits.yaml",
+        study / "sources/rubric/prompts/one_trait_score_only.txt",
+    ):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(subprocess.check_output([
+            *git, "show", f"{commit}:{target.relative_to(home)}",
+        ]))
+
+    service = runpy.run_path(str(fixture_path))["Service"](home / "service.sqlite")
+    trait = "introductory_sentence"
+    service.set("message_override", json.dumps({
+        "scores": [{"trait_id": trait, "category_label": "2"}],
+    }))
+    console = Path(sys.executable).with_name("judgmentllm")
+    wrapper = home / "judgmentllm-fixture"
+    wrapper.write_text(f"""#!{sys.executable} -IB
+import os
+import runpy
+import sys
+
+os.chdir({str(home)!r})
+assert "OPENAI_API_KEY" not in os.environ
+sys.argv = [{str(bootstrap)!r}, {str(console)!r}, "wheel", "ordinary", "", *sys.argv[1:]]
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", encoding="utf-8")
+    wrapper.chmod(0o700)
+    r_check = scripts / "check-ordinary-haiku-batch.R"
+    for phase in ("submit", "collect"):
+        subprocess.run(["Rscript", "--vanilla", r_check, wrapper, study, phase],
+                       stdin=subprocess.DEVNULL, check=True, timeout=180)
+        assert not (home / "forbidden-io").exists()
+        posts = [path for method, path in service.events() if method == "POST"]
+        assert posts == ["/v1/messages/batches"]
+
+    body = service.body()
+    request, = json.loads(body)["requests"]
+    archive = gzip.decompress(base64.b64decode((study / "native-previews.jsonl.gz.base64").read_bytes()))
+    original, = (
+        row["files"]["00.payload.json"] for row in map(json.loads, archive.splitlines())
+        if (row["model"], row["scenario"], row["tier"])
+        == ("claude-haiku-5-5", "independent_scores", "standard_only")
+        and f"Trait ID: `{trait}`" in row["files"]["00.prompt.txt"]
+    )
+    assert body == (
+        b'{"requests":[{"custom_id":' + json.dumps(request["custom_id"]).encode()
+        + b',"params":' + original.encode() + b"}]}"
+    )
+    receipt = json.loads((home / "store/run-handle.json").read_bytes())["batch"]["create_receipt"]
+    job = f"/v1/messages/batches/{receipt['remote_id']}"
+    assert {path for method, path in service.events() if method == "GET"} == {job, job + "/results"}
+    assert not list(home.glob("store/runs/*/batch/anthropic-study-approval.json"))
+    keys = (b"synthetic-anthropic-carrier-alpha-key", b"synthetic-haiku-unrelated", b"synthetic-replaced-key")
+    for file in (home / "store").rglob("*"):
+        if file.is_file():
+            content = file.read_bytes()
+            assert not any(key in content for key in keys)
+    print("Verified one POST with the exact #39 payload and only reads of the accepted job.", flush=True)
+
+
 if __name__ == "__main__":
     block_sockets()
     home = Path(os.environ["HOME"])
@@ -487,6 +563,9 @@ if __name__ == "__main__":
         sys.exit()
     if sys.argv[2:3] == ["--ordinary-grouped-openai-decisions"]:
         check_ordinary_grouped_openai_decisions(scripts, Path(sys.argv[1]), home, sys.argv[3])
+        sys.exit()
+    if sys.argv[2:3] == ["--ordinary-haiku-batch"]:
+        check_ordinary_haiku_batch(scripts, Path(sys.argv[1]), home, sys.argv[3])
         sys.exit()
     study_checks = {
         "--openai-study": ("saved_batch_audit_backend", "check-openai-study-inputs.R"),

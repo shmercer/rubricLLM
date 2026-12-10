@@ -196,10 +196,53 @@ already projected in the original store. The
 [JudgmentLLM study admission guide](https://github.com/shmercer/judgmentllm/blob/359dcfc496618fccdb1fa192e0d57bbb1ff4a856/docs/cli-spec.md#openai-responses-study-admission)
 describes receipt recovery if submission was interrupted before projection.
 
-Anthropic remote collection is gated. Gemini V16 needs the
+Gemini V16 needs the
 separate sealed keyring CLI workflow, and Gemini V15 provides offline
 preparation and inspection. Vertex and Decisions have no native collector
 in this pin. Production collection qualification remains a separate gate.
+
+## Submit and collect one Haiku job
+
+Use one verified `ordinary_haiku_batch_backend` console for the whole
+workflow. The Linux installed check exercised a one-row, one-criterion
+projection of the synthetic JudgmentLLM #39 rubric using the native schema
+and a 2,048-token cap. For your own input, provide a one-row CSV with
+`item_id` and `text` columns and a one-criterion rubric. Use a
+workspace-scoped `ANTHROPIC_API_KEY` configured in R. Explicit submission
+can send the text to Anthropic and incur charges.
+
+```{r, eval=FALSE}
+backend <- rubricllm_backend("/path/to/verified-haiku-venv/bin/judgmentllm")
+spec <- scoring_spec(
+  "anthropic", "messages", "claude-haiku-5-5",
+  input = "one-response.csv", rubric = "one-criterion.yaml",
+  generation = generation_spec(max_output_tokens = 2048L),
+  execution = execution_spec("batch_native", grouping = "independent",
+                             explanations = FALSE, cache_policy = "off"),
+  prompt = prompt_spec(structured_output = "native",
+                       native_mechanism = "anthropic.messages.output_config.format")
+)
+run_dir <- "haiku-batch"
+prepared <- prepare_scoring_batch(spec, run_dir, backend = backend)
+submitted <- submit_scoring_batch(prepared, backend = backend)
+submitted$batch$create_receipt
+```
+
+In a fresh R session, discover the same verified console and configure the key
+used for submission. Preserve the original store and inputs. Collect again
+from the same store if the result is partial. The original receipt stays in
+the run handle. If submit returned without an acknowledgment, use
+`scoring_status()` to inspect the store and retain any unresolved outcome.
+
+```{r, eval=FALSE}
+backend <- rubricllm_backend("/path/to/verified-haiku-venv/bin/judgmentllm")
+saved <- read_scoring_run("haiku-batch")
+collected <- collect_scoring_batch(saved, backend = backend)
+bundle_id <- attr(collected, "bundle_id")
+audit <- scoring_batch_provenance(saved, bundle_id, backend = backend)
+audit$results
+scoring_batch_usage(saved, bundle_id, backend = backend)
+```
 
 ## Inspect a saved Batch audit
 
@@ -268,7 +311,7 @@ publications lack snapshot attestation and remain readable as `"not_verified"`.
 | V2 `mock/synthetic` | Installed synthetic check | Installed synthetic check |
 | V3 `openai/responses` and `openai/chat.completions` | Installed offline check with the reviewed OpenAI extra | Public CLI and scoped credential handoff. Accepted production jobs require separate qualification. |
 | Sealed native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic matrix verifies R preparation, local status, and audit. R collection is verified for grouped Luna with explanations first. | The sealed CLI handles approval, submission, and refresh. Live qualification is separate. |
-| V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Disabled in the pinned wheel |
+| V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Ordinary single-member Haiku 5.5 submit and collect verified on synthetic transport with the #192 wheel |
 | V3 `gemini/models.generate_content` | Installed offline V15 check | Gemini's sealed remote admission requires a keyring module absent from the pinned wheel |
 | Decisions routes, TypeSafe Jev and other routes | Unsupported by this workflow | Unsupported by this workflow |
 

@@ -51,7 +51,9 @@ A \link[=read_scoring_run]{rubricllm_run} handle. \code{outcome} is
 jobs, or \code{"partial"} when the CLI reports unresolved or unsuccessful
 work. \code{batch$summary} carries the CLI counts, and \code{batch$accepted_jobs}
 lists the original accepted shard, submission and remote job IDs from
-the backend's public provenance export. Reopen the handle in a fresh R
+the backend's public provenance export. For ordinary Haiku, the handle
+also keeps \code{batch$create_receipt} with the original create acknowledgment
+and \code{batch$accepted_bundle_id} with the verified v3 cut. Reopen the handle in a fresh R
 session with \code{\link[=read_scoring_run]{read_scoring_run()}} and inspect current local counts with
 \code{\link[=scoring_status]{scoring_status()}}.
 }
@@ -68,9 +70,14 @@ can report its local seal as \code{run_status = "submitted"} even when
 \code{batch$summary$accepted_jobs} is zero. Keep the store and original
 inputs. Submit is the step that can send data and incur charges.
 
-The reviewed backend supports preparation and submit for the synthetic
-mock and OpenAI generative Batch routes. Anthropic Messages and Gemini
-Developer support local preparation and status at this pin. Unsupported
+The reviewed backends support preparation and submit for the synthetic
+mock, OpenAI generative Batch and ordinary Haiku Messages routes.
+Use the \code{ordinary_haiku_batch_backend} wheel in \code{compatibility.json} with
+one response and one criterion, independent score-only native schema,
+cache off, omitted reasoning, and a positive explicit output cap of
+at most 2,048 tokens. Submission uses a workspace-scoped Anthropic key.
+Other Anthropic Messages scope and Gemini Developer support local
+preparation and status in this R workflow. Unsupported
 routes or operations raise \code{rubricllm_scoring_batch_unsupported}.
 JudgmentLLM validates the exact model and requested features.
 

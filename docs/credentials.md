@@ -110,7 +110,10 @@ rejects resubmission and unrelated jobs with a replacement credential or
 account. The installed public CLI
 has mock flags for the mock route. Its OpenAI Responses fixture for an
 accepted native job requires a checkout-only synthetic transport seam.
-The Anthropic V14 remote controls are disabled in the public wheel. Gemini
+The general wheel has offline Anthropic V14 preparation. For the scoped
+ordinary Haiku lifecycle, use the verified #192 wheel, a workspace-scoped
+`ANTHROPIC_API_KEY`, and the same key when collecting from the original
+accepted R receipt. Gemini
 V15 supports offline preparation and local inspection. Gemini V16 supports
 plain local `batch status`. Remote operations through sealed keyring
 admission are unavailable in this wheel because it excludes
