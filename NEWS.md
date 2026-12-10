@@ -2,6 +2,11 @@
 
 ## Scoring and recovery
 
+* Show progress during `collect_scoring_batch()` with the reviewed JudgmentLLM
+  #185 console in interactive POSIX R sessions. Use `progress = FALSE` for a
+  quiet wait or `progress = TRUE` to enable messages in a POSIX script.
+  Collection continues to return the original typed outcome and receipt (#89).
+
 * Start and recover supported auto-grouped OpenAI Decisions rubric runs via
   `score_responses(recovery_safe = TRUE)` and `resume_scoring()` in live and
   managed bulk-live mode. The scoped JudgmentLLM #190 wheel verifies the

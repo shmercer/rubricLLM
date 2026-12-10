@@ -1,0 +1,46 @@
+test_that("the reader displays only complete, closed progress frames", {
+  reader <- batch_progress_reader()
+  frame <- paste0('{"schema_version":1,"event":"batch_progress","mode":"extended_wait",',
+                  '"stage":"heartbeat","elapsed_seconds":10,"wait_seconds":20,',
+                  '"local":{"prepared_jobs":1,"accepted_jobs":null,"missing_members":2}}')
+  expected <- "Batch: Still collecting (10 s). Local counts (prepared jobs = 1, members without a local result = 2)."
+  feed <- function(...) reader(charToRaw(paste0(..., collapse = "")))
+
+  expect_no_message(feed(substr(frame, 1L, 22L)))
+  expect_message(feed(substr(frame, 23L, nchar(frame)), "\n"), expected, fixed = TRUE)
+
+  bad <- c(
+    '{"event":"diagnostic","message":"private fixture marker"}',
+    sub('"heartbeat"', '"private fixture marker"', frame),
+    sub('"extended_wait"', '"unknown"', frame),
+    sub('"heartbeat"', '"heartbeat\\u0000unsafe"', frame, fixed = TRUE),
+    sub('"schema_version":1', '"schema_version":2', frame),
+    sub('"schema_version":1', '"schema_version":1,"schema_version":1', frame),
+    sub('"accepted_jobs":null', '"accepted_jobs":null,"extra":0', frame),
+    sub('"accepted_jobs":null', '"accepted_jobs":-1', frame),
+    sub('"accepted_jobs":null', '"accepted_jobs":2147483648', frame),
+    sub('"elapsed_seconds":10', '"elapsed_seconds":10.5', frame),
+    sub('"wait_seconds":20', '"wait_seconds":86401', frame),
+    paste0(frame, " {}"),
+    substr(frame, 1L, 8L)
+  )
+  expect_no_message(feed(paste0(bad, "\n")))
+  expect_no_message(reader(c(charToRaw(frame), as.raw(c(0L, 255L, 10L)))))
+  expect_message(feed(frame, strrep(" ", 511L - nchar(frame)), "\n"), expected, fixed = TRUE)
+  expect_no_message(feed(frame, strrep(" ", 512L - nchar(frame)), "\n"))
+  expect_no_message(feed(strrep("x", 8192L)))
+  expect_message(feed(frame, "\n", frame, "\n", frame), expected, fixed = TRUE)
+  expect_message(feed("\n"), expected, fixed = TRUE)
+})
+
+test_that("streamed stderr can exceed the terminal output cap", {
+  skip_on_os("windows")
+  rscript <- file.path(R.home("bin"), "Rscript")
+  code <- paste0('for (i in seq_len(256L)) cat(strrep("x", 8192L), file = stderr()); ',
+                 'cat("{\\"status\\":\\"partial\\"}\\n"); quit(status = 3)')
+  expect_no_message(result <- run_backend_process(
+    rscript, c("--vanilla", "-e", code), max_output_bytes = 64L,
+    stderr_callback = batch_progress_reader()
+  ))
+  expect_identical(result, list(status = 3L, stdout = '{"status":"partial"}\n', stderr = ""))
+})

@@ -264,9 +264,12 @@ backend submission, and leave at least five extra seconds in the R
 the verified Batch wait console to wait for the original accepted jobs,
 optionally for up to 24 hours. Set per-pass bounds such as
 `max_result_rows` to limit collection. A partial collection keeps the
-original receipt available for another wait. See the [Batch workflows
-guide](vignettes/batch-workflows.Rmd) for a synthetic example and the
-pinned route matrix.
+original receipt available for another wait. With the verified Batch
+progress console, interactive POSIX R sessions show collection updates
+while waiting. Use `progress = FALSE` to suppress messages or
+`progress = TRUE` to enable them in a POSIX script. See the [Batch
+workflows guide](vignettes/batch-workflows.Rmd) for a synthetic example
+and the pinned route matrix.
 
 Use the reviewed audit console to publish the current OpenAI Batch v2,
 Anthropic Messages Batch v3 or Gemini Developer Batch v4 cut, then

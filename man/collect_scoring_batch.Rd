@@ -15,7 +15,8 @@ collect_scoring_batch(
   deadline_seconds = NULL,
   max_polls = NULL,
   max_io_steps = NULL,
-  max_result_rows = NULL
+  max_result_rows = NULL,
+  progress = NULL
 )
 }
 \arguments{
@@ -25,8 +26,9 @@ path to its original store.}
 \item{backend}{Explicit path to the reviewed console, or a descriptor from
 \code{\link[=rubricllm_backend]{rubricllm_backend()}} for that console. Use the \code{openai_direct_batch_backend}
 wheel in \code{compatibility.json} for the sealed GPT-6 Luna study workflow
-and \code{batch_wait_backend} for the general waiter. Verify the wheel SHA-256
-at installation because reviewed wheels can report the same version.}
+and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
+\code{batch_progress_backend}. Verify the wheel SHA-256 at installation because
+reviewed wheels can report the same version.}
 
 \item{wait_seconds}{Optional positive finite total wait in seconds, up
 to 86,400. \code{NULL} uses the backend's short wait (30 seconds).}
@@ -60,6 +62,12 @@ on I/O steps and result rows per pass. \code{NULL} leaves each bound to
 JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.
 For sealed collection these are also per-pass ceilings, with or without
 an extended wait.}
+
+\item{progress}{A logical scalar or \code{NULL} (default). \code{NULL} shows progress
+in interactive POSIX R sessions with a progress-capable console.
+Use \code{FALSE} for quiet collection or \code{TRUE} to request progress in either
+interactive or noninteractive R. \code{TRUE} requires POSIX and a console
+whose \verb{batch collect --help} lists \code{--progress-jsonl}.}
 }
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
@@ -79,6 +87,11 @@ in the original store.
 R allows 30 additional seconds beyond the overall wait or, for a short
 wait, the pass deadline for startup, cleanup and reporting.
 An earlier backend approval expiry still ends collection.
+Progress appears as R messages. Counts describe local Batch evidence.
+The backend may emit a heartbeat if collection is still running, up to
+one intermediate update per 10 seconds. \code{poll_interval_seconds} controls
+backend polling only. There is no separate reporting interval or provider
+completion estimate. Windows uses the ordinary quiet collection path.
 
 Backend command errors carry the original run and validated response.
 During backend selection or collection, local interruption raises

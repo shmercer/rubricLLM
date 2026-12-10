@@ -5,8 +5,9 @@
 #' @param backend Explicit path to the reviewed console, or a descriptor from
 #'   [rubricllm_backend()] for that console. Use the `openai_direct_batch_backend`
 #'   wheel in `compatibility.json` for the sealed GPT-6 Luna study workflow
-#'   and `batch_wait_backend` for the general waiter. Verify the wheel SHA-256
-#'   at installation because reviewed wheels can report the same version.
+#'   and `batch_wait_backend` for the general waiter. For POSIX progress, use
+#'   `batch_progress_backend`. Verify the wheel SHA-256 at installation because
+#'   reviewed wheels can report the same version.
 #' @param wait_seconds Optional positive finite total wait in seconds, up
 #'   to 86,400. `NULL` uses the backend's short wait (30 seconds).
 #' @param poll_interval_seconds Optional positive finite interval between
@@ -32,6 +33,11 @@
 #'   JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.
 #'   For sealed collection these are also per-pass ceilings, with or without
 #'   an extended wait.
+#' @param progress A logical scalar or `NULL` (default). `NULL` shows progress
+#'   in interactive POSIX R sessions with a progress-capable console.
+#'   Use `FALSE` for quiet collection or `TRUE` to request progress in either
+#'   interactive or noninteractive R. `TRUE` requires POSIX and a console
+#'   whose `batch collect --help` lists `--progress-jsonl`.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   with the original receipt in `attr(result, "run")`. Inspect `data$batch`
@@ -44,6 +50,11 @@
 #'   R allows 30 additional seconds beyond the overall wait or, for a short
 #'   wait, the pass deadline for startup, cleanup and reporting.
 #'   An earlier backend approval expiry still ends collection.
+#'   Progress appears as R messages. Counts describe local Batch evidence.
+#'   The backend may emit a heartbeat if collection is still running, up to
+#'   one intermediate update per 10 seconds. `poll_interval_seconds` controls
+#'   backend polling only. There is no separate reporting interval or provider
+#'   completion estimate. Windows uses the ordinary quiet collection path.
 #'
 #'   Backend command errors carry the original run and validated response.
 #'   During backend selection or collection, local interruption raises
@@ -58,7 +69,11 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
                                   poll_interval_seconds = NULL, api_key = NULL,
                                   mock_fixture = NULL, openai_study_seal = NULL,
                                   deadline_seconds = NULL, max_polls = NULL,
-                                  max_io_steps = NULL, max_result_rows = NULL) {
+                                  max_io_steps = NULL, max_result_rows = NULL,
+                                  progress = NULL) {
+  if (!is.null(progress) && !live_flag(progress)) {
+    stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
+  }
   duration <- batch_wait_seconds(wait_seconds, "wait_seconds", maximum = 86400)
   interval <- batch_wait_seconds(poll_interval_seconds, "poll_interval_seconds")
   deadline <- batch_wait_seconds(deadline_seconds, "deadline_seconds",
@@ -69,6 +84,9 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   run <- scoring_saved_handle(run)
   if (run$mode != "batch_native" || !run$provider %in% c("mock", "openai") || !batch_route(run)) {
     batch_unsupported("This run's route has no supported native Batch collector in rubricLLM.", run)
+  }
+  if (isTRUE(progress) && .Platform$OS.type != "unix") {
+    batch_unsupported("Native Batch progress requires a POSIX R session. Use `progress = FALSE`.", run)
   }
   if (is.null(run$run_id) || is.null(run$batch)) {
     stop(errorCondition("Collection requires the original verified Batch preparation receipt.",
@@ -98,7 +116,8 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   args <- c("--wait", duration, interval, bounds, fixture, study_args)
   response <- batch_call("collect", run, backend, args, api_key = api_key, env = env,
-                         timeout = (wait_seconds %||% deadline_seconds %||% 30) + 30)
+                         timeout = (wait_seconds %||% deadline_seconds %||% 30) + 30,
+                         progress = progress)
   if (response$status == "error") batch_command_error(response, run)
   attr(response, "run") <- run
   response
@@ -125,28 +144,34 @@ batch_wait_count <- function(value, field, maximum = Inf) {
   c(paste0("--", chartr("_", "-", field)), sprintf("%.0f", value))
 }
 
-batch_wait_backend <- function(run, backend, args) {
+batch_wait_backend <- function(run, backend, args, progress) {
   sealed <- "--openai-study-seal" %in% args
   flags <- c("--wait", "--wait-seconds", "--poll-interval-seconds",
              intersect(c("--deadline-seconds", "--max-polls", "--max-io-steps", "--max-result-rows"), args),
              if (sealed) c("--config", "--openai-study-seal"))
   required <- function() {
-    pin <- if (sealed) "openai_direct_batch_backend" else "batch_wait_backend"
+    pin <- if (isTRUE(progress)) "batch_progress_backend" else if (sealed) {
+      "openai_direct_batch_backend"
+    } else "batch_wait_backend"
     batch_unsupported(paste0(
       "Set `backend` to the JudgmentLLM console from the `", pin, "` wheel ",
       "in `compatibility.json`. Its `batch collect --help` must list ",
       paste0("`", flags, "`", collapse = ", "), "."
     ), run)
   }
+  if (isTRUE(progress)) flags <- c(flags, "--progress-jsonl")
   if (is.null(backend)) required()
   backend <- scoring_run_backend(run, backend)
   help <- run_backend_process(
     backend$executable, c("batch", "collect", "--help"),
     env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"), timeout = 5
   )
-  if (!identical(help$status, 0L) ||
-      !all(vapply(flags, function(flag) {
-        grepl(paste0("(^|[[:space:]])", flag, "([[:space:]]|$)"), help$stdout, perl = TRUE)
-      }, logical(1)))) required()
+  has_flag <- function(flag) {
+    grepl(paste0("(^|[[:space:]])", flag, "([[:space:]]|$)"), help$stdout, perl = TRUE)
+  }
+  if (!identical(help$status, 0L) || !all(vapply(flags, has_flag, logical(1)))) required()
+  backend$progress <- isTRUE(progress) ||
+    (is.null(progress) && .Platform$OS.type == "unix" && rubric_interactive() &&
+       has_flag("--progress-jsonl"))
   backend
 }

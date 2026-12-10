@@ -83,6 +83,43 @@ test_that("collection forwards wait controls and keeps the original receipt", {
   expect_identical(collections, 3L)
 })
 
+test_that("Batch progress is requested only from a capable POSIX collector", {
+  store <- file.path(withr::local_tempdir(), "store")
+  help <- "--wait --wait-seconds --poll-interval-seconds"
+  interactive_session <- TRUE
+  streamed <- logical()
+  local_mocked_bindings(
+    rubric_interactive = function() interactive_session,
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ..., stderr_callback = NULL) {
+      if ("--help" %in% args) return(list(status = 0L, stdout = help))
+      if (args[[2L]] == "collect") {
+        streamed <<- c(streamed, "--progress-jsonl" %in% args)
+        expect_identical(tail(streamed, 1L), is.function(stderr_callback))
+      }
+      batch_test_response(args)
+    }
+  )
+  run <- prepare_scoring_batch(batch_test_spec(), store)
+  expect_error(collect_scoring_batch(run, "fixture", progress = c(TRUE, FALSE)), "progress")
+  quiet <- collect_scoring_batch(run, "fixture")
+  expect_error(collect_scoring_batch(run, "fixture", progress = TRUE),
+               class = "rubricllm_scoring_batch_unsupported")
+  help <- paste(help, "--progress-jsonl")
+  expect_identical(collect_scoring_batch(run, "fixture"), quiet)
+  expect_identical(collect_scoring_batch(run, "fixture", progress = FALSE), quiet)
+  interactive_session <- FALSE
+  expect_identical(collect_scoring_batch(run, "fixture"), quiet)
+  if (.Platform$OS.type == "unix") {
+    expect_identical(collect_scoring_batch(run, "fixture", progress = TRUE), quiet)
+    expect_identical(streamed, c(FALSE, TRUE, FALSE, FALSE, TRUE))
+  } else {
+    expect_error(collect_scoring_batch(run, "fixture", progress = TRUE),
+                 class = "rubricllm_scoring_batch_unsupported")
+    expect_identical(streamed, rep(FALSE, 4L))
+  }
+})
+
 test_that("collection passes exact invocation bounds with mode-specific deadlines", {
   store <- file.path(withr::local_tempdir(), "store")
   help <- "--wait --wait-seconds --poll-interval-seconds --deadline-seconds --max-polls --max-io-steps"
