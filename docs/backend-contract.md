@@ -128,6 +128,10 @@ With `save_reference = TRUE`, R atomically saves one verified cut in
 reference binds the digest to the saved store, run ID, preparation
 identity and source seal. Repeating the save verifies the existing cut.
 A competing publication of a different cut cannot replace the reference.
+The Linux helper validates bounded reference bytes through a regular-file
+descriptor opened without following links. It checks file and store
+identity around synchronization and links a new reference from an
+unnamed file in the original store.
 Omit `handoff_sha256` to use that one reference. A missing, ambiguous or
 stale reference stops reopening. An explicit digest selects its exact
 historical cut independently of the R reference.

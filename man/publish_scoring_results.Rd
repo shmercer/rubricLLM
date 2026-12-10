@@ -52,6 +52,8 @@ A repeat verifies and returns the saved digest. The reference stays
 pinned to one cut even when other cuts are published. Pass an explicit
 digest to reopen a historical cut or to use a digest saved separately.
 A missing, malformed or mismatched reference stops an implicit selection.
+The Linux helper bounds reference reads and checks file identity during
+validation and synchronization.
 
 Reopening verifies the saved cut in the original store generation
 without querying the execution registry or writing files. Keep the

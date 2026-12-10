@@ -32,6 +32,8 @@
 #'   pinned to one cut even when other cuts are published. Pass an explicit
 #'   digest to reopen a historical cut or to use a digest saved separately.
 #'   A missing, malformed or mismatched reference stops an implicit selection.
+#'   The Linux helper bounds reference reads and checks file identity during
+#'   validation and synchronization.
 #'
 #'   Reopening verifies the saved cut in the original store generation
 #'   without querying the execution registry or writing files. Keep the
@@ -45,7 +47,8 @@
 publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE) {
   if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
   run <- decisions_results_handle(run)
-  saved <- if (save_reference) read_decisions_result_reference(run, allow_missing = TRUE)
+  reference <- if (save_reference) read_decisions_result_reference(run, allow_missing = TRUE)
+  saved <- reference$digest
   backend <- decisions_results_backend(run, backend)
   if (is.null(saved)) {
     # Check the saved preparation before asking the backend to publish.
@@ -57,7 +60,7 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE)
   receipt <- read_decisions_handoff(cut, run)
   if (save_reference) {
     verify_decisions_result_source(cut, receipt, run)
-    save_decisions_result_reference(run, cut$digest)
+    save_decisions_result_reference(run, cut$digest, reference)
   }
   cut$digest
 }
@@ -69,7 +72,7 @@ scoring_results <- function(run, handoff_sha256, backend = NULL) {
     stop("Supply the SHA-256 digest from publish_scoring_results().", call. = FALSE)
   }
   run <- decisions_results_handle(run)
-  if (missing(handoff_sha256)) handoff_sha256 <- read_decisions_result_reference(run)
+  if (missing(handoff_sha256)) handoff_sha256 <- read_decisions_result_reference(run)$digest
   backend <- decisions_results_backend(run, backend)
   cut <- decisions_results_call("open-decisions", run, backend, handoff_sha256)
   receipt <- read_decisions_handoff(cut, run)
@@ -85,8 +88,6 @@ verify_decisions_result_source <- function(cut, receipt, run) {
   }
 }
 
-decisions_result_reference_path <- function(run) file.path(run$store, "rubricllm-result-reference.json")
-
 decisions_result_reference_identity <- function(run) {
   list(schema_version = 1L, store = run$store, run_id = run$run_id,
        preparation_identity = run$preparation_identity,
@@ -97,52 +98,61 @@ decisions_result_reference_error <- function(message, run) {
   stop(errorCondition(message, class = "rubricllm_result_reference_error", run = run))
 }
 
+decisions_result_reference_io <- function(run, args = character()) {
+  helper <- grouped_receipt_helper(run)
+  reply <- tryCatch(
+    run_backend_process(helper, c("--result-reference", run$store, args), max_output_bytes = 16L * 1024L + 384L),
+    rubricllm_backend_process_error = function(e) NULL
+  )
+  if (!identical(reply$status, 0L) || !identical(reply$stderr, "")) {
+    decisions_result_reference_error(
+      "Could not validate or synchronize the saved Decisions result reference on stable local storage.", run
+    )
+  }
+  reply$stdout
+}
+
 read_decisions_result_reference <- function(run, allow_missing = FALSE) {
-  path <- decisions_result_reference_path(run)
-  info <- fs::file_info(path, follow = FALSE, fail = FALSE)
-  if (is.na(info$type)) {
-    if (allow_missing) return(NULL)
+  output <- decisions_result_reference_io(run)
+  end <- regexpr("\n", output, fixed = TRUE)[[1L]]
+  ids <- strsplit(substr(output, 1L, end - 1L), " ", fixed = TRUE)[[1L]]
+  if (end < 1L || length(ids) != 2L ||
+      !grepl("^[0-9][0-9:-]*$", ids[[1L]]) ||
+      !grepl("^(-|[0-9][0-9:-]*)$", ids[[2L]])) {
+    decisions_result_reference_error("The Linux helper returned an invalid result reference identity.", run)
+  }
+  snapshot <- list(store = ids[[1L]], file = ids[[2L]], document = substring(output, end + 1L))
+  if (identical(snapshot$file, "-") && !nzchar(snapshot$document)) {
+    if (allow_missing) return(snapshot)
     decisions_result_reference_error(paste(
       "No saved Decisions result reference.",
       "Publish with save_reference = TRUE or supply an explicit handoff digest."
     ), run)
   }
-  reference <- tryCatch({
-    if (isTRUE(info$type == "file") && isTRUE(info$size <= 16L * 1024L)) {
-      bytes <- read_audit_bytes(path, as.numeric(info$size))
-      if (length(bytes) == info$size) jsonlite::parse_json(rubric_decode_text(bytes, "Result reference"))
-    }
-  }, error = function(e) NULL, warning = function(w) NULL)
+  reference <- tryCatch(jsonlite::parse_json(snapshot$document),
+                        error = function(e) NULL, warning = function(w) NULL)
   address <- decisions_result_reference_identity(run)
-  if (!result_has_fields(reference, c(names(address), "handoff_sha256")) ||
+  if (identical(snapshot$file, "-") ||
+      !result_has_fields(reference, c(names(address), "handoff_sha256")) ||
       !result_sha256(reference$handoff_sha256)) {
     decisions_result_reference_error("Expected one valid cut in the saved Decisions result reference.", run)
   }
   if (!identical(reference[names(address)], address)) {
     decisions_result_reference_error("Saved Decisions result reference disagrees with the original preparation.", run)
   }
-  reference$handoff_sha256
+  snapshot$digest <- reference$handoff_sha256
+  snapshot
 }
 
-save_decisions_result_reference <- function(run, digest) {
-  path <- decisions_result_reference_path(run)
-  saved <- read_decisions_result_reference(run, allow_missing = TRUE)
-  if (is.null(saved)) {
-    staged <- tempfile(".rubricllm-result-", tmpdir = run$store)
-    on.exit(unlink(staged))
+save_decisions_result_reference <- function(run, digest, snapshot) {
+  if (is.null(snapshot$digest)) {
     document <- c(decisions_result_reference_identity(run), list(handoff_sha256 = digest))
-    write_live_document(rubric_encode_json(document), staged, run)
-    # Publish a complete reference without replacing a competing publisher's cut.
-    linked <- suppressWarnings(file.link(staged, path))
-    if (!linked && is.na(fs::file_info(path, follow = FALSE, fail = FALSE)$type)) {
-      decisions_result_reference_error("Could not save the Decisions result reference atomically.", run)
-    }
-    saved <- read_decisions_result_reference(run)
-  }
-  if (!identical(saved, digest)) {
+    snapshot$document <- paste0(rubric_encode_json(document), "\n")
+  } else if (!identical(snapshot$digest, digest)) {
     decisions_result_reference_error("A different Decisions cut is already saved for this run.", run)
   }
-  sync_grouped_receipts(run, basename(path))
+  decisions_result_reference_io(run, c(snapshot$store, snapshot$file, snapshot$document))
+  invisible(NULL)
 }
 
 decisions_results_handle <- function(run) {
