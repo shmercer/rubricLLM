@@ -122,6 +122,37 @@ the original ID, typed command outcome and available processing state and
 counts. The R handle keeps the caller's original store and route. Older saved
 handles remain readable. [JudgmentLLM receipt schema](https://github.com/shmercer/judgmentllm/blob/71d4ce498cf37bad5ec0ec4a7c710549dbb3579f/docs/data-contracts.md#original-scoring-receipt-v1)
 
+#### Ordinary grouped Decisions progress on POSIX
+
+`score_responses(progress = NULL)` requests progress in interactive R.
+`FALSE` keeps scoring quiet without probing for progress. `TRUE` also
+requests progress in scripts. These controls apply to ordinary V4 grouped
+OpenAI Decisions rubric scoring in live and managed bulk-live. Other
+configurations, recovery-safe starts, Windows and older backends use the
+usual invocation.
+
+The R launcher probes the selected executable with credential-free
+`--capabilities`. The probe must exit successfully and return a JSON
+array containing `openai-decisions-grouped-rubric-scoring-receipt-progress-v1`.
+The launcher then adds `--progress-jsonl` to the original
+`run --json --scoring-receipt` invocation. The verified wheel is listed under
+[`scoring_receipt_progress_backend`](documentation-release.md#scoring-receipt-progress-pin).
+
+The launcher accepts only bounded, validated v1 `live_progress` records.
+It displays verified stages, monotonic elapsed seconds and available
+logical and physical counts. Live reports transitions. Managed bulk-live
+can also report the first committed result group and later commits
+at least ten seconds apart. The backend determines the cadence. Provider
+timing, scheduler limits and retries use their existing controls.
+
+Summaries go to the process's standard error via a separate best-effort
+display process. R message handlers and `sink(type = "message")` do not
+receive them. A full or closed sink can drop progress. The typed stdout
+receipt and exit still govern the scored outcome and recovery.
+[Backend event contract](https://github.com/shmercer/judgmentllm/blob/99f5b18c68f7c0a7766fa1d50f2691e61814b65b/docs/cli-spec.md#decisions-live-progress)
+
+#### Original outcome and recovery
+
 The ordinary store contains `scoring.json`, version 1 `run-handle.json` and backend
 records. The handle records the absolute store and backend version, route,
 requested mode, available run ID and state, exit status, outcome and counts. It starts

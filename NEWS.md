@@ -2,6 +2,11 @@
 
 ## Scoring and recovery
 
+* Show ordinary grouped OpenAI Decisions progress in interactive POSIX R
+  with the receipt-compatible JudgmentLLM #197 wheel. Quiet scripts keep
+  their usual behavior. Set `progress = TRUE` to request progress in a
+  script or `progress = FALSE` to suppress it (#89, #17).
+
 * Prepare, submit and collect one independent, score-only native-schema
   Haiku 5.5 Batch request through the public R workflow with JudgmentLLM #192.
   Fresh sessions verify the original create acknowledgment and v3 job identity

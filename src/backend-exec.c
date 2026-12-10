@@ -1,6 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -51,6 +54,33 @@ static int sync_receipts(int argc, char *argv[])
 }
 #endif
 
+/* The scoring reader sends only validated display lines. Keep stderr I/O in
+   this separate process and drop lines whenever the output is busy. A write
+   can still block after poll (e.g. a competing writer or a slow filesystem).
+   Bound that wait without changing the parent's file flags or signal state. */
+static int display_scoring_progress(void)
+{
+    struct pollfd sink = { .fd = STDERR_FILENO, .events = POLLOUT };
+    sigset_t deadline;
+    if (signal(SIGALRM, SIG_DFL) == SIG_ERR || sigemptyset(&deadline) == -1 ||
+        sigaddset(&deadline, SIGALRM) == -1 ||
+        sigprocmask(SIG_UNBLOCK, &deadline, NULL) == -1) return 0;
+
+    char line[512];
+    while (fgets(line, sizeof(line), stdin)) {
+        size_t size = strlen(line);
+        if (!size || line[size - 1] != '\n') break;
+        if (poll(&sink, 1, 0) != 1) continue;
+        if (sink.revents & (POLLERR | POLLHUP | POLLNVAL)) break;
+        if (!(sink.revents & POLLOUT)) continue;
+        alarm(1);
+        ssize_t written = write(STDERR_FILENO, line, size);
+        alarm(0);
+        if (written != (ssize_t) size) break;
+    }
+    return 0;
+}
+
 /* processx supplies its poll connection as fd 3. Keep launch status out of
    stdout and stderr, and close this descriptor when execv succeeds. */
 static int notify(char byte)
@@ -64,6 +94,8 @@ static int notify(char byte)
 
 int main(int argc, char *argv[])
 {
+    if (argc == 2 && strcmp(argv[1], "--display-scoring-progress") == 0)
+        return display_scoring_progress();
 #ifdef RUBRICLLM_RECEIPT_SYNC
     if (argc > 1 && strcmp(argv[1], "--sync-receipts") == 0)
         return sync_receipts(argc, argv);

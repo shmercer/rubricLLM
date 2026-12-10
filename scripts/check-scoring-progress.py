@@ -1,0 +1,173 @@
+"""Socket-isolated installed R checks for grouped Decisions receipt progress."""
+
+import csv
+import os
+import runpy
+import select
+import signal
+import subprocess
+import sys
+from pathlib import Path
+from time import monotonic, sleep
+
+
+def fixture_console():
+    home = Path(__file__).resolve().parent
+    console = Path(sys.executable).with_name("judgmentllm")
+    args = sys.argv[1:]
+    assert "OPENAI_API_KEY" not in os.environ
+    if Path(__file__).name.endswith("-legacy"):
+        old_console = home / "legacy-console.txt"
+        if old_console.exists():
+            console = Path(old_console.read_text())
+        elif args == ["--capabilities"]:
+            return 2
+    if "--store" not in args:
+        os.execv(console, [console, *args])
+
+    store = Path(args[args.index("--store") + 1])
+    root = home / f"fixture-{store.name}"
+    root.mkdir(exist_ok=True)
+    env = dict(os.environ, DECISIONS_FIXTURE_ROOT=str(root), DECISIONS_FIXTURE_OFFLINE_AUTH="1")
+    command = [console.with_name("python"), "-IB", home / "run_offline.py", home / "sitecustomize.py",
+               console, *args]
+    if args[0] == "run":
+        if "--progress-jsonl" in args:
+            os.write(2, b'{"event":"diagnostic","message":"private fixture stderr"}\n'
+                        b'{"event":"live_progress","stage":"private fixture stage"}\n')
+        if store.name.endswith("-gated"):
+            env["DECISIONS_FIXTURE_GATE_CONCURRENT"] = "1"
+        if store.name.endswith("-partial"):
+            env["DECISIONS_FIXTURE_STOP_BEFORE_ORDINAL"] = "1"
+        if store.name == "interrupt":
+            env["DECISIONS_FIXTURE_CRASH"] = "after_submit"
+            assert subprocess.run(command, env=env, timeout=30).returncode == 79
+            os.kill(os.getppid(), signal.SIGINT)
+            signal.pause()
+    os.execve(command[0], command, env)
+
+
+def observe_gated(child, root, case):
+    lines = b""
+    expected = 2 if case.startswith("bulk") else 1
+    deadline = monotonic() + 15
+    while lines.count(b"Scoring executing") < expected:
+        remaining = deadline - monotonic()
+        assert remaining > 0 and select.select([child.stderr], [], [], remaining)[0]
+        chunk = os.read(child.stderr.fileno(), 4096)
+        assert chunk and child.poll() is None
+        lines += chunk
+        if b"Scoring executing" in lines:
+            if not (root / "release-1").exists():
+                if expected == 2:
+                    forwarding = root / "forwarding.jsonl"
+                    while not forwarding.exists() or len(forwarding.read_bytes().splitlines()) < 2:
+                        assert monotonic() < deadline and child.poll() is None
+                        sleep(0.01)
+                (root / "release-1").touch()
+    assert b"Scoring preparing sources" in lines
+    if expected == 2:
+        assert b"logical tasks completed 12" in lines
+        assert not (root / "release-2").exists()
+        assert len((root / "forwarding.jsonl").read_bytes().splitlines()) == 2
+        assert not (root / "task-scan-after-result").exists()
+    (root / "release-2").touch()
+    return lines
+
+
+def run_case(home, script, wrapper, case, stderr):
+    interactive = case not in ("scripted", "explicit", "reopen")
+    invocation = ["R", "--vanilla", "--interactive", "--no-echo", "--args"] if interactive else [
+        "Rscript", "--vanilla", script,
+    ]
+    with script.open() as source, subprocess.Popen(
+        [*invocation, wrapper, case], stdin=source if interactive else subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=stderr,
+    ) as child:
+        try:
+            early = (observe_gated(child, home / f"fixture-{case}", case)
+                     if case.endswith("-gated") else b"")
+            stdout, final_stderr = child.communicate(timeout=35)
+            assert child.returncode == 0, (case, stdout, final_stderr)
+            marker = (b"Fresh R retained the original unknown outcome" if case == "reopen"
+                      else f"{case} checked original scoring outcome".encode())
+            assert marker in stdout
+            return early + (final_stderr or b"")
+        finally:
+            if child.poll() is None:
+                child.send_signal(signal.SIGINT)
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+
+
+def check(scripts, wheel, home, checkout):
+    verify = runpy.run_path(str(scripts / "check-installed-backend.py"))["verify_scoped_wheel"]
+    pin = verify(scripts, wheel, "scoring_receipt_progress_backend")
+    git = ["git", "--no-replace-objects", "-C", checkout]
+    commit = pin["commit"]
+    assert subprocess.check_output([*git, "rev-parse", f"{commit}^{{tree}}"], text=True).strip() == pin["tree"]
+    print(f"Verified JudgmentLLM {commit} wheel {pin['wheel_sha256']}.", flush=True)
+    sources = "examples/study-native/sources/rubric"
+    for path in (f"{sources}/responses_demo.csv", f"{sources}/rubric_12_traits.yaml",
+                 f"{sources}/prompts/one_trait_score_only.txt",
+                 "tests/fixtures/decisions_parity/run_offline.py",
+                 "tests/fixtures/openai_decisions/sitecustomize.py"):
+        (home / Path(path).name).write_bytes(subprocess.check_output([*git, "show", f"{commit}:{path}"]))
+    with (home / "responses_demo.csv").open(newline="", encoding="utf-8") as fixture:
+        rows = csv.DictReader(fixture)
+        row, = rows
+        with (home / "responses.csv").open("w", newline="", encoding="utf-8") as output:
+            writer = csv.DictWriter(output, fieldnames=rows.fieldnames)
+            writer.writeheader()
+            writer.writerows([row, dict(row, item_id="essay_demo_002")])
+    context = (home / "one_trait_score_only.txt").read_text(encoding="utf-8").split("{{ rubric }}")[0]
+    (home / "question.txt").write_text(context + "{{ rubric }}\n\n{{ output_instructions }}", encoding="utf-8")
+
+    if legacy := os.environ.get("RUBRICLLM_TEST_SCORING_LEGACY_CONSOLE"):
+        (home / "legacy-console.txt").write_text(str(Path(legacy).resolve()), encoding="utf-8")
+    wrapper = home / "judgmentllm-progress-current"
+    legacy_wrapper = home / "judgmentllm-progress-legacy"
+    for path in (wrapper, legacy_wrapper):
+        path.write_bytes(f"#!{sys.executable} -IB\n".encode() + Path(__file__).read_bytes())
+        path.chmod(0o700)
+    script = scripts / "check-scoring-progress.R"
+    cases = ["live-gated", "bulk-gated", "live-partial", "bulk-partial",
+             "quiet", "scripted", "explicit", "legacy", "interrupt", "reopen"]
+    for case in cases:
+        stderr = run_case(home, script, legacy_wrapper if case == "legacy" else wrapper,
+                          case, subprocess.PIPE)
+        if case in ("quiet", "scripted", "legacy", "reopen"):
+            assert not stderr, case
+        else:
+            lines = stderr.splitlines()
+            assert lines and all(line.startswith(b"Scoring ") for line in lines), case
+            if case.endswith("-partial"):
+                assert any(line.startswith(b"Scoring partial ") for line in lines)
+        print(f"{case}: installed R check passed.", flush=True)
+
+    for case in ("closed", "full"):
+        reader, writer = os.pipe()
+        try:
+            if case == "closed":
+                os.close(reader)
+                reader = None
+            else:
+                os.set_blocking(writer, False)
+                try:
+                    while True:
+                        os.write(writer, b"x" * 512)
+                except BlockingIOError:
+                    os.set_blocking(writer, True)
+            run_case(home, script, wrapper, case, writer)
+        finally:
+            if reader is not None:
+                os.close(reader)
+            os.close(writer)
+        print(f"{case}: output sink left the original receipt and exit intact.", flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(fixture_console())
