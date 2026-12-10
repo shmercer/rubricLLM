@@ -228,9 +228,10 @@ A fresh R session collects the original job, reads the verified v3 cut,
 and reconciles one category score and one member usage row. The test checks
 one create, the archived request bytes, an unchanged R acknowledgment and
 receipt bytes, and refusal of unsupported requests and replacement keys.
-It also interrupts the installed backend after committing acceptance and
-after projecting acceptance but before returning it to R. Fresh R binds
-the same receipt in each case, with one create per run. A lost
+It also interrupts the installed backend before and after projecting
+committed acceptance, and fails named receipt publication after commit
+to exercise a typed submit error. Fresh R binds the same receipt in
+each case, with one create per run. A lost
 acknowledgment stays unresolved without further transport.
 Account-specific provider serving and billing await separate qualification.
 

@@ -506,6 +506,7 @@ def check_ordinary_haiku_batch(scripts, wheel, home, checkout):
         and f"Trait ID: `{trait}`" in row["files"]["00.prompt.txt"]
     )
     scenarios = {
+        "publication_error": "receipt_publication_error",
         "normal": "",
         "committed": "after_ordinary_create_binding",
         "projected": "after_batch_operation_commit",
@@ -528,6 +529,9 @@ def check_haiku_batch_recovery(scripts, study, bootstrap, root, service, fault, 
 import os
 import runpy
 import sys
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
 
 os.chdir({str(root)!r})
 assert "OPENAI_API_KEY" not in os.environ
@@ -536,8 +540,19 @@ if command == ["batch", "status"] and "--refresh" in sys.argv:
     with open("refreshes", "a", encoding="utf-8") as calls:
         print("status --refresh", file=calls)
 fault = {fault!r} if command == ["batch", "submit"] else ""
-sys.argv = [{str(bootstrap)!r}, {str(console)!r}, "wheel", "ordinary", fault, *sys.argv[1:]]
-runpy.run_path(sys.argv[0], run_name="__main__")
+with ExitStack() as stack:
+    if fault == "receipt_publication_error":
+        original_link = os.link
+
+        def fail_named_receipt(source, target, *args, **kwargs):
+            if Path(target).parent.parts[-2:] == ("batch", "operations"):
+                raise OSError("synthetic named receipt publication failure")
+            return original_link(source, target, *args, **kwargs)
+
+        stack.enter_context(patch.object(os, "link", fail_named_receipt))
+        fault = ""
+    sys.argv = [{str(bootstrap)!r}, {str(console)!r}, "wheel", "ordinary", fault, *sys.argv[1:]]
+    runpy.run_path(sys.argv[0], run_name="__main__")
 """, encoding="utf-8")
     wrapper.chmod(0o700)
     r_check = scripts / "check-ordinary-haiku-batch.R"
@@ -549,10 +564,10 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         assert not (root / "forbidden-io").exists()
         posts = [path for method, path in service.events() if method == "POST"]
         assert posts == ["/v1/messages/batches"]
-        if phase == "submit" and fault in ("after_ordinary_create_binding", "after_batch_operation_commit"):
+        if phase == "submit" and fault and fault != "lost_ack":
             binding, = root.glob("store/runs/*/batch/anthropic-ordinary-haiku-create.json")
             committed_digest = json.loads(binding.read_bytes())["receipt_sha256"]
-            if fault == "after_ordinary_create_binding":
+            if fault != "after_batch_operation_commit":
                 assert not list(root.glob("store/runs/*/batch/operations/*.json"))
 
     body = service.body()
@@ -562,7 +577,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         + b',"params":' + original.encode() + b"}]}"
     )
     refreshes = root / "refreshes"
-    if fault in ("after_ordinary_create_binding", "lost_ack"):
+    if fault in ("after_ordinary_create_binding", "receipt_publication_error", "lost_ack"):
         assert refreshes.read_text(encoding="utf-8").splitlines() == ["status --refresh"]
     else:
         assert not refreshes.exists()

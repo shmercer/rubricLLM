@@ -28,15 +28,18 @@ original_hashes <- function(run) {
          "", algo = "sha256", file = TRUE, USE.NAMES = FALSE)
 }
 
-check_changed_receipt <- function() {
+check_changed_identity <- function() {
   path <- file.path(store, "run-handle.json")
   original <- readBin(path, "raw", n = file.size(path))
   on.exit(writeBin(original, path))
-  changed <- jsonlite::read_json(path)
-  changed$batch$create_receipt$created_at <- "2030-01-01T00:00:00Z"
-  jsonlite::write_json(changed, path, auto_unbox = TRUE, null = "null")
-  stopifnot(inherits(tryCatch(collect_scoring_batch(store, backend), error = identity),
-                     "rubricllm_backend_protocol_error"))
+  changed_receipt <- changed_job <- jsonlite::read_json(path)
+  changed_receipt$batch$create_receipt$created_at <- "2030-01-01T00:00:00Z"
+  changed_job$batch$accepted_jobs[[1L]]$shard_id <- "different-shard"
+  for (changed in list(changed_receipt, changed_job)) {
+    jsonlite::write_json(changed, path, auto_unbox = TRUE, null = "null")
+    stopifnot(inherits(tryCatch(collect_scoring_batch(store, backend), error = identity),
+                       "rubricllm_backend_protocol_error"))
+  }
 }
 
 trait_id <- "introductory_sentence"
@@ -81,6 +84,15 @@ if (phase == "submit") {
     if (case == "unknown") {
       stopifnot(identical(saved, run), identical(saved$outcome, "partial"),
                 snapshot$unresolved_operations == 1L)
+    } else if (case == "publication_error") {
+      stopifnot(inherits(run, "rubricllm_backend_command_error"),
+                identical(run$exit_status, 1L), identical(run$category, "execution"),
+                identical(run$response$data$batch$accepted_jobs, 0L),
+                identical(run$run, saved), identical(saved$outcome, "failed"),
+                identical(saved$batch$accepted_jobs, list()),
+                is.null(saved$batch$accepted_bundle_id),
+                snapshot$unresolved_operations == 1L)
+      cat("Submit returned a typed storage error and saved an empty job list.\n")
     } else {
       stopifnot(inherits(run, "rubricllm_backend_protocol_error"),
                 identical(run$exit_status, 77L), identical(saved$outcome, "unknown"))
@@ -119,7 +131,7 @@ if (phase == "submit") {
                                                progress = FALSE), error = identity)
     stopifnot(inherits(wrong_key, "rubricllm_backend_command_error"),
               identical(wrong_key$category, "validation"))
-    check_changed_receipt()
+    check_changed_identity()
     pending <- collect_scoring_batch(store, backend, max_result_rows = 1L, progress = FALSE)
     stopifnot(identical(pending$status, "partial"), identical(attr(pending, "exit_status"), 3L),
               identical(attr(pending, "run"), run), pending$data$batch$accepted_jobs == 1L)

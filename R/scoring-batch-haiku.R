@@ -64,7 +64,7 @@ check_haiku_audit_receipt <- function(run, jobs, operations, invalid) {
   original %||% observed
 }
 
-haiku_batch_audit <- function(run, backend, bundle_id = NULL) {
+haiku_batch_audit <- function(run, backend, bundle_id = NULL, recovering = FALSE) {
   if (is.null(bundle_id)) {
     published <- batch_call("provenance", run, backend)
     if (published$status == "error") batch_command_error(published, run)
@@ -77,13 +77,17 @@ haiku_batch_audit <- function(run, backend, bundle_id = NULL) {
   jobs <- batch_audit_job_ids(rows, run, invalid)
   operations <- batch_audit_records(manifest, "operations.jsonl", run, invalid)
   receipt <- check_haiku_audit_receipt(run, jobs, operations, invalid)
+  recorded <- run$batch$accepted_jobs
+  # A submit error can save an empty snapshot before acceptance is projected.
+  unbound <- recovering && identical(recorded, list()) &&
+    is.null(run$batch$create_receipt) && is.null(run$batch$accepted_bundle_id)
   if (length(rows) != 1L ||
-      (!is.null(run$batch$accepted_jobs) && !identical(run$batch$accepted_jobs, jobs))) invalid()
+      (!is.null(recorded) && !unbound && !identical(recorded, jobs))) invalid()
   list(bundle_id = bundle_id, jobs = jobs, receipt = receipt)
 }
 
 bind_haiku_batch_jobs <- function(run, backend, recovered = NULL) {
-  audit <- haiku_batch_audit(run, backend)
+  audit <- haiku_batch_audit(run, backend, recovering = !is.null(recovered))
   run$batch$accepted_jobs <- audit$jobs
   run$batch$accepted_bundle_id <- audit$bundle_id
   if (!is.null(recovered)) {
