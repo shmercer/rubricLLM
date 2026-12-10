@@ -356,8 +356,16 @@ On the scoped ordinary Haiku pin, R also preserves the complete typed
 R asks JudgmentLLM to verify the named v3 cut and checks the public jobs
 and operations companions against the accepted instance and remote IDs,
 shard, run and exact acknowledgment. Collection verifies that acceptance
-before using the original key, then exposes the verified collection cut
+before retrieving results, then exposes the verified collection cut
 ID through `attr(collected, "bundle_id")`.
+
+After an interrupted R submission, a fresh collector can bind an accepted
+receipt from the named v3 audit. When local status shows an unresolved
+create and acceptance has yet to be projected, the #192
+`batch status --refresh` path verifies the committed acknowledgment
+before reconciling it and retrieving the original job with the original
+key. R persists the exact receipt from the verified audit before collecting
+results. An unresolved create without that acknowledgment stays blocked.
 
 The pinned installed console supports mock Batch and V3 OpenAI Responses
 and Chat Completions prepare and submit. The production verification here

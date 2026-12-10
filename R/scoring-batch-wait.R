@@ -11,7 +11,9 @@
 #'   discovery. Verify the wheel SHA-256 at installation because
 #'   reviewed wheels can report the same version.
 #' @param wait_seconds Optional positive finite total wait in seconds, up
-#'   to 86,400. `NULL` uses the backend's short wait (30 seconds).
+#'   to 86,400. `NULL` uses the backend's short wait (30 seconds). Haiku
+#'   acknowledgment recovery can add one separately bounded status refresh
+#'   before this collection wait.
 #' @param poll_interval_seconds Optional positive finite interval between
 #'   polls in seconds. `NULL` uses the backend's cadence. For an extended
 #'   wait, the backend uses at least 30 seconds between passes.
@@ -48,9 +50,13 @@
 #'   [scoring_batch_provenance()] and [scoring_batch_usage()].
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
-#'   Messages routes. Haiku requires the original accepted R acknowledgment
-#'   and the same Anthropic key used to submit that job. Each Haiku pass is
-#'   bounded by 30 seconds, 1,024 I/O steps and 128 result rows.
+#'   Messages routes. Haiku uses the same Anthropic key used to submit the original
+#'   job. If R stopped before saving the acknowledgment, a fresh collection
+#'   from the original store can bind an already committed acknowledgment
+#'   from verified v3 provenance. When the backend has yet to publish that
+#'   acceptance, a bounded status refresh can retrieve the original job.
+#'   Unknown acceptance remains unresolved. Each Haiku pass is bounded by
+#'   30 seconds, 1,024 I/O steps and 128 result rows.
 #'   JudgmentLLM verifies the original scope and retains durable evidence.
 #'   A short wait on a sealed study job requires the accepted job to be visible
 #'   in the original store.
@@ -85,8 +91,9 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   interval <- batch_wait_seconds(poll_interval_seconds, "poll_interval_seconds")
   deadline <- batch_wait_seconds(deadline_seconds, "deadline_seconds",
                                  maximum = if (is.null(wait_seconds)) Inf else 30)
-  bounds <- c(deadline, batch_wait_count(max_polls, "max_polls", maximum = 30),
-              batch_wait_count(max_io_steps, "max_io_steps"),
+  polls <- batch_wait_count(max_polls, "max_polls", maximum = 30)
+  io <- batch_wait_count(max_io_steps, "max_io_steps")
+  bounds <- c(deadline, polls, io,
               batch_wait_count(max_result_rows, "max_result_rows"))
   run <- scoring_saved_handle(run)
   if (!batch_execution_route(run)) {
@@ -122,16 +129,14 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   haiku <- batch_ordinary_haiku(run)
   if (haiku) {
     check_haiku_batch_scope(run)
-    if (is.null(run$batch$create_receipt)) {
-      stop(errorCondition("Haiku collection requires the original accepted submit acknowledgment.",
-                          class = "rubricllm_run_identity_error", run = run))
-    }
     if ((deadline_seconds %||% 30) > 30 || (max_io_steps %||% 1024L) > 1024L ||
         (max_result_rows %||% 128L) > 128L) {
       batch_unsupported("Haiku Batch allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass.", run)
     }
     backend <- scoring_run_backend(run, backend)
-    if (is.null(run$batch$accepted_bundle_id)) {
+    if (is.null(run$batch$create_receipt)) {
+      run <- recover_haiku_batch_acknowledgment(run, backend, api_key, c(deadline, io))
+    } else if (is.null(run$batch$accepted_bundle_id)) {
       run <- bind_haiku_batch_jobs(run, backend)
     } else {
       haiku_batch_audit(run, backend, run$batch$accepted_bundle_id)

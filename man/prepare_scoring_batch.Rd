@@ -88,6 +88,8 @@ missing acknowledgment can leave its outcome unknown. A subsequent
 submit raises \code{rubricllm_batch_submission_state_error}. Use status to
 inspect the original store. Preserve any unresolved operations as
 reported by the backend. A partial handle can include accepted jobs.
+For ordinary Haiku, \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} can recover a verified
+acknowledgment that JudgmentLLM committed before R stopped.
 The command never waits for scoring results.
 
 Backend errors after staging include the run handle. The backend also

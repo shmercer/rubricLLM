@@ -55,6 +55,8 @@
 #'   submit raises `rubricllm_batch_submission_state_error`. Use status to
 #'   inspect the original store. Preserve any unresolved operations as
 #'   reported by the backend. A partial handle can include accepted jobs.
+#'   For ordinary Haiku, [collect_scoring_batch()] can recover a verified
+#'   acknowledgment that JudgmentLLM committed before R stopped.
 #'   The command never waits for scoring results.
 #'
 #'   Backend errors after staging include the run handle. The backend also
@@ -216,7 +218,10 @@ scoring_batch_status <- function(run, backend, checked = FALSE) {
 
 batch_call <- function(action, run, backend, extra = character(), api_key = NULL, env = NULL,
                         timeout = 30, progress = NULL) {
-  command <- if (action == "provenance") c("results", action) else c("batch", action)
+  refresh <- action == "haiku_refresh"
+  command <- switch(action, provenance = c("results", "provenance"),
+                    haiku_refresh = c("batch", "status"), c("batch", action))
+  if (refresh) extra <- c("--refresh", "--max-polls", "1", extra)
   name <- paste(command, collapse = " ")
   process <- tryCatch({
     if (action == "collect") backend <- batch_wait_backend(run, backend, extra, progress)
@@ -224,7 +229,7 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
     args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json",
               if (stream) "--progress-jsonl")
     stderr_callback <- if (stream) batch_progress_reader()
-    if (action %in% c("submit", "collect") && run$provider != "mock") {
+    if ((refresh || action %in% c("submit", "collect")) && run$provider != "mock") {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      timeout = timeout, env = env, stderr_callback = stderr_callback)
     } else {
@@ -243,13 +248,13 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
                           command = name, run = run))
     }
   )
-  response <- batch_response(process, name, run)
+  response <- batch_response(process, name, run, refresh = refresh)
   attr(response, "backend_version") <- backend$version
   attr(response, "exit_status") <- process$status
   response
 }
 
-batch_response <- function(process, command, run) {
+batch_response <- function(process, command, run, refresh = FALSE) {
   invalid <- function() batch_protocol_error(command, run, process$status)
   response <- tryCatch(jsonlite::parse_json(process$stdout), error = function(e) NULL)
   fields <- c("schema_version", "command", "status", "run_id", "run_status", "artifacts", "data", "error")
@@ -258,7 +263,7 @@ batch_response <- function(process, command, run) {
       !result_has_fields(response, fields) || !identical(response$schema_version, 1L) ||
       !identical(response$command, command) ||
       !identical(response$status, switch(outcome, completed = "ok", partial = "partial", "error")) ||
-      (outcome == "partial" && !command %in% c("batch submit", "batch collect")) ||
+      (outcome == "partial" && !refresh && !command %in% c("batch submit", "batch collect")) ||
       !live_run_identity(response$run_id, response$run_status) ||
       (!is.null(run$run_id) && !is.null(response$run_id) &&
        !identical(response$run_id, run$run_id)) ||

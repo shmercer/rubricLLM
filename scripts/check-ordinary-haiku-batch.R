@@ -8,7 +8,8 @@ args <- commandArgs(trailingOnly = TRUE)
 console <- args[[1L]]
 study <- args[[2L]]
 phase <- args[[3L]]
-root <- Sys.getenv("HOME")
+root <- args[[4L]]
+case <- basename(root)
 store <- file.path(root, "store")
 receipt_hashes <- file.path(root, "receipt-hashes.txt")
 stopifnot(!interactive(), Sys.getenv("ANTHROPIC_API_KEY") == "")
@@ -58,16 +59,35 @@ if (phase == "submit") {
     stopifnot(inherits(tryCatch(submit_scoring_batch(prepared, backend), error = identity),
                       "rubricllm_scoring_batch_unsupported"))
   }
-  unsupported(prepare_scoring_batch(spec("claude-sonnet-5-5"), file.path(root, "sonnet"), backend))
-  unsupported(prepare_scoring_batch(spec(cap = 2049L), file.path(root, "over-cap"), backend))
-  unsupported(prepare_scoring_batch(spec(output = "text"), file.path(root, "text"), backend))
+  if (case == "normal") {
+    unsupported(prepare_scoring_batch(spec("claude-sonnet-5-5"), file.path(root, "sonnet"), backend))
+    unsupported(prepare_scoring_batch(spec(cap = 2049L), file.path(root, "over-cap"), backend))
+    unsupported(prepare_scoring_batch(spec(output = "text"), file.path(root, "text"), backend))
+  }
 
   prepared <- prepare_scoring_batch(spec(), store, backend)
   stopifnot(identical(prepared$outcome, "prepared"), !length(prepared$batch$accepted_jobs),
             scoring_status(prepared, backend)$data$batch$accepted_jobs == 0L,
             inherits(tryCatch(collect_scoring_batch(prepared, backend), error = identity),
                      "rubricllm_run_identity_error"))
-  run <- submit_scoring_batch(prepared, backend)
+  run <- tryCatch(submit_scoring_batch(prepared, backend), error = identity)
+  if (case != "normal") {
+    saved <- read_scoring_run(store)
+    snapshot <- scoring_status(store, backend)$data$batch
+    stopifnot(identical(saved$run_id, prepared$run_id),
+              identical(saved$batch$manifest_sha256, prepared$batch$manifest_sha256),
+              is.null(saved$batch$create_receipt),
+              snapshot$accepted_jobs == as.integer(case == "projected"))
+    if (case == "unknown") {
+      stopifnot(identical(saved, run), identical(saved$outcome, "partial"),
+                snapshot$unresolved_operations == 1L)
+    } else {
+      stopifnot(inherits(run, "rubricllm_backend_protocol_error"),
+                identical(run$exit_status, 77L), identical(saved$outcome, "unknown"))
+    }
+    quit(save = "no")
+  }
+  if (inherits(run, "error")) stop(run)
   receipt <- run$batch$create_receipt
   job <- run$batch$accepted_jobs[[1L]]
   stopifnot(identical(run, read_scoring_run(store)), identical(run$outcome, "submitted"),
@@ -79,28 +99,47 @@ if (phase == "submit") {
   cat("Installed public R preserved the accepted Haiku create acknowledgment and v3 job identity.\n")
 } else {
   run <- read_scoring_run(store)
+  stopifnot(inherits(tryCatch(submit_scoring_batch(store, backend), error = identity),
+                     "rubricllm_batch_submission_state_error"))
+  if (case == "unknown") {
+    refused <- tryCatch(collect_scoring_batch(store, backend, progress = FALSE), error = identity)
+    snapshot <- scoring_status(store, backend)$data$batch
+    stopifnot(inherits(refused, "rubricllm_run_identity_error"),
+              identical(read_scoring_run(store), run), is.null(run$batch$create_receipt),
+              snapshot$unresolved_operations == 1L, snapshot$accepted_jobs == 0L)
+    cat("Fresh R kept unknown acceptance blocked.\n")
+    quit(save = "no")
+  }
+  if (case == "normal") {
+    stopifnot(identical(original_hashes(run), readLines(receipt_hashes)),
+              scoring_status(store, backend)$data$batch$accepted_jobs == 1L,
+              inherits(tryCatch(collect_scoring_batch(store, backend, max_result_rows = 129L),
+                                error = identity), "rubricllm_scoring_batch_unsupported"))
+    wrong_key <- tryCatch(collect_scoring_batch(store, backend, api_key = "synthetic-replaced-key",
+                                               progress = FALSE), error = identity)
+    stopifnot(inherits(wrong_key, "rubricllm_backend_command_error"),
+              identical(wrong_key$category, "validation"))
+    check_changed_receipt()
+    pending <- collect_scoring_batch(store, backend, max_result_rows = 1L, progress = FALSE)
+    stopifnot(identical(pending$status, "partial"), identical(attr(pending, "exit_status"), 3L),
+              identical(attr(pending, "run"), run), pending$data$batch$accepted_jobs == 1L)
+    finished <- collect_scoring_batch(store, backend, max_result_rows = 1L, progress = FALSE)
+    stopifnot(identical(original_hashes(run), readLines(receipt_hashes)))
+  } else {
+    finished <- collect_scoring_batch(store, backend, progress = FALSE)
+    recovered <- attr(finished, "run")
+    stopifnot(identical(run$run_id, recovered$run_id),
+              identical(run$batch$manifest_sha256, recovered$batch$manifest_sha256),
+              is.null(run$batch$create_receipt),
+              identical(recovered$outcome, "submitted"))
+    run <- recovered
+    original_hashes(run)
+  }
   receipt <- run$batch$create_receipt
   job <- run$batch$accepted_jobs[[1L]]
-  stopifnot(identical(original_hashes(run), readLines(receipt_hashes)),
-            scoring_status(store, backend)$data$batch$accepted_jobs == 1L,
-            inherits(tryCatch(submit_scoring_batch(store, backend), error = identity),
-                     "rubricllm_batch_submission_state_error"),
-            inherits(tryCatch(collect_scoring_batch(store, backend, max_result_rows = 129L),
-                              error = identity), "rubricllm_scoring_batch_unsupported"))
-  wrong_key <- tryCatch(collect_scoring_batch(store, backend, api_key = "synthetic-replaced-key",
-                                             progress = FALSE), error = identity)
-  stopifnot(inherits(wrong_key, "rubricllm_backend_command_error"),
-            identical(wrong_key$category, "validation"))
-  check_changed_receipt()
-
-  pending <- collect_scoring_batch(store, backend, max_result_rows = 1L, progress = FALSE)
-  stopifnot(identical(pending$status, "partial"), identical(attr(pending, "exit_status"), 3L),
-            identical(attr(pending, "run"), run), pending$data$batch$accepted_jobs == 1L)
-  finished <- collect_scoring_batch(store, backend, max_result_rows = 1L, progress = FALSE)
   stopifnot(identical(finished$status, "ok"), identical(finished$run_status, "completed"),
             identical(attr(finished, "run"), run), finished$data$batch$missing_members == 0L,
-            identical(read_scoring_run(store), run),
-            identical(original_hashes(run), readLines(receipt_hashes)))
+            identical(read_scoring_run(store), run))
 
   bundle_id <- attr(finished, "bundle_id")
   audit <- scoring_batch_provenance(store, bundle_id, backend)
@@ -120,5 +159,5 @@ if (phase == "submit") {
             identical(usage$attempt_id, result$attempt_id), usage$n_results == 1L,
             usage$input_tokens == 7, usage$output_tokens == 3, is.na(usage$total_tokens),
             is.na(usage$reported_cost_amount))
-  cat("Fresh R collected the same Haiku job, retained exact receipt bytes and verified one score and usage row.\n")
+  cat(case, "fresh R collected the original Haiku job and verified its exact receipt, score and usage.\n")
 }

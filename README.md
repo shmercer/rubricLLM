@@ -279,8 +279,10 @@ For one independent score-only Haiku 5.5 request, use the reviewed
 fresh-session collection and audit. Use native schema, cache off,
 omitted reasoning and an explicit output cap of at most 2,048 tokens.
 With the original Anthropic credential configured, collect from the
-saved R receipt. Pass `attr(collected, "bundle_id")` to the audit and
-usage readers below. The [Haiku
+original run store. A fresh session can recover a committed
+acknowledgment from verified v3 evidence. Pass
+`attr(collected, "bundle_id")` to the audit and usage readers below. The
+[Haiku
 workflow](vignettes/batch-workflows.Rmd#submit-and-collect-one-haiku-job)
 shows the exact supported setup and collection steps.
 

@@ -231,8 +231,11 @@ submitted$batch$create_receipt
 In a fresh R session, discover the same verified console and configure the key
 used for submission. Preserve the original store and inputs. Collect again
 from the same store if the result is partial. The original receipt stays in
-the run handle. If submit returned without an acknowledgment, use
-`scoring_status()` to inspect the store and retain any unresolved outcome.
+the run handle. If R stopped before saving the acknowledgment, collection
+can recover acceptance already committed by JudgmentLLM. It reads the
+verified v3 audit and, when needed, refreshes status for the original job
+with the original key. Use `scoring_status()` to inspect the store if
+acceptance remains unresolved.
 
 ```{r, eval=FALSE}
 backend <- rubricllm_backend("/path/to/verified-haiku-venv/bin/judgmentllm")

@@ -33,7 +33,9 @@ discovery. Verify the wheel SHA-256 at installation because
 reviewed wheels can report the same version.}
 
 \item{wait_seconds}{Optional positive finite total wait in seconds, up
-to 86,400. \code{NULL} uses the backend's short wait (30 seconds).}
+to 86,400. \code{NULL} uses the backend's short wait (30 seconds). Haiku
+acknowledgment recovery can add one separately bounded status refresh
+before this collection wait.}
 
 \item{poll_interval_seconds}{Optional positive finite interval between
 polls in seconds. \code{NULL} uses the backend's cadence. For an extended
@@ -85,9 +87,13 @@ Wait for and collect accepted native Batch jobs
 \details{
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses, Chat Completions and ordinary Haiku
-Messages routes. Haiku requires the original accepted R acknowledgment
-and the same Anthropic key used to submit that job. Each Haiku pass is
-bounded by 30 seconds, 1,024 I/O steps and 128 result rows.
+Messages routes. Haiku uses the same Anthropic key used to submit the original
+job. If R stopped before saving the acknowledgment, a fresh collection
+from the original store can bind an already committed acknowledgment
+from verified v3 provenance. When the backend has yet to publish that
+acceptance, a bounded status refresh can retrieve the original job.
+Unknown acceptance remains unresolved. Each Haiku pass is bounded by
+30 seconds, 1,024 I/O steps and 128 result rows.
 JudgmentLLM verifies the original scope and retains durable evidence.
 A short wait on a sealed study job requires the accepted job to be visible
 in the original store.

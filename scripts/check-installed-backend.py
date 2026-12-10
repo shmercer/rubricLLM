@@ -3,6 +3,7 @@
 import base64
 import errno
 import gzip
+import hashlib
 import json
 import os
 import runpy
@@ -495,34 +496,8 @@ def check_ordinary_haiku_batch(scripts, wheel, home, checkout):
             *git, "show", f"{commit}:{target.relative_to(home)}",
         ]))
 
-    service = runpy.run_path(str(fixture_path))["Service"](home / "service.sqlite")
+    service_factory = runpy.run_path(str(fixture_path))["Service"]
     trait = "introductory_sentence"
-    service.set("message_override", json.dumps({
-        "scores": [{"trait_id": trait, "category_label": "2"}],
-    }))
-    console = Path(sys.executable).with_name("judgmentllm")
-    wrapper = home / "judgmentllm-fixture"
-    wrapper.write_text(f"""#!{sys.executable} -IB
-import os
-import runpy
-import sys
-
-os.chdir({str(home)!r})
-assert "OPENAI_API_KEY" not in os.environ
-sys.argv = [{str(bootstrap)!r}, {str(console)!r}, "wheel", "ordinary", "", *sys.argv[1:]]
-runpy.run_path(sys.argv[0], run_name="__main__")
-""", encoding="utf-8")
-    wrapper.chmod(0o700)
-    r_check = scripts / "check-ordinary-haiku-batch.R"
-    for phase in ("submit", "collect"):
-        subprocess.run(["Rscript", "--vanilla", r_check, wrapper, study, phase],
-                       stdin=subprocess.DEVNULL, check=True, timeout=180)
-        assert not (home / "forbidden-io").exists()
-        posts = [path for method, path in service.events() if method == "POST"]
-        assert posts == ["/v1/messages/batches"]
-
-    body = service.body()
-    request, = json.loads(body)["requests"]
     archive = gzip.decompress(base64.b64decode((study / "native-previews.jsonl.gz.base64").read_bytes()))
     original, = (
         row["files"]["00.payload.json"] for row in map(json.loads, archive.splitlines())
@@ -530,20 +505,85 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         == ("claude-haiku-5-5", "independent_scores", "standard_only")
         and f"Trait ID: `{trait}`" in row["files"]["00.prompt.txt"]
     )
+    scenarios = {
+        "normal": "",
+        "committed": "after_ordinary_create_binding",
+        "projected": "after_batch_operation_commit",
+        "unknown": "lost_ack",
+    }
+    for case, fault in scenarios.items():
+        root = home / case
+        root.mkdir(mode=0o700)
+        service = service_factory(root / "service.sqlite")
+        service.set("message_override", json.dumps({
+            "scores": [{"trait_id": trait, "category_label": "2"}],
+        }))
+        check_haiku_batch_recovery(scripts, study, bootstrap, root, service, fault, original)
+
+
+def check_haiku_batch_recovery(scripts, study, bootstrap, root, service, fault, original):
+    console = Path(sys.executable).with_name("judgmentllm")
+    wrapper = root / "judgmentllm-fixture"
+    wrapper.write_text(f"""#!{sys.executable} -IB
+import os
+import runpy
+import sys
+
+os.chdir({str(root)!r})
+assert "OPENAI_API_KEY" not in os.environ
+command = sys.argv[1:3]
+if command == ["batch", "status"] and "--refresh" in sys.argv:
+    with open("refreshes", "a", encoding="utf-8") as calls:
+        print("status --refresh", file=calls)
+fault = {fault!r} if command == ["batch", "submit"] else ""
+sys.argv = [{str(bootstrap)!r}, {str(console)!r}, "wheel", "ordinary", fault, *sys.argv[1:]]
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", encoding="utf-8")
+    wrapper.chmod(0o700)
+    r_check = scripts / "check-ordinary-haiku-batch.R"
+
+    committed_digest = None
+    for phase in ("submit", "collect"):
+        subprocess.run(["Rscript", "--vanilla", r_check, wrapper, study, phase, root],
+                       stdin=subprocess.DEVNULL, check=True, timeout=180)
+        assert not (root / "forbidden-io").exists()
+        posts = [path for method, path in service.events() if method == "POST"]
+        assert posts == ["/v1/messages/batches"]
+        if phase == "submit" and fault in ("after_ordinary_create_binding", "after_batch_operation_commit"):
+            binding, = root.glob("store/runs/*/batch/anthropic-ordinary-haiku-create.json")
+            committed_digest = json.loads(binding.read_bytes())["receipt_sha256"]
+            if fault == "after_ordinary_create_binding":
+                assert not list(root.glob("store/runs/*/batch/operations/*.json"))
+
+    body = service.body()
+    request, = json.loads(body)["requests"]
     assert body == (
         b'{"requests":[{"custom_id":' + json.dumps(request["custom_id"]).encode()
         + b',"params":' + original.encode() + b"}]}"
     )
-    receipt = json.loads((home / "store/run-handle.json").read_bytes())["batch"]["create_receipt"]
-    job = f"/v1/messages/batches/{receipt['remote_id']}"
-    assert {path for method, path in service.events() if method == "GET"} == {job, job + "/results"}
-    assert not list(home.glob("store/runs/*/batch/anthropic-study-approval.json"))
+    refreshes = root / "refreshes"
+    if fault in ("after_ordinary_create_binding", "lost_ack"):
+        assert refreshes.read_text(encoding="utf-8").splitlines() == ["status --refresh"]
+    else:
+        assert not refreshes.exists()
+    batch = json.loads((root / "store/run-handle.json").read_bytes())["batch"]
+    if fault == "lost_ack":
+        assert service.events() == [("POST", "/v1/messages/batches")]
+        assert batch.get("create_receipt") is None
+    else:
+        receipt = batch["create_receipt"]
+        job = f"/v1/messages/batches/{receipt['remote_id']}"
+        assert {path for method, path in service.events() if method == "GET"} == {job, job + "/results"}
+        if fault:
+            published, = root.glob("store/runs/*/batch/operations/*.json")
+            assert hashlib.sha256(published.read_bytes()).hexdigest() == committed_digest
+    assert not list(root.glob("store/runs/*/batch/anthropic-study-approval.json"))
     keys = (b"synthetic-anthropic-carrier-alpha-key", b"synthetic-haiku-unrelated", b"synthetic-replaced-key")
-    for file in (home / "store").rglob("*"):
+    for file in (root / "store").rglob("*"):
         if file.is_file():
             content = file.read_bytes()
             assert not any(key in content for key in keys)
-    print("Verified one POST with the exact #39 payload and only reads of the accepted job.", flush=True)
+    print(f"{root.name}: one POST with the exact #39 payload and no redispatch.", flush=True)
 
 
 if __name__ == "__main__":

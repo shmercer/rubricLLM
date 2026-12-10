@@ -6,6 +6,8 @@
   Haiku 5.5 Batch request through the public R workflow with JudgmentLLM #192.
   Fresh sessions verify the original create acknowledgment and v3 job identity
   and can read normalized results and per-member usage from the collection cut.
+  Collection can recover a committed acknowledgment after interruption
+  while preserving unresolved acceptance.
   Verified with the synthetic #39 case (#89, #13, #17).
 
 * Show progress during `collect_scoring_batch()` with the reviewed JudgmentLLM

@@ -220,13 +220,18 @@ bash scripts/check-installed-backend.sh \
   --ordinary-haiku-batch /path/to/JudgmentLLM
 ```
 
-The Linux test verifies the wheel, installed launcher and fixture tree. It
+The independent `Linux installed Haiku Batch` job verifies the wheel,
+installed launcher and fixture tree. It
 uses the upstream guarded synthetic transport with socket creation blocked.
 Installed public R prepares and submits the exact single-trait #39 request.
 A fresh R session collects the original job, reads the verified v3 cut,
 and reconciles one category score and one member usage row. The test checks
 one create, the archived request bytes, an unchanged R acknowledgment and
 receipt bytes, and refusal of unsupported requests and replacement keys.
+It also interrupts the installed backend after committing acceptance and
+after projecting acceptance but before returning it to R. Fresh R binds
+the same receipt in each case, with one create per run. A lost
+acknowledgment stays unresolved without further transport.
 Account-specific provider serving and billing await separate qualification.
 
 #### Saved Batch audit pin

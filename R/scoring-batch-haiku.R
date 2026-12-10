@@ -9,10 +9,15 @@ check_haiku_batch_scope <- function(run) {
   if (!isTRUE(file.size(path) <= scoring_handle_max_bytes)) invalid()
   manifest <- tryCatch(jsonlite::read_json(path), error = function(e) invalid())
   execution <- manifest[["execution"]]
-  settings <- manifest[["generation"]][["settings"]]
+  generation <- manifest[["generation"]]
+  settings <- generation[["settings"]]
   if (!identical(manifest[["schema_version"]], 14L) ||
       !identical(manifest[["run_id"]], run$run_id) ||
       !identical(manifest[["task_kind"]], "rubric") ||
+      !identical(generation[["provider"]], run$provider) ||
+      !identical(generation[["endpoint"]], run$endpoint) ||
+      !identical(generation[["model"]], run$model) ||
+      !identical(execution[["mode"]], run$mode) ||
       length(manifest[["traits"]]) != 1L ||
       !identical(manifest[["batch_member_count"]], 1L) ||
       !identical(manifest[["batch_shard_count"]], 1L) ||
@@ -41,20 +46,22 @@ haiku_create_receipt <- function(receipt) {
 }
 
 check_haiku_audit_receipt <- function(run, jobs, operations, invalid) {
-  receipt <- run$batch$create_receipt
   if (length(jobs) != 1L || length(operations) != 1L) invalid()
   job <- jobs[[1L]]
   operation <- operations[[1L]]
   intent <- operation[["intent"]]
   observed <- operation[["receipt"]]
-  if (!identical(job$submission_id, receipt$instance_id) ||
-      !identical(job$remote_id, receipt$remote_id) ||
+  original <- run$batch$create_receipt
+  if (!haiku_create_receipt(observed) ||
+      (!is.null(original) && !identical(observed[names(original)], original)) ||
+      !identical(job$submission_id, observed$instance_id) ||
+      !identical(job$remote_id, observed$remote_id) ||
       !identical(intent[["kind"]], "create") ||
-      !identical(intent[["instance_id"]], receipt$instance_id) ||
+      !identical(intent[["instance_id"]], observed$instance_id) ||
       !identical(intent[["run_id"]], run$run_id) ||
       !identical(intent[["shard_id"]], job$shard_id) ||
-      !identical(intent[["manifest_sha256"]], run$batch$manifest_sha256) ||
-      !haiku_create_receipt(observed) || !identical(observed[names(receipt)], receipt)) invalid()
+      !identical(intent[["manifest_sha256"]], run$batch$manifest_sha256)) invalid()
+  original %||% observed
 }
 
 haiku_batch_audit <- function(run, backend, bundle_id = NULL) {
@@ -69,16 +76,49 @@ haiku_batch_audit <- function(run, backend, bundle_id = NULL) {
   rows <- batch_audit_records(manifest, "jobs.jsonl", run, invalid)
   jobs <- batch_audit_job_ids(rows, run, invalid)
   operations <- batch_audit_records(manifest, "operations.jsonl", run, invalid)
-  check_haiku_audit_receipt(run, jobs, operations, invalid)
+  receipt <- check_haiku_audit_receipt(run, jobs, operations, invalid)
   if (length(rows) != 1L ||
       (!is.null(run$batch$accepted_jobs) && !identical(run$batch$accepted_jobs, jobs))) invalid()
-  list(bundle_id = bundle_id, jobs = jobs)
+  list(bundle_id = bundle_id, jobs = jobs, receipt = receipt)
 }
 
-bind_haiku_batch_jobs <- function(run, backend) {
+bind_haiku_batch_jobs <- function(run, backend, recovered = NULL) {
   audit <- haiku_batch_audit(run, backend)
   run$batch$accepted_jobs <- audit$jobs
   run$batch$accepted_bundle_id <- audit$bundle_id
+  if (!is.null(recovered)) {
+    run$batch$summary <- recovered$data$batch
+    run$batch$create_receipt <- audit$receipt
+    return(save_batch_handle(run, recovered, "submitted"))
+  }
   write_live_handle(run, file.path(run$store, "run-handle.json"))
   run
+}
+
+recover_haiku_batch_acknowledgment <- function(run, backend, api_key, bounds) {
+  unavailable <- function() {
+    stop(errorCondition("Haiku collection requires a verified original acceptance. Inspect the original store with scoring_status().",
+                        class = "rubricllm_run_identity_error", run = run))
+  }
+  check_seal <- function(status) {
+    if (!identical(status$data$source_manifest_sha256, run$batch$manifest_sha256)) {
+      batch_protocol_error("batch status", run, attr(status, "exit_status"))
+    }
+  }
+  if (!dir.exists(batch_submit_claim(run))) unavailable()
+  status <- scoring_batch_status(run, backend, checked = TRUE)
+  check_seal(status)
+  batch <- status$data$batch
+  if (batch$accepted_jobs == 0L && batch$unresolved_operations == 1L) {
+    # #192 refresh can project committed acceptance and retrieve that job.
+    # With no committed acknowledgment it exits partial before provider I/O.
+    status <- batch_call("haiku_refresh", run, backend, bounds, api_key = api_key,
+                         env = backend_credential_env("anthropic", api_key), timeout = 60)
+    if (status$status == "error") batch_command_error(status, run)
+    check_seal(status)
+    batch <- status$data$batch
+  }
+  if (batch$jobs != 1L || batch$accepted_jobs != 1L ||
+      batch$unresolved_operations != 0L || batch$conflicts != 0L) unavailable()
+  bind_haiku_batch_jobs(run, backend, recovered = status)
 }
