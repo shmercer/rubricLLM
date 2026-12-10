@@ -50,6 +50,8 @@
 #'     `batch_member` with the commitment to the LF-terminated Batch row.
 #'     The other availability states have empty requests and null route and
 #'     preparation metadata.
+#'   * `print_scoring_preflight()` prints a compact view and invisibly returns
+#'     the original envelope.
 #' @details All three commands require the reviewed installed backend. They
 #'   operate locally without credentials, provider requests, or durable runs.
 #'   Relative response, rubric, exemplar, template, and output paths refer to
@@ -57,6 +59,16 @@
 #'   directory. The temporary configuration is removed after the call. The
 #'   preview result can contain the original response and exemplar text.
 #'   Use care when printing or saving it.
+#'
+#'   Pass a validation or plan result to `print_scoring_preflight()` to review it
+#'   without another backend call. Validation shows the issue count and up to
+#'   three distinct diagnostics using recognized codes and package-written
+#'   guidance. Plans show logical tasks and initial physical requests. Fewer
+#'   requests than tasks indicates that some tasks share a request. Independent
+#'   requests carry one task each. Backend estimates for input tokens, output
+#'   tokens and cost are shown where available. The envelope supplies no currency or
+#'   invoice information. The compact view omits backend messages and
+#'   assessment text. The original envelope remains available for scripted use.
 #'
 #'   Responses Batch prepared preview requires native Responses JSON Schema, a
 #'   built-in or simple template, cache off, and no requested service tier.

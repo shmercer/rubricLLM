@@ -473,6 +473,10 @@ same process launcher as discovery with a restricted child environment. R
 returns the exact command data, including nested arrays and explicit JSON
 nulls, and adds `backend_version` and `exit_status` attributes to the envelope.
 Command failures use the public control error rather than raw stderr.
+`print_scoring_preflight()` reads a returned envelope locally. It displays
+available counts and numeric plan estimates and uses fixed guidance for
+recognized validation issue codes. The envelope and preview contracts are
+unchanged.
 
 ## Offline rubric results (R4-01)
 
