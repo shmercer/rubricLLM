@@ -105,7 +105,7 @@ store path.
 | `stop_scoring(run, backend = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel` for the saved ID. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
 | `prepare_scoring_batch(spec, run_dir, backend = NULL, mock_fixture = NULL)` | Local preparation receipt for the exact frozen native Batch run. |
 | `submit_scoring_batch(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L)` | Original Batch handle with the backend acknowledgment and known accepted job identities. The backend bounds are separate from the R subprocess timeout. |
-| `collect_scoring_batch(run, backend = NULL, wait_seconds = NULL, poll_interval_seconds = NULL, api_key = NULL, mock_fixture = NULL, openai_study_seal = NULL, deadline_seconds = NULL, max_polls = NULL, max_io_steps = NULL, max_result_rows = NULL)` | One `batch collect --wait` invocation against the original receipt. Requires the explicit reviewed console. Sealed OpenAI collection also supplies the original store's `scoring.json`. Returns the validated envelope, including pending exit 3, and the original handle. |
+| `collect_scoring_batch(run, backend = NULL, wait_seconds = NULL, poll_interval_seconds = NULL, api_key = NULL, mock_fixture = NULL, openai_study_seal = NULL, deadline_seconds = NULL, max_polls = NULL, max_io_steps = NULL, max_result_rows = NULL, progress = NULL)` | One `batch collect --wait` invocation against the original receipt. Requires the explicit reviewed console. Sealed OpenAI collection also supplies the original store's `scoring.json`. Returns the validated envelope, including pending exit 3, and the original handle. |
 | `scoring_results(run, view = "r", backend = NULL)`, `scoring_audit(run, backend = NULL)` | Normalized result or audit data with export identity and explicit completeness. |
 
 ### Live run handle
@@ -370,6 +370,28 @@ polling rounds. An extended wait also rejects a pass deadline above 30 seconds
 and uses at most one polling round per pass. JudgmentLLM enforces approval
 limits, records partial progress, and owns collection and resumption.
 [Pinned native Batch wait contract](https://github.com/shmercer/judgmentllm/blob/22fd18f4b83fba3b29c5043e804644157a0a0ab7/docs/native-batch.md#wait-for-accepted-jobs)
+
+#### Collection progress on POSIX
+
+With a capable console, R adds `--progress-jsonl` to `batch collect --wait
+--json` for interactive sessions and when `progress = TRUE`. The
+credential-free help probe verifies this flag for the selected console.
+`progress = FALSE` uses ordinary quiet collection. Older consoles and
+Windows use the ordinary path by default and reject an explicit
+`progress = TRUE` request.
+
+The same process launcher drains stdout and stderr. It supplies an explicit
+POSIX pipe for stderr in progress mode because the ordinary processx
+connection is a socket on POSIX. The stderr reader consumes chunks of up to
+8 KiB and holds up to 511 bytes of an unfinished line.
+It skips oversized lines through their LF and displays only version-1
+progress frames with the exact field set, fixed enums and bounded numbers.
+The R message uses local counts and elapsed seconds. Diagnostic text,
+unknown events and an unterminated final line are discarded in progress
+mode. The transport keeps its separate bounded capture of the terminal
+stdout JSON and validates the returned Batch outcome and original receipt
+using the existing checks.
+[Pinned JudgmentLLM R interoperability contract](https://github.com/shmercer/judgmentllm/blob/87f0057bb5fcbdfc464cd48ac7b09d3944145838/docs/r-interoperability.md#streaming-batch-collection-progress)
 
 #### Saved OpenAI Batch audit inspection
 

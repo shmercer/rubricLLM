@@ -476,6 +476,12 @@ if __name__ == "__main__":
     os.chdir(home)
     scripts = Path(__file__).resolve().parent
     console = Path(sys.executable).with_name("judgmentllm")
+    if sys.argv[2:] == ["--batch-progress"]:
+        pin = verify_scoped_wheel(scripts, Path(sys.argv[1]), "batch_progress_backend")
+        print(f"Verified JudgmentLLM {pin['commit']} wheel {pin['wheel_sha256']}.", flush=True)
+        subprocess.run(["Rscript", "--vanilla", scripts / "check-batch-progress.R", console],
+                       stdin=subprocess.DEVNULL, check=True, timeout=120)
+        sys.exit()
     if sys.argv[2:] == ["--grouped-decisions"]:
         check_grouped_decisions(scripts, console, Path(sys.argv[1]), home)
         sys.exit()

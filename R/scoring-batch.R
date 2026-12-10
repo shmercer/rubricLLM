@@ -186,17 +186,21 @@ scoring_batch_status <- function(run, backend, checked = FALSE) {
 }
 
 batch_call <- function(action, run, backend, extra = character(), api_key = NULL, env = NULL,
-                        timeout = 30) {
+                        timeout = 30, progress = NULL) {
   command <- if (action == "provenance") c("results", action) else c("batch", action)
   name <- paste(command, collapse = " ")
-  args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json")
   process <- tryCatch({
-    if (action == "collect") backend <- batch_wait_backend(run, backend, extra)
+    if (action == "collect") backend <- batch_wait_backend(run, backend, extra, progress)
+    stream <- action == "collect" && isTRUE(backend$progress)
+    args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json",
+              if (stream) "--progress-jsonl")
+    stderr_callback <- if (stream) batch_progress_reader()
     if (action %in% c("submit", "collect") && run$provider != "mock") {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
-                                     timeout = timeout, env = env)
+                                     timeout = timeout, env = env, stderr_callback = stderr_callback)
     } else {
-      run_backend_process(backend$executable, args, timeout = timeout)
+      run_backend_process(backend$executable, args, timeout = timeout,
+                          stderr_callback = stderr_callback)
     }
   },
     rubricllm_backend_process_error = function(e) {

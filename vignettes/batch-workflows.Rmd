@@ -158,6 +158,25 @@ owner-only store on Linux.
 R allows another 30 seconds beyond the overall wait or the short-wait
 deadline for process startup, cleanup and reporting.
 
+### Console progress
+
+Use the verified `batch_progress_backend` console from JudgmentLLM #185 for
+progress in interactive R on POSIX. Progress messages can show collection
+start, pending work, a heartbeat, and the backend's reported outcome. Any
+counts are from the local store, including the number of members without a
+local result. A heartbeat only indicates the collector is still running.
+Progress is best effort. The backend can send at most one intermediate
+update per 10 seconds, and long synchronous work can delay updates.
+
+Set `progress = FALSE` for a quiet interactive wait. Scripts and older
+consoles are quiet by default. Set `progress = TRUE` to require streaming
+in a POSIX script. An older console or Windows rejects that explicit
+request before collection. Windows defaults to quiet collection. The
+stream has no configurable reporting interval, provider completion
+percentage, ETA, usage, or cost. `poll_interval_seconds` controls the
+backend's polling cadence independently.
+[Batch progress wheel and verification](../docs/documentation-release.md#batch-progress-pin)
+
 Exit 3 returns a partial envelope with the original receipt in
 `attr(collected, "run")`. A bounded pass can return partial after saving
 some results. Inspect local progress with `scoring_status()`

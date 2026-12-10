@@ -14,15 +14,19 @@ backend_process_error <- function(message, class, ...) {
 # and preserve nonzero exits (including partial results) for the CLI layer.
 # A transport failure exposes only a package diagnostic, never partial output.
 # `env` is the complete environment supplied to processx, never an overlay.
+# A streaming caller consumes stderr bytes as they arrive and receives empty
+# captured stderr. Stdout retains its usual independent capture limit.
 run_backend_process <- function(executable, args, env = backend_process_env(),
-                                timeout = 30, max_output_bytes = 1048576L) {
+                                timeout = 30, max_output_bytes = 1048576L,
+                                stderr_callback = NULL) {
   stopifnot(is.character(env), length(env) > 0L, !anyNA(env),
             !is.null(names(env)), all(nzchar(names(env))), !anyNA(names(env)),
             is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0,
             is.numeric(max_output_bytes), length(max_output_bytes) == 1L,
             is.finite(max_output_bytes), max_output_bytes >= 1,
             max_output_bytes < .Machine$integer.max,
-            max_output_bytes == floor(max_output_bytes))
+            max_output_bytes == floor(max_output_bytes),
+            is.null(stderr_callback) || (is.function(stderr_callback) && .Platform$OS.type == "unix"))
   deadline <- proc.time()[["elapsed"]] + timeout
   launch_error <- function() {
     backend_process_error(
@@ -46,6 +50,7 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
     args <- c(executable, args)
   }
   process <- NULL
+  stderr_pipe <- NULL
   completed <- FALSE
   on.exit(suspendInterrupts({
     if (!is.null(process)) {
@@ -55,25 +60,32 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
         suppressWarnings(try(process$kill_tree(), silent = TRUE))
       }
     }
+    for (connection in stderr_pipe) suppressWarnings(try(close(connection), silent = TRUE))
   }))
   suspendInterrupts({
     regular <- tryCatch(backend_file_is_executable(executable),
                         warning = function(w) FALSE, error = function(e) FALSE)
     if (!regular) launch_error()
     # Windows polling can decode buffered bytes before the first raw read.
-    process <- tryCatch(
-      suppressWarnings(processx::process$new(
-        command, args, env = env, stdout = "|", stderr = "|", encoding = "binary",
+    process <- tryCatch(suppressWarnings({
+      # processx's "|" uses a socket on POSIX. Batch progress requires a pipe.
+      if (!is.null(stderr_callback)) stderr_pipe <- processx::conn_create_proc_pipepair("binary")
+      processx::process$new(
+        command, args, env = env, stdout = "|",
+        stderr = if (is.null(stderr_pipe)) "|" else stderr_pipe[[1L]], encoding = "binary",
         poll_connection = if (unix) TRUE else NULL,
         cleanup = TRUE, cleanup_tree = TRUE, windows_hide_window = TRUE
-      )),
+      )
+    }),
       error = function(e) launch_error()
     )
+    if (!is.null(stderr_pipe)) close(stderr_pipe[[1L]])
   })
   result <- tryCatch(
     suppressWarnings({
       if (unix && !backend_exec_started(process, deadline)) launch_error()
-      collect_backend_output(process, deadline, max_output_bytes)
+      collect_backend_output(process, deadline, max_output_bytes, stderr_callback,
+                             if (!is.null(stderr_pipe)) stderr_pipe[[2L]])
     }),
     error = function(e) {
       if (inherits(e, "rubricllm_backend_process_error")) stop(e)
@@ -137,13 +149,20 @@ backend_launcher_format <- function(executable) {
     grepl("^#![ \t]*/[^ \t\r]+", rawToChar(line), useBytes = TRUE)
 }
 
-collect_backend_output <- function(process, deadline, limit) {
+collect_backend_output <- function(process, deadline, limit, stderr_callback = NULL,
+                                   stderr_pipe = NULL) {
+  streaming <- !is.null(stderr_pipe)
   reads <- list(stdout = process$read_output_bytes, stderr = process$read_error_bytes)
+  stderr_open <- process$is_incomplete_error
+  if (streaming) {
+    reads$stderr <- function(n) processx::conn_read_bytes(stderr_pipe, n)
+    stderr_open <- function() processx::conn_is_incomplete(stderr_pipe)
+  }
   chunks <- list(stdout = list(), stderr = list())
   sizes <- c(stdout = 0L, stderr = 0L)
 
   repeat {
-    pipes_open <- process$is_incomplete_output() || process$is_incomplete_error()
+    pipes_open <- process$is_incomplete_output() || stderr_open()
     if (!pipes_open && !process$is_alive()) break
     remaining <- deadline - proc.time()[["elapsed"]]
     if (remaining <= 0) {
@@ -155,10 +174,24 @@ collect_backend_output <- function(process, deadline, limit) {
       process$wait(wait_ms)
       next
     }
-    process$poll_io(wait_ms)
+    stderr_ready <- TRUE
+    if (streaming) {
+      # The explicit pipe's read end is blocking. Read only when poll signals data or EOF.
+      ready <- processx::poll(list(process, stderr_pipe), wait_ms)
+      stderr_ready <- identical(ready[[2L]], "ready")
+    } else {
+      process$poll_io(wait_ms)
+    }
     for (stream in names(reads)) {
-      bytes <- reads[[stream]](min(8192L, limit + 1L - sizes[[stream]]))
+      drain <- stream == "stderr" && streaming
+      if (drain && !stderr_ready) next
+      size <- if (drain) 8192L else min(8192L, limit + 1L - sizes[[stream]])
+      bytes <- reads[[stream]](size)
       if (!length(bytes)) next
+      if (drain) {
+        stderr_callback(bytes)
+        next
+      }
       sizes[[stream]] <- sizes[[stream]] + length(bytes)
       if (sizes[[stream]] > limit) {
         backend_process_error("JudgmentLLM exceeded its process output limit.",

@@ -294,6 +294,32 @@ R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
   /tmp/wait-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/wait-venv
 ```
 
+#### Batch progress pin
+
+The `batch_progress_backend` wheel is JudgmentLLM 0.1.0a3 at the verified
+[#185 merge](https://github.com/shmercer/judgmentllm/pull/185)
+`87f0057bb5fcbdfc464cd48ac7b09d3944145838`, tree
+`b7ce750a75ebdde6f88b3662ddc252fc33454436`. The passing offline wheel
+built from the identical reviewed tree (`f3d4cea71e59f47550853219f740b41399ee56d2`)
+has SHA-256 `5bbe6f0873e7a83eca86a9d8ececc39bea046af8f2cb31bb95edcd80ba30cfd6`.
+Install the verified wheel in a dedicated environment. Keep the other
+Batch pins for their original workflows.
+
+```sh
+TMPDIR=/path/to/local-scratch R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/venv --batch-progress
+```
+
+The focused check verifies the installed wheel and console and blocks
+socket creation. It uses an original synthetic accepted job with delayed,
+partial and settled collection. It checks progress before the collector
+exits, a backend heartbeat, explicit and scripted suppression, one
+terminal JSON envelope, validation error and interruption handling, and
+the original receipt bytes and accepted IDs after recovery. The R-only
+tests also exercise malformed frames and stderr traffic above the terminal
+capture limit. The local installed check targets Linux. See the
+[POSIX progress contract](backend-contract.md#collection-progress-on-posix).
+
 #### Prepared preview pin
 
 The `prepared_preview_backend` pin is merged JudgmentLLM commit
