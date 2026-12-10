@@ -34,6 +34,7 @@ a list with \code{results} (the normalized data frame from
 \code{request_uid} and \code{attempt_id} within the saved cut. Sum usage from its
 own table to count grouped requests once. Unavailable counters and cost
 are \code{NA}. Reported cost retains the original decimal string.
+Use \link[=summary.rubric_scoring_results]{summary()} for an offline overview.
 }
 \description{
 Publish and reopen grouped OpenAI Decisions results

@@ -184,8 +184,10 @@ library(rubricLLM)
 backend <- rubricllm_backend()
 run_dir <- path.expand("~/rubricllm-decisions-example/openai-decisions-run")
 cut <- scoring_results(run_dir, backend = backend)
+summary(cut)
 as_score_table(cut, layout = "wide", value = "expected_value")
-cut$usage[c("request_uid", "input_tokens", "output_tokens", "reported_cost_amount")]
+as_probability_table(cut)
+scoring_usage(cut)
 ```
 
 If you already saved a publication digest separately, pass it as
@@ -193,8 +195,15 @@ If you already saved a publication digest separately, pass it as
 result reference gives an error when you omit the digest.
 
 Invalid results remain available with missing scores. Uncertain sends
-prevent publication. The usage table counts each grouped request once and
-keeps unreported charges missing. See the
+prevent publication. The summary shows outcome counts, score ranges by trait
+and score kind, and how many results carry native probabilities, confidence
+or a selected category. Use the long score table for the original confidence
+and selection values.
+
+Usage comes from physical submissions. A counter total is unavailable if
+any submission lacks it, and the summary shows how many reported the counter.
+Charges are shown in their original decimal strings with currency and
+evidence source. Cost estimates are unavailable for this cut. See the
 [result handoff limits](../docs/documentation-release.md#grouped-openai-decisions-results-pin).
 
 On the older #186 pin, grouped OpenAI Decisions returns a local `prepared`

@@ -2,6 +2,11 @@
 
 ## Scoring and recovery
 
+* Use `summary(cut)` on a verified grouped Decisions cut to review logical
+  outcomes, score ranges, native evidence and physical request usage offline.
+  Reported charges retain their exact amounts and currency. Cost estimates
+  are unavailable (#89).
+
 * Save a fixed result cut with `publish_scoring_results(save_reference = TRUE)`.
   Reopen it in fresh R with `scoring_results(saved)`. Explicit digest selection
   remains available for historical cuts (#89).

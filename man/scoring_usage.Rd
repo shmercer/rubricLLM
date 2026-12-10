@@ -2,12 +2,13 @@
 % Please edit documentation in R/scoring-usage.R
 \name{scoring_usage}
 \alias{scoring_usage}
-\title{Report request-level synthetic Decisions rubric usage offline}
+\title{Report request-level Decisions rubric usage offline}
 \usage{
 scoring_usage(audit)
 }
 \arguments{
-\item{audit}{A \code{mock/synthetic} Decisions v1 rubric bundle from
+\item{audit}{A verified cut from \code{\link[=scoring_results]{scoring_results()}}, a \code{mock/synthetic}
+Decisions v1 rubric bundle from
 \code{\link[=read_rubric_audit]{read_rubric_audit()}}, or a list of those bundles with one snapshot per run.
 Use \code{read_rubric_audit(..., usage_only = TRUE)} for a larger question
 companion when you need only the usage report.}
@@ -23,10 +24,12 @@ result yet. Token fields are numeric and unavailable values are \code{NA}.
 its currency and source. Unavailable cost fields are \code{NA_character_}.
 }
 \description{
-Report request-level synthetic Decisions rubric usage offline
+Report request-level Decisions rubric usage offline
 }
 \details{
-This view supports the synthetic Decisions v1 format from the
+For a verified cut, returns its already verified physical usage.
+The table carries the exact cut digest in \code{attr(x, "handoff_sha256")}.
+This view also supports the synthetic Decisions v1 format from the
 general JudgmentLLM \verb{0.1.0a3} pin in \code{compatibility.json}.
 A retry with a new \code{submission_id} contributes its own row. The
 same logical task can occur in several submissions, so count distinct

@@ -1,6 +1,7 @@
 #' Build offline score and probability tables
 #'
-#' @param results The list returned by [read_rubric_results()].
+#' @param results The list returned by [read_rubric_results()] or the verified
+#'   cut returned by [scoring_results()].
 #' @param layout Score table layout, `"long"` or `"wide"`.
 #' @param value For a wide score table, the exact field to put in each cell.
 #'   Choose `"category_label"`, `"numeric_category_value"`,
@@ -18,6 +19,8 @@
 #'   other than `complete` counts toward `n_failed`. `attr(x, "export")` is the
 #'   original control envelope if supplied at import, including its
 #'   completeness flag. Wide tables record the score field in `attr(x, "value")`.
+#'   Tables from a verified cut also carry `handoff_sha256` and `bundle_id`
+#'   attributes.
 #' @details A task is identified by `run_id` and `task_id`. For tasks without
 #'   an explicit choice, the sole `complete` attempt is selected when present.
 #'   Multiple complete attempts for one task require an explicit choice. A
@@ -102,7 +105,8 @@ rubric_analysis <- function(results, attempt_ids) {
   rows <- if (is.list(results)) results[["results"]] else NULL
   if (!is.data.frame(rows) || !identical(names(rows), names(result_schema)) ||
       !all(rows$schema_version %in% 1) || !all(rows$task_kind %in% "rubric")) {
-    stop("`results` must come from `read_rubric_results()`.", call. = FALSE)
+    stop("`results` must come from `read_rubric_results()` or `scoring_results()`.",
+         call. = FALSE)
   }
   for (field in unique(c(analysis_attempt_fields, analysis_cell_fields, "request_uid"))) {
     assessment_text(rows[[field]], field, kind = "id")
@@ -142,8 +146,11 @@ rubric_analysis <- function(results, attempt_ids) {
                      "selected_attempt")]
   row.names(attempts) <- NULL
 
+  cut <- if (inherits(results, "rubric_scoring_results")) {
+    results[c("handoff_sha256", "bundle_id")]
+  }
   list(rows = rows, visible = rows$selected_attempt | !complete,
-       attempts = attempts, counts = counts, export = results[["export"]])
+       attempts = attempts, counts = counts, export = results[["export"]], cut = cut)
 }
 
 analysis_choices <- function(attempt_ids, attempt_key) {
@@ -196,5 +203,6 @@ wide_score_table <- function(analysis, value) {
 
 analysis_metadata <- function(table, analysis) {
   structure(table, attempts = analysis$attempts, attempt_counts = analysis$counts,
-            export = analysis$export)
+            export = analysis$export, handoff_sha256 = analysis$cut$handoff_sha256,
+            bundle_id = analysis$cut$bundle_id)
 }
