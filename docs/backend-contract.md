@@ -121,6 +121,12 @@ same result and companion bytes it parses. It checks the original seal and
 joins each result to its question and physical submission at the verified
 cut. An unbound handle or a same-version wheel with a different installed
 payload receives an explicit error.
+The reader verifies only the console selected by the ordinary discovery
+precedence. A trusted #199 console already configured for R or first on
+`PATH` needs no per-call backend path. Supporting one default console for
+other scoped workflows requires a single reviewed wheel that also provides
+their required public commands and schemas, followed by an exact pin and
+installed offline checks for those workflows.
 [Public CLI contract](https://github.com/shmercer/judgmentllm/blob/7caab7163f51c7709179101c3e1daa5959645027/docs/cli-spec.md#grouped-decisions-result-handoff)
 
 With `save_reference = TRUE`, R atomically saves one verified cut in

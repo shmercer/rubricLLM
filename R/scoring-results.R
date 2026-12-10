@@ -8,9 +8,11 @@
 #' @param save_reference Logical. Set to `TRUE` to save one result reference
 #'   beside the original run handle. The default returns the publication
 #'   digest without saving a reference.
-#' @param backend `NULL` for [rubricllm_backend()] discovery, or an explicit
-#'   executable path or descriptor for the reviewed
-#'   `grouped_decisions_results_backend` in `compatibility.json`.
+#' @param backend `NULL` to use the `rubricllm.backend` option, then
+#'   `RUBRICLLM_BACKEND`, then the first executable `judgmentllm` on `PATH`.
+#'   An explicit executable path or [rubricllm_backend()] descriptor takes
+#'   precedence. Use the reviewed `grouped_decisions_results_backend` wheel
+#'   in `compatibility.json`.
 #' @return `publish_scoring_results()` returns a character SHA-256 digest.
 #'   `scoring_results()` returns
 #'   a list with `results` (the normalized data frame from
@@ -43,7 +45,8 @@
 #'   each JSONL file at 16 MiB. R checks the exact bytes it consumes against
 #'   the verified cut and preserves missing scores, selections and explanations.
 #'   Verify the pinned wheel SHA-256 at installation. Both operations check
-#'   the selected backend's installed payload fingerprint.
+#'   the selected backend's installed payload fingerprint. A missing or
+#'   incompatible selection stops the operation. Only use trusted consoles.
 #' @export
 publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE) {
   if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
@@ -183,14 +186,27 @@ decisions_results_backend <- function(run, backend) {
   if (!identical(unname(Sys.info()[["sysname"]]), "Linux")) {
     decisions_results_unsupported("Grouped Decisions result handoff requires Linux.", run)
   }
-  backend <- scoring_run_backend(run, backend)
+  hint <- paste(
+    "Use the console from the reviewed grouped_decisions_results_backend wheel in compatibility.json.",
+    "Select it with `backend`, the `rubricllm.backend` option or `RUBRICLLM_BACKEND`.",
+    "With no override, discovery uses only the first executable `judgmentllm` on PATH."
+  )
+  backend <- tryCatch(scoring_run_backend(run, backend),
+    rubricllm_backend_not_found = function(e) {
+      stop(errorCondition(
+        sprintf("No usable JudgmentLLM executable found via %s. %s", e$source, hint),
+        class = "rubricllm_backend_not_found", source = e$source
+      ))
+    }
+  )
   pin <- read_backend_pin("grouped_decisions_results_backend")
   reply <- run_backend_process(
     backend$executable, c("installed-identity", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
     timeout = 5, max_output_bytes = 4096L
   )
-  response <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
+  response <- tryCatch(jsonlite::parse_json(reply$stdout),
+                       error = function(e) NULL, warning = function(w) NULL)
   if (!identical(reply$status, 0L) || !result_has_fields(response, decisions_control_fields) ||
       !identical(response$schema_version, 1L) || !identical(response$command, "installed-identity") ||
       !identical(response$status, "ok") || !is.null(response$run_id) ||
@@ -198,11 +214,17 @@ decisions_results_backend <- function(run, backend) {
       !live_object(response$artifacts) || length(response$artifacts) ||
       !live_object(response$data) ||
       !identical(response$data$installed_identity_version, 1L) ||
+      !identical(response$data$package_version, backend$version) ||
       !identical(response$data$package_version, pin$version) ||
-      !identical(response$data$package_payload_sha256, pin$package_payload_sha256)) {
+      !result_sha256(response$data$package_payload_sha256)) {
+    decisions_results_unsupported(paste(
+      "The selected JudgmentLLM console did not provide compatible installed build identity.", hint
+    ), run)
+  }
+  if (!identical(response$data$package_payload_sha256, pin$package_payload_sha256)) {
     decisions_results_unsupported(paste(
       "The selected JudgmentLLM build does not match the reviewed grouped Decisions result handoff payload.",
-      "Select the grouped_decisions_results_backend wheel in compatibility.json."
+      hint
     ), run)
   }
   backend
