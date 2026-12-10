@@ -19,6 +19,7 @@
 #'   `request_uid` and `attempt_id` within the saved cut. Sum usage from its
 #'   own table to count grouped requests once. Unavailable counters and cost
 #'   are `NA`. Reported cost retains the original decimal string.
+#'   Use [summary()][summary.rubric_scoring_results] for an offline overview.
 #' @details Both operations run offline without provider credentials.
 #'   Publication explicitly writes derived result artifacts in the original
 #'   store. The backend requires every original question to have a committed
@@ -348,5 +349,8 @@ read_decisions_results <- function(cut, receipt, run) {
       decisions_cut_invalid("Usage differs from its physical submission.")
     }
   }
-  list(results = results, usage = usage, handoff_sha256 = cut$digest, bundle_id = receipt$bundle_id)
+  structure(
+    list(results = results, usage = usage, handoff_sha256 = cut$digest, bundle_id = receipt$bundle_id),
+    class = "rubric_scoring_results"
+  )
 }

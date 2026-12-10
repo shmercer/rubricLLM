@@ -1,6 +1,7 @@
-#' Report request-level synthetic Decisions rubric usage offline
+#' Report request-level Decisions rubric usage offline
 #'
-#' @param audit A `mock/synthetic` Decisions v1 rubric bundle from
+#' @param audit A verified cut from [scoring_results()], a `mock/synthetic`
+#'   Decisions v1 rubric bundle from
 #'   [read_rubric_audit()], or a list of those bundles with one snapshot per run.
 #'   Use `read_rubric_audit(..., usage_only = TRUE)` for a larger question
 #'   companion when you need only the usage report.
@@ -12,7 +13,9 @@
 #'   result yet. Token fields are numeric and unavailable values are `NA`.
 #'   `reported_cost_amount` preserves the backend's decimal string alongside
 #'   its currency and source. Unavailable cost fields are `NA_character_`.
-#' @details This view supports the synthetic Decisions v1 format from the
+#' @details For a verified cut, returns its already verified physical usage.
+#'   The table carries the exact cut digest in `attr(x, "handoff_sha256")`.
+#'   This view also supports the synthetic Decisions v1 format from the
 #'   general JudgmentLLM `0.1.0a3` pin in `compatibility.json`.
 #'   A retry with a new `submission_id` contributes its own row. The
 #'   same logical task can occur in several submissions, so count distinct
@@ -32,6 +35,9 @@
 #' @seealso [read_rubric_audit()], [read_rubric_results()]
 #' @export
 scoring_usage <- function(audit) {
+  if (inherits(audit, "rubric_scoring_results")) {
+    return(structure(audit$usage, handoff_sha256 = audit$handoff_sha256))
+  }
   if (is.list(audit) && live_object(audit[["manifest"]]) &&
       "provenance_manifest_version" %in% names(audit[["manifest"]])) audit <- list(audit)
   if (!is.list(audit) || !length(audit) || !all(vapply(audit, function(bundle) {
@@ -43,7 +49,7 @@ scoring_usage <- function(audit) {
       result_string(bundle$manifest[["run_id"]]) &&
       is.list(bundle$physical) && is.list(bundle$questions)
   }, logical(1)))) {
-    stop("Supply a synthetic (mock/synthetic) Decisions v1 rubric audit bundle from read_rubric_audit(), or a list of bundles.",
+    stop("Supply a verified cut from scoring_results(), a synthetic (mock/synthetic) Decisions v1 rubric audit bundle from read_rubric_audit(), or a list of bundles.",
          call. = FALSE)
   }
 
@@ -58,6 +64,9 @@ scoring_usage <- function(audit) {
   }
   do.call(rbind, unname(lapply(audit, decisions_usage_rows)))
 }
+
+decisions_usage_counters <- c("input_tokens", "output_tokens", "total_tokens",
+                              "cache_read_tokens", "cache_write_tokens", "reasoning_tokens")
 
 decisions_usage_rows <- function(audit) {
   manifest <- audit$manifest
@@ -83,8 +92,7 @@ decisions_usage_rows <- function(audit) {
 
   usage <- lapply(physical, `[[`, "selected_usage")
   cost <- lapply(usage, `[[`, "reported_cost")
-  tokens <- c("input_tokens", "output_tokens", "total_tokens", "cache_read_tokens",
-              "cache_write_tokens", "reasoning_tokens")
+  tokens <- decisions_usage_counters
   counts <- stats::setNames(lapply(tokens, function(field) {
     vapply(usage, function(record) {
       value <- record[[field]]

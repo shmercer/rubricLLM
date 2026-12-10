@@ -159,6 +159,12 @@ attempts <- attr(scores, "attempts")
 attempts[c("task_id", "attempt_id", "request_uid", "status", "selected_attempt")]
 ```
 
+For a grouped OpenAI Decisions cut already verified by `scoring_results()`,
+use `summary(cut)` to review outcomes, score ranges, native evidence coverage,
+and physical usage and charges. The score, probability and usage projections
+accept the same cut and retain its handoff digest. See
+[Live and Bulk Scoring](live-and-bulk-scoring.html) for reopening a saved cut.
+
 For a supported `judgmentllm results provenance --json` export, keep the
 published manifest and its referenced companions at their original relative
 paths. `read_rubric_audit()` works offline with synthetic Decisions v1,

@@ -15,7 +15,8 @@ as_score_table(
 as_probability_table(results, attempt_ids = NULL)
 }
 \arguments{
-\item{results}{The list returned by \code{\link[=read_rubric_results]{read_rubric_results()}}.}
+\item{results}{The list returned by \code{\link[=read_rubric_results]{read_rubric_results()}} or the verified
+cut returned by \code{\link[=scoring_results]{scoring_results()}}.}
 
 \item{layout}{Score table layout, \code{"long"} or \code{"wide"}.}
 
@@ -38,6 +39,8 @@ to link back to the normalized results or the original audit exports.
 other than \code{complete} counts toward \code{n_failed}. \code{attr(x, "export")} is the
 original control envelope if supplied at import, including its
 completeness flag. Wide tables record the score field in \code{attr(x, "value")}.
+Tables from a verified cut also carry \code{handoff_sha256} and \code{bundle_id}
+attributes.
 }
 \description{
 Build offline score and probability tables

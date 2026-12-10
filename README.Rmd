@@ -230,9 +230,16 @@ publish_scoring_results(read_scoring_run(run_dir), save_reference = TRUE)
 
 # In a fresh R session with the same verified console selected.
 cut <- scoring_results(read_scoring_run(run_dir))
-cut$results[c("item_id", "trait_id", "category_label", "probabilities", "expected_value")]
-cut$usage[c("request_uid", "input_tokens", "output_tokens", "reported_cost_amount")]
+summary(cut)
+as_score_table(cut)[c("item_id", "trait_id", "category_label", "expected_value", "confidence")]
+as_probability_table(cut)
+scoring_usage(cut)
 ```
+
+The summary counts each grouped request once for usage. It shows coverage
+for native probabilities, reported confidence and reported category selections.
+Unreported counters and charges stay missing. Decisions cost estimates are
+unavailable.
 
 ## Prepare and submit a native Batch
 
