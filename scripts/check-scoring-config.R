@@ -103,7 +103,8 @@ check_scoring_config <- function(backend) {
   cat("Missing explicit backend: actionable error before planning.\n")
 
   report <- validate_scoring(generative, backend)
-  plan <- plan_scoring(generative, backend)$data
+  grouped_result <- plan_scoring(generative, backend)
+  plan <- grouped_result$data
   preview <- preview_scoring(generative, "007", "01", backend)$data
   stopifnot(isTRUE(report$data$valid), attr(report, "exit_status") == 0L,
             identical(attr(report, "backend_version"), backend$version),
@@ -202,12 +203,25 @@ check_scoring_config <- function(backend) {
             identical(first_question$questions[[1L]]$trait_id, "01"))
   independent <- generative
   independent$execution <- execution_spec(grouping = "independent", explanations = FALSE)
+  independent_result <- plan_scoring(independent, backend)
   independent_view <- preview_scoring(independent, "007", "01", backend)$data
   stopifnot(identical(vapply(independent_view$output_commitment$contract$traits, `[[`, "", "trait_id"),
                       "01"))
   ambiguity <- tryCatch(preview_scoring(independent, "007", backend = backend), error = identity)
   missing_item <- tryCatch(preview_scoring(decisions, "999", "02", backend), error = identity)
   rejected <- validate_scoring(v3("gpt-4.1-mini"), backend)
+  grouped_view <- capture.output(print_scoring_preflight(grouped_result))
+  independent_summary <- capture.output(print_scoring_preflight(independent_result))
+  rejected_view <- capture.output(print_scoring_preflight(rejected))
+  stopifnot(
+    all(c("Logical tasks: 2", "Physical requests: 1 (includes grouped requests)",
+          "Backend token estimates: input unavailable, output unavailable",
+          "Backend cost estimate: unavailable") %in% grouped_view),
+    all(c("Logical tasks: 2", "Physical requests: 2 (independent)") %in% independent_summary),
+    any(grepl("[unsupported_cache_policy / execution.cache_policy]", rejected_view, fixed = TRUE)),
+    !any(grepl(anchor, c(grouped_view, independent_summary, rejected_view), fixed = TRUE))
+  )
+  cat("Preflight display: grouped and independent counts, unavailable estimates and cache capability guidance.\n")
   missing_input <- decisions
   missing_input$input <- "absent.jsonl"
   bad_validation <- tryCatch(validate_scoring(missing_input, backend), error = identity)

@@ -27,6 +27,10 @@
 
 ## Offline checks
 
+* Use `print_scoring_preflight()` to inspect existing validation and plan
+  results. The compact view shows capability diagnostics, logical tasks,
+  physical requests and available backend token and cost estimates (#89).
+
 * Use JudgmentLLM's closed v1 receipt for ordinary live and managed bulk-live
   scoring. Preserve original run IDs and partial outcomes and reject incompatible
   replies before updating the saved handle. The installed offline check also

@@ -97,13 +97,12 @@ spec <- scoring_spec(
   prompt = prompt_spec(file = path, structured_output = "text")
 )
 report <- validate_scoring(spec)
+print_scoring_preflight(report)
 if (report$data$valid) {
   preview <- preview_scoring(spec, item_id = "001", trait = "evidence")$data
   cat(preview$text)
   preview$output_schema
   preview$output_commitment$selection$mechanism
-} else {
-  report$data$issues
 }
 unlink(path)
 ```
@@ -112,7 +111,8 @@ Keep IDs as character strings, including leading zeros. In a grouped
 configuration, a member trait ID selects the entire original group. For an
 item with multiple generative requests, supply a trait. If you omit the trait
 for Decisions, the pinned console selects the item's first planned request.
-Use `plan_scoring()` to see request counts and available grouping metadata.
+Pass the `plan_scoring()` result to `print_scoring_preflight()` to see
+logical tasks, physical requests and available backend estimates.
 
 The generative `text` includes the backend-rendered rubric, selected exemplars,
 response and output instructions. `output_commitment` includes the schema's

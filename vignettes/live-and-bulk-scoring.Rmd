@@ -61,9 +61,9 @@ make_spec <- function(request_grouping = list(mode = "single")) {
 }
 independent <- make_spec()
 grouped <- make_spec(list(mode = "auto", max_questions_per_request = 2L))
-validate_scoring(grouped, exhaustive_rendering = TRUE)$data$valid
-plan_scoring(independent)$data[c("logical_tasks", "requests")]
-plan_scoring(grouped)$data[c("logical_tasks", "requests")]
+print_scoring_preflight(validate_scoring(grouped, exhaustive_rendering = TRUE))
+print_scoring_preflight(plan_scoring(independent))
+print_scoring_preflight(plan_scoring(grouped))
 ```
 
 Set `concurrency` to limit simultaneous work and

@@ -332,7 +332,11 @@ test_that("exhaustive rendering is an explicit CLI option outside the RunSpec", 
                                                            total_issues = 0L)))
     }
   )
-  expect_true(validate_scoring(spec)$data$valid)
+  result <- validate_scoring(spec)
+  expect_true(result$data$valid)
+  expect_identical(capture.output(returned <- withVisible(print_scoring_preflight(result))),
+                   c("Scoring validation passed.", "Validation issues: 0"))
+  expect_identical(returned, list(value = result, visible = FALSE))
   expect_true(validate_scoring(spec, exhaustive_rendering = TRUE)$data$valid)
   expect_true(validate_scoring(spec, exhaustive_rendering = FALSE)$data$valid)
   expect_error(validate_scoring(spec, exhaustive_rendering = NULL), "exhaustive_rendering")
@@ -494,13 +498,20 @@ test_that("explicit-cache validation and planning forward the local tokenizer di
 test_that("preflight preserves validation rejection and raises typed command failures", {
   withr::local_envvar(TIKTOKEN_CACHE_DIR = "unused cache")
   spec <- scoring_spec("mock", "synthetic", "offline", "items.jsonl", "rubric.json", 4L)
-  rejection <- list(category = "validation", message = "Input validation failed.", retryable = FALSE)
-  issue <- list(code = "invalid_inputs", field = "input", message = "Invalid source.", severity = "error")
-  invalid <- list(valid = FALSE, response_count = NULL, issues = list(issue), total_issues = 1L)
+  private <- "private prompt, response and synthetic key fixture"
+  rejection <- list(category = "validation", message = private, retryable = FALSE)
+  issue <- list(code = "invalid_inputs", field = private, message = private, severity = "error")
+  capability <- list(code = "unsupported", field = "prompt.structured_output",
+                     message = private, severity = "error")
+  unknown <- list(code = private, field = private, message = private, severity = "warning")
+  invalid <- list(valid = FALSE, response_count = NULL, issues = list(issue, capability, unknown),
+                  total_issues = 3L)
   config <- NULL
+  calls <- 0L
   local_mocked_bindings(
     rubricllm_backend = function(executable) list(executable = "placeholder", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env) {
+      calls <<- calls + 1L
       config <<- args[[3L]]
       expect_false("TIKTOKEN_CACHE_DIR" %in% names(env))
       expect_identical(args, c(args[[1L]], "--config", config, "--json"))
@@ -512,6 +523,14 @@ test_that("preflight preserves validation rejection and raises typed command fai
   expect_identical(result$data, invalid)
   expect_identical(result$error, rejection)
   expect_identical(attr(result, "exit_status"), 2L)
+  expect_identical(capture.output(print_scoring_preflight(result)), c(
+    "Scoring validation rejected [validation].",
+    "Validation issues: 3",
+    "- [invalid_inputs] Check the local response, rubric, exemplar and template sources.",
+    "- [unsupported / prompt.structured_output] Check which controls the requested route and mode support.",
+    "- Review the local scoring configuration and validation issues."
+  ))
+  expect_identical(calls, 1L)
   error <- expect_error(plan_scoring(spec), "validate_scoring", class = "rubricllm_backend_command_error")
   expect_identical(error$category, "validation")
   expect_identical(error$exit_status, 2L)
@@ -526,7 +545,39 @@ test_that("preflight rejects malformed, mismatched or incompatible output", {
   envelope <- preflight_envelope("plan", data)
   process <- preflight_process(envelope)
   parse <- function(process) parse_scoring_preflight(process, "plan", 4L, "0.1.0a3")
-  expect_identical(parse(process)$data, data)
+  grouped <- parse(process)
+  expect_identical(grouped$data, data)
+  expect_identical(capture.output(print_scoring_preflight(grouped)), c(
+    "Scoring plan",
+    "Logical tasks: 2",
+    "Physical requests: 1 (includes grouped requests)",
+    "Backend token estimates: input unavailable, output unavailable",
+    "Backend cost estimate: unavailable"
+  ))
+
+  data$requests <- 2L
+  data$estimated_input_tokens <- 42L
+  data$estimated_output_tokens <- 0L
+  data$estimated_cost <- 0.0125
+  data$text <- "private sample and synthetic key fixture"
+  independent <- parse(preflight_process(preflight_envelope("plan", data)))
+  expect_identical(independent$data, data)
+  expect_identical(capture.output(print_scoring_preflight(independent)), c(
+    "Scoring plan",
+    "Logical tasks: 2",
+    "Physical requests: 2 (independent)",
+    "Backend token estimates: input 42, output 0",
+    "Backend cost estimate: 0.0125"
+  ))
+  data$estimated_input_tokens <- data$text
+  data$estimated_cost <- 0L
+  zero <- parse(preflight_process(preflight_envelope("plan", data)))
+  expect_identical(tail(capture.output(print_scoring_preflight(zero)), 2L), c(
+    "Backend token estimates: input unavailable, output 0",
+    "Backend cost estimate: 0"
+  ))
+  expect_error(print_scoring_preflight(preflight_envelope("templates preview", generative_preview())),
+               "Supply a result from validate_scoring")
 
   for (bad in list(list(status = 1L, stdout = "private config fixture", stderr = ""),
                    preflight_process(envelope, 2L),

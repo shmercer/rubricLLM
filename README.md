@@ -170,16 +170,19 @@ examples and offline backend validation.
 With the reviewed JudgmentLLM installed, check the configuration and
 local files with `validate_scoring(spec)`. Set
 `exhaustive_rendering = TRUE` to render every scheduled request during
-validation. Use `plan_scoring(spec)$data` to inspect logical task and
-physical request counts, and `preview_scoring(spec, "001")$data` to
-inspect the rendered prompt and schema or the Decisions shared input and
-questions for response `001`. Pass a trait ID to select the entire
-request containing that trait. With an explicit-cache specification,
-`preview_scoring(spec)` returns redacted diagnostics. Validation and
-planning can include marker diagnostics in `data$cache_advisory`. These
-commands use no credentials and make no provider calls. A rendered
-preview can contain the original response and exemplar text. [Prompt
-Templates and Previews](vignettes/prompt-templates-and-previews.Rmd)
+validation. Use `print_scoring_preflight(validate_scoring(spec))` for
+concise diagnostics and `print_scoring_preflight(plan_scoring(spec))`
+for task counts, physical requests and any backend token or cost
+estimates. Missing estimates display as unavailable. Use
+`preview_scoring(spec, "001")$data` to inspect the rendered prompt and
+schema or the Decisions shared input and questions for response `001`.
+Pass a trait ID to select the entire request containing that trait. With
+an explicit-cache specification, `preview_scoring(spec)` returns
+redacted diagnostics. Validation and planning can include marker
+diagnostics in `data$cache_advisory`. These commands use no credentials
+and make no provider calls. A rendered preview can contain the original
+response and exemplar text. [Prompt Templates and
+Previews](vignettes/prompt-templates-and-previews.Rmd)
 
 Use `preview_scoring(spec, "001", backend = console, prepared = TRUE)`
 for the initial native requests of a V4 rubric item on OpenAI Decisions,
