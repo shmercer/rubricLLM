@@ -6,8 +6,8 @@ dispositions and Gate B criteria. This page tracks study acceptance for
 [R5-01 (#17)](https://github.com/shmercer/rubricLLM/issues/17) and
 [R5-02 (#18)](https://github.com/shmercer/rubricLLM/issues/18) in the
 [roadmap](roadmap.md). `rubricLLM` covers direct rubric scoring. The
-comparative-judgment work uses `pairwiseLLM` separately as a read-only dependency
-for this workstream. PyPI and CRAN publication are outside the study gate.
+comparative-judgment work is implemented separately in `pairwiseLLM`. PyPI and
+CRAN publication are outside the study gate.
 
 ## Status and sequencing
 
@@ -21,11 +21,30 @@ for this workstream. PyPI and CRAN publication are outside the study gate.
 - **Pending Gate B decision (#18).** Record the evidence and remaining cells for
   the maintainer's explicit go/no-go on those artifacts. Required open cells hold
   the gate, and student data collection requires written Gate B approval.
+
 - **Broader package parity.** Continue [R5-03 (#31)](https://github.com/shmercer/rubricLLM/issues/31)
   alongside study work, with timely acceptance of the full
   [authoring and supported feature parity](authoring-and-parity.md) scope for
   general package and release readiness. Track backend gaps upstream. The
   study-relevant subset of this work is required for #17 and #18.
+
+### Software study-readiness and scale
+
+The existing large synthetic import, export and replay evidence is sufficient
+for the current study. Preserve implemented bounded behavior and existing
+tests, and defer additional workload-specific scale qualification, maximum
+benchmarking and optimization unless a concrete limitation emerges in ordinary
+execution. Actual allocation, workload sizes, provider quotas, Batch
+submission waves and cost estimates belong to study preparation, not software
+readiness.
+
+Focus the freeze on representative authorized live and complementary installed
+offline evidence for the required ordinary native Batch and Decisions workflows
+and study settings, not a paid factorial grid. Verify public R usability:
+compatible backend discovery, configured credentials, informative progress,
+original-run recovery, and scientific and physical usage reporting. Preserve
+the separate explicit production-data go/no-go. See the [current shared study
+matrix](https://github.com/shmercer/judgmentLLM/issues/112).
 
 ## Installed R acceptance
 
