@@ -155,6 +155,16 @@
     "wheel_sha256": "b2a2d3dcb776d22623bd1fea62aa3b08a42815fe099c7653ae34a7d59d8bc7dc",
     "package_payload_sha256": "2c79def30e69be6c51cdab634daa37186ba1e9795838bd77c53e828aba961896"
   },
+  "jev_decisions_results_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "commit": "fdd23880b1c83ae62182e0e377aff1793bb0ee39",
+    "tree": "0c0f935d7bfbce41d39f8771dc16d8dd986dfcc1",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "3ea679903c1966eb9bcf1c5e17e47aae081a7de533d2b592667a973c678e4995",
+    "package_payload_sha256": "17fa6c4102c2ccfe7a1a0cf59949b3f499bc8da16f0670468b57f8b7f1e5f890"
+  },
   "ordinary_haiku_batch_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

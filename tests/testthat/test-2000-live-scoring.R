@@ -461,6 +461,36 @@ test_that("current bound OpenAI consoles need a result-compatible build before a
   expect_identical(calls, rep(list(c("runs", "start", "--help"), c("installed-identity", "--json")), 4L))
 })
 
+test_that("both bound Jev groupings require a handoff-compatible build before staging", {
+  store <- file.path(withr::local_tempdir(), "store")
+  spec <- live_test_spec("typesafe", "systemone", "live")
+  spec$model <- "jev-1.14.0"
+  calls <- character()
+  local_mocked_bindings(
+    grouped_receipt_helper = function(...) "synthetic-helper",
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
+      expect_identical(args, c("installed-identity", "--json"))
+      expect_false("TYPESAFE_API_KEY" %in% names(env))
+      calls <<- c(calls, args[[1L]])
+      list(status = 0L, stdout = rubric_encode_json(list(
+        schema_version = 1L, command = "installed-identity", status = "ok",
+        run_id = NULL, run_status = NULL, artifacts = scoring_map(list()), error = NULL,
+        data = list(installed_identity_version = 1L, package_version = "0.1.0a3",
+                    package_payload_sha256 = read_backend_pin("gemini_decisions_results_backend")$package_payload_sha256)
+      )))
+    }
+  )
+  for (grouping in list(list(mode = "auto", max_questions_per_request = 2L), list(mode = "single"))) {
+    spec$execution <- execution_spec("live", request_grouping = grouping)
+    error <- expect_error(grouped_test_launch(spec, store), "jev_decisions_results_backend",
+                          class = "rubricllm_backend_command_error")
+    expect_identical(error$category, "unsupported_capability")
+    expect_false(dir.exists(store))
+  }
+  expect_identical(calls, rep("installed-identity", 2L))
+})
+
 test_that("public auto grouping forwards custom mock fixtures in both live modes", {
   root <- withr::local_tempdir()
   fixture <- file.path(root, "fixture.json")

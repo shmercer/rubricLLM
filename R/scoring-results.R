@@ -1,7 +1,7 @@
 #' Publish and reopen verified Decisions rubric results
 #'
-#' @param run The original OpenAI Decisions or Gemini Developer
-#'   `gemini-decision-1` live or managed bulk-live run
+#' @param run The original live or managed bulk-live run for OpenAI Decisions,
+#'   Gemini Developer `gemini-decision-1` or TypeSafe Jev `jev-1.14.0`, as a
 #'   handle from [score_responses()] with `recovery_safe = TRUE`, or its
 #'   original directory. The saved preparation proof must be available for
 #'   either grouped or explicit single-question scoring.
@@ -13,11 +13,9 @@
 #' @param backend `NULL` to use the `rubricllm.backend` option, then
 #'   `RUBRICLLM_BACKEND`, then the first executable `judgmentllm` on `PATH`.
 #'   An explicit executable path or [rubricllm_backend()] descriptor takes
-#'   precedence. Use the reviewed `bound_decisions_progress_backend` or
-#'   `openai_decisions_results_backend` wheel in `compatibility.json`. The
-#'   earlier `grouped_decisions_results_backend` wheel remains available for
-#'   grouped cuts. The verified `gemini_decisions_results_backend` entry
-#'   supports both providers.
+#'   precedence. Use the verified `jev_decisions_results_backend` wheel in
+#'   `compatibility.json` for all three routes. The earlier OpenAI and Gemini
+#'   result pins remain available for their supported cuts.
 #' @return `publish_scoring_results()` returns a character SHA-256 digest.
 #'   `scoring_results()` returns
 #'   a list with `results` (the normalized data frame from
@@ -26,7 +24,7 @@
 #'   `request_uid` and `attempt_id` within the saved cut. Sum usage from its
 #'   own table to count grouped requests once. Unavailable counters and cost
 #'   are `NA`. Reported cost retains the original decimal string.
-#'   For Gemini, `transport_rejection` on each physical usage row contains
+#'   For Gemini and Jev, `transport_rejection` on each physical usage row contains
 #'   the verified definitive rejection evidence when present. The linked
 #'   logical results retain their original `errored` status.
 #'   Use [summary()][summary.rubric_scoring_results] for an offline overview.
@@ -52,7 +50,7 @@
 #'   The backend caps the receipt at 16 KiB, metadata at 1 MiB per file and
 #'   each JSONL file at 16 MiB. R checks the exact bytes it consumes against
 #'   the verified cut and preserves missing scores, selections and explanations.
-#'   Gemini results retain the ordered native probabilities, provider expected
+#'   Gemini and Jev results retain the ordered native probabilities, provider expected
 #'   index, code-weighted expected score, modal category and supplied confidence
 #'   in their respective normalized fields.
 #'   Verify the pinned wheel SHA-256 at installation. Both operations check
@@ -101,13 +99,14 @@ verify_decisions_result_source <- function(cut, receipt, run) {
   if (!identical(source[["preparation_identity"]], run$preparation_identity)) {
     decisions_cut_invalid("Saved preparation identity does not match the sealed manifest.")
   }
-  if (gemini_bound_decisions_route(run)) {
+  if (decisions_handoff_version(run) >= 3L) {
+    source_version <- if (jev_bound_decisions_route(run)) 10L else 11L
     route <- c("provider", "endpoint", "model")
-    if (!identical(source$schema_version, 11L) || !identical(source$task_kind, "rubric") ||
+    if (!identical(source$schema_version, source_version) || !identical(source$task_kind, "rubric") ||
         !identical(source$generation[route], unclass(run)[route]) ||
         !identical(source$execution$mode, run$mode) ||
         !credential_choice(source$execution$request_grouping$mode, c("auto", "single"))) {
-      decisions_cut_invalid("Saved Gemini route does not match the sealed rubric configuration.")
+      decisions_cut_invalid("Saved route does not match the sealed rubric configuration.")
     }
   }
 }
@@ -181,10 +180,10 @@ save_decisions_result_reference <- function(run, digest, snapshot) {
 
 decisions_results_handle <- function(run) {
   run <- scoring_saved_handle(run)
-  if (!(openai_decisions_route(run) || gemini_bound_decisions_route(run)) ||
-      !run$mode %in% live_modes) {
+  if (!bound_rubric_decisions_route(run) || !run$mode %in% live_modes) {
     decisions_results_unsupported(
-      "Result handoff requires live or managed bulk-live on OpenAI Decisions or Gemini Developer gemini-decision-1.",
+      paste("Result handoff requires live or managed bulk-live on OpenAI Decisions,",
+            "Gemini Developer gemini-decision-1 or TypeSafe Jev jev-1.14.0."),
       run
     )
   }
@@ -210,8 +209,7 @@ decisions_results_backend <- function(run, backend) {
   if (!identical(unname(Sys.info()[["sysname"]]), "Linux")) {
     decisions_results_unsupported("Decisions result handoff requires Linux.", run)
   }
-  roles <- if (gemini_bound_decisions_route(run)) gemini_decisions_backend_role else
-    decisions_results_roles
+  roles <- rubric_decisions_backend_roles(run, decisions_results_roles)
   backend <- tryCatch(scoring_run_backend(run, backend),
     rubricllm_backend_not_found = function(e) {
       stop(errorCondition(
@@ -242,7 +240,7 @@ verify_decisions_backend <- function(backend, run = NULL, roles) {
   hint <- decisions_backend_hint(roles)
   if (all(vapply(pins, is.null, logical(1)))) {
     decisions_results_unsupported(
-      "This rubricLLM build has no accepted Gemini Decisions backend pin.", run
+      paste("This rubricLLM build has no accepted Decisions backend pin for these roles.", hint), run
     )
   }
   reply <- run_backend_process(
@@ -276,7 +274,15 @@ verify_decisions_backend <- function(backend, run = NULL, roles) {
   }
 }
 
-decisions_handoff_version <- function(run) if (gemini_bound_decisions_route(run)) 3L else 1L
+decisions_handoff_version <- function(run) {
+  if (jev_bound_decisions_route(run)) return(4L)
+  if (gemini_bound_decisions_route(run)) return(3L)
+  1L
+}
+
+decisions_extra_cut_marks <- function(run) {
+  if (decisions_handoff_version(run) >= 3L) c("usage_high_water_mark", "event_high_water_mark")
+}
 
 decisions_results_call <- function(operation, run, backend, digest = NULL) {
   command <- paste("results", operation)
@@ -348,8 +354,7 @@ read_decisions_metadata <- function(path, sha256, limit, byte_length = NULL) {
 
 read_decisions_handoff <- function(cut, run) {
   receipt <- read_decisions_metadata(cut$path, cut$digest, 16L * 1024L)
-  gemini <- gemini_bound_decisions_route(run)
-  marks <- if (gemini) c("usage_high_water_mark", "event_high_water_mark")
+  marks <- decisions_extra_cut_marks(run)
   fields <- c("handoff_version", "run_id", "store_identity", "source_manifest_sha256", "bundle_id",
               "provenance_manifest", "result_high_water_mark", "result_rows", "results", marks)
   if (!result_has_fields(receipt, fields) ||
@@ -374,10 +379,10 @@ read_decisions_results <- function(cut, receipt, run) {
   }
   manifest <- read_decisions_metadata(file.path(cut$directory, file$relative_path), file$sha256,
                                       1024L^2, file$byte_length)
-  gemini <- gemini_bound_decisions_route(run)
-  provenance_version <- if (gemini) 4L else 2L
-  binding <- c("run_id", "bundle_id", "source_manifest_sha256", "result_high_water_mark",
-               if (gemini) c("usage_high_water_mark", "event_high_water_mark"))
+  provenance_version <- if (jev_bound_decisions_route(run)) 3L else
+    if (gemini_bound_decisions_route(run)) 4L else 2L
+  marks <- decisions_extra_cut_marks(run)
+  binding <- c("run_id", "bundle_id", "source_manifest_sha256", "result_high_water_mark", marks)
   files <- manifest[["files"]]
   if (!live_object(manifest) || !identical(manifest$schema_version, 1L) ||
       !identical(manifest$provenance_manifest_version, provenance_version) ||
@@ -428,7 +433,7 @@ read_decisions_results <- function(cut, receipt, run) {
       decisions_cut_invalid("Usage differs from its physical submission.")
     }
   }
-  if (gemini) {
+  if (length(marks)) {
     # The backend verifies each rejection against its original invocation and
     # terminal results. Keep that evidence on the physical row.
     usage$transport_rejection <- I(lapply(physical, `[[`, "rejection"))

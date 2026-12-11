@@ -333,8 +333,8 @@ approval artifact. A probe of public start help distinguishes the #186
 preparation-only contract from the #190 start contract at the same nominal
 version. Verify wheel identity independently of the help and version probes.
 
-Grouped Gemini on older preparation-compatible wheels and grouped TypeSafe Jev
-return `outcome = "prepared"`, as does OpenAI Decisions on #186. A backend
+Grouped Gemini on older preparation-compatible wheels returns
+`outcome = "prepared"`, as does OpenAI Decisions on #186. A backend
 state of `submitted` for these local
 preparations records the seal. Read `submission_certainty` and `decisions`
 to distinguish physical sends, unresolved evidence and reported usage.
@@ -365,6 +365,20 @@ R requires a reviewed payload for publication and reopen before dispatch,
 including quiet start and recovery. Grouped progress also requires the
 advertised bound progress capability. The historical grouped start-only
 contract on #190 remains available.
+
+The verified JudgmentLLM #205 `jev_decisions_results_backend` payload also
+supports the bound OpenAI and Gemini starts and readers. It adds V4
+`typesafe/systemone` on `jev-1.14.0`, with explicit `auto` or `single`
+grouping in `live` and `bulk_live`. R requires this exact payload for Jev
+before staging, and the original preparation proof before sealed start.
+The execution child receives the configured `TYPESAFE_API_KEY`. The Jev
+cut uses handoff V4, bound source manifest V10, provenance manifest V3,
+question rows V1 and physical rows V3. The original seal and result, usage
+and event high-water marks bind the cut. `scoring_usage()` returns one row
+per physical submission and includes definitive rejection evidence. The
+backend leaves ambiguous sends unresolved and blocks publication for them.
+[Installed check](documentation-release.md#bound-jev-decisions-pin) ·
+[Jev handoff contract](https://github.com/shmercer/judgmentllm/blob/fdd23880b1c83ae62182e0e377aff1793bb0ee39/docs/data-contracts.md#typesafe-jev-rubric-result-handoff-v4)
 
 The reviewed #201 wheel supports the same grouped and independent result
 handoffs and can reopen saved #199 grouped and #200 grouped or independent

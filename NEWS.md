@@ -2,6 +2,13 @@
 
 ## Scoring and recovery
 
+* Add recovery-safe TypeSafe Jev `jev-1.14.0` direct rubric scoring with
+  grouped or independent questions in live and managed bulk-live. The
+  verified JudgmentLLM #205 console also serves the supported Gemini and
+  OpenAI Decisions workflows. Published Jev cuts retain native expected
+  indexes, rubric-code expectations, probabilities, supplied confidence and
+  definitive rejection evidence, with usage once per physical request (#17, #89).
+
 * Add the public R recovery-safe path for V4 Gemini Developer
   `gemini-decision-1` in live and managed bulk-live with explicit grouped or
   independent scoring. Publish a settled cut and reopen it in fresh R for

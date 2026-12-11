@@ -144,6 +144,31 @@ identity, preserves successful and uncertain sends, and leaves the uncertain
 run ineligible for publication.
 [Pinned backend verification](documentation-release.md#bound-gemini-decisions-pin)
 
+### Offline bound TypeSafe Jev Decisions
+
+Installed public R on Linux ext4 with JudgmentLLM #205 uses the original #39
+synthetic essay and all 12 traits with `typesafe/systemone`, `jev-1.14.0`, V4
+scores-only, cache off and concurrency 1. Both `live` and `bulk_live` with
+explicit `auto` grouping yield 12 scored rows and one physical submission.
+Explicit `single` grouping yields the same logical count and 12 physical
+submissions. All four synthetic cases retain the 36 ordered probability rows
+and the separate string labels and numeric codes. For a rounded fixture
+answer, the native index is 1.95, its code-weighted expectation is 1.96, its
+modal label and value are `"2"` and `2`, and supplied confidence is 0.8.
+Reported input tokens sum to 120 per grouped run and 1,440 per independent
+run. Output tokens and reported charges are unavailable.
+
+On the original stores, recovery retains a partial grouped response and a
+definitive transport rejection. A separate case loses the prepare response
+before any send. Fresh R proves the original preparation, then handles an
+uncertain send and finishes the 11 untouched questions once each. The
+uncertain original blocks publication. Settled cuts reopen by saved digest
+without credentials or source files. The same installation covers narrow
+OpenAI and Gemini controls through result and usage access. This evidence
+advances the installed R portion of #17 and #89. Provider qualification,
+study authorization and public package release have separate gates.
+[Reproduce the #205 check](documentation-release.md#bound-jev-decisions-pin)
+
 ### Offline native Decisions study inputs
 
 Run from the rubricLLM root on Linux with the installed R package, the verified
