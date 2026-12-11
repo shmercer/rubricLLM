@@ -98,6 +98,11 @@ else:
             ))
         if case == "unresolved":
             service.set("lose_create_ack", True)
+        if case == "terra":
+            phase("submit-bounds")
+            assert service.events() == [] and not (root / "credentialed-commands").exists()
+            print("Both invalid submission bounds left the original run prepared, with no claim or provider I/O.",
+                  flush=True)
         phase("submit")
         first = [("LOOKUP", "openai"), ("POST", "/v1/files"), ("POST", "/v1/batches")]
         assert service.events() == first and commands() == ["batch submit"]

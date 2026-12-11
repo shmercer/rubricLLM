@@ -89,6 +89,8 @@ For ordinary \code{gpt-6-luna} and \code{gpt-6.1-terra} Responses Batch, use
 the \code{ordinary_openai_batch_backend} wheel from \code{compatibility.json}.
 Use strict native JSON Schema, cache off, an explicit output cap and
 omitted sampling controls. JudgmentLLM validates the original shard.
+Submission allows at most 30 seconds and 1,024 I/O steps. If either
+bound is exceeded, correct it and submit from the same prepared store.
 Configure \code{OPENAI_API_KEY} in the R session and call submit once.
 Other Anthropic Messages scope and Gemini Developer support local
 preparation and status in this R workflow. Unsupported

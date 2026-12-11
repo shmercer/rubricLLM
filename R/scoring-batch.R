@@ -56,6 +56,8 @@
 #'   the `ordinary_openai_batch_backend` wheel from `compatibility.json`.
 #'   Use strict native JSON Schema, cache off, an explicit output cap and
 #'   omitted sampling controls. JudgmentLLM validates the original shard.
+#'   Submission allows at most 30 seconds and 1,024 I/O steps. If either
+#'   bound is exceeded, correct it and submit from the same prepared store.
 #'   Configure `OPENAI_API_KEY` in the R session and call submit once.
 #'   Other Anthropic Messages scope and Gemini Developer support local
 #'   preparation and status in this R workflow. Unsupported
@@ -135,7 +137,12 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
                         class = "rubricllm_run_storage_error", run = run))
   }
   openai <- batch_openai_native_config(run, config)
-  if (openai) check_named_batch_audit_backend(backend, 2L, run, "ordinary_openai_batch_backend")
+  if (openai) {
+    if (deadline_seconds > 30 || max_io_steps > 1024L) {
+      batch_unsupported("Ordinary Responses Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
+    }
+    check_named_batch_audit_backend(backend, 2L, run, "ordinary_openai_batch_backend")
+  }
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   # The directory is an atomic, permanent claim on this R receipt. It

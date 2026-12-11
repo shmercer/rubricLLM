@@ -20,7 +20,14 @@ fails_as <- function(expr, class) {
 if (phase %in% c("submit", "mismatch", "collect")) {
   Sys.setenv(OPENAI_API_KEY = "synthetic-batch-key", ANTHROPIC_API_KEY = "synthetic-unrelated")
 }
-if (phase == "submit") {
+if (phase == "submit-bounds") {
+  claim <- file.path(store, ".batch-submit-attempted")
+  for (bounds in list(list(deadline_seconds = 31), list(max_io_steps = 1025L))) {
+    fails_as(do.call(submit_scoring_batch, c(list(run = run), bounds)),
+             "rubricllm_scoring_batch_unsupported")
+    stopifnot(!file.exists(claim), identical(read_scoring_run(store), run))
+  }
+} else if (phase == "submit") {
   if (case == "luna") {
     error <- fails_as(submit_scoring_batch(run), "rubricllm_backend_protocol_error")
     stopifnot(error$exit_status == 77L, identical(read_scoring_run(store)$outcome, "unknown"))
