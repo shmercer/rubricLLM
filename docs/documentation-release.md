@@ -276,6 +276,31 @@ writing artifacts. It checks the bounded 16 KiB receipt, 1 MiB metadata and
 16 MiB per JSONL file. Provider qualification remains separate.
 [Handoff contract](https://github.com/shmercer/judgmentllm/blob/7caab7163f51c7709179101c3e1daa5959645027/docs/data-contracts.md#grouped-decisions-result-handoff-v1)
 
+#### OpenAI Decisions results pin
+
+The `openai_decisions_results_backend` wheel pins JudgmentLLM 0.1.0a3 from
+merged [#200](https://github.com/shmercer/judgmentllm/pull/200), commit
+`d57a4d902a0f02aa9fa150cbccdb1ae57f4c1294` and tree
+`bf6aaae23b6de6dd9a11aca3296f405cab87fce8`. Use the same reproducible build
+procedure and locked OpenAI extra as for #199. The reviewed wheel SHA-256 is
+`d04fd69a29612715394a92e08081699973d204bb7e5925846b4c9952144db630`.
+An already verified installation of this wheel can run the check directly.
+
+```sh
+TMPDIR=/path/to/ext4-scratch R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/venv \
+  --ordinary-grouped-openai-decisions /path/to/JudgmentLLM
+```
+
+With #200, the check uses the accepted #39 synthetic sources and distributions
+for explicit single-question scoring in both live modes, plus a grouped control.
+Fresh R sessions recover the original run after a synthetic ambiguous send,
+publish settled cuts, and reopen saved references and their usage without
+credentials. The Linux helper and existing handoff size limits still apply.
+Recovery-safe independent scoring has no streaming progress. Provider
+qualification remains separate.
+[Study scope](study-integration.md#offline-independent-openai-decisions)
+
 #### Ordinary Haiku Batch pin
 
 The `ordinary_haiku_batch_backend` wheel installs JudgmentLLM 0.1.0a3 from

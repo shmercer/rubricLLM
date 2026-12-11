@@ -17,12 +17,13 @@ assert all(key not in arg and unrelated not in arg for arg in args)
 assert sys.stdin is None or not sys.stdin.read(1)
 
 if "--store" not in args:
-    os.execv(console, [str(console), *args])
+    os.execve(console, [str(console), *args],
+              dict(os.environ, HOME=str(home), PYTHONDONTWRITEBYTECODE="1"))
 
 store = Path(args[args.index("--store") + 1])
 root = home / "fixture-runs" / store.name
 root.mkdir(parents=True, exist_ok=True)
-env = dict(os.environ, DECISIONS_FIXTURE_ROOT=str(root))
+env = dict(os.environ, HOME=str(home), DECISIONS_FIXTURE_ROOT=str(root))
 bootstrap = home / "sitecustomize.py"
 if start:
     run_id = args[args.index("--run") + 1]

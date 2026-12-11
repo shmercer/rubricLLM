@@ -25,7 +25,7 @@ jobs:
         id: pin
         run: |
           set -euo pipefail
-          for pin in backend named_batch_audit_backend batch_wait_backend prepared_preview_backend openai_direct_batch_backend scoring_receipt_backend grouped_decisions_results_backend; do
+          for pin in backend named_batch_audit_backend batch_wait_backend prepared_preview_backend openai_direct_batch_backend scoring_receipt_backend openai_decisions_results_backend; do
             commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
             printf '%s=%s\n' "$pin" "$commit" >> "$GITHUB_OUTPUT"
           done
@@ -72,8 +72,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: shmercer/judgmentllm
-          ref: ${{ steps.pin.outputs.grouped_decisions_results_backend }}
-          path: grouped_decisions_results_backend
+          ref: ${{ steps.pin.outputs.openai_decisions_results_backend }}
+          path: openai_decisions_results_backend
           persist-credentials: false
       - name: Rebuild, verify and install the pinned JudgmentLLM wheels
         env:
@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           uv python install --no-bin "$UV_PYTHON"
-          for pin in backend named_batch_audit_backend batch_wait_backend prepared_preview_backend openai_direct_batch_backend scoring_receipt_backend grouped_decisions_results_backend; do
+          for pin in backend named_batch_audit_backend batch_wait_backend prepared_preview_backend openai_direct_batch_backend scoring_receipt_backend openai_decisions_results_backend; do
             build="$RUNNER_TEMP/$pin"
             commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
             wheel_name=$(jq -er --arg pin "$pin" '.[$pin].wheel' inst/compatibility.json)
@@ -93,7 +93,7 @@ jobs:
               cd "$GITHUB_WORKSPACE/$pin"
               test "$(git rev-parse HEAD)" = "$commit"
               if [[ "$pin" == openai_direct_batch_backend || "$pin" == named_batch_audit_backend ||
-                    "$pin" == grouped_decisions_results_backend ]]; then
+                    "$pin" == openai_decisions_results_backend ]]; then
                 export SOURCE_DATE_EPOCH=1580601600
               fi
               uv export --locked --only-group dev --no-emit-project -o "$build/build-requirements.txt" >/dev/null
@@ -108,7 +108,7 @@ jobs:
               if [[ "$pin" == prepared_preview_backend ]]; then
                 extras=(--extra openai --extra typesafe --extra google)
               fi
-              if [[ "$pin" == openai_direct_batch_backend || "$pin" == grouped_decisions_results_backend ]]; then
+              if [[ "$pin" == openai_direct_batch_backend || "$pin" == openai_decisions_results_backend ]]; then
                 extras=(--extra openai)
               fi
               if [[ "$pin" == scoring_receipt_backend ]]; then
@@ -176,15 +176,15 @@ jobs:
           wheel="$scoring/wheel/$(jq -er '.scoring_receipt_backend.wheel' inst/compatibility.json)"
           R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
             "$wheel" "$scoring/venv" --scoring-receipt
-      - name: Check the grouped OpenAI Decisions result handoff offline
+      - name: Check the OpenAI Decisions result handoff offline
         if: ${{ !cancelled() && steps.r_install.outcome == 'success' }}
         run: |
           set -euo pipefail
-          handoff="$RUNNER_TEMP/grouped_decisions_results_backend"
-          wheel="$handoff/wheel/$(jq -er '.grouped_decisions_results_backend.wheel' inst/compatibility.json)"
+          handoff="$RUNNER_TEMP/openai_decisions_results_backend"
+          wheel="$handoff/wheel/$(jq -er '.openai_decisions_results_backend.wheel' inst/compatibility.json)"
           TMPDIR="$RUNNER_TEMP" R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
             "$wheel" "$handoff/venv" --ordinary-grouped-openai-decisions \
-            "$GITHUB_WORKSPACE/grouped_decisions_results_backend"
+            "$GITHUB_WORKSPACE/openai_decisions_results_backend"
   haiku:
     name: Linux installed Haiku Batch
     runs-on: ubuntu-24.04

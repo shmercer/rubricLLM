@@ -399,6 +399,33 @@ test_that("an explicit single-question baseline uses the original wire mode", {
   expect_identical(run$outcome, "completed")
 })
 
+test_that("bound single-question scoring requires the reviewed OpenAI Decisions build", {
+  store <- file.path(withr::local_tempdir(), "store")
+  spec <- live_test_spec("openai", "decisions", "live")
+  local_mocked_bindings(
+    grouped_receipt_helper = function(...) "synthetic-helper",
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      expect_identical(args, c("installed-identity", "--json"))
+      list(status = 0L, stdout = rubric_encode_json(list(
+        schema_version = 1L, command = "installed-identity", status = "ok",
+        run_id = NULL, run_status = NULL, artifacts = scoring_map(list()), error = NULL,
+        data = list(installed_identity_version = 1L, package_version = "0.1.0a3",
+                    package_payload_sha256 =
+                      read_backend_pin("grouped_decisions_results_backend")$package_payload_sha256)
+      )))
+    }
+  )
+  spec$execution <- execution_spec("live")
+  expect_error(grouped_test_launch(spec, store), "requires explicit V4 auto grouping",
+               class = "rubricllm_backend_command_error")
+  spec$execution <- execution_spec("live", request_grouping = list(mode = "single"))
+  error <- expect_error(grouped_test_launch(spec, store), "does not match the reviewed",
+                        class = "rubricllm_backend_command_error")
+  expect_identical(error$category, "unsupported_capability")
+  expect_false(dir.exists(store))
+})
+
 test_that("public auto grouping forwards custom mock fixtures in both live modes", {
   root <- withr::local_tempdir()
   fixture <- file.path(root, "fixture.json")

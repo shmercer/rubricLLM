@@ -1,6 +1,6 @@
 scoring_progress_supported <- function(wire, backend, progress, os_type = .Platform$OS.type) {
   if (os_type != "unix" || identical(progress, FALSE) ||
-      !grouped_openai_decisions(wire) || !grouped_decisions_spec(wire) ||
+      !openai_decisions_route(wire) || !grouped_decisions_spec(wire) ||
       (is.null(progress) && !rubric_interactive())) return(FALSE)
 
   capabilities <- tryCatch({

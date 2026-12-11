@@ -2,6 +2,12 @@
 
 ## Scoring and recovery
 
+* Use `recovery_safe = TRUE` with explicit `request_grouping = list(mode = "single")`
+  for OpenAI Decisions in live and managed bulk-live on Linux with the reviewed
+  JudgmentLLM #200 wheel. Recover the original run and reopen its saved result
+  cut in fresh R with one usage row per question. The same wheel supports
+  grouped runs and their saved cuts (#17, #89).
+
 * Use `summary(cut)` on a verified grouped Decisions cut to review logical
   outcomes, score ranges, native evidence and physical request usage offline.
   Reported charges retain their exact amounts and currency. Cost estimates

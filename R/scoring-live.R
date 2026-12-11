@@ -13,7 +13,7 @@
 #' @param mock_fixture Optional path to a synthetic fixture for the installed
 #'   CLI's `--mock-fixture` option. Available for `mock` / `synthetic` only.
 #' @param recovery_safe Logical. Set to `TRUE` to require a durable preparation
-#'   identity and verified seal before starting an eligible grouped V4 run.
+#'   identity and verified seal before starting an eligible V4 Decisions run.
 #' @param progress Logical scalar or `NULL`. The default (`NULL`) requests
 #'   progress in interactive R. Use `FALSE` for quiet scoring or `TRUE` to
 #'   request it in scripts as well. Progress is available for ordinary grouped
@@ -51,19 +51,22 @@
 #'   first committed result group and later commits at least ten seconds apart.
 #'   JudgmentLLM sets this cadence independently of provider and scheduler timing.
 #'
-#'   `recovery_safe = TRUE` requires explicit V4 auto grouping in `"live"`
+#'   `recovery_safe = TRUE` requires explicit V4 request grouping in `"live"`
 #'   or `"bulk_live"` and the installed Linux receipt-sync helper on
 #'   persistent local storage. Receipt synchronization was verified on ext4.
-#'   Use the `ordinary_grouped_openai_decisions_backend` wheel in
-#'   `compatibility.json` to execute supported grouped `openai` / `decisions`
-#'   runs. Calling this function starts execution with the session's configured
-#'   OpenAI credential, including from Rscript. Omit `api_key` and `mock_fixture`.
+#'   Use the `openai_decisions_results_backend` wheel in `compatibility.json`
+#'   for `openai` / `decisions` with `request_grouping = list(mode = "single")`
+#'   or eligible `"auto"` grouping. Earlier scoped wheels also support
+#'   grouped OpenAI Decisions. Calling this function starts execution with the
+#'   session's configured OpenAI credential, including from Rscript.
+#'   Omit `api_key` and `mock_fixture`.
 #'   Preparation and identity checks are credential-free. JudgmentLLM verifies
 #'   and starts the original preparation without a separate approval artifact.
 #'   The earlier `grouped_decisions_backend` wheel supports stock mock execution
-#'   and local OpenAI preparation. Gemini Decisions and TypeSafe Jev return
-#'   `outcome = "prepared"`. Unsupported configurations and synchronization
-#'   failures stop the bound path before dispatch.
+#'   and local OpenAI preparation for `"auto"` grouping. Grouped Gemini
+#'   Decisions and TypeSafe Jev return `outcome = "prepared"`. Unsupported
+#'   configurations and synchronization failures stop the bound path before
+#'   dispatch. Independent bound runs use quiet execution.
 #'
 #'   After a lost reply, keep the original store and inputs. In a fresh R
 #'   session, inspect the original preparation with [scoring_status()] and use

@@ -106,7 +106,7 @@ store path.
 | `prepare_scoring_batch(spec, run_dir, backend = NULL, mock_fixture = NULL)` | Local preparation receipt for the exact frozen native Batch run. |
 | `submit_scoring_batch(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L)` | Original Batch handle with the backend acknowledgment and known accepted job identities. The backend bounds are separate from the R subprocess timeout. |
 | `collect_scoring_batch(run, backend = NULL, wait_seconds = NULL, poll_interval_seconds = NULL, api_key = NULL, mock_fixture = NULL, openai_study_seal = NULL, deadline_seconds = NULL, max_polls = NULL, max_io_steps = NULL, max_result_rows = NULL, progress = NULL)` | One `batch collect --wait` invocation against the original receipt. Requires the explicit reviewed console. Sealed OpenAI collection also supplies the original store's `scoring.json`. Returns the validated envelope, including pending exit 3, and the original handle. |
-| `publish_scoring_results(run, backend = NULL, save_reference = FALSE)`, `scoring_results(run, handoff_sha256, backend = NULL)` | Publish a settled grouped OpenAI Decisions cut explicitly. Reopen the saved result reference or supply an exact historical digest to read normalized results and linked physical usage. |
+| `publish_scoring_results(run, backend = NULL, save_reference = FALSE)`, `scoring_results(run, handoff_sha256, backend = NULL)` | Publish a settled OpenAI Decisions cut explicitly. Reopen the saved result reference or supply an exact historical digest to read normalized results and linked physical usage. |
 
 ### Grouped OpenAI Decisions result handoff
 
@@ -114,6 +114,8 @@ The [#199 pin](documentation-release.md#grouped-openai-decisions-results-pin)
 adds separate credential-free `results publish-decisions` and
 `results open-decisions --handoff-sha256` commands using the original run ID
 and store. R requires the recovery-safe handle and saved preparation seal.
+The [#200 pin](documentation-release.md#openai-decisions-results-pin) supports
+both grouped and explicit single-question runs using the same handoff format.
 Publication verifies the original preparation before creating derived
 artifacts. Reopening invokes only the backend identity probes and the
 read-only open command. R verifies the receipt and manifest digests and the
@@ -122,12 +124,12 @@ joins each result to its question and physical submission at the verified
 cut. An unbound handle or a same-version wheel with a different installed
 payload receives an explicit error.
 The reader verifies only the console selected by the ordinary discovery
-precedence. A trusted #199 console already configured for R or first on
+precedence. A compatible console already configured for R or first on
 `PATH` needs no per-call backend path. Supporting one default console for
 other scoped workflows requires a single reviewed wheel that also provides
 their required public commands and schemas, followed by an exact pin and
 installed offline checks for those workflows.
-[Public CLI contract](https://github.com/shmercer/judgmentllm/blob/7caab7163f51c7709179101c3e1daa5959645027/docs/cli-spec.md#grouped-decisions-result-handoff)
+[Public CLI contract](https://github.com/shmercer/judgmentllm/blob/d57a4d902a0f02aa9fa150cbccdb1ae57f4c1294/docs/cli-spec.md#grouped-decisions-result-handoff)
 
 With `save_reference = TRUE`, R atomically saves one verified cut in
 `rubricllm-result-reference.json` beside the original run handle. The
@@ -338,6 +340,13 @@ to distinguish physical sends, unresolved evidence and reported usage.
 Keep the original inputs and omit custom fixtures, credential overrides,
 snapshot recovery and explicit retry controls for bound recovery.
 [Installed verification](documentation-release.md#ordinary-grouped-openai-decisions-pin)
+
+The #200 wheel also admits V4 OpenAI Decisions with explicit
+`request_grouping = list(mode = "single")` in either live mode. R verifies
+the installed payload before staging and uses the same bound handle and
+original preparation proof. Grouping stays committed in the sealed
+configuration. The CLI uses one physical request per logical question.
+[Independent scoring verification](documentation-release.md#openai-decisions-results-pin)
 
 ##### Shared console progress acceptance
 

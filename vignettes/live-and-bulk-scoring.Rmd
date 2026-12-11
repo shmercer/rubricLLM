@@ -120,27 +120,25 @@ reply leaves the launch outcome unknown until inspected. Recovery checks
 the original proof and preserves prior successful and unresolved attempts.
 A missing or conflicting proof blocks recovery.
 
-#### Start grouped OpenAI Decisions
+#### Start OpenAI Decisions
 
-For grouped `openai` / `decisions`, use the verified
-`grouped_decisions_results_backend` console from JudgmentLLM #199.
+For `openai` / `decisions`, use the verified
+`openai_decisions_results_backend` console from JudgmentLLM #200.
 Configure `OPENAI_API_KEY` in your R session using [Backend Setup](backend-setup.html).
 Use the response CSV created above and keep it in place. Use the original
 account and the same verified console when reopening a run.
 The example below can incur provider charges.
-[Install the reviewed wheel](../docs/documentation-release.md#grouped-openai-decisions-results-pin)
+[Install the reviewed wheel](../docs/documentation-release.md#openai-decisions-results-pin)
 
 ```{r, eval=FALSE}
-backend <- rubricllm_backend() # Select the verified #199 console.
-openai_grouped <- scoring_spec(
+backend <- rubricllm_backend() # Select the verified #200 console.
+openai_independent <- scoring_spec(
   "openai", "decisions", "gpt-6-luna", input, rubric, schema_version = 4L,
-  execution = execution_spec("live", request_grouping = list(
-    mode = "auto", max_questions_per_request = 2L
-  ))
+  execution = execution_spec("live", request_grouping = list(mode = "single"))
 )
-plan_scoring(openai_grouped, backend)$data[c("logical_tasks", "requests")]
+plan_scoring(openai_independent, backend)$data[c("logical_tasks", "requests")]
 run_dir <- file.path(example_dir, "openai-decisions-run")
-run <- score_responses(openai_grouped, run_dir, backend, recovery_safe = TRUE)
+run <- score_responses(openai_independent, run_dir, backend, recovery_safe = TRUE)
 ```
 
 In a fresh R session, open the saved run directly. If you chose a different
@@ -149,20 +147,22 @@ CSV stays in place.
 
 ```{r, eval=FALSE}
 library(rubricLLM)
-backend <- rubricllm_backend() # Select the same verified #199 console.
+backend <- rubricllm_backend() # Select the same verified #200 console.
 run_dir <- path.expand("~/rubricllm-decisions-example/openai-decisions-run")
 saved <- read_scoring_run(run_dir)
 scoring_status(saved, backend)$data$decisions
 resume_scoring(saved, backend)$data$submission_certainty
 ```
 
-Use `execution_spec("bulk_live", ...)` with the same grouping to manage
+For grouped scoring, set `request_grouping = list(mode = "auto",
+max_questions_per_request = 2L)`. Use `execution_spec("bulk_live", ...)` with either grouping to manage
 scheduling or set a `requests_per_minute` limit. The explicit `score_responses()`
 or `resume_scoring()` call is sufficient to execute eligible work in Rscript.
 Omit `api_key` and `mock_fixture`. The configured credential reaches only the
 execution child. JudgmentLLM verifies the original preparation and handles
 dispatch and recovery. Local status reports logical outcomes, physical
 invocation evidence and token usage when available.
+Recovery-safe independent starts run without streaming progress.
 
 #### Publish and reopen the result cut
 
@@ -177,7 +177,7 @@ and leaves the store untouched.
 publish_scoring_results(saved, backend, save_reference = TRUE)
 ```
 
-In fresh R, use the original run directory. The reviewed #199 console must
+In fresh R, use the original run directory. The reviewed console must
 be configured in the session or already be the first `judgmentllm` on `PATH`.
 The reader checks its exact installed build offline.
 
@@ -205,7 +205,7 @@ Usage comes from physical submissions. A counter total is unavailable if
 any submission lacks it, and the summary shows how many reported the counter.
 Charges are shown in their original decimal strings with currency and
 evidence source. Cost estimates are unavailable for this cut. See the
-[result handoff limits](../docs/documentation-release.md#grouped-openai-decisions-results-pin).
+[result handoff limits](../docs/documentation-release.md#openai-decisions-results-pin).
 
 On the older #186 pin, grouped OpenAI Decisions returns a local `prepared`
 outcome. Bound Gemini Decisions and TypeSafe Jev support local preparation.

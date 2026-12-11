@@ -2,7 +2,7 @@
 % Please edit documentation in R/scoring-results-summary.R
 \name{summary.rubric_scoring_results}
 \alias{summary.rubric_scoring_results}
-\title{Summarize a verified grouped Decisions cut offline}
+\title{Summarize a verified OpenAI Decisions cut offline}
 \usage{
 \method{summary}{rubric_scoring_results}(object, ...)
 }
@@ -33,7 +33,7 @@ verified Decisions contract has no applicable cost estimate.
 }
 }
 \description{
-Summarize a verified grouped Decisions cut offline
+Summarize a verified OpenAI Decisions cut offline
 }
 \details{
 The summary operates entirely on the cut already in memory.
