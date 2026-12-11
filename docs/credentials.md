@@ -134,6 +134,14 @@ accepted R receipt. For ordinary Sonnet 5.5, use the verified #210 console and
 the same workspace-scoped `ANTHROPIC_API_KEY` across submit and collection.
 Preparation, local status, create proof and named audit verification stay credential-free.
 [Installed Sonnet Batch check](documentation-release.md#ordinary-sonnet-batch-pin)
+
+Ordinary native Luna and Terra Responses Batch uses the configured
+`OPENAI_API_KEY` with the verified #212 console. Submit and proof-bound
+collection receive the selected key through the child environment. Use the
+original key across R sessions. Preparation, local status, the original
+create proof and named v2 audit verification are credential-free.
+[Installed Responses Batch check](documentation-release.md#ordinary-openai-responses-batch-pin)
+
 Gemini V15 supports offline preparation and local inspection. Gemini V16 supports
 plain local `batch status`. Remote operations through sealed keyring
 admission are unavailable in this wheel because it excludes

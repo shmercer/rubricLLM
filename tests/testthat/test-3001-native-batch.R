@@ -1,10 +1,10 @@
-batch_test_spec <- function(provider = "mock", endpoint = "synthetic") {
+batch_test_spec <- function(provider = "mock", endpoint = "synthetic", model = "offline") {
   execution <- execution_spec(mode = "batch_native", grouping = "grouped")
   if (provider == "mock") {
     return(scoring_spec(provider, endpoint, "offline", "inputs/items.jsonl", "inputs/rubric.json",
                         2L, execution = execution))
   }
-  scoring_spec(provider, endpoint, "offline", "inputs/items.jsonl", "inputs/rubric.json",
+  scoring_spec(provider, endpoint, model, "inputs/items.jsonl", "inputs/rubric.json",
                execution = execution, prompt = prompt_spec(structured_output = "text"))
 }
 
@@ -244,7 +244,7 @@ test_that("collection distinguishes approval validation, interruption and subpro
       process
     }
   )
-  run <- prepare_scoring_batch(batch_test_spec("openai", "responses"), store)
+  run <- prepare_scoring_batch(batch_test_spec("openai", "responses", "gpt-6-luna"), store)
   collect <- function() collect_scoring_batch(run, "fixture", wait_seconds = 3600,
     api_key = "synthetic-wait-key", openai_study_seal = run$batch$manifest_sha256)
   expect_error(collect(), class = "rubricllm_scoring_batch_unsupported")
@@ -613,39 +613,45 @@ test_that("Sonnet rejects a same-version legacy build before dispatch", {
   expect_false(file.exists(batch_submit_claim(run)))
 })
 
-test_that("Sonnet collection attaches a receipt only with the matching owned proof", {
-  store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
-  manifest <- file.path(store, "manifest.json")
-  writeLines("synthetic sealed Sonnet manifest", manifest)
-  seal <- digest::digest(manifest, algo = "sha256", file = TRUE)
-  commitment <- strrep("b", 64L)
-  saved <- list(run_id = "001", provider = "anthropic", endpoint = "messages",
-    model = "claude-sonnet-5-5", mode = "batch_native", store = store,
-    batch = list(manifest = manifest, manifest_sha256 = seal,
-      accepted_jobs = list(list(shard_id = "001", submission_id = "002", remote_id = "0003"))))
-  dir.create(batch_submit_claim(saved))
-  echo <- NULL
-  status <- "partial"
-  local_mocked_bindings(
-    scoring_saved_handle = function(run) saved,
-    check_anthropic_batch_scope = function(...) NULL,
-    scoring_run_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
-    check_named_batch_audit_backend = function(...) NULL,
-    sonnet_batch_create_proof = function(...) list(sha256 = commitment),
-    backend_credential_env = function(...) NULL,
-    batch_call = function(action, run, backend, extra, ...) {
-      expect_identical(action, "collect")
-      expect_identical(extra, c("--wait", "--expected-create-proof-sha256", commitment))
-      list(status = status, run_id = run$run_id,
-        data = list(source_manifest_sha256 = seal, batch = list(accepted_jobs = 1L),
-                    create_proof_sha256 = echo))
-    }
-  )
-  expect_null(attr(collect_scoring_batch(store, progress = FALSE), "run"))
-  status <- "ok"
-  expect_error(collect_scoring_batch(store, progress = FALSE), class = "rubricllm_backend_protocol_error")
-  echo <- strrep("c", 64L)
-  expect_error(collect_scoring_batch(store, progress = FALSE), class = "rubricllm_backend_protocol_error")
-  echo <- commitment
-  expect_identical(attr(collect_scoring_batch(store, progress = FALSE), "run"), saved)
-})
+for (provider in c("anthropic", "openai")) {
+  test_that(sprintf("%s collection attaches a receipt only with the matching owned proof", provider), {
+    store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
+    manifest <- file.path(store, "manifest.json")
+    writeLines("synthetic sealed Sonnet manifest", manifest)
+    seal <- digest::digest(manifest, algo = "sha256", file = TRUE)
+    commitment <- strrep("b", 64L)
+    openai <- identical(provider, "openai")
+    saved <- list(run_id = "001", provider = provider,
+      endpoint = if (openai) "responses" else "messages",
+      model = if (openai) "gpt-6-luna" else "claude-sonnet-5-5", mode = "batch_native", store = store,
+      batch = list(manifest = manifest, manifest_sha256 = seal,
+        accepted_jobs = list(list(shard_id = "001", submission_id = "002", remote_id = "0003"))))
+    dir.create(batch_submit_claim(saved))
+    if (openai) dir.create(batch_openai_claim(saved))
+    echo <- NULL
+    status <- "partial"
+    local_mocked_bindings(
+      scoring_saved_handle = function(run) saved,
+      check_anthropic_batch_scope = function(...) NULL,
+      scoring_run_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+      check_named_batch_audit_backend = function(...) NULL,
+      sonnet_batch_create_proof = function(...) list(sha256 = commitment),
+      batch_create_proof = function(...) list(sha256 = commitment),
+      backend_credential_env = function(...) NULL,
+      batch_call = function(action, run, backend, extra, ...) {
+        expect_identical(action, "collect")
+        expect_identical(extra, c("--wait", "--expected-create-proof-sha256", commitment))
+        list(status = status, run_id = run$run_id,
+          data = list(source_manifest_sha256 = seal, batch = list(accepted_jobs = 1L),
+                      create_proof_sha256 = echo))
+      }
+    )
+    expect_null(attr(collect_scoring_batch(store, progress = FALSE), "run"))
+    status <- "ok"
+    expect_error(collect_scoring_batch(store, progress = FALSE), class = "rubricllm_backend_protocol_error")
+    echo <- strrep("c", 64L)
+    expect_error(collect_scoring_batch(store, progress = FALSE), class = "rubricllm_backend_protocol_error")
+    echo <- commitment
+    expect_identical(attr(collect_scoring_batch(store, progress = FALSE), "run"), saved)
+  })
+}

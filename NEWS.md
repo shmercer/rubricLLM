@@ -2,6 +2,12 @@
 
 ## Scoring and recovery
 
+* Submit and collect ordinary strict native Responses Batch for GPT-6 Luna and
+  GPT-6.1 Terra using JudgmentLLM #212 and the configured OpenAI key. Fresh R
+  verifies the original create proof before provider reads, including after a
+  committed acknowledgment is lost. Reopen an explicitly named v2 audit with
+  the same console for results and once-per-member usage (#17, #89).
+
 * Prepare, submit and collect ordinary Claude Sonnet 5.5 native Messages
   Batch with the verified JudgmentLLM #210 console. Fresh R can recover a
   committed original create receipt and verify its job IDs before a provider

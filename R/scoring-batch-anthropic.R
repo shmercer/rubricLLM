@@ -159,45 +159,6 @@ recover_haiku_batch_acknowledgment <- function(run, backend, api_key, bounds) {
   bind_haiku_batch_jobs(run, backend, recovered = status)
 }
 
-# The proof is issued offline by the same pinned console that owns collection.
 sonnet_batch_create_proof <- function(run, backend) {
-  response <- batch_call("create-proof", run, backend,
-                         c("--manifest-sha256", run$batch$manifest_sha256))
-  if (response$status == "error") batch_command_error(response, run)
-  invalid <- function() batch_protocol_error("batch create-proof", run, attr(response, "exit_status"))
-  mismatch <- function() {
-    stop(errorCondition(paste("Sonnet Batch collection requires the verified original create receipt",
-                              "and job identities. Inspect the original store with scoring_status()."),
-                        class = "rubricllm_run_identity_error", run = run))
-  }
-  proof <- response$data
-  fields <- c("proof_version", "source_manifest_sha256", "state", "acceptance", "create_proof_sha256")
-  if (!identical(response$run_id, run$run_id) || !result_has_fields(proof, fields) ||
-      !identical(proof$proof_version, 1L) ||
-      !result_sha256(proof$source_manifest_sha256) ||
-      !credential_choice(proof$state, c("accepted", "unresolved", "mismatch"))) invalid()
-  if (proof$state != "accepted") {
-    if (!is.null(proof$acceptance) || !is.null(proof$create_proof_sha256)) invalid()
-    mismatch()
-  }
-
-  accepted <- proof$acceptance
-  fields <- c("schema_version", "run_id", "source_manifest_sha256", "shard_id",
-              "submission_id", "create_receipt")
-  if (!result_has_fields(accepted, fields) || !identical(accepted$schema_version, 1L) ||
-      !identical(proof$source_manifest_sha256, run$batch$manifest_sha256) ||
-      !identical(accepted$source_manifest_sha256, run$batch$manifest_sha256) ||
-      !identical(accepted$run_id, run$run_id) ||
-      !result_sha256(proof$create_proof_sha256) ||
-      !anthropic_create_receipt(accepted$create_receipt) ||
-      !identical(accepted$submission_id, accepted$create_receipt$instance_id)) invalid()
-
-  receipt <- accepted$create_receipt
-  jobs <- list(list(shard_id = accepted$shard_id, submission_id = accepted$submission_id,
-                    remote_id = receipt$remote_id))
-  if (!batch_job_identities(jobs)) invalid()
-  saved <- run$batch$create_receipt
-  if ((!is.null(saved) && !identical(receipt[names(saved)], saved)) ||
-      (length(run$batch$accepted_jobs) && !identical(jobs, run$batch$accepted_jobs))) mismatch()
-  list(receipt = saved %||% receipt, jobs = jobs, sha256 = proof$create_proof_sha256)
+  batch_create_proof(run, backend, anthropic_create_receipt)
 }

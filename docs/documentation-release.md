@@ -481,6 +481,35 @@ mismatches before credentialed dispatch, and an owned-session mismatch before
 provider reads. It also checks unresolved lost acceptance, one create per
 store, and same-version payload refusal. See the
 [Sonnet study evidence](study-integration.md#ordinary-sonnet-messages-batch)
+
+#### Ordinary OpenAI Responses Batch pin
+
+The `ordinary_openai_batch_backend` role uses JudgmentLLM 0.1.0a3 at merged
+[#212](https://github.com/shmercer/judgmentllm/pull/212),
+`33ccbbdc81b3c9bd90de99bf7c2ab91c3b5c7577`, tree
+`b78dc6eda925d2e3126418223224f6abf25f5582`. The wheel SHA-256 is
+`94931abda08dcc418b035223165836944e13238be857639e267da652cb7474ee`.
+The installed package payload fingerprint is
+`1a8fb61ba6d1337c0b4f6762b7c7a80d156d0fd55c9ce06256b837cefc8ab3e6`.
+Reuse the verified CPython 3.11.18 installation with the locked OpenAI
+extra (OpenAI SDK 3.42.1), or rebuild with `SOURCE_DATE_EPOCH=1580601600`.
+Use the reviewed fixture tree and an installed rubricLLM on the R library path.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/responses-venv \
+  --ordinary-openai-batch /path/to/JudgmentLLM
+```
+
+The Linux check verifies the checkout tree, wheel, installed console and
+package payload. Under socket isolation, fresh public R sessions prepare,
+submit, collect and read deliberate v2 cuts with the same console. Luna
+recovers its committed create after an interruption before projection.
+Terra retains its original R acknowledgment through collection. A mismatched
+same-store receipt and a lost provider acknowledgment without durable
+acceptance stop before credentialed collection or provider reads. It checks
+one upload and one create per store and compares the uploaded bytes to the
+prepared shard. [Study evidence](study-integration.md#ordinary-openai-responses-batch)
 for the remaining qualification scope.
 
 #### Saved Batch audit pin

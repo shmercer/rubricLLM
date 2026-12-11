@@ -2,14 +2,16 @@
 #'
 #' @param run The original [rubricllm_run][read_scoring_run] Batch handle or the
 #'   path to its original store.
-#' @param backend Explicit path to the reviewed console, or a descriptor from
-#'   [rubricllm_backend()] for that console. Use the `openai_direct_batch_backend`
+#' @param backend Path to the reviewed console, or a descriptor from
+#'   [rubricllm_backend()] for that console. Use `ordinary_openai_batch_backend`
+#'   for ordinary native Luna and Terra Responses, and `openai_direct_batch_backend`
 #'   wheel in `compatibility.json` for the sealed GPT-6 Luna study workflow
 #'   and `batch_wait_backend` for the general waiter. For POSIX progress, use
 #'   `batch_progress_backend` for the general progress-enabled workflow.
 #'   Use `ordinary_haiku_batch_backend` or `ordinary_sonnet_batch_backend` for
-#'   the corresponding Anthropic Messages workflow. Both use [rubricllm_backend()]
-#'   discovery when `backend` is `NULL`. Sonnet also verifies the installed
+#'   the corresponding Anthropic Messages workflow. Ordinary native Luna,
+#'   Terra, Haiku and Sonnet use [rubricllm_backend()] discovery when `backend`
+#'   is `NULL`. Ordinary native Responses and Sonnet also verify the installed
 #'   payload fingerprint. Verify the wheel SHA-256 at installation.
 #' @param wait_seconds Optional positive finite total wait in seconds, up
 #'   to 86,400. `NULL` uses the backend's short wait (30 seconds). Haiku
@@ -46,8 +48,9 @@
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   when collection can continue on the same store. The `run` attribute
-#'   carries the original receipt after verification. A Sonnet partial outcome
-#'   can lack this attribute if the owned collection job check was interrupted.
+#'   carries the original receipt after verification. An ordinary native
+#'   Responses or Sonnet partial outcome can lack this attribute if collection
+#'   stopped before verifying the proof under backend ownership.
 #'   Inspect `data$batch` and use the same store for a later collection. For ordinary Haiku,
 #'   `attr(result, "bundle_id")` identifies the verified v3 audit cut for
 #'   [scoring_batch_provenance()] and [scoring_batch_usage()].
@@ -56,8 +59,9 @@
 #'   and Sonnet Messages routes. Use the same Anthropic key that submitted the
 #'   original job. Haiku can recover an already committed acknowledgment from
 #'   verified v3 provenance and uses a bounded status refresh when needed.
-#'   For Sonnet, R verifies the original create receipt and exact job IDs with
-#'   the offline create proof before a credentialed read. This also works
+#'   For ordinary native Responses and Sonnet, R verifies the original create
+#'   receipt and exact job IDs with the offline create proof before a
+#'   credentialed read. Use the original OpenAI key for Responses. This also works
 #'   when the receipt was committed before the interruption and has yet to
 #'   appear in local status. JudgmentLLM checks the same proof in the owned
 #'   collection session, and R checks the echoed proof before attaching the
@@ -67,6 +71,7 @@
 #'   30 seconds, 1,024 I/O steps and 128 result rows. To read Sonnet results and
 #'   usage, publish a v3 audit explicitly and supply its bundle ID to
 #'   [scoring_batch_provenance()] or [scoring_batch_usage()].
+#'   Use the same explicit cut selection for ordinary Responses with a v2 audit.
 #'   JudgmentLLM verifies the original scope and retains durable evidence.
 #'   A short wait on a sealed study job requires the accepted job to be visible
 #'   in the original store.
@@ -120,6 +125,11 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   if (!identical(manifest_sha256, run$batch$manifest_sha256)) {
     batch_protocol_error("Batch manifest", run)
   }
+  openai <- batch_ordinary_openai(run)
+  if (openai && !is.null(openai_study_seal)) {
+    stop("Use the original ordinary Responses Batch submission without `openai_study_seal`.",
+         call. = FALSE)
+  }
   if (!is.null(openai_study_seal) &&
       !(identical(run$provider, "openai") && identical(run$endpoint, "responses") &&
         identical(openai_study_seal, manifest_sha256))) {
@@ -157,13 +167,16 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   }
   sonnet <- batch_ordinary_sonnet(run)
   proof_args <- character()
-  if (sonnet) {
-    check_named_batch_audit_backend(backend, 3L, run, "ordinary_sonnet_batch_backend")
+  if (sonnet || openai) {
+    if (openai) backend <- scoring_run_backend(run, backend)
+    role <- if (openai) "ordinary_openai_batch_backend" else "ordinary_sonnet_batch_backend"
+    check_named_batch_audit_backend(backend, batch_audit_schema(run), run, role)
     if (!dir.exists(batch_submit_claim(run))) {
-      stop(errorCondition("Sonnet Batch collection requires a submission in the original R store.",
+      stop(errorCondition("Batch collection requires a submission in the original R store.",
                           class = "rubricllm_run_identity_error", run = run))
     }
-    proof <- sonnet_batch_create_proof(run, backend)
+    proof <- if (openai) batch_create_proof(run, backend, openai_create_receipt) else
+      sonnet_batch_create_proof(run, backend)
     proof_args <- c("--expected-create-proof-sha256", proof$sha256)
   }
   provider <- if (run$provider != "mock") run$provider
@@ -174,7 +187,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
                          progress = progress)
   if (response$status == "error") batch_command_error(response, run)
   invalid <- function() batch_protocol_error("batch collect", run, attr(response, "exit_status"))
-  if (sonnet) {
+  if (sonnet || openai) {
     echo <- response$data$create_proof_sha256
     if (!identical(response$run_id, run$run_id) ||
         !identical(response$data$source_manifest_sha256, manifest_sha256)) invalid()
@@ -185,6 +198,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
       run$batch$summary <- response$data$batch
       run$batch$create_receipt <- proof$receipt
       run$batch$accepted_jobs <- proof$jobs
+      if (openai) run$batch$create_proof_sha256 <- proof$sha256
       run <- save_batch_handle(run, response, "submitted")
     }
   }
@@ -224,7 +238,8 @@ batch_wait_backend <- function(run, backend, args, progress) {
                          "--expected-create-proof-sha256"), args),
              if (sealed) c("--config", "--openai-study-seal"))
   required <- function() {
-    pin <- if (batch_ordinary_sonnet(run)) "ordinary_sonnet_batch_backend" else if (
+    pin <- if (batch_ordinary_openai(run)) "ordinary_openai_batch_backend" else if (
+      batch_ordinary_sonnet(run)) "ordinary_sonnet_batch_backend" else if (
       batch_ordinary_haiku(run)) "ordinary_haiku_batch_backend" else if (isTRUE(progress)) {
       "batch_progress_backend"
     } else if (sealed) {

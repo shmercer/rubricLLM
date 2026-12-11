@@ -185,6 +185,17 @@
     "wheel_sha256": "335b84d04498aabc040899bc2d372429e0563027d47a956680bc64ae25f25905",
     "package_payload_sha256": "e5af5b4aca4c6ff8c1468d747f689363553776ddb4fb44d75a06579a0b167001"
   },
+  "ordinary_openai_batch_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Linux ordinary direct Luna and Terra native OpenAI Responses Batch and named v2 audit verification",
+    "commit": "33ccbbdc81b3c9bd90de99bf7c2ab91c3b5c7577",
+    "tree": "b78dc6eda925d2e3126418223224f6abf25f5582",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "94931abda08dcc418b035223165836944e13238be857639e267da652cb7474ee",
+    "package_payload_sha256": "1a8fb61ba6d1337c0b4f6762b7c7a80d156d0fd55c9ce06256b837cefc8ab3e6"
+  },
   "schemas": {
     "control_envelope": 1,
     "scoring_receipt": 1,

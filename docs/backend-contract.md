@@ -512,6 +512,27 @@ keyring module excluded from the pinned wheel. The pin also lacks the
 study's approved native structured-output contract. These are tracked in
 [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).
 
+#### Ordinary direct OpenAI Responses Batch
+
+The [#212 wheel](documentation-release.md#ordinary-openai-responses-batch-pin)
+supports ordinary native rubric Batch for exact GPT-6 Luna and GPT-6.1 Terra.
+The V13 preparation binds the original staged configuration. R selects the
+proof-required handoff for native Responses output and records that selection
+with its permanent submit claim before starting the child. JudgmentLLM owns
+route admission, credential continuity and the original upload/create.
+
+R saves `data.create_receipt` from ordinary submit, then checks
+`batch create-proof --manifest-sha256` offline. The proof binds the original
+run, manifest, shard, submission and remote job. Saved proof digests are
+supplied on subsequent proof reads and must agree. After a committed
+acknowledgment is lost, R uses the offline proof to recover the original
+receipt. Unresolved or mismatched evidence stops collection before
+credentialed dispatch. The collector requires the same digest under
+backend ownership and R checks its echo before attaching the receipt.
+R reopens an explicitly published v2 bundle by ID and checks its create
+operation against the saved receipt. The historical sealed workflow still
+uses its explicit seal.
+
 #### Collection pass bounds
 
 On the scoped `batch_wait_backend` pin, `collect_scoring_batch()` maps

@@ -682,8 +682,9 @@ if __name__ == "__main__":
     if sys.argv[2:3] == ["--ordinary-haiku-batch"]:
         check_ordinary_haiku_batch(scripts, Path(sys.argv[1]), home, sys.argv[3])
         sys.exit()
-    if sys.argv[2:3] == ["--ordinary-sonnet-batch"]:
-        check = runpy.run_path(str(scripts / "check-ordinary-sonnet-batch.py"))["check"]
+    if sys.argv[2:3] in (["--ordinary-sonnet-batch"], ["--ordinary-openai-batch"]):
+        script = scripts / f"check-{sys.argv[2].removeprefix('--')}.py"
+        check = runpy.run_path(str(script))["check"]
         check(scripts, Path(sys.argv[1]), home, sys.argv[3], verify_scoped_wheel)
         sys.exit()
     study_checks = {

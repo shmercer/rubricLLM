@@ -427,6 +427,24 @@ Sonnet 5.5 (`claude-sonnet-5-5`) still requires live qualification.
 [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114) tracks
 that qualification.
 
+### Ordinary OpenAI Responses Batch
+
+The [#212 installed R check](documentation-release.md#ordinary-openai-responses-batch-pin)
+covers public R prepare, ordinary submit, fresh-session collection and
+named v2 audit reads for #17 and #89. Grouped GPT-6 Luna uses 12 traits,
+medium reasoning and explanations first. Independent GPT-6.1 Terra uses one
+trait, high/pro reasoning and scores first. Both conditions use two scored
+exemplars, strict native JSON Schema, cache off and an 8,192-token cap.
+
+The synthetic cases verify one exact upload and one create per store,
+original receipt and proof-digest continuity, 12 Luna or one Terra
+categorical rows, explanations, missing probabilities and one physical
+usage record (20 input, 10 output and 30 total tokens). A committed create
+survives a lost R acknowledgment. An unresolved provider acknowledgment
+or a mismatched original receipt prevents provider reads. The result cut
+is explicitly published and selected. Provider serving, returned field
+order, pricing and an automatic result-cut handoff remain open.
+
 ### Ordinary Sonnet Messages Batch
 
 The [#210 installed R check](documentation-release.md#ordinary-sonnet-batch-pin)

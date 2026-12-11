@@ -51,10 +51,12 @@ A \link[=read_scoring_run]{rubricllm_run} handle. \code{outcome} is
 jobs, or \code{"partial"} when the CLI reports unresolved or unsuccessful
 work. \code{batch$summary} carries the CLI counts, and \code{batch$accepted_jobs}
 lists the original accepted shard, submission and remote job IDs.
-R verifies those IDs through the offline create proof for ordinary Sonnet
-and through the public provenance export for the other submission routes.
-Ordinary Haiku and Sonnet handles also keep \code{batch$create_receipt} with
-the original create acknowledgment.
+R verifies those IDs through the offline create proof for ordinary
+Sonnet and strict native Luna and Terra Responses Batch, and through
+the public provenance export for the other submission routes.
+These ordinary routes and Haiku keep \code{batch$create_receipt} with the
+original acknowledgment. The ordinary Responses handle also saves
+\code{batch$create_proof_sha256}.
 Haiku additionally records \code{batch$accepted_bundle_id}. Reopen the handle in a fresh R
 session with \code{\link[=read_scoring_run]{read_scoring_run()}} and inspect current local counts with
 \code{\link[=scoring_status]{scoring_status()}}.
@@ -83,6 +85,11 @@ Sonnet supports independent and grouped scoring in one shard of up to
 128 members and 100,000 request bytes, with an explicit cap of at most
 8,192 tokens per member. JudgmentLLM verifies the original sealed requests.
 Both routes use a workspace-scoped Anthropic key.
+For ordinary \code{gpt-6-luna} and \code{gpt-6.1-terra} Responses Batch, use
+the \code{ordinary_openai_batch_backend} wheel from \code{compatibility.json}.
+Use strict native JSON Schema, cache off, an explicit output cap and
+omitted sampling controls. JudgmentLLM validates the original shard.
+Configure \code{OPENAI_API_KEY} in the R session and call submit once.
 Other Anthropic Messages scope and Gemini Developer support local
 preparation and status in this R workflow. Unsupported
 routes or operations raise \code{rubricllm_scoring_batch_unsupported}.
@@ -95,13 +102,13 @@ missing acknowledgment can leave its outcome unknown. A subsequent
 submit raises \code{rubricllm_batch_submission_state_error}. Use status to
 inspect the original store. Preserve any unresolved operations as
 reported by the backend. A partial handle can include accepted jobs.
-For ordinary Haiku and Sonnet, \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} can recover a verified
-acknowledgment that JudgmentLLM committed before R stopped.
+For ordinary Responses, Haiku and Sonnet, \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} can
+recover a verified acknowledgment that JudgmentLLM committed before R stopped.
 The command never waits for scoring results.
 
 Backend errors after staging include the run handle. R saves the create
 acknowledgment before verifying accepted job identity on the ordinary
-Messages routes. Batch status is a credential-free local snapshot.
+Responses and Messages routes. Batch status is a credential-free local snapshot.
 }
 \seealso{
 \code{\link[=scoring_status]{scoring_status()}}, \code{\link[=scoring_spec]{scoring_spec()}}

@@ -315,6 +315,61 @@ Live provider qualification and the result acceptance handoff remain
 tracked separately. [Installed check](../docs/documentation-release.md#ordinary-sonnet-batch-pin) ·
 [Result acceptance dependency](https://github.com/shmercer/rubricLLM/issues/89)
 
+## Submit and collect an ordinary Responses job
+
+Use the verified `ordinary_openai_batch_backend` wheel at JudgmentLLM #212
+for exact `gpt-6-luna` and `gpt-6.1-terra`. The native route uses one V13
+shard, strict JSON Schema, cache off, an explicit output cap and omitted
+sampling. Prepare locally. With `OPENAI_API_KEY` configured in R, submit
+once. The configured credential and that explicit call are sufficient for
+ordinary submission, including in a script.
+
+```{r, eval=FALSE}
+options(rubricllm.backend = "/path/to/verified-responses-venv/bin/judgmentllm")
+spec <- scoring_spec(
+  "openai", "responses", "gpt-6-luna",
+  input = "responses.csv", rubric = rubric, exemplars = exemplars,
+  generation = generation_spec(max_output_tokens = 8192L, effort = "medium"),
+  execution = execution_spec("batch_native", grouping = "grouped",
+                             explanations = TRUE, cache_policy = "off"),
+  prompt = prompt_spec(file = "rubric-prompt.txt", structured_output = "native",
+                       native_mechanism = "openai.responses.text.format",
+                       output_order = "explanations_first")
+)
+prepared <- prepare_scoring_batch(spec, "luna-batch")
+submitted <- submit_scoring_batch(prepared)
+```
+
+In fresh R, select the same console and configure the original key. Keep the
+original store and input sources. R checks the committed create proof offline
+before reading the provider job, then verifies the digest returned by
+collection. If R stopped before saving an acknowledgment, collection can
+recover one that JudgmentLLM committed. If acceptance remains unresolved,
+inspect `scoring_status()` locally. Submit is limited to one attempt per store.
+
+```{r, eval=FALSE}
+library(rubricLLM)
+options(rubricllm.backend = "/path/to/verified-responses-venv/bin/judgmentllm")
+saved <- read_scoring_run("luna-batch")
+scoring_status(saved)
+collected <- collect_scoring_batch(saved)
+```
+
+Publish the intended v2 cut explicitly with that console using
+`results provenance --run RUN_ID --store STORE --json`. Save the returned
+`data.manifest.bundle_id`, then read the exact cut offline in R.
+
+```{r, eval=FALSE}
+audit <- scoring_batch_provenance("luna-batch", bundle_id)
+audit$results
+scoring_batch_usage("luna-batch", bundle_id)
+```
+
+The installed synthetic check covers grouped Luna with explanations first
+and independent Terra with scores first, both with two scored exemplars.
+It verifies one upload and create per original store and accounts for usage
+once per physical member. [Installed check](../docs/documentation-release.md#ordinary-openai-responses-batch-pin)
+
 ## Inspect a saved Batch audit
 
 For OpenAI Batch v2, Anthropic Messages Batch v3 and Gemini Developer Batch
@@ -380,7 +435,8 @@ publications lack snapshot attestation and remain readable as `"not_verified"`.
 |---|---|---|
 | V2 `mock/synthetic` | Installed synthetic check | Installed synthetic check |
 | V3 `openai/responses` and `openai/chat.completions` | Installed offline check with the reviewed OpenAI extra | Public CLI and scoped credential handoff. Accepted production jobs require separate qualification. |
-| Sealed native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic matrix verifies R preparation, local status, and audit. R collection is verified for grouped Luna with explanations first. | The sealed CLI handles approval, submission, and refresh. Live qualification is separate. |
+| Ordinary native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic preparation, status and named v2 audit | Public R submit and proof-bound fresh-session collection verified on synthetic transport with #212 |
+| Sealed native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic matrix verifies R preparation, local status, and audit. R collection is verified for grouped Luna with explanations first. | The sealed CLI handles approval, submission, and refresh. |
 | V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Ordinary Haiku 5.5 (#192) and direct Sonnet 5.5 (#210) submit and collect verified on synthetic transport |
 | V3 `gemini/models.generate_content` | Installed offline V15 check | Gemini's sealed remote admission requires a keyring module absent from the pinned wheel |
 | Decisions routes, TypeSafe Jev and other routes | Unsupported by this workflow | Unsupported by this workflow |

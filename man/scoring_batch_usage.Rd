@@ -18,7 +18,8 @@ Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.}
 an explicit path or backend descriptor for the reviewed
 \code{named_batch_audit_backend} wheel in \code{compatibility.json}. For ordinary
 Sonnet 5.5 receipts, use the same \code{ordinary_sonnet_batch_backend} console
-used for submission and collection.}
+used for submission and collection. Use \code{ordinary_openai_batch_backend}
+for ordinary strict native Luna and Terra Responses Batch.}
 }
 \value{
 A data frame with one row per prepared rubric member attempt in
