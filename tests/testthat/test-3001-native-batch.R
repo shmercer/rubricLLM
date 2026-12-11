@@ -614,7 +614,7 @@ test_that("Sonnet rejects a same-version legacy build before dispatch", {
 })
 
 test_that("Sonnet collection attaches a receipt only with the matching owned proof", {
-  store <- withr::local_tempdir()
+  store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
   manifest <- file.path(store, "manifest.json")
   writeLines("synthetic sealed Sonnet manifest", manifest)
   seal <- digest::digest(manifest, algo = "sha256", file = TRUE)
