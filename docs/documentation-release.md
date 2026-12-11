@@ -301,6 +301,36 @@ Recovery-safe independent scoring has no streaming progress. Provider
 qualification remains separate.
 [Study scope](study-integration.md#offline-independent-openai-decisions)
 
+#### Bound Decisions progress pin
+
+The `bound_decisions_progress_backend` wheel installs JudgmentLLM 0.1.0a3
+from merged [#201](https://github.com/shmercer/judgmentllm/pull/201), commit
+`3ae932547a383ef1ce0479b07eb9da96b7c94960` and tree
+`667a7446aababd96d4f6b67aa28dd3618d2d71c7`. Its wheel SHA-256 is
+`7845ac261ada1a68a535dc94a13e4ecc908b5045bbc6bf7c50df6dddc9539041`.
+The installed package files and console were verified against the wheel,
+and all 209 packaged JudgmentLLM files matched the accepted Git tree.
+Reuse this verified installation or follow the [#199 wheel procedure](#grouped-openai-decisions-results-pin)
+with the accepted tree and its locked OpenAI extra. The focused check verifies
+the selected installation and accepts a fixture checkout with the same Git tree.
+
+```sh
+TMPDIR=/path/to/ext4-scratch R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/venv \
+  --bound-decisions-progress /path/to/JudgmentLLM
+```
+
+On Linux ext4, the check blocks socket creation and disables R startup files.
+Installed public R observes progress before releasing the synthetic response
+and before process exit in both live modes. It checks quiet interactive and
+scripted calls, unchanged preparation proof and launch receipt, original
+credential-free result cuts in fresh R, a closed console pipe, and recovery
+after a lost start acknowledgment and a failing display handler. The partial
+run keeps its original uncertain send and does not resend it. An independent
+control uses the same wheel with a quiet start and read-only result reopening.
+The installed #201 console also reopened a saved #199 grouped cut and a #200
+independent cut with identical R results, usage and receipt bytes.
+
 #### Ordinary Haiku Batch pin
 
 The `ordinary_haiku_batch_backend` wheel installs JudgmentLLM 0.1.0a3 from

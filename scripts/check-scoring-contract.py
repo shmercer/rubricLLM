@@ -63,7 +63,8 @@ def verify_console(installed, target):
             or (record.hash.mode, record.hash.value) != ("sha256", digest)):
         raise SystemExit("The console does not match the installed distribution's RECORD.")
 
-    # The pinned uv installer generates a direct shebang and this console script.
+    # uv uses a shell trampoline when the interpreter path exceeds its
+    # shebang limit. Accept only the exact exec to this verified interpreter.
     # Check the entire launcher against the entry point in the verified wheel.
     module, _, function = target.partition(":")
     body = f"""# -*- coding: utf-8 -*-
@@ -76,7 +77,11 @@ if __name__ == "__main__":
         sys.argv[0] = sys.argv[0][:-4]
     sys.exit({function}())
 """
-    if content != b"#!" + os.fsencode(python) + b"\n" + body.encode():
+    interpreter = os.fsencode(python)
+    direct = b"#!" + interpreter + b"\n"
+    trampoline = (b"#!/bin/sh\n'''exec' '" + interpreter + b"' \"$0\" \"$@\"\n' '''\n"
+                  if b"'" not in interpreter and b"\n" not in interpreter else None)
+    if not any(content == header + body.encode() for header in (direct, trampoline) if header):
         raise SystemExit("The console must use the selected interpreter and the wheel's declared entry point.")
     return console, launcher_hash.hexdigest()
 

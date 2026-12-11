@@ -2,6 +2,12 @@
 
 ## Scoring and recovery
 
+* Show progress while starting or resuming recovery-safe grouped OpenAI
+  Decisions in live and managed bulk-live on Linux ext4 with JudgmentLLM
+  #201. Interactive R displays progress automatically. Use `progress = TRUE`
+  in scripts or `progress = FALSE` for a quiet call. The same wheel can reopen
+  grouped and independent result cuts (#89, JudgmentLLM #103).
+
 * Use `recovery_safe = TRUE` with explicit `request_grouping = list(mode = "single")`
   for OpenAI Decisions in live and managed bulk-live on Linux with the reviewed
   JudgmentLLM #200 wheel. Recover the original run and reopen its saved result

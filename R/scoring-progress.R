@@ -1,8 +1,14 @@
 scoring_progress_supported <- function(wire, backend, progress, os_type = .Platform$OS.type) {
-  if (os_type != "unix" || identical(progress, FALSE) ||
-      !openai_decisions_route(wire) || !grouped_decisions_spec(wire) ||
-      (is.null(progress) && !rubric_interactive())) return(FALSE)
+  openai_decisions_route(wire) && grouped_decisions_spec(wire) &&
+    scoring_progress_requested(progress, os_type) &&
+    scoring_progress_capability(backend, "openai-decisions-grouped-rubric-scoring-receipt-progress-v1")
+}
 
+scoring_progress_requested <- function(progress, os_type = .Platform$OS.type) {
+  os_type == "unix" && (isTRUE(progress) || (is.null(progress) && rubric_interactive()))
+}
+
+scoring_progress_capability <- function(backend, capability) {
   capabilities <- tryCatch({
     reply <- run_backend_process(
       backend$executable, "--capabilities",
@@ -13,7 +19,7 @@ scoring_progress_supported <- function(wire, backend, progress, os_type = .Platf
   }, error = function(e) NULL, warning = function(w) NULL)
   is.list(capabilities) && is.null(names(capabilities)) &&
     all(vapply(capabilities, result_string, logical(1))) &&
-    "openai-decisions-grouped-rubric-scoring-receipt-progress-v1" %in% capabilities
+    capability %in% capabilities
 }
 
 scoring_progress_display <- function() {
@@ -44,7 +50,7 @@ scoring_progress_stop <- function(display, drain) {
   invisible(NULL)
 }
 
-scoring_progress_reader <- function(write) {
+scoring_progress_reader <- function(write, preparing = "preparing sources") {
   pending <- raw()
   discarding <- FALSE
   function(bytes) {
@@ -57,7 +63,7 @@ scoring_progress_reader <- function(write) {
         pending <<- if (discarding) raw() else c(pending, bytes[seq.int(start, end - 1L)])
       }
       if (end <= length(bytes)) {
-        line <- if (!discarding && length(pending)) scoring_progress_line(pending)
+        line <- if (!discarding && length(pending)) scoring_progress_line(pending, preparing)
         pending <<- raw()
         discarding <<- FALSE
         if (!is.null(line)) {
@@ -76,12 +82,12 @@ scoring_progress_reader <- function(write) {
   }
 }
 
-scoring_progress_line <- function(bytes) {
+scoring_progress_line <- function(bytes, preparing) {
   if (any(bytes < as.raw(32L) | bytes > as.raw(126L) | bytes == as.raw(92L))) return(NULL)
   event <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL,
                     warning = function(w) NULL)
   fields <- c("schema_version", "event", "mode", "stage", "elapsed_seconds", "local")
-  stages <- c(preparing = "preparing sources", executing = "executing",
+  stages <- c(preparing = preparing, executing = "executing",
               settled = "settled", partial = "partial", failed = "failed",
               interrupted = "interrupted")
   counter <- function(x) is.integer(x) && result_count(x)

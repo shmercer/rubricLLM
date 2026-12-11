@@ -18,9 +18,10 @@ either grouped or explicit single-question scoring.}
 \item{backend}{\code{NULL} to use the \code{rubricllm.backend} option, then
 \code{RUBRICLLM_BACKEND}, then the first executable \code{judgmentllm} on \code{PATH}.
 An explicit executable path or \code{\link[=rubricllm_backend]{rubricllm_backend()}} descriptor takes
-precedence. Use the reviewed \code{openai_decisions_results_backend} wheel
-in \code{compatibility.json}. The earlier \code{grouped_decisions_results_backend}
-wheel is also accepted for grouped cuts.}
+precedence. Use the reviewed \code{bound_decisions_progress_backend} or
+\code{openai_decisions_results_backend} wheel in \code{compatibility.json}. The
+earlier \code{grouped_decisions_results_backend} wheel remains available for
+grouped cuts.}
 
 \item{save_reference}{Logical. Set to \code{TRUE} to save one result reference
 beside the original run handle. The default returns the publication

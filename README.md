@@ -250,13 +250,16 @@ POSIX R with the receipt-compatible JudgmentLLM wheel. Use
 progress in a script. [Scoring progress
 backend](docs/documentation-release.md#scoring-receipt-progress-pin)
 
-Use `recovery_safe = TRUE` with the [reviewed JudgmentLLM \#200
-wheel](docs/documentation-release.md#openai-decisions-results-pin) on
+Use `recovery_safe = TRUE` with the [reviewed JudgmentLLM \#201
+wheel](docs/documentation-release.md#bound-decisions-progress-pin) on
 Linux for OpenAI Decisions in `live` and `bulk_live`. Set
 `request_grouping = list(mode = "single")` for one question per request
 or use explicit `"auto"` grouping. Starts and recovery use the OpenAI
-credential configured in R. Use the original run directory and inputs to
-resume. See the [live and bulk scoring
+credential configured in R. Grouped starts and recovery use the same
+`progress` control as ordinary scoring. Progress may omit counts
+JudgmentLLM has yet to observe. Check the run or status for pending
+logical tasks and unresolved physical submissions. Use the original run
+directory and inputs to resume. See the [live and bulk scoring
 guide](vignettes/live-and-bulk-scoring.Rmd) for rate limits, recovery
 and per-request accounting.
 
