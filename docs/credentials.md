@@ -86,6 +86,14 @@ On #201, progress renders only the validated stage and count fields from
 the stderr pipe. Other stderr in that stream is discarded.
 [Installed synthetic check](documentation-release.md#ordinary-grouped-openai-decisions-pin)
 
+The recovery-safe Gemini Developer Decisions route uses the same scoped
+start, with Gemini Developer credential resolution through JudgmentLLM.
+Setup, proof, status, publication and reopening stay credential-free. The
+original seal binds the declared credential source and any account scope.
+Use the original provider account for recovery. The backend cannot verify
+account continuity across sessions.
+[Gemini candidate and scope](documentation-release.md#bound-gemini-decisions-candidate)
+
 `submit_scoring_batch(run, api_key = key)` passes the key only to the pinned
 OpenAI submit subprocess. Preparation, local status, and the provenance
 export used for accepted job IDs use the credential-free environment.

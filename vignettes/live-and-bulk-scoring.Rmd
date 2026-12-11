@@ -171,6 +171,34 @@ unsuccessful outcome, and `state$data$unresolved_submissions` for physical
 sends whose outcome is unknown. The status and result readers use the
 original run receipt even if console output was dropped.
 
+#### Start Gemini Developer Decisions
+
+With the verified Gemini backend entry in `compatibility.json`, use the same
+recovery-safe calls for V4 `gemini/decisions` on `gemini-decision-1`. Configure
+your Gemini Developer credential in R using [Backend Setup](backend-setup.html).
+Set the grouping explicitly. Replace the grouped list below with
+`list(mode = "single")` for one request per question. Either grouping works
+with `"live"` or `"bulk_live"`. Keep the same provider account and original
+inputs for recovery. The backend binds the declared credential source and
+account scope, while cross-session account continuity remains unverified.
+Gemini start and recovery are quiet. These calls can incur provider charges.
+[Gemini backend and scope](../docs/documentation-release.md#bound-gemini-decisions-candidate)
+
+```{r gemini-bound-start, eval=FALSE}
+gemini <- scoring_spec(
+  "gemini", "decisions", "gemini-decision-1", input, rubric, schema_version = 4L,
+  execution = execution_spec(
+    "bulk_live",
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L)
+  )
+)
+gemini_dir <- file.path(example_dir, "gemini-decisions-run")
+saved <- score_responses(gemini, gemini_dir, recovery_safe = TRUE)
+```
+
+After a lost reply, inspect `scoring_status(gemini_dir)` and use
+`resume_scoring(gemini_dir)` to recover eligible original work.
+
 #### Publish and reopen the result cut
 
 When every original request is settled, explicitly publish the result cut
@@ -181,7 +209,7 @@ receipt intact. Reopening needs no provider credentials or input files
 and leaves the store untouched.
 
 ```{r decisions-publish-cut, eval=FALSE}
-publish_scoring_results(saved, backend, save_reference = TRUE)
+publish_scoring_results(saved, save_reference = TRUE)
 ```
 
 In fresh R, use the original run directory. The reviewed console must
@@ -208,6 +236,12 @@ and score kind, and how many results carry native probabilities, confidence
 or a selected category. Use the long score table for the original confidence
 and selection values.
 
+For Gemini, substitute the saved Gemini directory when reopening. Read
+`provider_expected_index`, `expected_value`, `modal_category_label` and
+`confidence` from the long score table. A definitive rejection can have
+settled `errored` trait results and a corresponding `transport_rejection` on
+its physical usage row. Unknown usage and unreported charges stay missing.
+
 Usage comes from physical submissions. A counter total is unavailable if
 any submission lacks it, and the summary shows how many reported the counter.
 Charges are shown in their original decimal strings with currency and
@@ -215,7 +249,8 @@ evidence source. Cost estimates are unavailable for this cut. See the
 [result handoff limits](../docs/documentation-release.md#openai-decisions-results-pin).
 
 On the older #186 pin, grouped OpenAI Decisions returns a local `prepared`
-outcome. Bound Gemini Decisions and TypeSafe Jev support local preparation.
+outcome. Eligible grouped Gemini on preparation-compatible older wheels
+and grouped TypeSafe Jev use local preparation.
 The #190 synthetic installed check covered Linux ext4, V4 auto-grouped
 scores-only rubric scoring and same-store recovery.
 

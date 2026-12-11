@@ -301,6 +301,37 @@ Recovery-safe independent scoring has no streaming progress. Provider
 qualification remains separate.
 [Study scope](study-integration.md#offline-independent-openai-decisions)
 
+#### Bound Gemini Decisions candidate
+
+The public R implementation uses the exact installed payload for the
+`gemini_decisions_results_backend` role. That entry awaits acceptance of
+[JudgmentLLM #204](https://github.com/shmercer/judgmentllm/pull/204).
+The local test candidate uses the independently reviewed wheel for tree
+`8c3d683263855d04949f4181c2c2c08456934e05`, at hosted head
+`28002e06168855853d1433f3833db9877593827f`. Its wheel SHA-256 is
+`b2a2d3dcb776d22623bd1fea62aa3b08a42815fe099c7653ae34a7d59d8bc7dc`.
+The verified installed build can be reused for the offline check.
+
+With the role configured in the isolated test installation, run the installed
+public R acceptance from the package root. Use a new scratch path on ext4
+and a backend fixture checkout at the exact verified tree.
+
+```sh
+/path/to/venv/bin/python -IB scripts/check-bound-gemini-decisions.py \
+  /path/to/venv/bin/judgmentllm /path/to/judgmentllm-0.1.0a3-py3-none-any.whl \
+  /path/to/JudgmentLLM /path/to/r-library /path/to/new-local-scratch
+```
+
+The launcher blocks network sockets and uses the existing SDK fixtures and #39
+synthetic assessment. Separate R sessions start, recover, publish and reopen
+the original runs. The scope is Linux local storage and Gemini Developer
+`gemini-decision-1` direct rubric scoring with V4 explicit `auto` or
+`single` grouping in live and managed bulk-live. Gemini sealed start runs
+quietly. Provider qualification and cross-session account verification remain
+outside this acceptance.
+[Sealed start contract](https://github.com/shmercer/judgmentllm/blob/28002e06168855853d1433f3833db9877593827f/docs/cli-spec.md#gemini-decisions-bound-rubric-start-and-recovery)
+[V3 cut contract](https://github.com/shmercer/judgmentllm/blob/28002e06168855853d1433f3833db9877593827f/docs/data-contracts.md#gemini-decisions-rubric-result-handoff-v3)
+
 #### Bound Decisions progress pin
 
 The `bound_decisions_progress_backend` wheel installs JudgmentLLM 0.1.0a3

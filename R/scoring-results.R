@@ -1,6 +1,7 @@
-#' Publish and reopen OpenAI Decisions results
+#' Publish and reopen verified Decisions rubric results
 #'
-#' @param run The original `openai/decisions` live or managed bulk-live run
+#' @param run The original OpenAI Decisions or Gemini Developer
+#'   `gemini-decision-1` live or managed bulk-live run
 #'   handle from [score_responses()] with `recovery_safe = TRUE`, or its
 #'   original directory. The saved preparation proof must be available for
 #'   either grouped or explicit single-question scoring.
@@ -15,7 +16,8 @@
 #'   precedence. Use the reviewed `bound_decisions_progress_backend` or
 #'   `openai_decisions_results_backend` wheel in `compatibility.json`. The
 #'   earlier `grouped_decisions_results_backend` wheel remains available for
-#'   grouped cuts.
+#'   grouped cuts. Gemini requires the verified `gemini_decisions_results_backend`
+#'   entry when available.
 #' @return `publish_scoring_results()` returns a character SHA-256 digest.
 #'   `scoring_results()` returns
 #'   a list with `results` (the normalized data frame from
@@ -24,6 +26,9 @@
 #'   `request_uid` and `attempt_id` within the saved cut. Sum usage from its
 #'   own table to count grouped requests once. Unavailable counters and cost
 #'   are `NA`. Reported cost retains the original decimal string.
+#'   For Gemini, `transport_rejection` on each physical usage row contains
+#'   the verified definitive rejection evidence when present. The linked
+#'   logical results retain their original `errored` status.
 #'   Use [summary()][summary.rubric_scoring_results] for an offline overview.
 #' @details Both operations run offline without provider credentials.
 #'   Publication explicitly writes derived result artifacts in the original
@@ -47,6 +52,9 @@
 #'   The backend caps the receipt at 16 KiB, metadata at 1 MiB per file and
 #'   each JSONL file at 16 MiB. R checks the exact bytes it consumes against
 #'   the verified cut and preserves missing scores, selections and explanations.
+#'   Gemini results retain the ordered native probabilities, provider expected
+#'   index, code-weighted expected score, modal category and supplied confidence
+#'   in their respective normalized fields.
 #'   Verify the pinned wheel SHA-256 at installation. Both operations check
 #'   the selected backend's installed payload fingerprint. A missing or
 #'   incompatible selection stops the operation. Only use trusted consoles.
@@ -92,6 +100,15 @@ verify_decisions_result_source <- function(cut, receipt, run) {
                                     receipt$source_manifest_sha256, 1024L^2)
   if (!identical(source[["preparation_identity"]], run$preparation_identity)) {
     decisions_cut_invalid("Saved preparation identity does not match the sealed manifest.")
+  }
+  if (gemini_bound_decisions_route(run)) {
+    route <- c("provider", "endpoint", "model")
+    if (!identical(source$schema_version, 11L) || !identical(source$task_kind, "rubric") ||
+        !identical(source$generation[route], unclass(run)[route]) ||
+        !identical(source$execution$mode, run$mode) ||
+        !credential_choice(source$execution$request_grouping$mode, c("auto", "single"))) {
+      decisions_cut_invalid("Saved Gemini route does not match the sealed rubric configuration.")
+    }
   }
 }
 
@@ -164,8 +181,12 @@ save_decisions_result_reference <- function(run, digest, snapshot) {
 
 decisions_results_handle <- function(run) {
   run <- scoring_saved_handle(run)
-  if (!openai_decisions_route(run) || !run$mode %in% live_modes) {
-    decisions_results_unsupported("Result handoff requires an OpenAI Decisions live or managed bulk-live run.", run)
+  if (!(openai_decisions_route(run) || gemini_bound_decisions_route(run)) ||
+      !run$mode %in% live_modes) {
+    decisions_results_unsupported(
+      "Result handoff requires live or managed bulk-live on OpenAI Decisions or Gemini Developer gemini-decision-1.",
+      run
+    )
   }
   if (!grouped_decisions_handle(run) || is.null(run$run_id) ||
       !result_sha256(run[["source_manifest_sha256"]])) {
@@ -187,18 +208,20 @@ decisions_control_fields <- c("schema_version", "command", "status", "run_id",
 
 decisions_results_backend <- function(run, backend) {
   if (!identical(unname(Sys.info()[["sysname"]]), "Linux")) {
-    decisions_results_unsupported("OpenAI Decisions result handoff requires Linux.", run)
+    decisions_results_unsupported("Decisions result handoff requires Linux.", run)
   }
+  roles <- if (gemini_bound_decisions_route(run)) gemini_decisions_backend_role else
+    decisions_results_roles
   backend <- tryCatch(scoring_run_backend(run, backend),
     rubricllm_backend_not_found = function(e) {
       stop(errorCondition(
         sprintf("No usable JudgmentLLM executable found via %s. %s", e$source,
-                decisions_backend_hint(decisions_results_roles)),
+                decisions_backend_hint(roles)),
         class = "rubricllm_backend_not_found", source = e$source
       ))
     }
   )
-  verify_decisions_backend(backend, run, decisions_results_roles)
+  verify_decisions_backend(backend, run, roles)
   backend
 }
 
@@ -217,6 +240,11 @@ decisions_backend_hint <- function(roles) {
 verify_decisions_backend <- function(backend, run = NULL, roles) {
   pins <- lapply(roles, read_backend_pin)
   hint <- decisions_backend_hint(roles)
+  if (all(vapply(pins, is.null, logical(1)))) {
+    decisions_results_unsupported(
+      "This rubricLLM build has no accepted Gemini Decisions backend pin.", run
+    )
+  }
   reply <- run_backend_process(
     backend$executable, c("installed-identity", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
@@ -247,6 +275,8 @@ verify_decisions_backend <- function(backend, run = NULL, roles) {
     ), run)
   }
 }
+
+decisions_handoff_version <- function(run) if (gemini_bound_decisions_route(run)) 3L else 1L
 
 decisions_results_call <- function(operation, run, backend, digest = NULL) {
   command <- paste("results", operation)
@@ -280,7 +310,8 @@ decisions_results_call <- function(operation, run, backend, digest = NULL) {
   if (!identical(reply$status, 0L) || !identical(response$status, "ok") ||
       !identical(response$run_id, run$run_id) || !is.null(response$error) ||
       !result_has_fields(data, c("handoff_version", "handoff_sha256")) ||
-      !identical(data$handoff_version, 1L) || !result_sha256(data$handoff_sha256) ||
+      !identical(data$handoff_version, decisions_handoff_version(run)) ||
+      !result_sha256(data$handoff_sha256) ||
       (!is.null(digest) && !identical(data$handoff_sha256, digest)) ||
       !result_has_fields(response$artifacts, "handoff") ||
       !result_string(response$artifacts$handoff)) invalid()
@@ -317,14 +348,18 @@ read_decisions_metadata <- function(path, sha256, limit, byte_length = NULL) {
 
 read_decisions_handoff <- function(cut, run) {
   receipt <- read_decisions_metadata(cut$path, cut$digest, 16L * 1024L)
+  gemini <- gemini_bound_decisions_route(run)
+  marks <- if (gemini) c("usage_high_water_mark", "event_high_water_mark")
   fields <- c("handoff_version", "run_id", "store_identity", "source_manifest_sha256", "bundle_id",
-              "provenance_manifest", "result_high_water_mark", "result_rows", "results")
-  if (!result_has_fields(receipt, fields) || !identical(receipt$handoff_version, 1L) ||
+              "provenance_manifest", "result_high_water_mark", "result_rows", "results", marks)
+  if (!result_has_fields(receipt, fields) ||
+      !identical(receipt$handoff_version, decisions_handoff_version(run)) ||
       !identical(receipt$run_id, run$run_id) ||
       !identical(receipt$source_manifest_sha256, run$source_manifest_sha256) ||
       !result_sha256(receipt$bundle_id) || !result_count(receipt$result_rows) ||
       !result_count(receipt$result_high_water_mark) || receipt$result_rows < 1 ||
-      receipt$result_rows > receipt$result_high_water_mark) {
+      receipt$result_rows > receipt$result_high_water_mark ||
+      !all(vapply(receipt[marks], result_count, logical(1)))) {
     decisions_cut_invalid("Receipt does not match the original run or result cut.")
   }
   receipt
@@ -339,12 +374,16 @@ read_decisions_results <- function(cut, receipt, run) {
   }
   manifest <- read_decisions_metadata(file.path(cut$directory, file$relative_path), file$sha256,
                                       1024L^2, file$byte_length)
-  binding <- c("run_id", "bundle_id", "source_manifest_sha256", "result_high_water_mark")
+  gemini <- gemini_bound_decisions_route(run)
+  provenance_version <- if (gemini) 4L else 2L
+  binding <- c("run_id", "bundle_id", "source_manifest_sha256", "result_high_water_mark",
+               if (gemini) c("usage_high_water_mark", "event_high_water_mark"))
   files <- manifest[["files"]]
   if (!live_object(manifest) || !identical(manifest$schema_version, 1L) ||
-      !identical(manifest$provenance_manifest_version, 2L) ||
+      !identical(manifest$provenance_manifest_version, provenance_version) ||
       !identical(manifest$normalized_result_schema, 1L) ||
-      !identical(manifest$physical_row_version, 2L) || !identical(manifest$question_row_version, 1L) ||
+      !identical(manifest$physical_row_version, provenance_version) ||
+      !identical(manifest$question_row_version, 1L) ||
       !identical(manifest[binding], receipt[binding]) || !is.list(files) ||
       !identical(vapply(files, function(f) f[["name"]], ""), c("questions.jsonl", "questions.csv",
                                                                "physical.jsonl", "physical.csv"))) {
@@ -380,7 +419,7 @@ read_decisions_results <- function(cut, receipt, run) {
   for (record in physical) {
     evidence <- record$selected_usage
     fields <- c("run_id", "request_uid", "attempt_id", "submission_id")
-    if (!identical(record$physical_provenance_version, 2L) ||
+    if (!identical(record$physical_provenance_version, provenance_version) ||
         identical(record$invocation_evidence, "unknown") ||
         (!is.null(evidence) &&
          (!identical(evidence[fields], record$identity[fields]) ||
@@ -388,6 +427,11 @@ read_decisions_results <- function(cut, receipt, run) {
           !identical(evidence$provider, run$provider) || !identical(evidence$endpoint, run$endpoint)))) {
       decisions_cut_invalid("Usage differs from its physical submission.")
     }
+  }
+  if (gemini) {
+    # The backend verifies each rejection against its original invocation and
+    # terminal results. Keep that evidence on the physical row.
+    usage$transport_rejection <- I(lapply(physical, `[[`, "rejection"))
   }
   structure(
     list(results = results, usage = usage, handoff_sha256 = cut$digest, bundle_id = receipt$bundle_id),

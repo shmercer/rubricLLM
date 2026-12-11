@@ -13,6 +13,8 @@
 #'   result yet. Token fields are numeric and unavailable values are `NA`.
 #'   `reported_cost_amount` preserves the backend's decimal string alongside
 #'   its currency and source. Unavailable cost fields are `NA_character_`.
+#'   Verified Gemini cuts include a `transport_rejection` list-column with
+#'   the original definitive rejection evidence or `NULL` for each submission.
 #' @details For a verified cut, returns its already verified physical usage.
 #'   The table carries the exact cut digest in `attr(x, "handoff_sha256")`.
 #'   This view also supports the synthetic Decisions v1 format from the

@@ -333,8 +333,9 @@ approval artifact. A probe of public start help distinguishes the #186
 preparation-only contract from the #190 start contract at the same nominal
 version. Verify wheel identity independently of the help and version probes.
 
-Gemini Decisions and TypeSafe Jev return `outcome = "prepared"`, as does
-OpenAI Decisions on #186. A backend state of `submitted` for these local
+Grouped Gemini on older preparation-compatible wheels and grouped TypeSafe Jev
+return `outcome = "prepared"`, as does OpenAI Decisions on #186. A backend
+state of `submitted` for these local
 preparations records the seal. Read `submission_certainty` and `decisions`
 to distinguish physical sends, unresolved evidence and reported usage.
 Keep the original inputs and omit custom fixtures, credential overrides,
@@ -347,6 +348,16 @@ the installed payload before staging and uses the same bound handle and
 original preparation proof. Grouping stays committed in the sealed
 configuration. The CLI uses one physical request per logical question.
 [Independent scoring verification](documentation-release.md#openai-decisions-results-pin)
+
+With the verified Gemini backend entry, the same receipt and proof support
+V4 `gemini/decisions` on `gemini-decision-1` with explicit `auto` or `single`
+grouping in live and managed bulk-live. Only sealed start receives the selected
+session credentials. Resume calls the same start against the original seal.
+The settled cut requires V3 handoff, V4 provenance and physical rows, and
+agreement on the result, usage and event high-water marks. The R reference
+retains the original seal and exact cut digest. Gemini rejection evidence is
+read from the physical row through `scoring_usage()`.
+[Candidate and pin status](documentation-release.md#bound-gemini-decisions-candidate)
 
 The reviewed #201 wheel supports the same grouped and independent result
 handoffs and can reopen saved #199 grouped and #200 grouped or independent

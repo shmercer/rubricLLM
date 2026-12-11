@@ -97,9 +97,11 @@ and does not require receipt synchronization. A lost prepare or
 start reply can be recovered from the original directory in a fresh R
 session. An unverifiable preparation signals
 \code{rubricllm_run_identity_error} and requires reconciliation. Stock mock
-and supported OpenAI Decisions recovery use the same sealed start. Use the
-reviewed wheel for the original grouping and the configured OpenAI
-credential in the recovery session for OpenAI Decisions. The
+and supported OpenAI and Gemini Developer Decisions recovery use the same
+sealed start. Use the reviewed wheel for the original grouping and the
+configured credential for the original provider in the recovery session.
+For Gemini, the seal binds the declared credential source and any account
+scope. The backend cannot verify account continuity across sessions. The
 backend preserves successful and unresolved sends without creating another
 attempt for them. Keep the original inputs and omit \code{api_key}, \code{mock_fixture},
 frozen snapshot and explicit retry options in the bound workflow.
