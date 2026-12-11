@@ -174,6 +174,17 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "52218159f5837687ca03f91882c56457d1cd5f289277432e3cd95dbce936d258"
   },
+  "ordinary_sonnet_batch_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Linux ordinary direct Sonnet 5.5 Messages Batch lifecycle and named v3 audit verification",
+    "commit": "ecaca402e46bc52d34c8428247e45896231a4f46",
+    "tree": "30d4b405ec5670337c76c8158ed451c2c6b2106c",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "335b84d04498aabc040899bc2d372429e0563027d47a956680bc64ae25f25905",
+    "package_payload_sha256": "e5af5b4aca4c6ff8c1468d747f689363553776ddb4fb44d75a06579a0b167001"
+  },
   "schemas": {
     "control_envelope": 1,
     "scoring_receipt": 1,

@@ -1,0 +1,246 @@
+# Run each phase in a fresh R session with the installed package.
+library(rubricLLM)
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
+source(file.path(dirname(script), "study-input-fixture.R"))
+args <- commandArgs(trailingOnly = TRUE)
+backend <- rubricllm_backend(args[[1L]])
+study <- args[[2L]]
+root <- args[[3L]]
+phase <- args[[4L]]
+legacy <- args[[5L]]
+store <- file.path(root, "store")
+case <- basename(root)
+grouped <- identical(case, "grouped")
+fixture <- read_study_rubric(study)
+traits <- if (grouped) fixture$traits else "introductory_sentence"
+item <- "essay_demo_001"
+model <- "claude-sonnet-5-5"
+mechanism <- "anthropic.messages.output_config.format"
+explanations <- paste0("Synthetic explanation for ", traits, ".")
+stopifnot(Sys.getenv("ANTHROPIC_API_KEY") == "")
+options(rubricllm.backend = backend$executable)
+
+fails_as <- function(expr, class) {
+  failure <- tryCatch(force(expr), error = identity)
+  stopifnot(inherits(failure, class))
+  invisible(failure)
+}
+
+publish <- function(run) {
+  reply <- processx::run(backend$executable, c("results", "provenance", "--run", run$run_id,
+    "--store", run$store, "--json"), timeout = 30000)
+  payload <- jsonlite::parse_json(reply$stdout)
+  stopifnot(identical(payload$status, "ok"), identical(payload$run_id, run$run_id))
+  payload$data$manifest$bundle_id
+}
+
+manifest_hash <- file.path(root, "manifest.sha256")
+prepared_bundle <- file.path(root, "prepared-bundle.txt")
+if (phase == "prepare") {
+  rubric <- fixture$rubric
+  if (!grouped) {
+    rubric <- rubric_spec(rubric$rubric_id, rubric$name, rubric$traits[fixture$traits %in% traits],
+                          rubric$description)
+  }
+  template <- file.path(fixture$sources, "prompts",
+                       if (grouped) "all_12_score_explanation.txt" else "one_trait_score_only.txt")
+  if (grouped) {
+    lines <- readLines(template, encoding = "UTF-8")
+    slot <- which(lines == "{{ rubric }}")
+    stopifnot(length(slot) == 1L)
+    template <- file.path(root, "grouped-template.txt")
+    writeLines(append(lines, c("", "{{ exemplars }}"), after = slot), template, useBytes = TRUE)
+  }
+  ids <- c("synthetic-anchor-a", "synthetic-anchor-b")
+  texts <- c("Reference A. The internet helps me plan trips.",
+             "Reference B. Travel can teach us about a place.")
+  rationale <- setNames("The reference gives a position supported by an example.", traits[[1L]])
+  scores <- lapply(c("1", "2"), function(label) as.list(setNames(rep(label, length(traits)), traits)))
+  exemplars <- if (grouped) rubric_exemplars(list(
+    rubric_exemplar(ids[[1L]], texts[[1L]], unlist(scores[[1L]]), rationale),
+    rubric_exemplar(ids[[2L]], texts[[2L]], unlist(scores[[2L]]))
+  ), rubric) else list()
+  spec <- function(output = "native", cap = if (grouped) 8192L else 2048L) {
+    scoring_spec("anthropic", "messages", model,
+      file.path(fixture$sources, "responses_demo.csv"), rubric, capture = "full",
+      exemplars = exemplars,
+      prompt = prompt_spec(file = template, structured_output = output, native_mechanism = mechanism,
+        output_order = if (grouped) "explanations_first" else "together"),
+      execution = execution_spec("batch_native", grouping = if (grouped) "grouped" else "independent",
+        explanations = grouped, cache_policy = "off"),
+      generation = if (grouped) generation_spec(max_output_tokens = cap, effort = "high", mode = "adaptive")
+        else generation_spec(max_output_tokens = cap))
+  }
+  if (case == "independent") {
+    over_cap <- prepare_scoring_batch(spec(cap = 8193L), file.path(root, "over-cap"))
+    fails_as(submit_scoring_batch(over_cap), "rubricllm_scoring_batch_unsupported")
+    stopifnot(identical(read_scoring_run(over_cap$store)$outcome, "prepared"))
+    text <- prepare_scoring_batch(spec(output = "text"), file.path(root, "text"))
+    fails_as(submit_scoring_batch(text, api_key = "synthetic-anthropic-carrier-alpha-key"),
+             "rubricllm_scoring_batch_unsupported")
+  }
+
+  view <- preview_scoring(spec(), item, traits[[1L]])$data
+  run <- prepare_scoring_batch(spec(), store)
+  snapshot <- scoring_status(store)$data$batch
+  stopifnot(identical(run$outcome, "prepared"), snapshot$jobs == 1L, snapshot$accepted_jobs == 0L)
+  fails_as(collect_scoring_batch(store, progress = FALSE), "rubricllm_run_identity_error")
+  bundle_id <- publish(run)
+  audit <- scoring_batch_provenance(store, bundle_id)
+  stopifnot(audit$manifest$cut$operation_count == 0L, nrow(audit$results) == 0L)
+  member <- audit$members[[1L]]$preparation
+  dir <- dirname(run$batch$manifest)
+  payload <- study_artifact_bytes(dir, member$payload)
+  shard <- study_artifact_bytes(dir, audit$jobs[[1L]]$preparation$input)
+  body <- jsonlite::parse_json(rawToChar(payload))
+  order <- if (grouped) c("explanations", "scores") else "scores"
+  native <- body$output_config$format
+  stopifnot(length(audit$members) == 1L,
+    identical(study_text_bytes(view$text), study_artifact_bytes(dir, member$prompt)),
+    identical(body$messages[[1L]]$content, view$text),
+    identical(view$output_commitment$selection$mechanism, mechanism),
+    identical(native, jsonlite::parse_json(
+      view$output_commitment$projection$format_fragment_text)$output_config$format),
+    identical(names(native$schema$properties), order), identical(unlist(native$schema$required), order),
+    identical(body$model, model), identical(body$service_tier, "standard_only"),
+    identical(shard, study_text_bytes(paste0('{"requests":[{"custom_id":"', member$member_key,
+      '","params":', rawToChar(payload), '}]}'))),
+    identical(vapply(native$schema$properties$scores$items$anyOf,
+                     function(x) x$properties$trait_id$enum[[1L]], ""), traits))
+  if (grouped) {
+    lines <- strsplit(view$text, "\n", fixed = TRUE)[[1L]]
+    anchors <- match(paste0("Exemplar ", ids, " (reference data):"), lines)
+    stopifnot(identical(view$exemplar_ids, as.list(ids)), !anyNA(anchors), diff(anchors) > 0L,
+      identical(lines[anchors + 1L], texts),
+      identical(lapply(substring(lines[anchors + 2L], 9L), jsonlite::parse_json), scores),
+      identical(jsonlite::parse_json(substring(lines[anchors[[1L]] + 3L], 13L)), as.list(rationale)),
+      grepl('Include "explanations" before "scores".', view$text, fixed = TRUE),
+      identical(body$thinking, list(type = "adaptive")), identical(body$output_config$effort, "high"),
+      identical(body$max_tokens, 8192L))
+  } else {
+    gold <- read_study_input_fixture(study)$goldens
+    original <- Filter(function(row) identical(row$model, model) &&
+      identical(row$scenario, "independent_scores") && row$tier == "standard_only" &&
+      grepl('Trait ID: `introductory_sentence`', row$files[["00.prompt.txt"]], fixed = TRUE), gold)
+    stopifnot(length(original) == 1L,
+      identical(payload, study_text_bytes(original[[1L]]$files[["00.payload.json"]])),
+      identical(body$max_tokens, 2048L), !("thinking" %in% names(body)),
+      !("effort" %in% names(body$output_config)))
+  }
+  assessment <- c(if (grouped) list(explanations = unname(Map(function(trait, text) {
+    list(trait_id = trait, text = text)
+  }, traits, explanations))),
+    list(scores = lapply(traits, function(trait) list(trait_id = trait, category_label = "2"))))
+  jsonlite::write_json(assessment, file.path(root, "assessment.json"), auto_unbox = TRUE)
+  writeBin(shard, file.path(root, "sealed-request.json"))
+  writeLines(run$batch$manifest_sha256, manifest_hash)
+  writeLines(bundle_id, prepared_bundle)
+  quit(save = "no")
+}
+
+run <- read_scoring_run(store)
+stopifnot(identical(digest::digest(run$batch$manifest, algo = "sha256", file = TRUE),
+                    readLines(manifest_hash)))
+Sys.setenv(ANTHROPIC_API_KEY = "synthetic-anthropic-carrier-alpha-key",
+           OPENAI_API_KEY = "synthetic-sonnet-unrelated")
+if (phase == "submit") {
+  fails_as(submit_scoring_batch(store, backend = legacy), "rubricllm_scoring_batch_unsupported")
+  stopifnot(identical(read_scoring_run(store), run))
+  if (grouped) {
+    failure <- fails_as(submit_scoring_batch(store), "rubricllm_backend_protocol_error")
+    stopifnot(failure$exit_status == 77L, identical(read_scoring_run(store)$outcome, "unknown"))
+  } else {
+    submitted <- submit_scoring_batch(store)
+    stopifnot(identical(submitted$outcome, if (case == "unknown") "partial" else "submitted"))
+    if (case == "independent") stopifnot(length(submitted$batch$accepted_jobs) == 1L)
+  }
+  quit(save = "no")
+}
+
+if (phase == "mismatch") {
+  check_saved_mismatches <- function() {
+    path <- file.path(store, "run-handle.json")
+    bytes <- readBin(path, "raw", n = file.size(path))
+    on.exit(writeBin(bytes, path))
+    recorded <- jsonlite::read_json(path)
+    changed_receipt <- changed_shard <- changed_job <- recorded
+    changed_receipt$batch$create_receipt$expires_at <- "2030-01-03T00:00:00Z"
+    changed_shard$batch$accepted_jobs[[1L]]$shard_id <- "different-shard"
+    changed_job$batch$create_receipt$instance_id <- strrep("a", 64L)
+    changed_job$batch$create_receipt$remote_id <- "msgbatch_replaced"
+    changed_job$batch$accepted_jobs[[1L]]$submission_id <- strrep("a", 64L)
+    changed_job$batch$accepted_jobs[[1L]]$remote_id <- "msgbatch_replaced"
+    for (tampered in list(changed_receipt, changed_shard, changed_job)) {
+      jsonlite::write_json(tampered, path, auto_unbox = TRUE, null = "null")
+      # A bad explicit key would fail credential setup if the proof check ran late.
+      fails_as(collect_scoring_batch(store, api_key = 1L, progress = FALSE),
+               "rubricllm_run_identity_error")
+    }
+  }
+  check_saved_mismatches()
+  stopifnot(identical(read_scoring_run(store), run))
+  tampered <- run
+  tampered$batch$create_receipt$expires_at <- "2030-01-03T00:00:00Z"
+  fails_as(collect_scoring_batch(tampered, progress = FALSE), "rubricllm_run_storage_error")
+  quit(save = "no")
+}
+
+if (phase == "drift") {
+  rejected <- fails_as(collect_scoring_batch(store, progress = FALSE),
+                       "rubricllm_backend_command_error")
+  stopifnot(identical(rejected$category, "validation"), identical(read_scoring_run(store), run))
+  quit(save = "no")
+}
+
+fails_as(submit_scoring_batch(store), "rubricllm_batch_submission_state_error")
+fails_as(collect_scoring_batch(store, backend = legacy, progress = FALSE),
+         "rubricllm_scoring_batch_unsupported")
+if (case == "unknown") {
+  fails_as(collect_scoring_batch(store, progress = FALSE), "rubricllm_run_identity_error")
+  snapshot <- scoring_status(store)$data$batch
+  stopifnot(snapshot$accepted_jobs == 0L, snapshot$unresolved_operations == 1L,
+            identical(read_scoring_run(store), run))
+  quit(save = "no")
+}
+
+if (!grouped) {
+  fails_as(collect_scoring_batch(store, progress = FALSE, api_key = "synthetic-replaced-key"),
+           "rubricllm_backend_command_error")
+}
+pending <- collect_scoring_batch(store, max_result_rows = 1L, progress = FALSE)
+stopifnot(identical(pending$status, "partial"), is.null(attr(pending, "bundle_id")),
+          grepl("^[0-9a-f]{64}$", pending$data$create_proof_sha256),
+          !is.null(attr(pending, "run")$batch$create_receipt))
+finished <- collect_scoring_batch(store, max_result_rows = 1L, progress = FALSE)
+saved <- read_scoring_run(store)
+receipt <- saved$batch$create_receipt
+stopifnot(identical(finished$status, "ok"), identical(finished$run_status, "completed"),
+          identical(finished$data$create_proof_sha256, pending$data$create_proof_sha256),
+          identical(saved, attr(finished, "run")), identical(saved$run_id, run$run_id),
+          identical(saved$batch$manifest_sha256, readLines(manifest_hash)),
+          identical(saved$batch$accepted_jobs[[1L]]$remote_id, receipt$remote_id),
+          identical(saved$batch$accepted_jobs[[1L]]$submission_id, receipt$instance_id),
+          is.null(saved$batch$accepted_bundle_id), is.null(attr(finished, "bundle_id")),
+          Sys.getenv("ANTHROPIC_API_KEY") == "synthetic-anthropic-carrier-alpha-key",
+          Sys.getenv("OPENAI_API_KEY") == "synthetic-sonnet-unrelated")
+if (!grouped) stopifnot(identical(saved, run))
+Sys.unsetenv(c("ANTHROPIC_API_KEY", "OPENAI_API_KEY"))
+bundle_id <- publish(saved)
+fails_as(scoring_batch_provenance(store, bundle_id, legacy), "rubricllm_scoring_batch_unsupported")
+fails_as(scoring_batch_provenance(store, readLines(prepared_bundle)), "rubricllm_backend_protocol_error")
+audit <- scoring_batch_provenance(store, bundle_id)
+usage <- scoring_batch_usage(store, bundle_id)
+rows <- audit$results
+stopifnot(identical(audit$verification, "verified"),
+          identical(audit$manifest$cut$source_manifest_sha256, saved$batch$manifest_sha256),
+          length(audit$operations) == 1L,
+          identical(audit$operations[[1L]]$receipt[names(receipt)], receipt),
+          identical(rows$trait_id, traits), all(rows$item_id == item),
+          all(rows$model == model), all(rows$status == "complete"), all(rows$category_label == "2"),
+          all(rows$primary_score == 2), all(rows$primary_score_kind == "category_code"),
+          all(vapply(rows$probabilities, is.null, logical(1))), all(is.na(rows$expected_value)),
+          identical(rows$explanation, if (grouped) explanations else NA_character_),
+          nrow(usage) == 1L, usage$n_results == length(traits), usage$member_state == "response",
+          identical(unique(rows$attempt_id), usage$attempt_id), usage$input_tokens == 7,
+          usage$output_tokens == 3, is.na(usage$total_tokens), is.na(usage$reported_cost_amount))
+cat(case, "verified", nrow(rows), "ordered results and one usage observation\n")

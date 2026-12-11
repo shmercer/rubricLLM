@@ -16,7 +16,9 @@ Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
-\code{named_batch_audit_backend} wheel in \code{compatibility.json}.}
+\code{named_batch_audit_backend} wheel in \code{compatibility.json}. For ordinary
+Sonnet 5.5 receipts, use the same \code{ordinary_sonnet_batch_backend} console
+used for submission and collection.}
 }
 \value{
 A data frame with one row per prepared rubric member attempt in

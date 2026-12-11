@@ -59,7 +59,8 @@ wheel SHA-256 to the operation in the installed
 | Route or fixture | Implemented or checked offline | Native Batch through R |
 | --- | --- | --- |
 | OpenAI Responses and Chat Completions | V3 live and bulk-live interfaces. Installed R tests cover text Batch preparation. The general pin rejects the explicit native Responses Batch fixture. | Local preparation and status, plus submission and collection for eligible jobs. |
-| Anthropic Messages and Gemini Developer GenerateContent | V3 live and bulk-live interfaces. Installed R tests cover text Batch preparation. | Local preparation and status. R rejects submission and collection for both routes. |
+| Anthropic Messages | V3 live and bulk-live interfaces. | Offline preparation and status on the general pin. Scoped ordinary Haiku 5.5 and Sonnet 5.5 native submit and receipt-backed collection. |
+| Gemini Developer GenerateContent | V3 live and bulk-live interfaces. | Local Batch preparation and status. |
 | Vertex AI Gemini | Separate V3 live and bulk-live route. | Unsupported by the R Batch workflow at these pins. |
 | OpenAI Decisions, Gemini Developer Decisions and TypeSafe Jev | V4 live and bulk-live interfaces. Installed checks cover preflight and use the scoped wheel for exact initial native request previews in selected modes. | Unsupported at these pins. |
 | `mock` / `synthetic` | Installed mock scoring checks cover live and bulk-live, including grouped requests and recovery. | The V2 mock fixture exercises preparation, submission and collection locally. |
@@ -76,6 +77,8 @@ wheel SHA-256 to the operation in the installed
 - **Anthropic Messages.** The general wheel supports offline V14 preparation
   with the reviewed Anthropic SDK 2.3.0 and HTTPX2 2.16.0. Its public CLI
   disables remote operations, including submission and collection.
+  The scoped wheels support the ordinary
+  [Haiku and Sonnet workflows](batch-workflows.Rmd#submit-and-collect-one-haiku-job).
   [Pinned Anthropic Messages Batch contract](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/native-batch.md#anthropic-messages-batch-m5-pr4)
 - **Gemini Developer.** R uses local V15 preparation and status. The general
   wheel refuses rendered native Batch previews. Use the scoped

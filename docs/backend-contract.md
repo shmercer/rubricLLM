@@ -466,7 +466,7 @@ The R claim also excludes concurrent R submitters. It survives process loss
 even if the launch failed before dispatch. Keep the backend files and the R
 receipt together in the dedicated local store.
 
-For an acknowledgment with accepted jobs, R runs local
+For mock and OpenAI acknowledgments with accepted jobs, R runs local
 `results provenance --run ID --store STORE --json`, checks the export's
 run and preparation identity, and verifies the published byte length,
 SHA-256 and row count of `jobs.jsonl`. The handle keeps the backend's
@@ -498,7 +498,16 @@ and Chat Completions prepare and submit. The production verification here
 ends at offline preparation. Anthropic Messages V14 and Gemini Developer
 V15 are local preparation and status scopes on the general pin. The
 scoped #192 wheel supports the ordinary single-member Haiku native-schema
-route. Gemini V16 sealed remote admission depends on a
+route. The [#210 wheel](documentation-release.md#ordinary-sonnet-batch-pin)
+supports direct Sonnet 5.5 native rubric submission and receipt-backed
+collection. R checks the exact installed payload before enabling Sonnet
+execution. R calls `batch create-proof` with the original run, store and
+preparation seal to verify the original receipt and exact shard, submission
+and remote job IDs. When acceptance was committed before interruption, the
+proof can recover it before projection. R passes the proof digest as
+`--expected-create-proof-sha256` on every collection pass and checks the
+echo from the owned job session before attaching the receipt. A v3 bundle
+published with that same console can be reopened by explicit bundle ID. Gemini V16 sealed remote admission depends on a
 keyring module excluded from the pinned wheel. The pin also lacks the
 study's approved native structured-output contract. These are tracked in
 [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).

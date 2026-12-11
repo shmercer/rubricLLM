@@ -215,7 +215,12 @@ scoring_saved_handle <- function(run) {
       (grouped_decisions_handle(saved) &&
        ((!is.null(run$preparation_identity) && !identical(run$preparation_identity, saved$preparation_identity)) ||
         (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, saved$source_manifest_sha256)))) ||
-      (!is.null(run$batch) && !identical(run$batch$manifest_sha256, saved$batch$manifest_sha256))) {
+      (!is.null(run$batch) && !identical(run$batch$manifest_sha256, saved$batch$manifest_sha256)) ||
+      (batch_ordinary_sonnet(saved) &&
+       ((!is.null(run$batch$create_receipt) &&
+         !identical(run$batch$create_receipt, saved$batch$create_receipt)) ||
+        (length(run$batch$accepted_jobs) &&
+         !identical(run$batch$accepted_jobs, saved$batch$accepted_jobs))))) {
     stop(errorCondition("The supplied handle disagrees with the original run-handle.json.",
                         class = "rubricllm_run_storage_error", run = saved))
   }

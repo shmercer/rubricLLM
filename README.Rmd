@@ -283,6 +283,14 @@ session can recover a committed acknowledgment from verified v3 evidence. Pass
 The [Haiku workflow](vignettes/batch-workflows.Rmd#submit-and-collect-one-haiku-job)
 shows the exact supported setup and collection steps.
 
+For direct Claude Sonnet 5.5 Messages Batch, use the verified
+`ordinary_sonnet_batch_backend` console throughout preparation, submission,
+fresh-session collection and named audit verification. The workflow supports
+independent and grouped native-schema scoring with cache off. Before using
+the original credential, R checks the saved receipt and exact job IDs against
+the backend's offline create proof. Publish the v3 bundle you want to read.
+[Sonnet workflow](vignettes/batch-workflows.Rmd#submit-and-collect-a-sonnet-job)
+
 Configure the reviewed `named_batch_audit_backend` console with
 `options(rubricllm.backend = audit_console)`.
 Use `scoring_batch_provenance(saved, bundle_id)` to verify an existing

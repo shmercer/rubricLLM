@@ -22,10 +22,12 @@
 #'   `"prepared"` after a local seal, `"submitted"` after acceptance of all
 #'   jobs, or `"partial"` when the CLI reports unresolved or unsuccessful
 #'   work. `batch$summary` carries the CLI counts, and `batch$accepted_jobs`
-#'   lists the original accepted shard, submission and remote job IDs from
-#'   the backend's public provenance export. For ordinary Haiku, the handle
-#'   also keeps `batch$create_receipt` with the original create acknowledgment
-#'   and `batch$accepted_bundle_id` with the verified v3 cut. Reopen the handle in a fresh R
+#'   lists the original accepted shard, submission and remote job IDs.
+#'   R verifies those IDs through the offline create proof for ordinary Sonnet
+#'   and through the public provenance export for the other submission routes.
+#'   Ordinary Haiku and Sonnet handles also keep `batch$create_receipt` with
+#'   the original create acknowledgment.
+#'   Haiku additionally records `batch$accepted_bundle_id`. Reopen the handle in a fresh R
 #'   session with [read_scoring_run()] and inspect current local counts with
 #'   [scoring_status()].
 #' @details Preparation stages the typed configuration and freezes the work
@@ -38,11 +40,16 @@
 #'   inputs. Submit is the step that can send data and incur charges.
 #'
 #'   The reviewed backends support preparation and submit for the synthetic
-#'   mock, OpenAI generative Batch and ordinary Haiku Messages routes.
+#'   mock, OpenAI generative Batch and ordinary Haiku and Sonnet Messages routes.
 #'   Use the `ordinary_haiku_batch_backend` wheel in `compatibility.json` with
 #'   one response and one criterion, independent score-only native schema,
 #'   cache off, omitted reasoning, and a positive explicit output cap of
-#'   at most 2,048 tokens. Submission uses a workspace-scoped Anthropic key.
+#'   at most 2,048 tokens. Use the `ordinary_sonnet_batch_backend` wheel for
+#'   direct Claude Sonnet 5.5 rubric scoring with native schema and cache off.
+#'   Sonnet supports independent and grouped scoring in one shard of up to
+#'   128 members and 100,000 request bytes, with an explicit cap of at most
+#'   8,192 tokens per member. JudgmentLLM verifies the original sealed requests.
+#'   Both routes use a workspace-scoped Anthropic key.
 #'   Other Anthropic Messages scope and Gemini Developer support local
 #'   preparation and status in this R workflow. Unsupported
 #'   routes or operations raise `rubricllm_scoring_batch_unsupported`.
@@ -55,15 +62,13 @@
 #'   submit raises `rubricllm_batch_submission_state_error`. Use status to
 #'   inspect the original store. Preserve any unresolved operations as
 #'   reported by the backend. A partial handle can include accepted jobs.
-#'   For ordinary Haiku, [collect_scoring_batch()] can recover a verified
+#'   For ordinary Haiku and Sonnet, [collect_scoring_batch()] can recover a verified
 #'   acknowledgment that JudgmentLLM committed before R stopped.
 #'   The command never waits for scoring results.
 #'
-#'   Backend errors after staging include the run handle. The backend also
-#'   publishes a local audit bundle when R reads accepted job identity.
-#'   If that publication or its validation fails, the returned error carries
-#'   the saved acknowledgment and the original store still holds the job
-#'   evidence. Batch status is a credential-free local snapshot.
+#'   Backend errors after staging include the run handle. R saves the create
+#'   acknowledgment before verifying accepted job identity on the ordinary
+#'   Messages routes. Batch status is a credential-free local snapshot.
 #' @seealso [scoring_status()], [scoring_spec()]
 #' @export
 prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = NULL) {
@@ -100,21 +105,25 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   if (run$outcome != "prepared") batch_submission_state_error(run)
   bounds <- batch_submit_bounds(timeout, deadline_seconds, max_io_steps)
   fixture <- live_fixture_args(run, mock_fixture)
-  provider <- if (run$provider != "mock") run$provider
-  env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   backend <- scoring_run_backend(run, backend)
+  anthropic <- batch_ordinary_anthropic(run)
+  sonnet <- batch_ordinary_sonnet(run)
+  if (sonnet) {
+    check_named_batch_audit_backend(backend, 3L, run, "ordinary_sonnet_batch_backend")
+  }
   status <- scoring_batch_status(run, backend, checked = TRUE)
   batch <- status$data$batch
   if (batch$jobs == 0L || batch$local_stop || batch$cancel_all ||
       !batch_without_submissions(batch) || batch$conflicts > 0L) batch_submission_state_error(run)
-  haiku <- batch_ordinary_haiku(run)
-  if (haiku) {
-    check_haiku_batch_scope(run)
+  if (anthropic) {
+    check_anthropic_batch_scope(run)
     if (deadline_seconds > 30 || max_io_steps > 1024L) {
-      batch_unsupported("Haiku Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
+      batch_unsupported("Ordinary Anthropic Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
     }
   }
 
+  provider <- if (run$provider != "mock") run$provider
+  env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   config <- file.path(run$store, "scoring.json")
   if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
     stop(errorCondition("Submission requires the original scoring.json in the run directory.",
@@ -138,9 +147,9 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   # Save the acknowledgment before asking the local exporter for identities.
   run$batch["summary"] <- list(batch)
   if (!is.null(batch) && batch$accepted_jobs == 0L) run$batch$accepted_jobs <- list()
-  if (haiku && !is.null(batch) && batch$accepted_jobs > 0L) {
+  if (anthropic && !is.null(batch) && batch$accepted_jobs > 0L) {
     receipt <- response$data[["create_receipt"]]
-    if (batch$accepted_jobs != 1L || !haiku_create_receipt(receipt) ||
+    if (batch$accepted_jobs != 1L || !anthropic_create_receipt(receipt) ||
         !identical(response$data[["source_manifest_sha256"]], run$batch$manifest_sha256)) {
       batch_protocol_error("batch submit", run, attr(response, "exit_status"))
     }
@@ -148,8 +157,11 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   }
   run <- save_batch_handle(run, response, "submitted")
   if (!is.null(batch) && batch$accepted_jobs > 0L) {
-    if (haiku) run <- bind_haiku_batch_jobs(run, backend) else {
-      run$batch$accepted_jobs <- batch_accepted_jobs(run, backend)
+    if (batch_ordinary_haiku(run)) {
+      run <- bind_haiku_batch_jobs(run, backend)
+    } else {
+      run$batch$accepted_jobs <- if (sonnet) sonnet_batch_create_proof(run, backend)$jobs else
+        batch_accepted_jobs(run, backend)
       write_live_handle(run, file.path(run$store, "run-handle.json"))
     }
   }
@@ -184,7 +196,7 @@ batch_route <- function(run) {
 
 batch_execution_route <- function(run) {
   identical(run$mode, "batch_native") && batch_route(run) &&
-    (run$provider %in% c("mock", "openai") || batch_ordinary_haiku(run))
+    (run$provider %in% c("mock", "openai") || batch_ordinary_anthropic(run))
 }
 
 batch_unsupported <- function(message, run = NULL) {
@@ -281,7 +293,10 @@ batch_response <- function(process, command, run, refresh = FALSE) {
     response$error$message <- "See the original store for Batch evidence."
   }
 
-  if (is.null(response$run_status)) {
+  if (command == "batch create-proof") {
+    if (!is.null(response$run_status) || length(response$artifacts) ||
+        (outcome != "completed" && length(response$data))) invalid()
+  } else if (is.null(response$run_status)) {
     if (outcome %in% c("completed", "partial") ||
         length(response$artifacts) || length(response$data)) invalid()
   } else {
@@ -390,8 +405,11 @@ read_scoring_batch_handle <- function(run, invalid) {
 
   batch <- run$batch
   fields <- c("manifest", "manifest_sha256", "summary", "accepted_jobs")
-  if (batch_ordinary_haiku(run)) {
-    fields <- c(fields, intersect(c("create_receipt", "accepted_bundle_id"), names(batch)))
+  if (batch_ordinary_anthropic(run) && "create_receipt" %in% names(batch)) {
+    fields <- c(fields, "create_receipt")
+  }
+  if (batch_ordinary_haiku(run) && "accepted_bundle_id" %in% names(batch)) {
+    fields <- c(fields, "accepted_bundle_id")
   }
   if (!result_string(run$run_id) || is.null(run$run_status) ||
       !result_has_fields(batch, fields) ||
@@ -401,8 +419,14 @@ read_scoring_batch_handle <- function(run, invalid) {
        (!batch_job_identities(batch$accepted_jobs) || is.null(batch$summary) ||
         length(batch$accepted_jobs) != batch$summary$accepted_jobs))) invalid()
   if (!is.null(batch$create_receipt) &&
-      (!batch_ordinary_haiku(run) || !haiku_create_receipt(batch$create_receipt) ||
+      (!batch_ordinary_anthropic(run) || !anthropic_create_receipt(batch$create_receipt) ||
        !identical(batch$summary$accepted_jobs, 1L))) invalid()
+  if (batch_ordinary_sonnet(run) && length(batch$accepted_jobs)) {
+    job <- batch$accepted_jobs[[1L]]
+    receipt <- batch$create_receipt
+    if (is.null(receipt) || !identical(job$submission_id, receipt$instance_id) ||
+        !identical(job$remote_id, receipt$remote_id)) invalid()
+  }
   if (!is.null(batch$accepted_bundle_id) &&
       (is.null(batch$create_receipt) || !result_sha256(batch$accepted_bundle_id) ||
        !identical(length(batch$accepted_jobs), 1L))) invalid()

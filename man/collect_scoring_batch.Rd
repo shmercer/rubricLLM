@@ -27,10 +27,11 @@ path to its original store.}
 \code{\link[=rubricllm_backend]{rubricllm_backend()}} for that console. Use the \code{openai_direct_batch_backend}
 wheel in \code{compatibility.json} for the sealed GPT-6 Luna study workflow
 and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
-\code{batch_progress_backend}. Use \code{ordinary_haiku_batch_backend} for the
-ordinary Haiku workflow. For Haiku, \code{NULL} uses \code{\link[=rubricllm_backend]{rubricllm_backend()}}
-discovery. Verify the wheel SHA-256 at installation because
-reviewed wheels can report the same version.}
+\code{batch_progress_backend} for the general progress-enabled workflow.
+Use \code{ordinary_haiku_batch_backend} or \code{ordinary_sonnet_batch_backend} for
+the corresponding Anthropic Messages workflow. Both use \code{\link[=rubricllm_backend]{rubricllm_backend()}}
+discovery when \code{backend} is \code{NULL}. Sonnet also verifies the installed
+payload fingerprint. Verify the wheel SHA-256 at installation.}
 
 \item{wait_seconds}{Optional positive finite total wait in seconds, up
 to 86,400. \code{NULL} uses the backend's short wait (30 seconds). Haiku
@@ -76,8 +77,10 @@ whose \verb{batch collect --help} lists \code{--progress-jsonl}.}
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
 \code{exit_status}, and \code{run} attributes. Exit 3 gives \code{status = "partial"}
-with the original receipt in \code{attr(result, "run")}. Inspect \code{data$batch}
-and use the same store for a later collection. For ordinary Haiku,
+when collection can continue on the same store. The \code{run} attribute
+carries the original receipt after verification. A Sonnet partial outcome
+can lack this attribute if the owned collection job check was interrupted.
+Inspect \code{data$batch} and use the same store for a later collection. For ordinary Haiku,
 \code{attr(result, "bundle_id")} identifies the verified v3 audit cut for
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.
 }
@@ -87,13 +90,20 @@ Wait for and collect accepted native Batch jobs
 \details{
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses, Chat Completions and ordinary Haiku
-Messages routes. Haiku uses the same Anthropic key used to submit the original
-job. If R stopped before saving the acknowledgment, a fresh collection
-from the original store can bind an already committed acknowledgment
-from verified v3 provenance. When the backend has yet to publish that
-acceptance, a bounded status refresh can retrieve the original job.
-Unknown acceptance remains unresolved. Each Haiku pass is bounded by
-30 seconds, 1,024 I/O steps and 128 result rows.
+and Sonnet Messages routes. Use the same Anthropic key that submitted the
+original job. Haiku can recover an already committed acknowledgment from
+verified v3 provenance and uses a bounded status refresh when needed.
+For Sonnet, R verifies the original create receipt and exact job IDs with
+the offline create proof before a credentialed read. This also works
+when the receipt was committed before the interruption and has yet to
+appear in local status. JudgmentLLM checks the same proof in the owned
+collection session, and R checks the echoed proof before attaching the
+receipt to the outcome.
+An unresolved create without a verified acknowledgment raises
+\code{rubricllm_run_identity_error}. Each Anthropic pass is bounded by
+30 seconds, 1,024 I/O steps and 128 result rows. To read Sonnet results and
+usage, publish a v3 audit explicitly and supply its bundle ID to
+\code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} or \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.
 JudgmentLLM verifies the original scope and retains durable evidence.
 A short wait on a sealed study job requires the accepted job to be visible
 in the original store.
