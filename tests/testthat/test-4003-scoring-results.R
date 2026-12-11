@@ -113,26 +113,33 @@ test_that("reopen refuses a substituted pin and changed committed bytes", {
                class = "rubricllm_decisions_cut_invalid")
 })
 
-test_that("Gemini accepts only the V3 rubric receipt with all three cut marks", {
-  run <- list(provider = "gemini", endpoint = "decisions", model = "gemini-decision-1",
-              run_id = "007", source_manifest_sha256 = strrep("1", 64))
+test_that("Gemini and Jev require their own rubric receipt versions and all three cut marks", {
+  routes <- list(list(provider = "gemini", endpoint = "decisions", model = "gemini-decision-1"),
+                 list(provider = "typesafe", endpoint = "systemone", model = "jev-1.14.0"))
+  run <- list(run_id = "007", source_manifest_sha256 = strrep("1", 64))
   receipt <- list(
-    handoff_version = 3L, run_id = run$run_id, source_manifest_sha256 = run$source_manifest_sha256,
+    handoff_version = NULL, run_id = run$run_id, source_manifest_sha256 = run$source_manifest_sha256,
     store_identity = "publication-identity", bundle_id = strrep("2", 64),
     provenance_manifest = NULL, result_high_water_mark = 12L, result_rows = 12L,
     results = NULL, usage_high_water_mark = 1L, event_high_water_mark = 20L
   )
   local_mocked_bindings(read_decisions_metadata = function(...) receipt)
-  expect_identical(read_decisions_handoff(list(), run), receipt)
+  for (i in seq_along(routes)) {
+    target <- c(run, routes[[i]])
+    receipt$handoff_version <- i + 2L
+    receipt$usage_high_water_mark <- 1L
+    receipt$event_high_water_mark <- 20L
+    expect_identical(read_decisions_handoff(list(), target), receipt)
 
-  receipt$handoff_version <- 2L
-  expect_error(read_decisions_handoff(list(), run), class = "rubricllm_decisions_cut_invalid")
-  receipt$handoff_version <- 3L
-  receipt$usage_high_water_mark <- -1L
-  expect_error(read_decisions_handoff(list(), run), class = "rubricllm_decisions_cut_invalid")
-  receipt$usage_high_water_mark <- 1L
-  receipt$event_high_water_mark <- NULL
-  expect_error(read_decisions_handoff(list(), run), class = "rubricllm_decisions_cut_invalid")
+    receipt$handoff_version <- 5L - i
+    expect_error(read_decisions_handoff(list(), target), class = "rubricllm_decisions_cut_invalid")
+    receipt$handoff_version <- i + 2L
+    receipt$usage_high_water_mark <- -1L
+    expect_error(read_decisions_handoff(list(), target), class = "rubricllm_decisions_cut_invalid")
+    receipt$usage_high_water_mark <- 1L
+    receipt$event_high_water_mark <- NULL
+    expect_error(read_decisions_handoff(list(), target), class = "rubricllm_decisions_cut_invalid")
+  }
 })
 
 test_that("reopen binds the saved preparation identity to the sealed manifest", {

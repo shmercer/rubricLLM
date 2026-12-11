@@ -122,18 +122,17 @@ A missing or conflicting proof blocks recovery.
 
 #### Start OpenAI Decisions
 
-For `openai` / `decisions`, use the verified
-`bound_decisions_progress_backend` console from JudgmentLLM #201. The
-verified Gemini console in `compatibility.json` can also serve this OpenAI
-workflow and reopen its V1 cuts.
+For `openai` / `decisions`, use the verified `jev_decisions_results_backend`
+console from JudgmentLLM #205. The earlier verified OpenAI and Gemini consoles
+also support this workflow and its V1 cuts.
 Configure `OPENAI_API_KEY` in your R session using [Backend Setup](backend-setup.html).
 Use the response CSV created above and keep it in place. Use the original
 account and the same verified console when reopening a run.
 The example below can incur provider charges.
-[Install the reviewed wheel](../docs/documentation-release.md#bound-decisions-progress-pin)
+[Install the reviewed wheel](../docs/documentation-release.md#bound-jev-decisions-pin)
 
 ```{r, eval=FALSE}
-backend <- rubricllm_backend() # Select the verified #201 console.
+backend <- rubricllm_backend() # Select the verified #205 console.
 openai_independent <- scoring_spec(
   "openai", "decisions", "gpt-6-luna", input, rubric, schema_version = 4L,
   execution = execution_spec("live", request_grouping = list(mode = "single"))
@@ -149,7 +148,7 @@ CSV stays in place.
 
 ```{r, eval=FALSE}
 library(rubricLLM)
-backend <- rubricllm_backend() # Select the same verified #201 console.
+backend <- rubricllm_backend() # Select the same verified console.
 run_dir <- path.expand("~/rubricllm-decisions-example/openai-decisions-run")
 saved <- read_scoring_run(run_dir)
 scoring_status(saved, backend)$data$decisions
@@ -175,8 +174,8 @@ original run receipt even if console output was dropped.
 
 #### Start Gemini Developer Decisions
 
-With the verified Gemini backend entry in `compatibility.json`, use the same
-recovery-safe calls for V4 `gemini/decisions` on `gemini-decision-1`. Configure
+With the verified #205 or #204 backend entry in `compatibility.json`, use the
+same recovery-safe calls for V4 `gemini/decisions` on `gemini-decision-1`. Configure
 your Gemini Developer credential in R using [Backend Setup](backend-setup.html).
 Set the grouping explicitly. Replace the grouped list below with
 `list(mode = "single")` for one request per question. Either grouping works
@@ -200,6 +199,32 @@ saved <- score_responses(gemini, gemini_dir, recovery_safe = TRUE)
 
 After a lost reply, inspect `scoring_status(gemini_dir)` and use
 `resume_scoring(gemini_dir)` to recover eligible original work.
+
+#### Start TypeSafe Jev Decisions
+
+Select the verified #205 console and configure `TYPESAFE_API_KEY` in R. Use
+`strict_capabilities = FALSE` for this Jev route to delegate context-fit
+checks to TypeSafe. The plan records unverified context fit. Set explicit
+`auto` or `single` grouping in either live mode. Starts and recovery are
+quiet and can incur provider charges.
+[Jev backend and scope](../docs/documentation-release.md#bound-jev-decisions-pin)
+
+```{r jev-bound-start, eval=FALSE}
+jev <- scoring_spec(
+  "typesafe", "systemone", "jev-1.14.0", input, rubric, schema_version = 4L,
+  strict_capabilities = FALSE,
+  execution = execution_spec(
+    "bulk_live", request_grouping = list(mode = "auto", max_questions_per_request = 2L)
+  )
+)
+jev_dir <- file.path(example_dir, "jev-decisions-run")
+saved <- score_responses(jev, jev_dir, recovery_safe = TRUE)
+```
+
+After a lost reply, inspect `scoring_status(jev_dir)` before calling
+`resume_scoring(jev_dir)`. Keep the original inputs and use the original
+account. The seal binds the declared credential source and any account scope.
+Cross-session account continuity is unverified.
 
 #### Publish and reopen the result cut
 
@@ -238,7 +263,7 @@ and score kind, and how many results carry native probabilities, confidence
 or a selected category. Use the long score table for the original confidence
 and selection values.
 
-For Gemini, substitute the saved Gemini directory when reopening. Read
+For Gemini or Jev, use that run's saved directory when reopening. Read
 `provider_expected_index`, `expected_value`, `modal_category_label` and
 `confidence` from the long score table. A definitive rejection can have
 settled `errored` trait results and a corresponding `transport_rejection` on
@@ -252,7 +277,7 @@ evidence source. Cost estimates are unavailable for this cut. See the
 
 On the older #186 pin, grouped OpenAI Decisions returns a local `prepared`
 outcome. Eligible grouped Gemini on preparation-compatible older wheels
-and grouped TypeSafe Jev use local preparation.
+also uses local preparation. Recovery-safe Jev requires the #205 payload.
 The #190 synthetic installed check covered Linux ext4, V4 auto-grouped
 scores-only rubric scoring and same-store recovery.
 

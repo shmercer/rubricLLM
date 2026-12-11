@@ -94,6 +94,13 @@ Use the original provider account for recovery. The backend cannot verify
 account continuity across sessions.
 [Gemini backend and scope](documentation-release.md#bound-gemini-decisions-pin)
 
+Recovery-safe TypeSafe Jev uses `TYPESAFE_API_KEY` from the R session only
+in the sealed start subprocess, including during recovery. Jev preparation,
+proof, local status and result access are credential-free. Keep the original
+provider account for recovery. The backend records the declared credential
+source and any account scope. Cross-session account continuity is unverified.
+[Jev backend and scope](documentation-release.md#bound-jev-decisions-pin)
+
 `submit_scoring_batch(run, api_key = key)` passes the key only to the pinned
 OpenAI submit subprocess. Preparation, local status, and the provenance
 export used for accepted job IDs use the credential-free environment.

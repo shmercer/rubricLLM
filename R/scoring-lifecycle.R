@@ -54,10 +54,10 @@
 #'   start reply can be recovered from the original directory in a fresh R
 #'   session. An unverifiable preparation signals
 #'   `rubricllm_run_identity_error` and requires reconciliation. Stock mock
-#'   and supported OpenAI and Gemini Developer Decisions recovery use the same
+#'   and supported OpenAI, Gemini and TypeSafe Jev Decisions recovery use the same
 #'   sealed start. Use the reviewed wheel for the original grouping and the
 #'   configured credential for the original provider in the recovery session.
-#'   For Gemini, the seal binds the declared credential source and any account
+#'   For Gemini and Jev, the seal binds the declared credential source and any account
 #'   scope. The backend cannot verify account continuity across sessions. The
 #'   backend preserves successful and unresolved sends without creating another
 #'   attempt for them. Keep the original inputs and omit `api_key`, `mock_fixture`,
@@ -137,7 +137,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
         paste(c(
           "Bound production rubric dispatch is unavailable for this route on the selected backend.",
           "The original local preparation is saved.",
-          if (gemini_bound_decisions_route(target$run)) decisions_backend_hint(gemini_decisions_backend_role)
+          if (gemini_bound_decisions_route(target$run)) decisions_backend_hint(gemini_decisions_backend_roles)
         ), collapse = " "),
         target$run
       )
@@ -288,8 +288,7 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     if (identical(name, "resume")) {
       provider <- if (run$provider != "mock") run$provider
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout)
-    } else if (identical(name, "runs start") &&
-               (openai_decisions_route(run) || gemini_bound_decisions_route(run))) {
+    } else if (identical(name, "runs start") && bound_rubric_decisions_route(run)) {
       run_backend_credential_process(backend$executable, args, run$provider,
                                      check_configured = TRUE, timeout = timeout,
                                      stderr_callback = stderr_callback)

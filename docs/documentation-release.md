@@ -340,6 +340,48 @@ both routes. The existing installed-CI step for bound OpenAI Decisions
 progress selects this merged pin and uses the same #103/#104 cases. The
 offline review also reopened a V1 cut produced on #201.
 
+#### Bound Jev Decisions pin
+
+The `jev_decisions_results_backend` role pins merged JudgmentLLM
+[#205](https://github.com/shmercer/judgmentllm/pull/205) at
+`fdd23880b1c83ae62182e0e377aff1793bb0ee39`, tree
+`0c0f935d7bfbce41d39f8771dc16d8dd986dfcc1`. It reports JudgmentLLM `0.1.0a3`.
+The reviewed wheel SHA-256 is
+`3ea679903c1966eb9bcf1c5e17e47aae081a7de533d2b592667a973c678e4995`.
+The installed payload SHA-256 is
+`17fa6c4102c2ccfe7a1a0cf59949b3f499bc8da16f0670468b57f8b7f1e5f890`.
+Reuse a verified installation or use the [#199 wheel procedure](#grouped-openai-decisions-results-pin)
+with the accepted #205 source and the locked `typesafe`, `openai` and `google`
+extras for the three Decisions workflows. The installed check used CPython
+3.11.18, typesafe-sdk 0.7.5, OpenAI 3.42.1, google-genai 3.5.0, HTTPX2 2.16.0
+and R 4.6.2 on Linux ext4.
+
+Run the focused check from the package root with the candidate installed in
+the given R library. The JudgmentLLM checkout must have the exact accepted
+tree. Supply a new local scratch directory with an existing ext4 parent.
+The runner uses an empty home and denies network socket creation while
+allowing local subprocess IPC.
+
+```sh
+/path/to/venv/bin/python -IB scripts/check-bound-jev-decisions.py \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl \
+  /path/to/JudgmentLLM /path/to/r-library /path/to/new-local-scratch
+```
+
+The check matches all packaged files to Git and the installed console to the
+wheel. It reuses the original #39 synthetic assessment, Jev prepared preview
+assertions, and exact #205 SDK fixtures. Fresh R sessions start, recover,
+publish and reopen through public R. The same discovered console serves Jev,
+a Gemini independent live run, and grouped OpenAI runs with quiet and
+streamed start. These are focused compatibility checks for the shared wheel.
+Fresh R also reopened existing OpenAI V1 and Gemini V3 cuts from #204 and
+returned identical results and usage on both consoles.
+Earlier compatibility pins remain available for their documented workflows.
+Provider serving, account continuity, production deployment and native macOS
+or Windows are outside this Linux synthetic evidence.
+[Study scope](study-integration.md#offline-bound-typesafe-jev-decisions) ·
+[Jev sealed start contract](https://github.com/shmercer/judgmentllm/blob/fdd23880b1c83ae62182e0e377aff1793bb0ee39/docs/cli-spec.md#typesafe-jev-bound-rubric-start-and-recovery)
+
 #### Bound Decisions progress pin
 
 The `bound_decisions_progress_backend` wheel installs JudgmentLLM 0.1.0a3

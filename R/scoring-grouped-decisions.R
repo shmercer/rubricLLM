@@ -10,7 +10,7 @@ grouped_decisions_spec <- function(wire) {
 
 independent_bound_decisions_spec <- function(wire) {
   identical(wire$schema_version, 4L) &&
-    (openai_decisions_route(wire) || gemini_bound_decisions_route(wire)) &&
+    bound_rubric_decisions_route(wire) &&
     identical(wire$execution$request_grouping$mode, "single")
 }
 
@@ -28,15 +28,36 @@ gemini_bound_decisions_route <- function(run) {
     identical(run$model, "gemini-decision-1")
 }
 
+jev_bound_decisions_route <- function(run) {
+  identical(run$provider, "typesafe") && identical(run$endpoint, "systemone") &&
+    identical(run$model, "jev-1.14.0")
+}
+
+bound_rubric_decisions_route <- function(run) {
+  openai_decisions_route(run) || gemini_bound_decisions_route(run) || jev_bound_decisions_route(run)
+}
+
+jev_decisions_backend_role <- "jev_decisions_results_backend"
 gemini_decisions_backend_role <- "gemini_decisions_results_backend"
-openai_bound_progress_roles <- c("bound_decisions_progress_backend", gemini_decisions_backend_role)
+gemini_decisions_backend_roles <- c(jev_decisions_backend_role, gemini_decisions_backend_role)
+openai_bound_progress_roles <- c("bound_decisions_progress_backend", gemini_decisions_backend_roles)
+
+rubric_decisions_backend_roles <- function(run, openai_roles) {
+  if (jev_bound_decisions_route(run)) return(jev_decisions_backend_role)
+  if (gemini_bound_decisions_route(run)) return(gemini_decisions_backend_roles)
+  openai_roles
+}
 
 grouped_decisions_can_start <- function(run, backend) {
+  if (jev_bound_decisions_route(run)) {
+    verify_decisions_backend(backend, run, jev_decisions_backend_role)
+    return(TRUE)
+  }
   if (gemini_bound_decisions_route(run)) {
     # Older consoles still support grouped local preparation. Only the
-    # verified Gemini build can proceed to the credentialed start.
+    # reviewed builds with Gemini result handoff can proceed to start.
     return(tryCatch({
-      verify_decisions_backend(backend, run, gemini_decisions_backend_role)
+      verify_decisions_backend(backend, run, gemini_decisions_backend_roles)
       TRUE
     }, rubricllm_backend_command_error = function(e) FALSE))
   }
@@ -91,19 +112,20 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
 prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout) {
   independent <- independent_bound_decisions_spec(wire)
   if (!(grouped_decisions_spec(wire) || independent) ||
+      (identical(wire$provider, "typesafe") && !jev_bound_decisions_route(wire)) ||
       !credential_choice(wire$execution$mode, live_modes)) {
     grouped_decisions_unsupported(paste(
       "`recovery_safe = TRUE` requires explicit V4 auto grouping on mock/synthetic,",
-      "OpenAI Decisions, Gemini Decisions or TypeSafe Jev, or explicit single grouping",
-      "on OpenAI Decisions or Gemini Developer gemini-decision-1. Use live or bulk-live mode."
+      "OpenAI Decisions, Gemini Decisions or TypeSafe Jev jev-1.14.0, or explicit single grouping",
+      "on OpenAI Decisions, Gemini Developer gemini-decision-1 or Jev jev-1.14.0.",
+      "Use live or bulk-live mode."
     ))
   }
   grouped_receipt_helper()
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  if (independent) {
-    roles <- if (gemini_bound_decisions_route(wire)) gemini_decisions_backend_role else
-      independent_decisions_results_roles
+  if (independent || jev_bound_decisions_route(wire)) {
+    roles <- rubric_decisions_backend_roles(wire, independent_decisions_results_roles)
     verify_decisions_backend(backend, roles = roles)
   }
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE)
