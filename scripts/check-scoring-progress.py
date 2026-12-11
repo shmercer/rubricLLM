@@ -2,6 +2,7 @@
 
 import csv
 import fcntl
+import json
 import os
 import runpy
 import select
@@ -10,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 from time import monotonic, sleep
+from zipfile import ZipFile
 
 
 def fixture_console():
@@ -32,7 +34,28 @@ def fixture_console():
     env = dict(os.environ, DECISIONS_FIXTURE_ROOT=str(root), DECISIONS_FIXTURE_OFFLINE_AUTH="1")
     command = [console.with_name("python"), "-IB", home / "run_offline.py", home / "sitecustomize.py",
                console, *args]
-    if args[0] == "run":
+    if Path(__file__).name.endswith("-bound"):
+        if args[:2] == ["runs", "start"]:
+            streamed = "--progress-jsonl" in args
+            run = args[args.index("--run") + 1]
+            proof = json.loads((store / "preparation-proof.json").read_bytes())
+            receipt = json.loads((store / "run-handle.json").read_bytes())
+            assert proof["run_id"] == receipt["run_id"] == run and proof["store"] == str(store)
+            assert proof["preparation_identity"] == receipt["preparation_identity"]
+            assert args == ["runs", "start", "--run", run, "--store", str(store),
+                            "--preparation-seal", proof["source_manifest_sha256"],
+                            *(["--progress-jsonl"] if streamed else []), "--json"]
+            with (root / "starts").open("a", encoding="utf-8") as stream:
+                stream.write("progress\n" if streamed else "quiet\n")
+            if streamed:
+                os.write(2, b'{"event":"diagnostic","message":"private fixture stderr"}\n')
+            if store.name.endswith("-gated") and not (root / "release-1").exists():
+                env["DECISIONS_FIXTURE_GATE_CONCURRENT"] = "1"
+            if store.name.endswith("-lost") and not (root / "forwarding.jsonl").exists():
+                env["DECISIONS_FIXTURE_CRASH"] = "after_submit"
+        else:
+            env["DECISIONS_FIXTURE_DENY_CREDENTIAL_LOOKUP"] = "1"
+    elif args[0] == "run":
         if "--progress-jsonl" in args:
             os.write(2, b'{"event":"diagnostic","message":"private fixture stderr"}\n'
                         b'{"event":"live_progress","stage":"private fixture stage"}\n')
@@ -48,7 +71,7 @@ def fixture_console():
     os.execve(command[0], command, env)
 
 
-def observe_gated(child, root, case):
+def observe_gated(child, root, case, preparing=b"Scoring preparing sources", wait_for_send=False):
     lines = b""
     expected = 2 if case.startswith("bulk") else 1
     deadline = monotonic() + 15
@@ -60,13 +83,13 @@ def observe_gated(child, root, case):
         lines += chunk
         if b"Scoring executing" in lines:
             if not (root / "release-1").exists():
-                if expected == 2:
+                if expected == 2 or wait_for_send:
                     forwarding = root / "forwarding.jsonl"
-                    while not forwarding.exists() or len(forwarding.read_bytes().splitlines()) < 2:
+                    while not forwarding.exists() or len(forwarding.read_bytes().splitlines()) < expected:
                         assert monotonic() < deadline and child.poll() is None
                         sleep(0.01)
                 (root / "release-1").touch()
-    assert b"Scoring preparing sources" in lines
+    assert preparing in lines
     if expected == 2:
         assert b"logical tasks completed 12" in lines
         assert not (root / "release-2").exists()
@@ -144,19 +167,13 @@ cat("Caller stderr still open\n", file = stderr())
     print("Relay preserved caller stderr flags during use and after shutdown.", flush=True)
 
 
-def check(scripts, wheel, home, checkout):
-    verify = runpy.run_path(str(scripts / "check-installed-backend.py"))["verify_scoped_wheel"]
-    pin = verify(scripts, wheel, "scoring_receipt_progress_backend")
-    git = ["git", "--no-replace-objects", "-C", checkout]
-    commit = pin["commit"]
-    assert subprocess.check_output([*git, "rev-parse", f"{commit}^{{tree}}"], text=True).strip() == pin["tree"]
-    print(f"Verified JudgmentLLM {commit} wheel {pin['wheel_sha256']}.", flush=True)
+def write_fixture_inputs(git, tree, home):
     sources = "examples/study-native/sources/rubric"
     for path in (f"{sources}/responses_demo.csv", f"{sources}/rubric_12_traits.yaml",
                  f"{sources}/prompts/one_trait_score_only.txt",
                  "tests/fixtures/decisions_parity/run_offline.py",
                  "tests/fixtures/openai_decisions/sitecustomize.py"):
-        (home / Path(path).name).write_bytes(subprocess.check_output([*git, "show", f"{commit}:{path}"]))
+        (home / Path(path).name).write_bytes(subprocess.check_output([*git, "show", f"{tree}:{path}"]))
     with (home / "responses_demo.csv").open(newline="", encoding="utf-8") as fixture:
         rows = csv.DictReader(fixture)
         row, = rows
@@ -166,6 +183,97 @@ def check(scripts, wheel, home, checkout):
             writer.writerows([row, dict(row, item_id="essay_demo_002")])
     context = (home / "one_trait_score_only.txt").read_text(encoding="utf-8").split("{{ rubric }}")[0]
     (home / "question.txt").write_text(context + "{{ rubric }}\n\n{{ output_instructions }}", encoding="utf-8")
+
+
+def check_bound(scripts, wheel, home, checkout):
+    verify = runpy.run_path(str(scripts / "check-installed-backend.py"))["verify_scoped_wheel"]
+    pin = verify(scripts, wheel, "bound_decisions_progress_backend")
+    git = ["git", "--no-replace-objects", "-C", checkout]
+    commit = pin["commit"]
+    ref = commit if subprocess.run([*git, "cat-file", "-e", commit],
+                                   stderr=subprocess.DEVNULL).returncode == 0 else "HEAD"
+    tree = subprocess.check_output([*git, "rev-parse", f"{ref}^{{tree}}"], text=True).strip()
+    assert tree == pin["tree"]
+    source_paths = subprocess.check_output(
+        [*git, "ls-tree", "-r", "--name-only", tree, "src/judgmentllm"], text=True
+    ).splitlines()
+    # The accepted tree's hatch wheel configuration excludes these sources.
+    package = {p.removeprefix("src/") for p in source_paths
+               if "/study/" not in p and p != "src/judgmentllm/keyring.py"}
+    with ZipFile(wheel) as archive:
+        assert package == {p for p in archive.namelist() if p.startswith("judgmentllm/")}
+        for path in sorted(package):
+            assert archive.read(path) == subprocess.check_output([*git, "show", f"{tree}:src/{path}"]), path
+    print(f"Verified {len(package)} package files against the accepted tree {tree} for {commit}.", flush=True)
+    write_fixture_inputs(git, tree, home)
+    wrapper = home / "judgmentllm-bound"
+    wrapper.write_bytes(f"#!{sys.executable} -IB\n".encode() + Path(__file__).read_bytes())
+    wrapper.chmod(0o700)
+    script = scripts / "check-bound-decisions-progress.R"
+
+    def run(case, stderr=subprocess.PIPE):
+        interactive = case.endswith("-gated") or case == "quiet"
+        invocation = (["R", "--vanilla", "--interactive", "--no-echo", "--args"] if interactive
+                      else ["Rscript", "--vanilla", script])
+        with script.open() as source, subprocess.Popen(
+            [*invocation, wrapper, case], stdin=source if interactive else subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=stderr,
+        ) as child:
+            try:
+                early = (observe_gated(child, home / f"fixture-{case}", case,
+                                       preparing=b"Scoring opening the original preparation",
+                                       wait_for_send=True)
+                         if case.endswith("-gated") else b"")
+                stdout, remaining = child.communicate(timeout=45)
+                assert child.returncode == 0, (case, stdout[-600:], remaining)
+                assert f"{case} checked original bound scoring outcome".encode() in stdout
+                lines = (early + (remaining or b"")).splitlines()
+                assert all(line.startswith(b"Scoring ") for line in lines), (case, lines)
+                if case.endswith("-gated"):
+                    assert any(line.startswith(b"Scoring settled ") for line in lines)
+                elif case.startswith("recover-"):
+                    assert sum(line.startswith(b"Scoring partial ") for line in lines) == 1
+                    assert b"logical tasks completed 12" in lines[-1]
+                    assert b"physical submissions unresolved 1" in lines[-1]
+                elif case.endswith("-lost"):
+                    assert len(lines) == 2 and lines[-1].startswith(b"Scoring executing ")
+                else:
+                    assert not lines, case
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait()
+        print(f"{case}: installed bound scoring check passed.", flush=True)
+
+    for case in ("live-gated", "bulk-gated", "quiet", "scripted", "independent",
+                 "live-lost", "bulk-lost", "recover-live-lost", "recover-bulk-lost", "publish", "reopen"):
+        run(case)
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        run("dropped", stderr=writer)
+    finally:
+        os.close(writer)
+
+    for case, expected in {
+        "live-gated": ["progress", "quiet"], "bulk-gated": ["progress", "quiet"],
+        "quiet": ["quiet"], "scripted": ["quiet"], "independent": ["quiet", "quiet"],
+        "live-lost": ["progress", "progress", "quiet", "progress"],
+        "bulk-lost": ["progress", "progress", "quiet", "progress"],
+        "dropped": ["progress", "quiet"],
+    }.items():
+        assert (home / f"fixture-{case}" / "starts").read_text().splitlines() == expected
+    assert not list(home.rglob("unexpected-credential-lookup"))
+
+
+def check(scripts, wheel, home, checkout):
+    verify = runpy.run_path(str(scripts / "check-installed-backend.py"))["verify_scoped_wheel"]
+    pin = verify(scripts, wheel, "scoring_receipt_progress_backend")
+    git = ["git", "--no-replace-objects", "-C", checkout]
+    commit = pin["commit"]
+    assert subprocess.check_output([*git, "rev-parse", f"{commit}^{{tree}}"], text=True).strip() == pin["tree"]
+    print(f"Verified JudgmentLLM {commit} wheel {pin['wheel_sha256']}.", flush=True)
+    write_fixture_inputs(git, commit, home)
 
     if legacy := os.environ.get("RUBRICLLM_TEST_SCORING_LEGACY_CONSOLE"):
         (home / "legacy-console.txt").write_text(str(Path(legacy).resolve()), encoding="utf-8")

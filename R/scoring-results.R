@@ -12,9 +12,10 @@
 #' @param backend `NULL` to use the `rubricllm.backend` option, then
 #'   `RUBRICLLM_BACKEND`, then the first executable `judgmentllm` on `PATH`.
 #'   An explicit executable path or [rubricllm_backend()] descriptor takes
-#'   precedence. Use the reviewed `openai_decisions_results_backend` wheel
-#'   in `compatibility.json`. The earlier `grouped_decisions_results_backend`
-#'   wheel is also accepted for grouped cuts.
+#'   precedence. Use the reviewed `bound_decisions_progress_backend` or
+#'   `openai_decisions_results_backend` wheel in `compatibility.json`. The
+#'   earlier `grouped_decisions_results_backend` wheel remains available for
+#'   grouped cuts.
 #' @return `publish_scoring_results()` returns a character SHA-256 digest.
 #'   `scoring_results()` returns
 #'   a list with `results` (the normalized data frame from
@@ -201,7 +202,8 @@ decisions_results_backend <- function(run, backend) {
   backend
 }
 
-decisions_results_roles <- c("openai_decisions_results_backend", "grouped_decisions_results_backend")
+independent_decisions_results_roles <- c("openai_decisions_results_backend", "bound_decisions_progress_backend")
+decisions_results_roles <- c(independent_decisions_results_roles, "grouped_decisions_results_backend")
 
 decisions_backend_hint <- function(roles) {
   paste(

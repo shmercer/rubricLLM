@@ -77,11 +77,13 @@ at CLI startup.
 
 For recovery-safe grouped OpenAI Decisions, configure `OPENAI_API_KEY` in
 each scoring or recovery session. `score_responses(recovery_safe = TRUE)`
-and `resume_scoring()` use the original sealed start on the #190 pin. Only
+and `resume_scoring()` use the original sealed start on the reviewed pins. Only
 the start subprocess receives the configured key, including during recovery.
 Version and help probes, preparation, proof and local status remain
-credential-free. A key echo in execution output raises
-`rubricllm_backend_output_invalid` before returning a response.
+credential-free. An echo of the configured key in captured execution output
+raises `rubricllm_backend_output_invalid` before returning a response.
+On #201, progress renders only the validated stage and count fields from
+the stderr pipe. Other stderr in that stream is discarded.
 [Installed synthetic check](documentation-release.md#ordinary-grouped-openai-decisions-pin)
 
 `submit_scoring_batch(run, api_key = key)` passes the key only to the pinned

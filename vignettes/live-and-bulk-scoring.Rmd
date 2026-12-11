@@ -123,15 +123,15 @@ A missing or conflicting proof blocks recovery.
 #### Start OpenAI Decisions
 
 For `openai` / `decisions`, use the verified
-`openai_decisions_results_backend` console from JudgmentLLM #200.
+`bound_decisions_progress_backend` console from JudgmentLLM #201.
 Configure `OPENAI_API_KEY` in your R session using [Backend Setup](backend-setup.html).
 Use the response CSV created above and keep it in place. Use the original
 account and the same verified console when reopening a run.
 The example below can incur provider charges.
-[Install the reviewed wheel](../docs/documentation-release.md#openai-decisions-results-pin)
+[Install the reviewed wheel](../docs/documentation-release.md#bound-decisions-progress-pin)
 
 ```{r, eval=FALSE}
-backend <- rubricllm_backend() # Select the verified #200 console.
+backend <- rubricllm_backend() # Select the verified #201 console.
 openai_independent <- scoring_spec(
   "openai", "decisions", "gpt-6-luna", input, rubric, schema_version = 4L,
   execution = execution_spec("live", request_grouping = list(mode = "single"))
@@ -147,7 +147,7 @@ CSV stays in place.
 
 ```{r, eval=FALSE}
 library(rubricLLM)
-backend <- rubricllm_backend() # Select the same verified #200 console.
+backend <- rubricllm_backend() # Select the same verified #201 console.
 run_dir <- path.expand("~/rubricllm-decisions-example/openai-decisions-run")
 saved <- read_scoring_run(run_dir)
 scoring_status(saved, backend)$data$decisions
@@ -162,7 +162,14 @@ Omit `api_key` and `mock_fixture`. The configured credential reaches only the
 execution child. JudgmentLLM verifies the original preparation and handles
 dispatch and recovery. Local status reports logical outcomes, physical
 invocation evidence and token usage when available.
-Recovery-safe independent starts run without streaming progress.
+On Linux ext4, grouped starts and recovery display progress in interactive R.
+Use `progress = FALSE` for a quiet call or `progress = TRUE` to enable it in
+an R script. Recovery-safe independent starts run quietly. Read
+`state$data$pending_tasks` for outstanding logical work,
+`state$data$unsuccessful_results` for result rows already recorded with an
+unsuccessful outcome, and `state$data$unresolved_submissions` for physical
+sends whose outcome is unknown. The status and result readers use the
+original run receipt even if console output was dropped.
 
 #### Publish and reopen the result cut
 

@@ -98,10 +98,10 @@ store path.
 | `validate_scoring(spec, backend = NULL, exhaustive_rendering = FALSE)` | Version-1 envelope with structured `data$issues` and `data$valid`. Explicit exhaustive validation renders every scheduled request. A validation rejection includes the backend exit status 2. |
 | `plan_scoring(spec, backend = NULL)` | Version-1 envelope with `data$logical_tasks`, `data$requests` and available grouping and estimate fields. |
 | `preview_scoring(spec, item_id = NULL, trait = NULL, backend = NULL)` | Exact rendered content for the selected item and request. A member trait selects its original request with `--trait`. Omit both selectors to request the redacted explicit-cache report for an explicit-cache spec. |
-| `score_responses(spec, run_dir, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL)` | Blocking live or managed bulk-live scoring from the typed specification. Returns a durable completed or partial handle. |
+| `score_responses(spec, run_dir, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, recovery_safe = FALSE, progress = NULL)` | Blocking live or managed bulk-live scoring from the typed specification. Returns a durable completed or partial handle. |
 | `read_scoring_run(run_dir)` | Read the saved handle in a fresh R session without the backend. |
 | `scoring_status(run, backend = NULL)` | Credential-free local status envelope for a saved ID or a read-only candidate with `candidate_run_id` and `candidate_status` after interruption or an unknown outcome. |
-| `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, retry_task_ids = NULL, retry_id = NULL, allow_completed = FALSE, use_frozen_snapshot = FALSE)` | Resume envelope for the original run. Explicit controls authorize an exact mock ordinary-live subset retry or verified original full-capture snapshots. |
+| `resume_scoring(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, retry_task_ids = NULL, retry_id = NULL, allow_completed = FALSE, use_frozen_snapshot = FALSE, progress = NULL)` | Resume envelope for the original run. Explicit controls authorize an exact mock ordinary-live subset retry or verified original full-capture snapshots. |
 | `stop_scoring(run, backend = NULL)`, `cancel_scoring(run)` | Local stop envelope from `runs cancel` for the saved ID. Provider cancellation for live handles signals `rubricllm_scoring_cancel_unsupported` before dispatch. |
 | `prepare_scoring_batch(spec, run_dir, backend = NULL, mock_fixture = NULL)` | Local preparation receipt for the exact frozen native Batch run. |
 | `submit_scoring_batch(run, backend = NULL, api_key = NULL, timeout = 3600, mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L)` | Original Batch handle with the backend acknowledgment and known accepted job identities. The backend bounds are separate from the R subprocess timeout. |
@@ -347,6 +347,26 @@ the installed payload before staging and uses the same bound handle and
 original preparation proof. Grouping stays committed in the sealed
 configuration. The CLI uses one physical request per logical question.
 [Independent scoring verification](documentation-release.md#openai-decisions-results-pin)
+
+The reviewed #201 wheel supports the same grouped and independent result
+handoffs and can reopen saved #199 grouped and #200 grouped or independent
+cuts using the exact original digest. For bound OpenAI Decisions with V4
+auto grouping in `live` or `bulk_live`, the same executable must advertise
+`openai-decisions-grouped-rubric-bound-start-progress-v1`. R checks the
+installed payload and uses the execution mode and grouping in the manifest
+verified by the original preparation proof. R then adds `--progress-jsonl`
+to the original `runs start --json` and drains a POSIX stderr pipe using the
+ordinary Decisions progress reader. When progress is unavailable or disabled,
+R uses the same verified bound start without the flag.
+
+Progress begins when JudgmentLLM reopens the saved preparation for execution.
+The earlier preparation and proof calls stay quiet. The existing terminal
+envelope controls the outcome. Advisory counts omit unavailable fields, which
+can occur while recovering prior sends. Read `pending_tasks` for outstanding
+logical work, `unsuccessful_results` for committed unsuccessful result rows,
+and `unresolved_submissions` for uncertain physical sends. A failed display
+write or a dropped frame leaves the original run receipt and recovery rules
+in effect. [Installed verification](documentation-release.md#bound-decisions-progress-pin)
 
 ##### Shared console progress acceptance
 

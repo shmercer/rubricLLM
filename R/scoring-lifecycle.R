@@ -21,6 +21,10 @@
 #'   restore the sealed configuration from verified original full-capture
 #'   snapshots without loading the staged configuration. Minimal capture
 #'   requires ordinary resume with the unchanged original sources.
+#' @param progress Logical scalar or `NULL`. Use the same interactive default
+#'   and quiet or scripted controls as [score_responses()]. Resume can show
+#'   progress for a verified recovery-safe grouped OpenAI Decisions run on
+#'   Linux using the reviewed `bound_decisions_progress_backend` wheel.
 #' @return For status, resume and local stop, the version-1 CLI control
 #'   envelope with `backend_version` and `exit_status` attributes. When the
 #'   saved receipt lacks an ID, `scoring_status()` can return a list with
@@ -102,8 +106,11 @@ scoring_status <- function(run, backend = NULL) {
 #' @export
 resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
                            mock_fixture = NULL, retry_task_ids = NULL, retry_id = NULL,
-                           allow_completed = FALSE, use_frozen_snapshot = FALSE) {
+                           allow_completed = FALSE, use_frozen_snapshot = FALSE, progress = NULL) {
   live_timeout(timeout)
+  if (!is.null(progress) && !live_flag(progress)) {
+    stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
+  }
   completed <- if (!missing(allow_completed)) scoring_value(allow_completed, "bool", "allow_completed")
   retry_args <- scoring_retry_args(retry_task_ids, retry_id, completed)
   frozen_args <- if (!missing(use_frozen_snapshot)) {
@@ -129,7 +136,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
         target$run
       )
     }
-    return(start_grouped_decisions(target$run, target$backend, timeout))
+    return(start_grouped_decisions(target, timeout, progress))
   }
   if (identical(run$mode, "bulk_live") && !is.null(retry_task_ids)) {
     stop(errorCondition("Explicit retry requires an ordinary live run on the reviewed JudgmentLLM pin.",
@@ -266,7 +273,8 @@ scoring_run_backend <- function(run, backend) {
 }
 
 scoring_lifecycle_call <- function(command, run, backend, extra = character(),
-                                   api_key = NULL, timeout = 30, run_id = run$run_id) {
+                                   api_key = NULL, timeout = 30, run_id = run$run_id,
+                                   stderr_callback = NULL) {
   name <- paste(command, collapse = " ")
   args <- c(command, if (!is.null(run_id)) c("--run", run_id),
             "--store", run$store, extra, "--json")
@@ -276,7 +284,8 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout)
     } else if (identical(name, "runs start") && openai_decisions_route(run)) {
       run_backend_credential_process(backend$executable, args, "openai",
-                                     check_configured = TRUE, timeout = timeout)
+                                     check_configured = TRUE, timeout = timeout,
+                                     stderr_callback = stderr_callback)
     } else {
       run_backend_process(backend$executable, args, timeout = timeout)
     },

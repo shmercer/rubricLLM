@@ -18,7 +18,8 @@ resume_scoring(
   retry_task_ids = NULL,
   retry_id = NULL,
   allow_completed = FALSE,
-  use_frozen_snapshot = FALSE
+  use_frozen_snapshot = FALSE,
+  progress = NULL
 )
 
 stop_scoring(run, backend = NULL)
@@ -55,6 +56,11 @@ tasks that already completed. \code{TRUE} requires \code{retry_task_ids}.}
 restore the sealed configuration from verified original full-capture
 snapshots without loading the staged configuration. Minimal capture
 requires ordinary resume with the unchanged original sources.}
+
+\item{progress}{Logical scalar or \code{NULL}. Use the same interactive default
+and quiet or scripted controls as \code{\link[=score_responses]{score_responses()}}. Resume can show
+progress for a verified recovery-safe grouped OpenAI Decisions run on
+Linux using the reviewed \code{bound_decisions_progress_backend} wheel.}
 }
 \value{
 For status, resume and local stop, the version-1 CLI control

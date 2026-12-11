@@ -42,7 +42,7 @@ grouped_decisions_can_start <- function(run, backend) {
   ), run)
 }
 
-score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture) {
+score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture, progress) {
   if (!is.null(mock_fixture) || !is.null(api_key)) {
     grouped_decisions_unsupported(
       "Bound Decisions uses configured session credentials. Omit api_key and mock_fixture."
@@ -51,7 +51,7 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout)
   run <- target$run
   if (grouped_decisions_can_start(run, target$backend)) {
-    response <- start_grouped_decisions(run, target$backend, timeout)
+    response <- start_grouped_decisions(target, timeout, progress)
     outcome <- live_exit_outcome(attr(response, "exit_status"))
   } else {
     response <- target$status
@@ -80,7 +80,7 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout) {
   grouped_receipt_helper()
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  if (independent) verify_decisions_backend(backend, roles = "openai_decisions_results_backend")
+  if (independent) verify_decisions_backend(backend, roles = independent_decisions_results_roles)
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE)
   handle_path <- file.path(run$store, "run-handle.json")
   identity <- scoring_lifecycle_call(c("runs", "prepare-identity"), run, backend)
@@ -231,14 +231,51 @@ require_grouped_decisions_seal <- function(response, run, seal) {
   }
 }
 
-start_grouped_decisions <- function(run, backend, timeout) {
+bound_decisions_progress_supported <- function(target, progress) {
+  run <- target$run
+  if (!openai_decisions_route(run) || !run$mode %in% live_modes ||
+      !identical(unname(Sys.info()[["sysname"]]), "Linux") ||
+      !scoring_progress_requested(progress) ||
+      !scoring_progress_capability(target$backend, "openai-decisions-grouped-rubric-bound-start-progress-v1")) {
+    return(FALSE)
+  }
+
+  # The status address and proof refer to the sealed configuration. The staged
+  # scoring.json can be edited and cannot establish grouping during recovery.
+  paths <- target$status$artifacts
+  directory <- paths[["run_directory"]]
+  path <- paths[["manifest"]]
+  if (!result_string(directory) || !fs::path_has_parent(directory, run$store) ||
+      !identical(path, file.path(directory, "manifest.json"))) return(FALSE)
+  manifest <- tryCatch(read_decisions_metadata(path, run$source_manifest_sha256, 1024L^2),
+                       error = function(e) NULL, warning = function(w) NULL)
+  if (!identical(manifest$execution$mode, run$mode) ||
+      !identical(manifest$execution$request_grouping$mode, "auto")) return(FALSE)
+
+  verify_decisions_backend(target$backend, run, roles = "bound_decisions_progress_backend")
+  TRUE
+}
+
+start_grouped_decisions <- function(target, timeout, progress) {
+  run <- target$run
   seal <- run$source_manifest_sha256
-  response <- scoring_lifecycle_call(c("runs", "start"), run, backend,
-                                     extra = c("--preparation-seal", seal), timeout = timeout)
+  display <- NULL
+  drain_display <- FALSE
+  on.exit(scoring_progress_stop(display, drain_display), add = TRUE)
+  if (bound_decisions_progress_supported(target, progress)) {
+    suspendInterrupts(display <- scoring_progress_display())
+  }
+  callback <- if (!is.null(display)) {
+    scoring_progress_reader(display$write_input, preparing = "opening the original preparation")
+  }
+  response <- scoring_lifecycle_call(c("runs", "start"), run, target$backend,
+    extra = c("--preparation-seal", seal, if (!is.null(callback)) "--progress-jsonl"),
+    timeout = timeout, stderr_callback = callback)
   require_grouped_decisions_seal(response, run, seal)
   if (response$status == "ok" && response$run_status != "completed") {
     grouped_decisions_identity_error(run)
   }
+  drain_display <- TRUE
   response
 }
 

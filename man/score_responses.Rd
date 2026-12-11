@@ -45,9 +45,9 @@ identity and verified seal before starting an eligible V4 Decisions run.}
 
 \item{progress}{Logical scalar or \code{NULL}. The default (\code{NULL}) requests
 progress in interactive R. Use \code{FALSE} for quiet scoring or \code{TRUE} to
-request it in scripts as well. Progress is available for ordinary grouped
-V4 OpenAI Decisions scoring on POSIX with a capable backend. Other calls
-use their usual quiet execution.}
+request it in scripts as well. A compatible backend supports progress for
+ordinary grouped V4 OpenAI Decisions on POSIX and for recovery-safe grouped
+V4 OpenAI Decisions on Linux. Both support live and managed bulk-live.}
 
 \item{x}{A scoring handle.}
 
@@ -94,10 +94,10 @@ JudgmentLLM sets this cadence independently of provider and scheduler timing.
 \code{recovery_safe = TRUE} requires explicit V4 request grouping in \code{"live"}
 or \code{"bulk_live"} and the installed Linux receipt-sync helper on
 persistent local storage. Receipt synchronization was verified on ext4.
-Use the \code{openai_decisions_results_backend} wheel in \code{compatibility.json}
+Use the \code{bound_decisions_progress_backend} wheel in \code{compatibility.json}
 for \code{openai} / \code{decisions} with \code{request_grouping = list(mode = "single")}
-or eligible \code{"auto"} grouping. Earlier scoped wheels also support
-grouped OpenAI Decisions. Calling this function starts execution with the
+or eligible \code{"auto"} grouping. The earlier \code{openai_decisions_results_backend}
+wheel also supports both groupings. Calling this function starts execution with the
 session's configured OpenAI credential, including from Rscript.
 Omit \code{api_key} and \code{mock_fixture}.
 Preparation and identity checks are credential-free. JudgmentLLM verifies
@@ -106,7 +106,9 @@ The earlier \code{grouped_decisions_backend} wheel supports stock mock execution
 and local OpenAI preparation for \code{"auto"} grouping. Grouped Gemini
 Decisions and TypeSafe Jev return \code{outcome = "prepared"}. Unsupported
 configurations and synchronization failures stop the bound path before
-dispatch. Independent bound runs use quiet execution.
+dispatch. Recovery-safe progress describes opening and executing the
+original preparation. The same sealed start runs quietly when progress
+is unavailable. Independent bound runs use quiet execution.
 
 After a lost reply, keep the original store and inputs. In a fresh R
 session, inspect the original preparation with \code{\link[=scoring_status]{scoring_status()}} and use
@@ -114,6 +116,9 @@ session, inspect the original preparation with \code{\link[=scoring_status]{scor
 corresponding wheel. The saved identity and seal
 bind recovery to the same run. Uncertain submissions stay with the
 original attempts.
+Read \code{counts$pending_tasks} for logical work still outstanding and
+\code{counts$unresolved_submissions} for physical submissions with unknown
+outcomes. \code{counts$unsuccessful_results} counts recorded result rows.
 
 Relative source paths refer to the working directory at submission. The
 explicit \code{run_dir} controls the backend store, taking precedence over

@@ -16,9 +16,9 @@
 #'   identity and verified seal before starting an eligible V4 Decisions run.
 #' @param progress Logical scalar or `NULL`. The default (`NULL`) requests
 #'   progress in interactive R. Use `FALSE` for quiet scoring or `TRUE` to
-#'   request it in scripts as well. Progress is available for ordinary grouped
-#'   V4 OpenAI Decisions scoring on POSIX with a capable backend. Other calls
-#'   use their usual quiet execution.
+#'   request it in scripts as well. A compatible backend supports progress for
+#'   ordinary grouped V4 OpenAI Decisions on POSIX and for recovery-safe grouped
+#'   V4 OpenAI Decisions on Linux. Both support live and managed bulk-live.
 #' @return A `rubricllm_run` handle. It records the store, exact character run
 #'   ID, backend version, requested route and mode, backend run state, exit
 #'   status, and available result counts. A partial handle also inherits from
@@ -54,10 +54,10 @@
 #'   `recovery_safe = TRUE` requires explicit V4 request grouping in `"live"`
 #'   or `"bulk_live"` and the installed Linux receipt-sync helper on
 #'   persistent local storage. Receipt synchronization was verified on ext4.
-#'   Use the `openai_decisions_results_backend` wheel in `compatibility.json`
+#'   Use the `bound_decisions_progress_backend` wheel in `compatibility.json`
 #'   for `openai` / `decisions` with `request_grouping = list(mode = "single")`
-#'   or eligible `"auto"` grouping. Earlier scoped wheels also support
-#'   grouped OpenAI Decisions. Calling this function starts execution with the
+#'   or eligible `"auto"` grouping. The earlier `openai_decisions_results_backend`
+#'   wheel also supports both groupings. Calling this function starts execution with the
 #'   session's configured OpenAI credential, including from Rscript.
 #'   Omit `api_key` and `mock_fixture`.
 #'   Preparation and identity checks are credential-free. JudgmentLLM verifies
@@ -66,7 +66,9 @@
 #'   and local OpenAI preparation for `"auto"` grouping. Grouped Gemini
 #'   Decisions and TypeSafe Jev return `outcome = "prepared"`. Unsupported
 #'   configurations and synchronization failures stop the bound path before
-#'   dispatch. Independent bound runs use quiet execution.
+#'   dispatch. Recovery-safe progress describes opening and executing the
+#'   original preparation. The same sealed start runs quietly when progress
+#'   is unavailable. Independent bound runs use quiet execution.
 #'
 #'   After a lost reply, keep the original store and inputs. In a fresh R
 #'   session, inspect the original preparation with [scoring_status()] and use
@@ -74,6 +76,9 @@
 #'   corresponding wheel. The saved identity and seal
 #'   bind recovery to the same run. Uncertain submissions stay with the
 #'   original attempts.
+#'   Read `counts$pending_tasks` for logical work still outstanding and
+#'   `counts$unresolved_submissions` for physical submissions with unknown
+#'   outcomes. `counts$unsuccessful_results` counts recorded result rows.
 #'
 #'   Relative source paths refer to the working directory at submission. The
 #'   explicit `run_dir` controls the backend store, taking precedence over
@@ -108,7 +113,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
   if (scoring_value(recovery_safe, "bool", "recovery_safe")) {
-    return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture))
+    return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture, progress))
   }
   fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
