@@ -8,8 +8,9 @@ grouped_decisions_spec <- function(wire) {
     identical(wire$execution$request_grouping$mode, "auto")
 }
 
-independent_openai_decisions_spec <- function(wire) {
-  identical(wire$schema_version, 4L) && openai_decisions_route(wire) &&
+independent_bound_decisions_spec <- function(wire) {
+  identical(wire$schema_version, 4L) &&
+    (openai_decisions_route(wire) || gemini_bound_decisions_route(wire)) &&
     identical(wire$execution$request_grouping$mode, "single")
 }
 
@@ -22,15 +23,35 @@ openai_decisions_route <- function(run) {
   identical(run$provider, "openai") && identical(run$endpoint, "decisions")
 }
 
+gemini_bound_decisions_route <- function(run) {
+  identical(run$provider, "gemini") && identical(run$endpoint, "decisions") &&
+    identical(run$model, "gemini-decision-1")
+}
+
+gemini_decisions_backend_role <- "gemini_decisions_results_backend"
+openai_bound_progress_roles <- c("bound_decisions_progress_backend", gemini_decisions_backend_role)
+
 grouped_decisions_can_start <- function(run, backend) {
+  if (gemini_bound_decisions_route(run)) {
+    # Older consoles still support grouped local preparation. Only the
+    # verified Gemini build can proceed to the credentialed start.
+    return(tryCatch({
+      verify_decisions_backend(backend, run, gemini_decisions_backend_role)
+      TRUE
+    }, rubricllm_backend_command_error = function(e) FALSE))
+  }
   if (!openai_decisions_route(run)) return(identical(run$provider, "mock"))
 
-  # The scoped wheels report 0.1.0a3. The public help distinguishes the
-  # older preparation-only wheel without trying a credentialed command.
+  # Keep the historical preparation-only and grouped start contracts.
+  # Current consoles also need the verified result handoff before dispatch.
   help <- run_backend_process(backend$executable, c("runs", "start", "--help"),
     env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"))
   if (identical(help$status, 0L)) {
-    if (grepl("Start or recover an eligible (grouped|Decisions) preparation", help$stdout)) {
+    if (grepl("Start or recover an eligible Decisions preparation", help$stdout, fixed = TRUE)) {
+      verify_decisions_backend(backend, run, roles = decisions_results_roles)
+      return(TRUE)
+    }
+    if (grepl("Start or recover an eligible grouped preparation", help$stdout, fixed = TRUE)) {
       return(TRUE)
     }
     if (grepl("Start or recover an admitted run using its original preparation seal",
@@ -68,19 +89,23 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
 }
 
 prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout) {
-  independent <- independent_openai_decisions_spec(wire)
+  independent <- independent_bound_decisions_spec(wire)
   if (!(grouped_decisions_spec(wire) || independent) ||
       !credential_choice(wire$execution$mode, live_modes)) {
     grouped_decisions_unsupported(paste(
       "`recovery_safe = TRUE` requires explicit V4 auto grouping on mock/synthetic,",
       "OpenAI Decisions, Gemini Decisions or TypeSafe Jev, or explicit single grouping",
-      "on OpenAI Decisions. Use live or bulk-live mode."
+      "on OpenAI Decisions or Gemini Developer gemini-decision-1. Use live or bulk-live mode."
     ))
   }
   grouped_receipt_helper()
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  if (independent) verify_decisions_backend(backend, roles = independent_decisions_results_roles)
+  if (independent) {
+    roles <- if (gemini_bound_decisions_route(wire)) gemini_decisions_backend_role else
+      independent_decisions_results_roles
+    verify_decisions_backend(backend, roles = roles)
+  }
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE)
   handle_path <- file.path(run$store, "run-handle.json")
   identity <- scoring_lifecycle_call(c("runs", "prepare-identity"), run, backend)
@@ -252,7 +277,7 @@ bound_decisions_progress_supported <- function(target, progress) {
   if (!identical(manifest$execution$mode, run$mode) ||
       !identical(manifest$execution$request_grouping$mode, "auto")) return(FALSE)
 
-  verify_decisions_backend(target$backend, run, roles = "bound_decisions_progress_backend")
+  verify_decisions_backend(target$backend, run, roles = openai_bound_progress_roles)
   TRUE
 }
 

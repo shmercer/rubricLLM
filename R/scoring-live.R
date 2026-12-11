@@ -57,22 +57,30 @@
 #'   Use the `bound_decisions_progress_backend` wheel in `compatibility.json`
 #'   for `openai` / `decisions` with `request_grouping = list(mode = "single")`
 #'   or eligible `"auto"` grouping. The earlier `openai_decisions_results_backend`
-#'   wheel also supports both groupings. Calling this function starts execution with the
+#'   wheel also supports both groupings. The verified Gemini
+#'   wheel below supports the same OpenAI start, recovery, grouped progress
+#'   and result handoff through one console. Calling this function starts execution with the
 #'   session's configured OpenAI credential, including from Rscript.
 #'   Omit `api_key` and `mock_fixture`.
 #'   Preparation and identity checks are credential-free. JudgmentLLM verifies
 #'   and starts the original preparation without a separate approval artifact.
 #'   The earlier `grouped_decisions_backend` wheel supports stock mock execution
-#'   and local OpenAI preparation for `"auto"` grouping. Grouped Gemini
-#'   Decisions and TypeSafe Jev return `outcome = "prepared"`. Unsupported
+#'   and local OpenAI preparation for `"auto"` grouping.
+#'   Gemini Developer `gemini-decision-1` uses the verified
+#'   `gemini_decisions_results_backend` entry in `compatibility.json`.
+#'   It supports both explicit `"auto"` and `"single"` grouping in
+#'   either mode. Start uses the configured Gemini Developer credential.
+#'   Older builds support local preparation for eligible grouped Gemini
+#'   runs with `outcome = "prepared"`. Grouped TypeSafe Jev also stops at
+#'   preparation. Unsupported
 #'   configurations and synchronization failures stop the bound path before
 #'   dispatch. Recovery-safe progress describes opening and executing the
 #'   original preparation. The same sealed start runs quietly when progress
-#'   is unavailable. Independent bound runs use quiet execution.
+#'   is unavailable. Gemini and independent bound runs use quiet execution.
 #'
 #'   After a lost reply, keep the original store and inputs. In a fresh R
 #'   session, inspect the original preparation with [scoring_status()] and use
-#'   [resume_scoring()] for OpenAI Decisions or stock mock recovery with the
+#'   [resume_scoring()] for OpenAI Decisions, Gemini Developer Decisions or stock mock recovery with the
 #'   corresponding wheel. The saved identity and seal
 #'   bind recovery to the same run. Uncertain submissions stay with the
 #'   original attempts.

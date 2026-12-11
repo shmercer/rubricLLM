@@ -301,6 +301,45 @@ Recovery-safe independent scoring has no streaming progress. Provider
 qualification remains separate.
 [Study scope](study-integration.md#offline-independent-openai-decisions)
 
+#### Bound Gemini Decisions pin
+
+The `gemini_decisions_results_backend` role pins JudgmentLLM 0.1.0a3 from
+merged [#204](https://github.com/shmercer/judgmentllm/pull/204), commit
+`cef14225e0fb8cc5edeb3ad447641cc62907aafa` and tree
+`8c3d683263855d04949f4181c2c2c08456934e05`. The accepted tree matches the
+independently reviewed tree. Its wheel SHA-256 is
+`b2a2d3dcb776d22623bd1fea62aa3b08a42815fe099c7653ae34a7d59d8bc7dc`.
+The installed payload SHA-256 is
+`2c79def30e69be6c51cdab634daa37186ba1e9795838bd77c53e828aba961896`.
+Reuse the verified installation or follow the [#199 wheel procedure](#grouped-openai-decisions-results-pin)
+with the accepted tree and its locked OpenAI and Google extras.
+
+Run the installed public R acceptance from the package root. Use a new
+scratch path on ext4 and the accepted backend checkout.
+
+```sh
+/path/to/venv/bin/python -IB scripts/check-bound-gemini-decisions.py \
+  /path/to/venv/bin/judgmentllm /path/to/judgmentllm-0.1.0a3-py3-none-any.whl \
+  /path/to/JudgmentLLM /path/to/r-library /path/to/new-local-scratch
+```
+
+The launcher blocks network sockets and uses the existing SDK fixtures and #39
+synthetic assessment. Separate R sessions start, recover, publish and reopen
+the original runs. The scope is Linux local storage and Gemini Developer
+`gemini-decision-1` direct rubric scoring with V4 explicit `auto` or
+`single` grouping in live and managed bulk-live. Gemini sealed start runs
+quietly. Provider qualification and cross-session account verification remain
+outside this acceptance.
+[Sealed start contract](https://github.com/shmercer/judgmentllm/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/cli-spec.md#gemini-decisions-bound-rubric-start-and-recovery)
+[V3 cut contract](https://github.com/shmercer/judgmentllm/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/data-contracts.md#gemini-decisions-rubric-result-handoff-v3)
+
+This exact build also supports recovery-safe OpenAI Decisions with both
+groupings in both live modes. It serves grouped progress when advertised and
+reopens new and earlier OpenAI rubric V1 cuts. One discovered console serves
+both routes. The existing installed-CI step for bound OpenAI Decisions
+progress selects this merged pin and uses the same #103/#104 cases. The
+offline review also reopened a V1 cut produced on #201.
+
 #### Bound Decisions progress pin
 
 The `bound_decisions_progress_backend` wheel installs JudgmentLLM 0.1.0a3

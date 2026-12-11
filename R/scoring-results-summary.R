@@ -1,4 +1,4 @@
-#' Summarize a verified OpenAI Decisions cut offline
+#' Summarize a verified Decisions rubric cut offline
 #'
 #' @param object The verified cut returned by [scoring_results()].
 #' @param ... Unused.
@@ -75,7 +75,7 @@ summary.rubric_scoring_results <- function(object, ...) {
 
 #' @export
 print.summary_rubric_scoring_results <- function(x, ...) {
-  cat("Grouped Decisions results for run ", encodeString(x$run_id, quote = '"'), "\n",
+  cat("Decisions results for run ", encodeString(x$run_id, quote = '"'), "\n",
       "Handoff SHA-256 ", x$handoff_sha256, "\n\n", sep = "")
   cat(sum(x$outcomes), "logical results\n")
   print(x$outcomes)

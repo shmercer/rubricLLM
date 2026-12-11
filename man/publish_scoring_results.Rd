@@ -3,14 +3,15 @@
 \name{publish_scoring_results}
 \alias{publish_scoring_results}
 \alias{scoring_results}
-\title{Publish and reopen OpenAI Decisions results}
+\title{Publish and reopen verified Decisions rubric results}
 \usage{
 publish_scoring_results(run, backend = NULL, save_reference = FALSE)
 
 scoring_results(run, handoff_sha256, backend = NULL)
 }
 \arguments{
-\item{run}{The original \code{openai/decisions} live or managed bulk-live run
+\item{run}{The original OpenAI Decisions or Gemini Developer
+\code{gemini-decision-1} live or managed bulk-live run
 handle from \code{\link[=score_responses]{score_responses()}} with \code{recovery_safe = TRUE}, or its
 original directory. The saved preparation proof must be available for
 either grouped or explicit single-question scoring.}
@@ -21,7 +22,8 @@ An explicit executable path or \code{\link[=rubricllm_backend]{rubricllm_backend
 precedence. Use the reviewed \code{bound_decisions_progress_backend} or
 \code{openai_decisions_results_backend} wheel in \code{compatibility.json}. The
 earlier \code{grouped_decisions_results_backend} wheel remains available for
-grouped cuts.}
+grouped cuts. The verified \code{gemini_decisions_results_backend} entry
+supports both providers.}
 
 \item{save_reference}{Logical. Set to \code{TRUE} to save one result reference
 beside the original run handle. The default returns the publication
@@ -39,10 +41,13 @@ a list with \code{results} (the normalized data frame from
 \code{request_uid} and \code{attempt_id} within the saved cut. Sum usage from its
 own table to count grouped requests once. Unavailable counters and cost
 are \code{NA}. Reported cost retains the original decimal string.
+For Gemini, \code{transport_rejection} on each physical usage row contains
+the verified definitive rejection evidence when present. The linked
+logical results retain their original \code{errored} status.
 Use \link[=summary.rubric_scoring_results]{summary()} for an offline overview.
 }
 \description{
-Publish and reopen OpenAI Decisions results
+Publish and reopen verified Decisions rubric results
 }
 \details{
 Both operations run offline without provider credentials.
@@ -67,6 +72,9 @@ original directory on stable local Linux storage (verified on ext4).
 The backend caps the receipt at 16 KiB, metadata at 1 MiB per file and
 each JSONL file at 16 MiB. R checks the exact bytes it consumes against
 the verified cut and preserves missing scores, selections and explanations.
+Gemini results retain the ordered native probabilities, provider expected
+index, code-weighted expected score, modal category and supplied confidence
+in their respective normalized fields.
 Verify the pinned wheel SHA-256 at installation. Both operations check
 the selected backend's installed payload fingerprint. A missing or
 incompatible selection stops the operation. Only use trusted consoles.

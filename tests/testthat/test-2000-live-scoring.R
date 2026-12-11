@@ -426,6 +426,41 @@ test_that("bound single-question scoring requires the reviewed OpenAI Decisions 
   expect_false(dir.exists(store))
 })
 
+test_that("current bound OpenAI consoles need a result-compatible build before any start", {
+  spec <- live_test_spec("openai", "decisions", "live")
+  spec$execution <- execution_spec("live",
+    request_grouping = list(mode = "auto", max_questions_per_request = 2L))
+  store <- file.path(withr::local_tempdir(), "store")
+  run <- list(schema_version = 2L, provider = "openai", endpoint = "decisions")
+  backend <- list(executable = "fixture", version = "0.1.0a3")
+  calls <- list()
+  local_mocked_bindings(
+    prepare_grouped_decisions_run = function(...) list(run = run, backend = backend),
+    scoring_saved_handle = identity,
+    scoring_lifecycle_target = function(...) list(run = run, backend = backend),
+    run_backend_process = function(executable, args, ...) {
+      calls <<- c(calls, list(args))
+      if (identical(args, c("runs", "start", "--help"))) {
+        return(list(status = 0L, stdout = "Start or recover an eligible Decisions preparation"))
+      }
+      expect_identical(args, c("installed-identity", "--json"))
+      list(status = 0L, stdout = rubric_encode_json(list(
+        schema_version = 1L, command = "installed-identity", status = "ok",
+        run_id = NULL, run_status = NULL, artifacts = scoring_map(list()), error = NULL,
+        data = list(installed_identity_version = 1L, package_version = "0.1.0a3",
+                    package_payload_sha256 = strrep("a", 64L))
+      )))
+    }
+  )
+  for (progress in c(FALSE, TRUE)) {
+    expect_error(score_responses(spec, store, recovery_safe = TRUE, progress = progress),
+                 "does not match the reviewed", class = "rubricllm_backend_command_error")
+    expect_error(resume_scoring(run, progress = progress), "does not match the reviewed",
+                 class = "rubricllm_backend_command_error")
+  }
+  expect_identical(calls, rep(list(c("runs", "start", "--help"), c("installed-identity", "--json")), 4L))
+})
+
 test_that("public auto grouping forwards custom mock fixtures in both live modes", {
   root <- withr::local_tempdir()
   fixture <- file.path(root, "fixture.json")

@@ -24,7 +24,7 @@
 #' @param progress Logical scalar or `NULL`. Use the same interactive default
 #'   and quiet or scripted controls as [score_responses()]. Resume can show
 #'   progress for a verified recovery-safe grouped OpenAI Decisions run on
-#'   Linux using the reviewed `bound_decisions_progress_backend` wheel.
+#'   Linux using a reviewed console that advertises grouped bound progress.
 #' @return For status, resume and local stop, the version-1 CLI control
 #'   envelope with `backend_version` and `exit_status` attributes. When the
 #'   saved receipt lacks an ID, `scoring_status()` can return a list with
@@ -54,9 +54,11 @@
 #'   start reply can be recovered from the original directory in a fresh R
 #'   session. An unverifiable preparation signals
 #'   `rubricllm_run_identity_error` and requires reconciliation. Stock mock
-#'   and supported OpenAI Decisions recovery use the same sealed start. Use the
-#'   reviewed wheel for the original grouping and the configured OpenAI
-#'   credential in the recovery session for OpenAI Decisions. The
+#'   and supported OpenAI and Gemini Developer Decisions recovery use the same
+#'   sealed start. Use the reviewed wheel for the original grouping and the
+#'   configured credential for the original provider in the recovery session.
+#'   For Gemini, the seal binds the declared credential source and any account
+#'   scope. The backend cannot verify account continuity across sessions. The
 #'   backend preserves successful and unresolved sends without creating another
 #'   attempt for them. Keep the original inputs and omit `api_key`, `mock_fixture`,
 #'   frozen snapshot and explicit retry options in the bound workflow.
@@ -132,7 +134,11 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
     target <- scoring_lifecycle_target(run, backend)
     if (!grouped_decisions_can_start(target$run, target$backend)) {
       grouped_decisions_unsupported(
-        "Bound production rubric dispatch is unavailable for this route on the selected backend. The original local preparation is saved.",
+        paste(c(
+          "Bound production rubric dispatch is unavailable for this route on the selected backend.",
+          "The original local preparation is saved.",
+          if (gemini_bound_decisions_route(target$run)) decisions_backend_hint(gemini_decisions_backend_role)
+        ), collapse = " "),
         target$run
       )
     }
@@ -282,8 +288,9 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     if (identical(name, "resume")) {
       provider <- if (run$provider != "mock") run$provider
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout)
-    } else if (identical(name, "runs start") && openai_decisions_route(run)) {
-      run_backend_credential_process(backend$executable, args, "openai",
+    } else if (identical(name, "runs start") &&
+               (openai_decisions_route(run) || gemini_bound_decisions_route(run))) {
+      run_backend_credential_process(backend$executable, args, run$provider,
                                      check_configured = TRUE, timeout = timeout,
                                      stderr_callback = stderr_callback)
     } else {

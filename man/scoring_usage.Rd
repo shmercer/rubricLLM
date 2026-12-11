@@ -22,6 +22,8 @@ the submission, and \code{n_score_slots} counts them, including slots with no
 result yet. Token fields are numeric and unavailable values are \code{NA}.
 \code{reported_cost_amount} preserves the backend's decimal string alongside
 its currency and source. Unavailable cost fields are \code{NA_character_}.
+Verified Gemini cuts include a \code{transport_rejection} list-column with
+the original definitive rejection evidence or \code{NULL} for each submission.
 }
 \description{
 Report request-level Decisions rubric usage offline

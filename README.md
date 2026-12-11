@@ -263,7 +263,14 @@ directory and inputs to resume. See the [live and bulk scoring
 guide](vignettes/live-and-bulk-scoring.Rmd) for rate limits, recovery
 and per-request accounting.
 
-For a settled OpenAI Decisions run, publish the result cut once. Save a
+The same recovery-safe workflow covers Gemini Developer
+`gemini-decision-1` with the verified Gemini build in
+`compatibility.json`. It uses quiet execution in both modes. The
+verified Gemini console also supports the OpenAI workflow above,
+including grouped progress and saved OpenAI cuts. [Gemini backend and
+scope](docs/documentation-release.md#bound-gemini-decisions-pin)
+
+For a settled Decisions rubric run, publish the result cut once. Save a
 reference alongside the original handle. Reopening in fresh R is
 credential-free and reads the exact saved cut from that reference. If
 the reviewed console is the first `judgmentllm` on your existing `PATH`,
@@ -277,7 +284,8 @@ publish_scoring_results(read_scoring_run(run_dir), save_reference = TRUE)
 # In a fresh R session that can discover the reviewed console.
 cut <- scoring_results(read_scoring_run(run_dir))
 summary(cut)
-as_score_table(cut)[c("item_id", "trait_id", "category_label", "expected_value", "confidence")]
+as_score_table(cut)[c("item_id", "trait_id", "category_label", "provider_expected_index",
+                     "expected_value", "modal_category_label", "confidence")]
 as_probability_table(cut)
 scoring_usage(cut)
 ```

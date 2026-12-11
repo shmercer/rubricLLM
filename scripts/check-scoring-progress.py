@@ -74,19 +74,49 @@ def fixture_console():
 def observe_gated(child, root, case, preparing=b"Scoring preparing sources", wait_for_send=False):
     lines = b""
     expected = 2 if case.startswith("bulk") else 1
-    deadline = monotonic() + 15
+    started = monotonic()
+    deadline = started + 15
+    forwarding = root / "forwarding.jsonl"
+    first_execution = None
+
+    def fail(phase, reason):
+        status = child.poll()
+        outcome = (
+            f"R child exited with status {status}"
+            if status is not None
+            else f"{reason}; R child still running"
+        )
+        try:
+            forwarded = len(forwarding.read_bytes().splitlines())
+        except FileNotFoundError:
+            forwarded = 0
+        progress = lines.count(b"Scoring executing")
+        first_event = "none" if first_execution is None else f"{first_execution:.2f}s"
+        raise AssertionError(
+            f"{case}: {phase}: {outcome} after {monotonic() - started:.2f}s "
+            f"(executing events {progress}/{expected}, forwards {forwarded}/{expected}, "
+            f"first executing event {first_event}, "
+            f"bound start marker {(root / 'starts').is_file()}, "
+            f"fixture imported {(root / 'import-origin.txt').is_file()}, "
+            f"first release {(root / 'release-1').exists()})"
+        )
+
     while lines.count(b"Scoring executing") < expected:
         remaining = deadline - monotonic()
-        assert remaining > 0 and select.select([child.stderr], [], [], remaining)[0]
+        if remaining <= 0 or not select.select([child.stderr], [], [], remaining)[0]:
+            fail("waiting for execution progress", "deadline expired")
         chunk = os.read(child.stderr.fileno(), 4096)
-        assert chunk and child.poll() is None
+        if not chunk or child.poll() is not None:
+            fail("reading execution progress", "progress stream closed")
         lines += chunk
         if b"Scoring executing" in lines:
+            if first_execution is None:
+                first_execution = monotonic() - started
             if not (root / "release-1").exists():
                 if expected == 2 or wait_for_send:
-                    forwarding = root / "forwarding.jsonl"
                     while not forwarding.exists() or len(forwarding.read_bytes().splitlines()) < expected:
-                        assert monotonic() < deadline and child.poll() is None
+                        if monotonic() >= deadline or child.poll() is not None:
+                            fail("waiting for fixture forwarding", "deadline expired")
                         sleep(0.01)
                 (root / "release-1").touch()
     assert preparing in lines
@@ -185,10 +215,14 @@ def write_fixture_inputs(git, tree, home):
     (home / "question.txt").write_text(context + "{{ rubric }}\n\n{{ output_instructions }}", encoding="utf-8")
 
 
-def check_bound(scripts, wheel, home, checkout):
+def verify_bound_backend(scripts, wheel, checkout):
     verify = runpy.run_path(str(scripts / "check-installed-backend.py"))["verify_scoped_wheel"]
-    pin = verify(scripts, wheel, "bound_decisions_progress_backend")
     git = ["git", "--no-replace-objects", "-C", checkout]
+    common_role = "gemini_decisions_results_backend"
+    compatibility = json.loads((scripts.parent / "inst/compatibility.json").read_text())
+    head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    role = common_role if head == compatibility[common_role]["commit"] else "bound_decisions_progress_backend"
+    pin = verify(scripts, wheel, role)
     commit = pin["commit"]
     ref = commit if subprocess.run([*git, "cat-file", "-e", commit],
                                    stderr=subprocess.DEVNULL).returncode == 0 else "HEAD"
@@ -205,6 +239,11 @@ def check_bound(scripts, wheel, home, checkout):
         for path in sorted(package):
             assert archive.read(path) == subprocess.check_output([*git, "show", f"{tree}:src/{path}"]), path
     print(f"Verified {len(package)} package files against the accepted tree {tree} for {commit}.", flush=True)
+    return git, tree
+
+
+def check_bound(scripts, wheel, home, checkout):
+    git, tree = verify_bound_backend(scripts, wheel, checkout)
     write_fixture_inputs(git, tree, home)
     wrapper = home / "judgmentllm-bound"
     wrapper.write_bytes(f"#!{sys.executable} -IB\n".encode() + Path(__file__).read_bytes())

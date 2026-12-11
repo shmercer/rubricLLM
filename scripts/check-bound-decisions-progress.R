@@ -41,7 +41,9 @@ check_counts <- function(data, successful, pending, unknown) {
 }
 
 if (case %in% c("publish", "reopen")) {
-  for (name in c("live-gated", "bulk-gated", "independent")) {
+  selected <- if (length(args) > 2L) args[-c(1L, 2L)] else
+    c("live-gated", "bulk-gated", "independent")
+  for (name in selected) {
     run <- read_scoring_run(file.path(root, name))
     address <- file.path(run$store, c("run-handle.json", "preparation-proof.json", "run-outcome.json"))
     before <- lapply(address, read_bytes)
@@ -49,16 +51,18 @@ if (case %in% c("publish", "reopen")) {
       publish_scoring_results(run, save_reference = TRUE)
     } else {
       cut <- scoring_results(run)
-      n <- if (name == "independent") 12L else 24L
-      physical <- if (name == "independent") 12L else 2L
-      stopifnot(nrow(cut$results) == n, nrow(cut$usage) == physical,
+      independent <- endsWith(name, "independent")
+      n <- if (independent) 12L else 24L
+      physical <- if (independent) 12L else 2L
+      usage <- scoring_usage(cut)
+      stopifnot(nrow(cut$results) == n, nrow(usage) == physical,
                 identical(unique(cut$results$run_id), run$run_id),
                 all(cut$results$status == "complete"),
                 all(cut$results$primary_score_kind == "expected"),
                 all(vapply(cut$results$probabilities, function(p) {
                   identical(unname(p), c(0.1, 0.25, 0.65))
                 }, logical(1))),
-                length(cut$usage$input_tokens) == physical, all(cut$usage$input_tokens == 120L))
+                all(usage$input_tokens == 120L))
     }
     stopifnot(identical(lapply(address, read_bytes), before))
   }
@@ -107,7 +111,7 @@ if (case %in% c("publish", "reopen")) {
   rejected <- tryCatch(publish_scoring_results(run), rubricllm_backend_command_error = identity)
   stopifnot(inherits(rejected, "rubricllm_backend_command_error"))
 } else {
-  grouped <- case != "independent"
+  grouped <- !endsWith(case, "independent")
   two_items <- endsWith(case, "-gated") || endsWith(case, "-lost")
   spec <- scoring_spec("openai", "decisions", "gpt-6-luna",
     file.path(root, if (two_items) "responses.csv" else "responses_demo.csv"),
@@ -131,14 +135,14 @@ if (case %in% c("publish", "reopen")) {
     check_counts(run$counts, if (two_items) 24L else 12L, 0L, 0L)
     sends <- forwarded()
     stopifnot(length(sends) == if (!grouped) 12L else if (two_items) 2L else 1L)
-    if (endsWith(case, "-gated") || case %in% c("independent", "dropped")) {
-      replay <- resume_scoring(run, progress = case == "independent")
+    if (endsWith(case, "-gated") || !grouped || case == "dropped") {
+      replay <- resume_scoring(run, progress = !grouped)
       stopifnot(replay$run_id == saved$run_id, replay$run_status == "completed",
                 identical(replay$data$preparation$source_manifest_sha256, run$source_manifest_sha256),
                 identical(forwarded(), sends), identical(read_scoring_run(store), run))
     }
   }
   stopifnot(identical(receipt(), original), starts == if (endsWith(case, "-gated") ||
-    case %in% c("independent", "dropped")) 2L else 1L)
+    !grouped || case == "dropped") 2L else 1L)
 }
 cat(case, "checked original bound scoring outcome\n")

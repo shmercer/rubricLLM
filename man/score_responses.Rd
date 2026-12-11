@@ -97,22 +97,30 @@ persistent local storage. Receipt synchronization was verified on ext4.
 Use the \code{bound_decisions_progress_backend} wheel in \code{compatibility.json}
 for \code{openai} / \code{decisions} with \code{request_grouping = list(mode = "single")}
 or eligible \code{"auto"} grouping. The earlier \code{openai_decisions_results_backend}
-wheel also supports both groupings. Calling this function starts execution with the
+wheel also supports both groupings. The verified Gemini
+wheel below supports the same OpenAI start, recovery, grouped progress
+and result handoff through one console. Calling this function starts execution with the
 session's configured OpenAI credential, including from Rscript.
 Omit \code{api_key} and \code{mock_fixture}.
 Preparation and identity checks are credential-free. JudgmentLLM verifies
 and starts the original preparation without a separate approval artifact.
 The earlier \code{grouped_decisions_backend} wheel supports stock mock execution
-and local OpenAI preparation for \code{"auto"} grouping. Grouped Gemini
-Decisions and TypeSafe Jev return \code{outcome = "prepared"}. Unsupported
+and local OpenAI preparation for \code{"auto"} grouping.
+Gemini Developer \code{gemini-decision-1} uses the verified
+\code{gemini_decisions_results_backend} entry in \code{compatibility.json}.
+It supports both explicit \code{"auto"} and \code{"single"} grouping in
+either mode. Start uses the configured Gemini Developer credential.
+Older builds support local preparation for eligible grouped Gemini
+runs with \code{outcome = "prepared"}. Grouped TypeSafe Jev also stops at
+preparation. Unsupported
 configurations and synchronization failures stop the bound path before
 dispatch. Recovery-safe progress describes opening and executing the
 original preparation. The same sealed start runs quietly when progress
-is unavailable. Independent bound runs use quiet execution.
+is unavailable. Gemini and independent bound runs use quiet execution.
 
 After a lost reply, keep the original store and inputs. In a fresh R
 session, inspect the original preparation with \code{\link[=scoring_status]{scoring_status()}} and use
-\code{\link[=resume_scoring]{resume_scoring()}} for OpenAI Decisions or stock mock recovery with the
+\code{\link[=resume_scoring]{resume_scoring()}} for OpenAI Decisions, Gemini Developer Decisions or stock mock recovery with the
 corresponding wheel. The saved identity and seal
 bind recovery to the same run. Uncertain submissions stay with the
 original attempts.

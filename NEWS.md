@@ -2,6 +2,14 @@
 
 ## Scoring and recovery
 
+* Add the public R recovery-safe path for V4 Gemini Developer
+  `gemini-decision-1` in live and managed bulk-live with explicit grouped or
+  independent scoring. Publish a settled cut and reopen it in fresh R for
+  native results, once-per-request usage and definitive transport rejection
+  evidence with the verified JudgmentLLM #204 pin (#17, #89).
+  The same build supports the OpenAI recovery-safe workflow and earlier
+  OpenAI V1 cuts through the same selected console.
+
 * Show progress while starting or resuming recovery-safe grouped OpenAI
   Decisions in live and managed bulk-live on Linux ext4 with JudgmentLLM
   #201. Interactive R displays progress automatically. Use `progress = TRUE`

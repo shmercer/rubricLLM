@@ -128,6 +128,22 @@ each. Explicit retry and publication of the unresolved cut are refused.
 This is socket-blocked synthetic evidence for the installed workflow.
 [Reproduce the #200 installed check](documentation-release.md#openai-decisions-results-pin)
 
+### Offline bound Gemini Developer Decisions
+
+The candidate uses the original #39 synthetic essay and 12-trait rubric with
+`gemini-decision-1` and the same public R calls for both scoring modes. Explicit
+`auto` grouping produces 12 logical results, one physical submission and
+120 reported input tokens. Explicit `single` grouping produces 12 logical
+results, 12 physical submissions and 1,440 reported input tokens. The fixture
+reports zero output tokens and supplies no charge.
+
+Fresh R reopens the exact settled cut from its saved reference after the
+synthetic sources are removed. The test also retains an invalid result, a
+definitive rejection and an uncertain send. Recovery checks the original
+identity, preserves successful and uncertain sends, and leaves the uncertain
+run ineligible for publication.
+[Pinned backend verification](documentation-release.md#bound-gemini-decisions-pin)
+
 ### Offline native Decisions study inputs
 
 Run from the rubricLLM root on Linux with the installed R package, the verified
