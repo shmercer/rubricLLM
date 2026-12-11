@@ -57,7 +57,9 @@
 #'   Use the `bound_decisions_progress_backend` wheel in `compatibility.json`
 #'   for `openai` / `decisions` with `request_grouping = list(mode = "single")`
 #'   or eligible `"auto"` grouping. The earlier `openai_decisions_results_backend`
-#'   wheel also supports both groupings. Calling this function starts execution with the
+#'   wheel also supports both groupings. When listed, the verified Gemini
+#'   wheel below supports the same OpenAI start, recovery, grouped progress
+#'   and result handoff through one console. Calling this function starts execution with the
 #'   session's configured OpenAI credential, including from Rscript.
 #'   Omit `api_key` and `mock_fixture`.
 #'   Preparation and identity checks are credential-free. JudgmentLLM verifies

@@ -16,8 +16,8 @@
 #'   precedence. Use the reviewed `bound_decisions_progress_backend` or
 #'   `openai_decisions_results_backend` wheel in `compatibility.json`. The
 #'   earlier `grouped_decisions_results_backend` wheel remains available for
-#'   grouped cuts. Gemini requires the verified `gemini_decisions_results_backend`
-#'   entry when available.
+#'   grouped cuts. The verified `gemini_decisions_results_backend` entry
+#'   supports both providers when available.
 #' @return `publish_scoring_results()` returns a character SHA-256 digest.
 #'   `scoring_results()` returns
 #'   a list with `results` (the normalized data frame from
@@ -225,7 +225,7 @@ decisions_results_backend <- function(run, backend) {
   backend
 }
 
-independent_decisions_results_roles <- c("openai_decisions_results_backend", "bound_decisions_progress_backend")
+independent_decisions_results_roles <- c("openai_decisions_results_backend", openai_bound_progress_roles)
 decisions_results_roles <- c(independent_decisions_results_roles, "grouped_decisions_results_backend")
 
 decisions_backend_hint <- function(roles) {

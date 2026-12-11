@@ -29,6 +29,7 @@ gemini_bound_decisions_route <- function(run) {
 }
 
 gemini_decisions_backend_role <- "gemini_decisions_results_backend"
+openai_bound_progress_roles <- c("bound_decisions_progress_backend", gemini_decisions_backend_role)
 
 grouped_decisions_can_start <- function(run, backend) {
   if (gemini_bound_decisions_route(run)) {
@@ -41,12 +42,16 @@ grouped_decisions_can_start <- function(run, backend) {
   }
   if (!openai_decisions_route(run)) return(identical(run$provider, "mock"))
 
-  # The scoped wheels report 0.1.0a3. The public help distinguishes the
-  # older preparation-only wheel without trying a credentialed command.
+  # Keep the historical preparation-only and grouped start contracts.
+  # Current consoles also need the verified result handoff before dispatch.
   help <- run_backend_process(backend$executable, c("runs", "start", "--help"),
     env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"))
   if (identical(help$status, 0L)) {
-    if (grepl("Start or recover an eligible (grouped|Decisions) preparation", help$stdout)) {
+    if (grepl("Start or recover an eligible Decisions preparation", help$stdout, fixed = TRUE)) {
+      verify_decisions_backend(backend, run, roles = decisions_results_roles)
+      return(TRUE)
+    }
+    if (grepl("Start or recover an eligible grouped preparation", help$stdout, fixed = TRUE)) {
       return(TRUE)
     }
     if (grepl("Start or recover an admitted run using its original preparation seal",
@@ -272,7 +277,7 @@ bound_decisions_progress_supported <- function(target, progress) {
   if (!identical(manifest$execution$mode, run$mode) ||
       !identical(manifest$execution$request_grouping$mode, "auto")) return(FALSE)
 
-  verify_decisions_backend(target$backend, run, roles = "bound_decisions_progress_backend")
+  verify_decisions_backend(target$backend, run, roles = openai_bound_progress_roles)
   TRUE
 }
 

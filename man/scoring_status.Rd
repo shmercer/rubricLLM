@@ -60,7 +60,7 @@ requires ordinary resume with the unchanged original sources.}
 \item{progress}{Logical scalar or \code{NULL}. Use the same interactive default
 and quiet or scripted controls as \code{\link[=score_responses]{score_responses()}}. Resume can show
 progress for a verified recovery-safe grouped OpenAI Decisions run on
-Linux using the reviewed \code{bound_decisions_progress_backend} wheel.}
+Linux using a reviewed console that advertises grouped bound progress.}
 }
 \value{
 For status, resume and local stop, the version-1 CLI control

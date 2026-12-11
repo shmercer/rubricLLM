@@ -332,6 +332,13 @@ outside this acceptance.
 [Sealed start contract](https://github.com/shmercer/judgmentllm/blob/28002e06168855853d1433f3833db9877593827f/docs/cli-spec.md#gemini-decisions-bound-rubric-start-and-recovery)
 [V3 cut contract](https://github.com/shmercer/judgmentllm/blob/28002e06168855853d1433f3833db9877593827f/docs/data-contracts.md#gemini-decisions-rubric-result-handoff-v3)
 
+This exact build also supports recovery-safe OpenAI Decisions with both
+groupings in both live modes. It serves grouped progress when advertised and
+reopens new and earlier OpenAI rubric V1 cuts. Once the verified role is
+active, a single discovered console serves both routes. The focused
+installed check uses the existing #103/#104 fixtures for the OpenAI lifecycle
+and a saved V1 cut produced on #201.
+
 #### Bound Decisions progress pin
 
 The `bound_decisions_progress_backend` wheel installs JudgmentLLM 0.1.0a3

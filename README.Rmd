@@ -228,6 +228,8 @@ rate limits, recovery and per-request accounting.
 The same recovery-safe workflow covers Gemini Developer
 `gemini-decision-1` when the verified Gemini build is listed in
 `compatibility.json`. It uses quiet execution in both modes.
+The verified Gemini console also supports the OpenAI workflow above,
+including grouped progress and saved OpenAI cuts.
 [Gemini backend and scope](docs/documentation-release.md#bound-gemini-decisions-candidate)
 
 For a settled Decisions rubric run, publish the result cut once.

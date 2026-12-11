@@ -24,7 +24,7 @@
 #' @param progress Logical scalar or `NULL`. Use the same interactive default
 #'   and quiet or scripted controls as [score_responses()]. Resume can show
 #'   progress for a verified recovery-safe grouped OpenAI Decisions run on
-#'   Linux using the reviewed `bound_decisions_progress_backend` wheel.
+#'   Linux using a reviewed console that advertises grouped bound progress.
 #' @return For status, resume and local stop, the version-1 CLI control
 #'   envelope with `backend_version` and `exit_status` attributes. When the
 #'   saved receipt lacks an ID, `scoring_status()` can return a list with

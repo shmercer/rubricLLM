@@ -359,6 +359,13 @@ retains the original seal and exact cut digest. Gemini rejection evidence is
 read from the physical row through `scoring_usage()`.
 [Candidate and pin status](documentation-release.md#bound-gemini-decisions-candidate)
 
+The verified Gemini wheel can serve the same OpenAI bound workflow and its
+V1 result handoff. For consoles with the current OpenAI bound start command,
+R requires a reviewed payload for publication and reopen before dispatch,
+including quiet start and recovery. Grouped progress also requires the
+advertised bound progress capability. The historical grouped start-only
+contract on #190 remains available.
+
 The reviewed #201 wheel supports the same grouped and independent result
 handoffs and can reopen saved #199 grouped and #200 grouped or independent
 cuts using the exact original digest. For bound OpenAI Decisions with V4
