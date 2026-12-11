@@ -141,8 +141,8 @@ Fresh R reopens the exact settled cut from its saved reference after the
 synthetic sources are removed. The test also retains an invalid result, a
 definitive rejection and an uncertain send. Recovery checks the original
 identity, preserves successful and uncertain sends, and leaves the uncertain
-run ineligible for publication. The Gemini activation pin awaits #204.
-[Candidate verification](documentation-release.md#bound-gemini-decisions-candidate)
+run ineligible for publication.
+[Pinned backend verification](documentation-release.md#bound-gemini-decisions-pin)
 
 ### Offline native Decisions study inputs
 

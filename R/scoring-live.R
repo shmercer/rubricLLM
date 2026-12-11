@@ -57,7 +57,7 @@
 #'   Use the `bound_decisions_progress_backend` wheel in `compatibility.json`
 #'   for `openai` / `decisions` with `request_grouping = list(mode = "single")`
 #'   or eligible `"auto"` grouping. The earlier `openai_decisions_results_backend`
-#'   wheel also supports both groupings. When listed, the verified Gemini
+#'   wheel also supports both groupings. The verified Gemini
 #'   wheel below supports the same OpenAI start, recovery, grouped progress
 #'   and result handoff through one console. Calling this function starts execution with the
 #'   session's configured OpenAI credential, including from Rscript.
@@ -67,8 +67,8 @@
 #'   The earlier `grouped_decisions_backend` wheel supports stock mock execution
 #'   and local OpenAI preparation for `"auto"` grouping.
 #'   Gemini Developer `gemini-decision-1` uses the verified
-#'   `gemini_decisions_results_backend` entry in `compatibility.json` when
-#'   available. It supports both explicit `"auto"` and `"single"` grouping in
+#'   `gemini_decisions_results_backend` entry in `compatibility.json`.
+#'   It supports both explicit `"auto"` and `"single"` grouping in
 #'   either mode. Start uses the configured Gemini Developer credential.
 #'   Older builds support local preparation for eligible grouped Gemini
 #'   runs with `outcome = "prepared"`. Grouped TypeSafe Jev also stops at

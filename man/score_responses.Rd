@@ -97,7 +97,7 @@ persistent local storage. Receipt synchronization was verified on ext4.
 Use the \code{bound_decisions_progress_backend} wheel in \code{compatibility.json}
 for \code{openai} / \code{decisions} with \code{request_grouping = list(mode = "single")}
 or eligible \code{"auto"} grouping. The earlier \code{openai_decisions_results_backend}
-wheel also supports both groupings. When listed, the verified Gemini
+wheel also supports both groupings. The verified Gemini
 wheel below supports the same OpenAI start, recovery, grouped progress
 and result handoff through one console. Calling this function starts execution with the
 session's configured OpenAI credential, including from Rscript.
@@ -107,8 +107,8 @@ and starts the original preparation without a separate approval artifact.
 The earlier \code{grouped_decisions_backend} wheel supports stock mock execution
 and local OpenAI preparation for \code{"auto"} grouping.
 Gemini Developer \code{gemini-decision-1} uses the verified
-\code{gemini_decisions_results_backend} entry in \code{compatibility.json} when
-available. It supports both explicit \code{"auto"} and \code{"single"} grouping in
+\code{gemini_decisions_results_backend} entry in \code{compatibility.json}.
+It supports both explicit \code{"auto"} and \code{"single"} grouping in
 either mode. Start uses the configured Gemini Developer credential.
 Older builds support local preparation for eligible grouped Gemini
 runs with \code{outcome = "prepared"}. Grouped TypeSafe Jev also stops at

@@ -357,7 +357,7 @@ The settled cut requires V3 handoff, V4 provenance and physical rows, and
 agreement on the result, usage and event high-water marks. The R reference
 retains the original seal and exact cut digest. Gemini rejection evidence is
 read from the physical row through `scoring_usage()`.
-[Candidate and pin status](documentation-release.md#bound-gemini-decisions-candidate)
+[Backend pin and scope](documentation-release.md#bound-gemini-decisions-pin)
 
 The verified Gemini wheel can serve the same OpenAI bound workflow and its
 V1 result handoff. For consoles with the current OpenAI bound start command,

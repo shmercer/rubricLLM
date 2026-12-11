@@ -301,20 +301,21 @@ Recovery-safe independent scoring has no streaming progress. Provider
 qualification remains separate.
 [Study scope](study-integration.md#offline-independent-openai-decisions)
 
-#### Bound Gemini Decisions candidate
+#### Bound Gemini Decisions pin
 
-The public R implementation uses the exact installed payload for the
-`gemini_decisions_results_backend` role. That entry awaits acceptance of
-[JudgmentLLM #204](https://github.com/shmercer/judgmentllm/pull/204).
-The local test candidate uses the independently reviewed wheel for tree
-`8c3d683263855d04949f4181c2c2c08456934e05`, at hosted head
-`28002e06168855853d1433f3833db9877593827f`. Its wheel SHA-256 is
+The `gemini_decisions_results_backend` role pins JudgmentLLM 0.1.0a3 from
+merged [#204](https://github.com/shmercer/judgmentllm/pull/204), commit
+`cef14225e0fb8cc5edeb3ad447641cc62907aafa` and tree
+`8c3d683263855d04949f4181c2c2c08456934e05`. The accepted tree matches the
+independently reviewed tree. Its wheel SHA-256 is
 `b2a2d3dcb776d22623bd1fea62aa3b08a42815fe099c7653ae34a7d59d8bc7dc`.
-The verified installed build can be reused for the offline check.
+The installed payload SHA-256 is
+`2c79def30e69be6c51cdab634daa37186ba1e9795838bd77c53e828aba961896`.
+Reuse the verified installation or follow the [#199 wheel procedure](#grouped-openai-decisions-results-pin)
+with the accepted tree and its locked OpenAI and Google extras.
 
-With the role configured in the isolated test installation, run the installed
-public R acceptance from the package root. Use a new scratch path on ext4
-and a backend fixture checkout at the exact verified tree.
+Run the installed public R acceptance from the package root. Use a new
+scratch path on ext4 and the accepted backend checkout.
 
 ```sh
 /path/to/venv/bin/python -IB scripts/check-bound-gemini-decisions.py \
@@ -329,15 +330,15 @@ the original runs. The scope is Linux local storage and Gemini Developer
 `single` grouping in live and managed bulk-live. Gemini sealed start runs
 quietly. Provider qualification and cross-session account verification remain
 outside this acceptance.
-[Sealed start contract](https://github.com/shmercer/judgmentllm/blob/28002e06168855853d1433f3833db9877593827f/docs/cli-spec.md#gemini-decisions-bound-rubric-start-and-recovery)
-[V3 cut contract](https://github.com/shmercer/judgmentllm/blob/28002e06168855853d1433f3833db9877593827f/docs/data-contracts.md#gemini-decisions-rubric-result-handoff-v3)
+[Sealed start contract](https://github.com/shmercer/judgmentllm/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/cli-spec.md#gemini-decisions-bound-rubric-start-and-recovery)
+[V3 cut contract](https://github.com/shmercer/judgmentllm/blob/cef14225e0fb8cc5edeb3ad447641cc62907aafa/docs/data-contracts.md#gemini-decisions-rubric-result-handoff-v3)
 
 This exact build also supports recovery-safe OpenAI Decisions with both
 groupings in both live modes. It serves grouped progress when advertised and
-reopens new and earlier OpenAI rubric V1 cuts. Once the verified role is
-active, a single discovered console serves both routes. The focused
-installed check uses the existing #103/#104 fixtures for the OpenAI lifecycle
-and a saved V1 cut produced on #201.
+reopens new and earlier OpenAI rubric V1 cuts. One discovered console serves
+both routes. The existing installed-CI step for bound OpenAI Decisions
+progress selects this merged pin and uses the same #103/#104 cases. The
+offline review also reopened a V1 cut produced on #201.
 
 #### Bound Decisions progress pin
 

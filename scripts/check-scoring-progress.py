@@ -185,10 +185,14 @@ def write_fixture_inputs(git, tree, home):
     (home / "question.txt").write_text(context + "{{ rubric }}\n\n{{ output_instructions }}", encoding="utf-8")
 
 
-def check_bound(scripts, wheel, home, checkout):
+def verify_bound_backend(scripts, wheel, checkout):
     verify = runpy.run_path(str(scripts / "check-installed-backend.py"))["verify_scoped_wheel"]
-    pin = verify(scripts, wheel, "bound_decisions_progress_backend")
     git = ["git", "--no-replace-objects", "-C", checkout]
+    common_role = "gemini_decisions_results_backend"
+    compatibility = json.loads((scripts.parent / "inst/compatibility.json").read_text())
+    head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    role = common_role if head == compatibility[common_role]["commit"] else "bound_decisions_progress_backend"
+    pin = verify(scripts, wheel, role)
     commit = pin["commit"]
     ref = commit if subprocess.run([*git, "cat-file", "-e", commit],
                                    stderr=subprocess.DEVNULL).returncode == 0 else "HEAD"
@@ -205,6 +209,11 @@ def check_bound(scripts, wheel, home, checkout):
         for path in sorted(package):
             assert archive.read(path) == subprocess.check_output([*git, "show", f"{tree}:src/{path}"]), path
     print(f"Verified {len(package)} package files against the accepted tree {tree} for {commit}.", flush=True)
+    return git, tree
+
+
+def check_bound(scripts, wheel, home, checkout):
+    git, tree = verify_bound_backend(scripts, wheel, checkout)
     write_fixture_inputs(git, tree, home)
     wrapper = home / "judgmentllm-bound"
     wrapper.write_bytes(f"#!{sys.executable} -IB\n".encode() + Path(__file__).read_bytes())

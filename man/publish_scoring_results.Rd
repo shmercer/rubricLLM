@@ -23,7 +23,7 @@ precedence. Use the reviewed \code{bound_decisions_progress_backend} or
 \code{openai_decisions_results_backend} wheel in \code{compatibility.json}. The
 earlier \code{grouped_decisions_results_backend} wheel remains available for
 grouped cuts. The verified \code{gemini_decisions_results_backend} entry
-supports both providers when available.}
+supports both providers.}
 
 \item{save_reference}{Logical. Set to \code{TRUE} to save one result reference
 beside the original run handle. The default returns the publication

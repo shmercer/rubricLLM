@@ -92,7 +92,7 @@ Setup, proof, status, publication and reopening stay credential-free. The
 original seal binds the declared credential source and any account scope.
 Use the original provider account for recovery. The backend cannot verify
 account continuity across sessions.
-[Gemini candidate and scope](documentation-release.md#bound-gemini-decisions-candidate)
+[Gemini backend and scope](documentation-release.md#bound-gemini-decisions-pin)
 
 `submit_scoring_batch(run, api_key = key)` passes the key only to the pinned
 OpenAI submit subprocess. Preparation, local status, and the provenance

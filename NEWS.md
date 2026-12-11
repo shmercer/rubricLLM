@@ -6,8 +6,8 @@
   `gemini-decision-1` in live and managed bulk-live with explicit grouped or
   independent scoring. Publish a settled cut and reopen it in fresh R for
   native results, once-per-request usage and definitive transport rejection
-  evidence. Activation awaits the verified JudgmentLLM #204 pin (#17, #89).
-  That build also supports the OpenAI recovery-safe workflow and earlier
+  evidence with the verified JudgmentLLM #204 pin (#17, #89).
+  The same build supports the OpenAI recovery-safe workflow and earlier
   OpenAI V1 cuts through the same selected console.
 
 * Show progress while starting or resuming recovery-safe grouped OpenAI

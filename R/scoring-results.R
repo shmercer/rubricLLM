@@ -17,7 +17,7 @@
 #'   `openai_decisions_results_backend` wheel in `compatibility.json`. The
 #'   earlier `grouped_decisions_results_backend` wheel remains available for
 #'   grouped cuts. The verified `gemini_decisions_results_backend` entry
-#'   supports both providers when available.
+#'   supports both providers.
 #' @return `publish_scoring_results()` returns a character SHA-256 digest.
 #'   `scoring_results()` returns
 #'   a list with `results` (the normalized data frame from

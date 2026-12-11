@@ -264,11 +264,11 @@ guide](vignettes/live-and-bulk-scoring.Rmd) for rate limits, recovery
 and per-request accounting.
 
 The same recovery-safe workflow covers Gemini Developer
-`gemini-decision-1` when the verified Gemini build is listed in
+`gemini-decision-1` with the verified Gemini build in
 `compatibility.json`. It uses quiet execution in both modes. The
 verified Gemini console also supports the OpenAI workflow above,
 including grouped progress and saved OpenAI cuts. [Gemini backend and
-scope](docs/documentation-release.md#bound-gemini-decisions-candidate)
+scope](docs/documentation-release.md#bound-gemini-decisions-pin)
 
 For a settled Decisions rubric run, publish the result cut once. Save a
 reference alongside the original handle. Reopening in fresh R is

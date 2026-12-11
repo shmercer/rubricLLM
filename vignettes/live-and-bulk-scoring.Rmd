@@ -123,9 +123,9 @@ A missing or conflicting proof blocks recovery.
 #### Start OpenAI Decisions
 
 For `openai` / `decisions`, use the verified
-`bound_decisions_progress_backend` console from JudgmentLLM #201. When the
-verified Gemini entry is listed in `compatibility.json`, that console can
-also serve this OpenAI workflow and reopen its V1 cuts.
+`bound_decisions_progress_backend` console from JudgmentLLM #201. The
+verified Gemini console in `compatibility.json` can also serve this OpenAI
+workflow and reopen its V1 cuts.
 Configure `OPENAI_API_KEY` in your R session using [Backend Setup](backend-setup.html).
 Use the response CSV created above and keep it in place. Use the original
 account and the same verified console when reopening a run.
@@ -184,7 +184,7 @@ with `"live"` or `"bulk_live"`. Keep the same provider account and original
 inputs for recovery. The backend binds the declared credential source and
 account scope, while cross-session account continuity remains unverified.
 Gemini start and recovery are quiet. These calls can incur provider charges.
-[Gemini backend and scope](../docs/documentation-release.md#bound-gemini-decisions-candidate)
+[Gemini backend and scope](../docs/documentation-release.md#bound-gemini-decisions-pin)
 
 ```{r gemini-bound-start, eval=FALSE}
 gemini <- scoring_spec(
