@@ -580,3 +580,72 @@ test_that("OpenAI Batch retains job IDs from its verified public audit cut", {
                    list(list(shard_id = "001", submission_id = "002", remote_id = "0003")))
   expect_identical(submitted, read_scoring_run(store))
 })
+
+test_that("Sonnet rejects a same-version legacy build before dispatch", {
+  store <- file.path(withr::local_tempdir(), "store")
+  pin <- read_backend_pin("named_batch_audit_backend")
+  calls <- character()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = pin$version),
+    run_backend_process = function(executable, args, ...) {
+      calls <<- c(calls, args[[1L]])
+      if (identical(args, c("installed-identity", "--json"))) {
+        identity <- list(installed_identity_version = 1L, package_version = pin$version,
+          package_payload_sha256 = pin$package_payload_sha256,
+          named_batch_audit_verification = list(schema_version = 1L, audit_schema_versions = list(3L)))
+        return(list(status = 0L, stdout = rubric_encode_json(list(
+          schema_version = 1L, command = "installed-identity", status = "ok",
+          run_id = NULL, run_status = NULL, artifacts = structure(list(), names = character()),
+          data = identity, error = NULL
+        ))))
+      }
+      batch_test_response(args)
+    }
+  )
+  spec <- scoring_spec("anthropic", "messages", "claude-sonnet-5-5",
+    "inputs/items.jsonl", "inputs/rubric.json", execution = execution_spec("batch_native"),
+    prompt = prompt_spec(structured_output = "text"))
+  run <- prepare_scoring_batch(spec, store)
+  expect_error(submit_scoring_batch(run), "payload fingerprint",
+               class = "rubricllm_scoring_batch_unsupported")
+  expect_identical(calls, c("batch", "installed-identity"))
+  expect_identical(read_scoring_run(store), run)
+  expect_false(file.exists(batch_submit_claim(run)))
+})
+
+test_that("Sonnet collection attaches a receipt only with the matching owned proof", {
+  store <- withr::local_tempdir()
+  manifest <- file.path(store, "manifest.json")
+  writeLines("synthetic sealed Sonnet manifest", manifest)
+  seal <- digest::digest(manifest, algo = "sha256", file = TRUE)
+  commitment <- strrep("b", 64L)
+  saved <- list(run_id = "001", provider = "anthropic", endpoint = "messages",
+    model = "claude-sonnet-5-5", mode = "batch_native", store = store,
+    batch = list(manifest = manifest, manifest_sha256 = seal,
+      accepted_jobs = list(list(shard_id = "001", submission_id = "002", remote_id = "0003"))))
+  dir.create(batch_submit_claim(saved))
+  echo <- NULL
+  status <- "partial"
+  local_mocked_bindings(
+    scoring_saved_handle = function(run) saved,
+    check_anthropic_batch_scope = function(...) NULL,
+    scoring_run_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    check_named_batch_audit_backend = function(...) NULL,
+    sonnet_batch_create_proof = function(...) list(sha256 = commitment),
+    backend_credential_env = function(...) NULL,
+    batch_call = function(action, run, backend, extra, ...) {
+      expect_identical(action, "collect")
+      expect_identical(extra, c("--wait", "--expected-create-proof-sha256", commitment))
+      list(status = status, run_id = run$run_id,
+        data = list(source_manifest_sha256 = seal, batch = list(accepted_jobs = 1L),
+                    create_proof_sha256 = echo))
+    }
+  )
+  expect_null(attr(collect_scoring_batch(store, progress = FALSE), "run"))
+  status <- "ok"
+  expect_error(collect_scoring_batch(store, progress = FALSE), class = "rubricllm_backend_protocol_error")
+  echo <- strrep("c", 64L)
+  expect_error(collect_scoring_batch(store, progress = FALSE), class = "rubricllm_backend_protocol_error")
+  echo <- commitment
+  expect_identical(attr(collect_scoring_batch(store, progress = FALSE), "run"), saved)
+})

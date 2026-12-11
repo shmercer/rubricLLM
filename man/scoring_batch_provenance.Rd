@@ -16,7 +16,9 @@ Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
-\code{named_batch_audit_backend} wheel in \code{compatibility.json}.}
+\code{named_batch_audit_backend} wheel in \code{compatibility.json}. For ordinary
+Sonnet 5.5 receipts, use the same \code{ordinary_sonnet_batch_backend} console
+used for submission and collection.}
 }
 \value{
 The manifest, records and normalized results described in
@@ -42,8 +44,9 @@ registered cut without publishing a new one. OpenAI v2 cuts require
 snapshot attestation. For Anthropic v3, JudgmentLLM checks the cut against
 the run seal, the published artifacts, and the retained HTTP diagnostics.
 For ordinary Haiku, pass the bundle ID returned by
-\code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. The reader also matches the saved create receipt
-to the verified audit.
+\code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. For Sonnet, publish a cut explicitly with the
+verified Sonnet console. The reader matches the saved create receipt to
+the verified audit for both ordinary Messages routes.
 Use \code{\link[=read_rubric_audit]{read_rubric_audit()}} to inspect detached bundles or older OpenAI v2
 bundles as \code{"not_verified"}.
 A failed verification raises an error. To publish the current cut, use

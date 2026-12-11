@@ -427,6 +427,34 @@ Sonnet 5.5 (`claude-sonnet-5-5`) still requires live qualification.
 [JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114) tracks
 that qualification.
 
+### Ordinary Sonnet Messages Batch
+
+The [#210 installed R check](documentation-release.md#ordinary-sonnet-batch-pin)
+covers the ordinary direct Anthropic Messages route under #12, #13 and #17.
+Each case uses a separate original V14 store and a single native Messages
+member on `claude-sonnet-5-5`. The grouped case keeps the original rubric order,
+explanations-first schema and prompt, two scored exemplars with a human rationale,
+and explicit high/adaptive reasoning with an 8,192-token cap. The independent
+case matches the original #39 score-only payload with omitted reasoning and a
+2,048-token cap.
+
+Fresh R sessions verify the grouped acknowledgment with the offline create
+proof before projection, then read the original job with its proof digest.
+Edited saved receipts and job IDs fail before credentialed dispatch. The
+backend's owned-session check also refuses a job mismatch before
+credential lookup. Each synthetic case sends one
+create with the exact sealed body. A separate lost-acknowledgment case stays
+unresolved with one create and zero reads. Explicitly published v3 bundles
+retain 12 grouped or one independent categorical score, the original
+explanations and order, and one usage observation per member (7 input and
+3 output tokens in the fixture). Unreported probabilities, totals and costs
+remain missing.
+
+Provider serving, returned field-order qualification and pricing require
+separate evidence. Automatic result acceptance under #89 still needs a
+backend contract linking the original receipt and seal to one immutable cut.
+[Result acceptance dependency](https://github.com/shmercer/rubricLLM/issues/89)
+
 ### Offline Anthropic Messages Batch inputs and previews
 
 Run from the rubricLLM root on Linux with the installed R package, the verified

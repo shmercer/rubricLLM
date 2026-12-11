@@ -1,0 +1,162 @@
+"""Exercise installed public R against the exact wheel and upstream offline transport."""
+
+import hashlib
+import json
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+from zipfile import ZipFile
+
+
+def check(scripts, wheel, home, checkout, verify_scoped_wheel):
+    pin = verify_scoped_wheel(scripts, wheel, "ordinary_sonnet_batch_backend")
+    git = ["git", "--no-replace-objects", "-C", checkout]
+
+    def source(path):
+        return subprocess.check_output([*git, "show", f"HEAD:{path}"])
+
+    tree = subprocess.check_output([*git, "rev-parse", "HEAD^{tree}"], text=True).strip()
+    if tree != pin["tree"]:
+        raise SystemExit("The Sonnet Batch fixture tree does not match merged JudgmentLLM #210.")
+    with ZipFile(wheel) as archive:
+        for name in archive.namelist():
+            if name.startswith("judgmentllm/") and not name.endswith("/"):
+                if archive.read(name) != source(f"src/{name}"):
+                    raise SystemExit(f"Wheel file differs from the reviewed tree: {name}")
+    print(f"Verified merged {pin['commit']} tree {tree} against the wheel payload.", flush=True)
+
+    study = Path("examples/study-native")
+    fixture = Path("scripts/anthropic_batch_fixture.py")
+    bootstrap = Path("tests/fixtures/anthropic_study_batch_cli.py")
+    paths = (
+        fixture, bootstrap, study / "native-previews.jsonl.gz.base64",
+        *(study / "sources/rubric" / path for path in (
+            "responses_demo.csv", "rubric_12_traits.yaml",
+            "prompts/all_12_score_explanation.txt", "prompts/one_trait_score_only.txt",
+        )),
+    )
+    for path in paths:
+        target = home / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source(path))
+
+    console = Path(sys.executable).with_name("judgmentllm")
+    service_factory = runpy.run_path(str(home / fixture))["Service"]
+    def store_hashes(root):
+        return {
+            file.relative_to(root): hashlib.sha256(file.read_bytes()).digest()
+            for file in (root / "store").rglob("*") if file.is_file()
+        }
+
+    cases = {"grouped": "after_ordinary_create_binding", "independent": "", "unknown": "lost_ack"}
+    for case, fault in cases.items():
+        root = home / case
+        root.mkdir(mode=0o700)
+        service = service_factory(root / "service.sqlite")
+        wrapper = root / "judgmentllm-fixture"
+        wrapper.write_text(f"""#!{sys.executable} -IB
+import os
+import runpy
+import sys
+from pathlib import Path
+
+os.chdir({str(root)!r})
+command = sys.argv[1:3]
+remote = "--help" not in sys.argv and (
+    command in (["batch", "submit"], ["batch", "collect"]) or
+    (command == ["batch", "status"] and "--refresh" in sys.argv))
+assert "OPENAI_API_KEY" not in os.environ
+assert ("ANTHROPIC_API_KEY" in os.environ) == remote
+assert all("synthetic-anthropic" not in arg for arg in sys.argv)
+mode = "ordinary" if remote else "closed"
+fault = ""
+if remote:
+    with open("credentialed-commands", "a", encoding="utf-8") as ledger:
+        print(" ".join(command), file=ledger)
+if command == ["batch", "submit"]:
+    fault = {fault!r}
+if command == ["batch", "create-proof"]:
+    fault = "forbid_ordinary_auth"
+if remote and command == ["batch", "collect"]:
+    flag = "--expected-create-proof-sha256"
+    assert flag in sys.argv and len(sys.argv[sys.argv.index(flag) + 1]) == 64
+    if Path("inject-session-drift").exists():
+        fault = "drift_unprojected_receipt"
+sys.argv = [{str(home / bootstrap)!r}, {str(console)!r}, "wheel", mode, fault, *sys.argv[1:]]
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", encoding="utf-8")
+        wrapper.chmod(0o700)
+        wrong = root / "same-version-legacy-console"
+        legacy = json.loads((scripts.parent / "inst/compatibility.json").read_text())[
+            "named_batch_audit_backend"
+        ]
+        wrong.write_text(f"""#!{sys.executable} -IB
+import json
+import subprocess
+import sys
+
+assert sys.argv[1:] in (["--version"], ["installed-identity", "--json"])
+output = subprocess.check_output([{str(console)!r}, *sys.argv[1:]])
+if sys.argv[1:] == ["--version"]:
+    sys.stdout.buffer.write(output)
+else:
+    identity = json.loads(output)
+    identity["data"]["package_payload_sha256"] = {legacy['package_payload_sha256']!r}
+    print(json.dumps(identity))
+""", encoding="utf-8")
+        wrong.chmod(0o700)
+
+        def phase(name):
+            subprocess.run([
+                "Rscript", "--vanilla", scripts / "check-ordinary-sonnet-batch.R",
+                wrapper, home / study, root, name, wrong,
+            ], stdin=subprocess.DEVNULL, check=True, timeout=180)
+            assert not (root / "forbidden-io").exists()
+
+        phase("prepare")
+        assert service.events() == []
+        service.set("message_override", (root / "assessment.json").read_text(encoding="utf-8"))
+        phase("submit")
+        batch = "/v1/messages/batches"
+        assert service.events() == [("POST", batch)]
+        body = service.body()
+        assert body == (root / "sealed-request.json").read_bytes()
+        if case == "independent":
+            before = store_hashes(root)
+            calls = (root / "credentialed-commands").read_bytes()
+            phase("mismatch")
+            assert store_hashes(root) == before
+            assert (root / "credentialed-commands").read_bytes() == calls
+            assert service.events() == [("POST", batch)]
+            print("Saved receipt, shard and replacement job mismatches refused before credentialed dispatch.",
+                  flush=True)
+        if case == "grouped":
+            drift = root / "inject-session-drift"
+            drift.touch()
+            try:
+                phase("drift")
+            finally:
+                drift.unlink()
+            assert (root / "drift-create-proof-job").read_text(encoding="utf-8") == "collect"
+            assert service.events() == [("POST", batch)]
+            print("Owned session drift refused before SDK, credential lookup and provider reads.", flush=True)
+        phase("collect")
+        saved = json.loads((root / "store/run-handle.json").read_bytes())["batch"]
+        if case == "unknown":
+            assert saved.get("create_receipt") is None
+            assert service.events() == [("POST", batch)]
+            assert (root / "credentialed-commands").read_text().splitlines() == ["batch submit"]
+        else:
+            job = f"{batch}/{saved['create_receipt']['remote_id']}"
+            reads = [path for method, path in service.events() if method == "GET"]
+            assert set(reads) == {job, f"{job}/results"}
+        assert [path for method, path in service.events() if method == "POST"] == [batch]
+        sentinels = (b"synthetic-anthropic-carrier-alpha-key", b"synthetic-sonnet-unrelated",
+                     b"synthetic-replaced-key")
+        for path in (root / "store").rglob("*"):
+            if path.is_file():
+                data = path.read_bytes()
+                assert not any(key in data or hashlib.sha256(key).hexdigest().encode() in data
+                               for key in sentinels)
+        print(f"{case}: one POST, exact sealed bytes {hashlib.sha256(body).hexdigest()}.", flush=True)

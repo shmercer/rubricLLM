@@ -448,6 +448,41 @@ each case, with one create per run. A lost
 acknowledgment stays unresolved without further transport.
 Account-specific provider serving and billing await separate qualification.
 
+#### Ordinary Sonnet Batch pin
+
+The `ordinary_sonnet_batch_backend` role uses JudgmentLLM 0.1.0a3 at merged
+[#210](https://github.com/shmercer/judgmentllm/pull/210),
+`ecaca402e46bc52d34c8428247e45896231a4f46`. Its tree is
+`30d4b405ec5670337c76c8158ed451c2c6b2106c`. The reviewed wheel SHA-256 is
+`335b84d04498aabc040899bc2d372429e0563027d47a956680bc64ae25f25905`.
+The installed package payload fingerprint is
+`e5af5b4aca4c6ff8c1468d747f689363553776ddb4fb44d75a06579a0b167001`.
+Reuse the verified installation or rebuild with `SOURCE_DATE_EPOCH=1580601600`
+and install with the locked Anthropic extra. Provide a fixture checkout with
+the same tree and the installed rubricLLM package on the R library path.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/sonnet-venv \
+  --ordinary-sonnet-batch /path/to/JudgmentLLM
+```
+
+The Linux check compares the wheel to the installed files and checkout tree,
+verifies the console, and uses the upstream synthetic transport under socket
+isolation. The same installed console prepares, submits, recovers, collects
+and verifies the explicitly named v3 audit. Fresh R sessions check the #39
+grouped 12-trait explanations-first condition with explicit high/adaptive
+reasoning, two scored exemplars and a human rationale, and an independent
+score-only member with omitted reasoning and a 2,048-token cap. The check
+compares the prepared and forwarded bytes, verifies ordered scores and
+explanations, and accounts once per physical member. It also checks a
+committed acknowledgment interruption before projection, receipt and job ID
+mismatches before credentialed dispatch, and an owned-session mismatch before
+provider reads. It also checks unresolved lost acceptance, one create per
+store, and same-version payload refusal. See the
+[Sonnet study evidence](study-integration.md#ordinary-sonnet-messages-batch)
+for the remaining qualification scope.
+
 #### Saved Batch audit pin
 
 The scoped `saved_batch_audit_backend` pin uses merged JudgmentLLM commit

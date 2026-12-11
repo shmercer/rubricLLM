@@ -2,6 +2,12 @@
 
 ## Scoring and recovery
 
+* Prepare, submit and collect ordinary Claude Sonnet 5.5 native Messages
+  Batch with the verified JudgmentLLM #210 console. Fresh R can recover a
+  committed original create receipt and verify its job IDs before a provider
+  read. The same console verifies explicitly
+  published v3 audits and reports usage once per physical member (#12, #13, #17).
+
 * Add recovery-safe TypeSafe Jev `jev-1.14.0` direct rubric scoring with
   grouped or independent questions in live and managed bulk-live. The
   verified JudgmentLLM #205 console also serves the supported Gemini and

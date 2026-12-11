@@ -213,11 +213,11 @@ jobs:
         with:
           path: rubricllm
           persist-credentials: false
-      - name: Read the reviewed Haiku Batch and named audit commits
+      - name: Read the reviewed Messages Batch and named audit commits
         id: pin
         run: |
           set -euo pipefail
-          for pin in ordinary_haiku_batch_backend named_batch_audit_backend; do
+          for pin in ordinary_haiku_batch_backend ordinary_sonnet_batch_backend named_batch_audit_backend; do
             commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
             printf '%s=%s\n' "$pin" "$commit" >> "$GITHUB_OUTPUT"
           done
@@ -233,18 +233,24 @@ jobs:
           ref: ${{ steps.pin.outputs.named_batch_audit_backend }}
           path: named_batch_audit_backend
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: shmercer/judgmentllm
+          ref: ${{ steps.pin.outputs.ordinary_sonnet_batch_backend }}
+          path: ordinary_sonnet_batch_backend
+          persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: '0.13.6'
           enable-cache: false
-      - name: Rebuild, verify and install the Haiku Batch and named audit wheels
+      - name: Rebuild, verify and install the Messages Batch and named audit wheels
         env:
           UV_PYTHON: '3.11.18'
           UV_MANAGED_PYTHON: 'true'
         run: |
           set -euo pipefail
           uv python install --no-bin "$UV_PYTHON"
-          for pin in ordinary_haiku_batch_backend named_batch_audit_backend; do
+          for pin in ordinary_haiku_batch_backend ordinary_sonnet_batch_backend named_batch_audit_backend; do
             build="$RUNNER_TEMP/$pin"
             commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
             wheel_name=$(jq -er --arg pin "$pin" '.[$pin].wheel' inst/compatibility.json)
@@ -254,7 +260,7 @@ jobs:
             (
               cd "$GITHUB_WORKSPACE/$pin"
               test "$(git rev-parse HEAD)" = "$commit"
-              if [[ "$pin" == named_batch_audit_backend ]]; then
+              if [[ "$pin" == named_batch_audit_backend || "$pin" == ordinary_sonnet_batch_backend ]]; then
                 export SOURCE_DATE_EPOCH=1580601600
               fi
               uv export --locked --only-group dev --no-emit-project -o "$build/build-requirements.txt" >/dev/null
@@ -289,3 +295,10 @@ jobs:
           wheel="$haiku/wheel/$(jq -er '.ordinary_haiku_batch_backend.wheel' inst/compatibility.json)"
           R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
             "$wheel" "$haiku/venv" --ordinary-haiku-batch "$GITHUB_WORKSPACE/ordinary_haiku_batch_backend"
+      - name: Check the public Sonnet Batch lifecycle offline
+        run: |
+          set -euo pipefail
+          sonnet="$RUNNER_TEMP/ordinary_sonnet_batch_backend"
+          wheel="$sonnet/wheel/$(jq -er '.ordinary_sonnet_batch_backend.wheel' inst/compatibility.json)"
+          R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
+            "$wheel" "$sonnet/venv" --ordinary-sonnet-batch "$GITHUB_WORKSPACE/ordinary_sonnet_batch_backend"

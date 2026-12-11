@@ -100,8 +100,8 @@ invocation. Another submit returns a typed state error, even in a fresh R
 session. Partial acknowledgments can retain accepted jobs alongside unresolved
 work.
 
-The backend publishes a local provenance export so R can verify accepted
-job IDs. If that export fails, the handle still records the acknowledgment.
+On mock, OpenAI and ordinary Haiku routes, the backend publishes a local
+provenance export so R can verify accepted job IDs. If that export fails, the handle still records the acknowledgment.
 The store's public `judgmentllm results provenance --run RUN_ID --store STORE --json`
 command provides the job evidence once export is available. For a verifiable
 OpenAI Batch audit, use the audit console described below to publish the cut.
@@ -255,6 +255,66 @@ audit$results
 scoring_batch_usage("haiku-batch", bundle_id)
 ```
 
+## Submit and collect a Sonnet job
+
+Use the verified `ordinary_sonnet_batch_backend` wheel in
+`compatibility.json` for the entire workflow. The grouped example uses an
+authored rubric, a CSV with `item_id` and `text`, and a
+[rubric exemplar set](reference-examples-and-exemplars.Rmd). Include `{{ exemplars }}` in the prompt
+where you want the scored exemplars and their human rationale rendered.
+For an independent score-only case, use one response and trait,
+`grouping = "independent"`, `explanations = FALSE`, and
+`generation_spec(max_output_tokens = 2048L)`.
+
+The ordinary Sonnet route accepts a single original V14 shard with up to
+128 members, a 100,000-byte request body and up to 8,192 output tokens per
+member. Prepare locally, then submit once with a workspace-scoped Anthropic
+key. In fresh R, configure the same key and console and collect from the
+original store. Collection checks the saved receipt and exact job IDs
+with the offline create proof before using the key. If R stopped before
+saving an acknowledgment, the proof can recover a committed receipt.
+Use `scoring_status()` to inspect unresolved acceptance. Keep the store and sources for subsequent reads of the original
+job.
+
+```{r, eval=FALSE}
+backend <- rubricllm_backend("/path/to/verified-sonnet-venv/bin/judgmentllm")
+spec <- scoring_spec(
+  "anthropic", "messages", "claude-sonnet-5-5",
+  input = "responses.csv", rubric = rubric, exemplars = exemplars,
+  generation = generation_spec(max_output_tokens = 8192L, effort = "high", mode = "adaptive"),
+  execution = execution_spec("batch_native", grouping = "grouped",
+                             explanations = TRUE, cache_policy = "off"),
+  prompt = prompt_spec(file = "rubric-prompt.txt", structured_output = "native",
+                       native_mechanism = "anthropic.messages.output_config.format",
+                       output_order = "explanations_first")
+)
+prepared <- prepare_scoring_batch(spec, "sonnet-batch", backend = backend)
+submitted <- submit_scoring_batch(prepared, backend = backend)
+```
+
+```{r, eval=FALSE}
+library(rubricLLM)
+backend <- rubricllm_backend("/path/to/verified-sonnet-venv/bin/judgmentllm")
+saved <- read_scoring_run("sonnet-batch")
+collected <- collect_scoring_batch(saved, backend = backend)
+```
+
+Once you have the results you want to inspect, publish a v3 audit through
+that same console using `results provenance --run RUN_ID --store STORE --json`.
+Save its `data.manifest.bundle_id` and pass it to both R readers.
+
+```{r, eval=FALSE}
+audit <- scoring_batch_provenance("sonnet-batch", bundle_id, backend = backend)
+audit$results
+scoring_batch_usage("sonnet-batch", bundle_id, backend = backend)
+```
+
+The installed synthetic check verifies grouped explanations and 12 ordered
+scores from one physical request, plus the independent score-only case.
+Live provider qualification and the result acceptance handoff remain
+tracked separately. [Installed check](../docs/documentation-release.md#ordinary-sonnet-batch-pin) ·
+[Result acceptance dependency](https://github.com/shmercer/rubricLLM/issues/89)
+
 ## Inspect a saved Batch audit
 
 For OpenAI Batch v2, Anthropic Messages Batch v3 and Gemini Developer Batch
@@ -321,7 +381,7 @@ publications lack snapshot attestation and remain readable as `"not_verified"`.
 | V2 `mock/synthetic` | Installed synthetic check | Installed synthetic check |
 | V3 `openai/responses` and `openai/chat.completions` | Installed offline check with the reviewed OpenAI extra | Public CLI and scoped credential handoff. Accepted production jobs require separate qualification. |
 | Sealed native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic matrix verifies R preparation, local status, and audit. R collection is verified for grouped Luna with explanations first. | The sealed CLI handles approval, submission, and refresh. Live qualification is separate. |
-| V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Ordinary single-member Haiku 5.5 submit and collect verified on synthetic transport with the #192 wheel |
+| V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Ordinary Haiku 5.5 (#192) and direct Sonnet 5.5 (#210) submit and collect verified on synthetic transport |
 | V3 `gemini/models.generate_content` | Installed offline V15 check | Gemini's sealed remote admission requires a keyring module absent from the pinned wheel |
 | Decisions routes, TypeSafe Jev and other routes | Unsupported by this workflow | Unsupported by this workflow |
 

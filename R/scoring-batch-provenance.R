@@ -7,7 +7,9 @@
 #'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
 #'   an explicit path or backend descriptor for the reviewed
-#'   `named_batch_audit_backend` wheel in `compatibility.json`.
+#'   `named_batch_audit_backend` wheel in `compatibility.json`. For ordinary
+#'   Sonnet 5.5 receipts, use the same `ordinary_sonnet_batch_backend` console
+#'   used for submission and collection.
 #' @return The manifest, records and normalized results described in
 #'   [read_rubric_audit()], with `verification = "verified"` and the backend
 #'   control envelope in `provenance`.
@@ -26,8 +28,9 @@
 #'   snapshot attestation. For Anthropic v3, JudgmentLLM checks the cut against
 #'   the run seal, the published artifacts, and the retained HTTP diagnostics.
 #'   For ordinary Haiku, pass the bundle ID returned by
-#'   [collect_scoring_batch()]. The reader also matches the saved create receipt
-#'   to the verified audit.
+#'   [collect_scoring_batch()]. For Sonnet, publish a cut explicitly with the
+#'   verified Sonnet console. The reader matches the saved create receipt to
+#'   the verified audit for both ordinary Messages routes.
 #'   Use [read_rubric_audit()] to inspect detached bundles or older OpenAI v2
 #'   bundles as `"not_verified"`.
 #'   A failed verification raises an error. To publish the current cut, use
@@ -53,7 +56,10 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
   }
   backend <- scoring_run_backend(run, backend)
-  check_named_batch_audit_backend(backend, batch_audit_schema(run), run)
+  sonnet <- batch_ordinary_sonnet(run)
+  roles <- c(if (sonnet) "ordinary_sonnet_batch_backend",
+             if (!sonnet || !length(run$batch$accepted_jobs)) "named_batch_audit_backend")
+  check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
   response <- verify_batch_audit(run, backend, bundle_id)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   # The local reader checks the consumed bytes against the named response.
@@ -66,13 +72,15 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
       !all(audit$results$provider %in% run$provider) ||
       !all(audit$results$endpoint %in% run$endpoint) ||
       !all(audit$results$mode %in% run$mode)) invalid()
-  if (!is.null(run$batch$create_receipt)) check_haiku_audit_receipt(run, jobs, audit$operations, invalid)
+  if (!is.null(run$batch$create_receipt)) check_anthropic_audit_receipt(run, jobs, audit$operations, invalid)
+  if (sonnet && ((length(jobs) && is.null(run$batch$create_receipt)) ||
+                 !all(audit$results$model %in% run$model))) invalid()
   audit$verification <- "verified"
   audit$provenance <- response
   audit
 }
 
-# The public reader and Haiku recovery check their selected backend before
+# The public reader and Anthropic recovery check their selected backend before
 # sharing the same named-cut verification and manifest binding.
 verify_batch_audit <- function(run, backend, bundle_id) {
   response <- batch_call("provenance", run, backend, c("--bundle-id", bundle_id))
@@ -106,11 +114,12 @@ batch_audit_manifest <- function(response, run, bundle_id = NULL) {
   manifest
 }
 
-check_named_batch_audit_backend <- function(backend, audit_schema, run) {
-  pin <- read_backend_pin("named_batch_audit_backend")
+check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
+  pins <- lapply(roles, read_backend_pin)
   unsupported <- function(detail) {
     batch_unsupported(paste0(detail, " Select the JudgmentLLM console from the reviewed ",
-                             "`named_batch_audit_backend` wheel in `compatibility.json`."), run)
+                             paste0("`", roles, "` ", collapse = "or "),
+                             "wheel in `compatibility.json`."), run)
   }
   probe <- run_backend_process(
     backend$executable, c("installed-identity", "--json"),
@@ -133,11 +142,13 @@ check_named_batch_audit_backend <- function(backend, audit_schema, run) {
               "named_batch_audit_verification")
   if (!result_has_fields(identity, fields) || !identical(identity$installed_identity_version, 1L) ||
       !identical(identity$package_version, backend$version) ||
-      !identical(identity$package_version, pin$version) ||
       !result_sha256(identity$package_payload_sha256)) {
     unsupported("The selected JudgmentLLM console returned incompatible installed identity metadata.")
   }
-  if (!identical(identity$package_payload_sha256, pin$package_payload_sha256)) {
+  if (!any(vapply(pins, function(pin) {
+    identical(identity$package_version, pin$version) &&
+      identical(identity$package_payload_sha256, pin$package_payload_sha256)
+  }, logical(1)))) {
     unsupported("The selected JudgmentLLM build does not match the reviewed package payload fingerprint.")
   }
   verification <- identity$named_batch_audit_verification
