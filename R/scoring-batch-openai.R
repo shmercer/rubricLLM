@@ -5,21 +5,37 @@ batch_direct_responses <- function(run) {
 }
 
 # V13 has no rubric native-output marker. Select the R handoff from the
-# staged RunSpec bound to the preparation. JudgmentLLM owns admission.
+# original configuration committed by preparation. JudgmentLLM owns admission.
 batch_openai_native_config <- function(run, config) {
   if (!batch_direct_responses(run)) return(FALSE)
   invalid <- function() batch_protocol_error("Batch configuration", run)
   manifest <- tryCatch(jsonlite::read_json(run$batch$manifest), error = function(e) invalid())
   if (!identical(manifest$schema_version, 13L)) return(FALSE)
   source <- Filter(function(x) identical(x$role, "configuration"), manifest$sources)
-  info <- fs::file_info(config, follow = FALSE, fail = FALSE)
-  if (length(source) != 1L || !identical(batch_path(source[[1L]]$original_location), config) ||
-      !isTRUE(info$type == "file") || !isTRUE(info$size == source[[1L]]$byte_length)) invalid()
-  bytes <- tryCatch(readBin(config, "raw", n = info$size), error = function(e) invalid())
-  if (!identical(digest::digest(bytes, algo = "sha256", serialize = FALSE),
-                 source[[1L]]$raw_sha256)) invalid()
-  spec <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) invalid())
-  identical(spec$prompt$structured_output, "native")
+  if (length(source) != 1L || !identical(batch_path(source[[1L]]$original_location), config)) invalid()
+  source <- source[[1L]]
+  sha256 <- source$raw_sha256
+  if (!result_sha256(sha256)) invalid()
+  read_original <- function(path) {
+    info <- fs::file_info(path, follow = FALSE, fail = FALSE)
+    if (!isTRUE(info$type == "file") || !isTRUE(info$size == source$byte_length)) return(NULL)
+    bytes <- tryCatch(readBin(path, "raw", n = info$size), error = function(e) invalid())
+    if (!identical(digest::digest(bytes, algo = "sha256", serialize = FALSE), sha256)) return(NULL)
+    tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) invalid())
+  }
+  spec <- read_original(config)
+  if (!is.null(spec)) return(identical(spec$prompt$structured_output, "native"))
+
+  # A full-capture snapshot can identify the historical route. Submit still
+  # receives the staged config, so the backend checks its original binding.
+  relative <- paste0("objects/", substr(sha256, 1L, 2L), "/", sha256)
+  snapshot <- file.path(dirname(run$batch$manifest), relative)
+  if (!identical(manifest$capture, "full") ||
+      !identical(source$snapshot$relative_path, relative) ||
+      !identical(normalizePath(snapshot, winslash = "/", mustWork = FALSE), snapshot)) invalid()
+  original <- read_original(snapshot)
+  if (is.null(original) || identical(original$prompt$structured_output, "native")) invalid()
+  FALSE
 }
 
 batch_openai_claim <- function(run) file.path(batch_submit_claim(run), "openai-direct")

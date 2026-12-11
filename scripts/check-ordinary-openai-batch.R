@@ -27,6 +27,16 @@ if (phase == "submit-bounds") {
              "rubricllm_scoring_batch_unsupported")
     stopifnot(!file.exists(claim), identical(read_scoring_run(store), run))
   }
+} else if (phase == "changed-output") {
+  path <- file.path(store, "scoring.json")
+  changed <- jsonlite::read_json(path)
+  stopifnot(identical(changed$prompt$structured_output, "native"))
+  changed$prompt$structured_output <- "text"
+  jsonlite::write_json(changed, path, auto_unbox = TRUE, null = "null")
+  failure <- fails_as(submit_scoring_batch(run), "rubricllm_backend_protocol_error")
+  stopifnot(identical(failure$command, "Batch configuration"),
+            !file.exists(file.path(store, ".batch-submit-attempted")),
+            identical(read_scoring_run(store), run))
 } else if (phase == "submit") {
   if (case == "luna") {
     error <- fails_as(submit_scoring_batch(run), "rubricllm_backend_protocol_error")

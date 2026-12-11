@@ -41,6 +41,7 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel):
     for case, model, order in (
         ("luna", "gpt-6-luna", "explanations_first"),
         ("terra", "gpt-6.1-terra", "scores_first"),
+        ("changed-output", "gpt-6.1-terra", "scores_first"),
         ("unresolved", "gpt-6.1-terra", "scores_first"),
     ):
         root = home / case
@@ -91,6 +92,12 @@ else:
         r_check("check-openai-direct-batch.R", study, root, model, order, wrapper, "prepare", "ordinary")
         prepared = json.loads((root / "prepared.json").read_bytes())
         assert len(prepared["outputs"]) == 1 and service.events() == []
+        if case == "changed-output":
+            phase("changed-output")
+            assert service.events() == [] and not (root / "credentialed-commands").exists()
+            print("Editing native output to text was refused before any submission claim or provider I/O.",
+                  flush=True)
+            continue
         with service.connect() as ledger:
             ledger.executemany("INSERT INTO outputs VALUES (?,?)", (
                 (key, json.dumps(output, ensure_ascii=False))

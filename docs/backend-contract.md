@@ -520,6 +520,10 @@ The V13 preparation binds the original staged configuration. R selects the
 proof-required handoff for native Responses output and records that selection
 with its permanent submit claim before starting the child. JudgmentLLM owns
 route admission, credential continuity and the original upload/create.
+If the staged configuration has changed, a verified full-capture copy can
+identify a historical text run. The backend still receives the staged file
+and checks its binding. Ordinary native output requires the original staged
+configuration before R claims the store.
 
 R saves `data.create_receipt` from ordinary submit, then checks
 `batch create-proof --manifest-sha256` offline. The proof binds the original
