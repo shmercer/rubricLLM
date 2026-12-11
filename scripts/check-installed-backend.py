@@ -446,13 +446,15 @@ def check_grouped_decisions(scripts, console, wheel, home):
 
 def check_ordinary_grouped_openai_decisions(scripts, wheel, home, checkout):
     compatibility = json.loads((scripts.parent / "inst/compatibility.json").read_text())
-    handoff_pin = "grouped_decisions_results_backend"
-    distinct_pins = (handoff_pin, "scoring_receipt_progress_backend")
+    independent_pin = "openai_decisions_results_backend"
+    handoff_pins = (independent_pin, "grouped_decisions_results_backend")
+    distinct_pins = (*handoff_pins, "scoring_receipt_progress_backend")
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
     pin_name = next((name for name in distinct_pins if digest == compatibility[name]["wheel_sha256"]),
                     "ordinary_grouped_openai_decisions_backend")
     distinct_results = pin_name in distinct_pins
-    handoff_results = pin_name == handoff_pin
+    handoff_results = pin_name in handoff_pins
+    independent = pin_name == independent_pin
     pin = verify_scoped_wheel(scripts, wheel, pin_name)
     git = ["git", "--no-replace-objects", "-C", checkout]
     commit = pin["commit"]
@@ -471,9 +473,16 @@ def check_ordinary_grouped_openai_decisions(scripts, wheel, home, checkout):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(subprocess.check_output([*git, "show", f"{tree}:{source}"]))
 
-    for name in ("responses_demo.csv", "rubric_12_traits.yaml", "prompts/one_trait_score_only.txt"):
+    source_digests = {
+        "responses_demo.csv": "cac5194f4e5d0c7bce83c920e04561d500ccc84a985b05ff5330a790d692e038",
+        "rubric_12_traits.yaml": "ba14a2fbdf515fbba806ed484cbb0c7295f93cc656da3c78706b023ccc4b4d63",
+        "prompts/one_trait_score_only.txt": "ac1499b2b47ad2aaf635078d68b763546ec10ef5f96cab6b5a5837f97e24ab61",
+    }
+    for name, digest in source_digests.items():
         path = f"sources/rubric/{name}"
         extract(f"examples/study-native/{path}", home / path)
+        if independent and hashlib.sha256((home / path).read_bytes()).hexdigest() != digest:
+            raise SystemExit(f"Original #39 fixture differs: {name}")
     extract("tests/fixtures/decisions_parity/run_offline.py", home / "run_offline.py")
     extract("tests/fixtures/openai_decisions/sitecustomize.py", home / "sitecustomize.py")
     if distinct_results:
@@ -487,18 +496,23 @@ def check_ordinary_grouped_openai_decisions(scripts, wheel, home, checkout):
     )
     wrapper.chmod(0o700)
     r_check = scripts / "check-ordinary-grouped-openai-decisions.R"
-    if handoff_results:
+    if independent:
+        phases = ("score", "recover", "publish", "results")
+    elif handoff_results:
         phases = ("score", "publish", "results")
     else:
         phases = ("score", "results") if distinct_results else ("score", "recover", "results")
     for phase in phases:
         subprocess.run(["Rscript", "--vanilla", r_check, wrapper, phase,
-                        "handoff" if handoff_results else "export"],
+                        "handoff" if handoff_results else "export",
+                        "independent" if independent else "grouped"],
                        stdin=subprocess.DEVNULL, check=True, timeout=180)
     sentinels = (b"synthetic-decisions-key", b"r89-unrelated-key")
     for path in home.rglob("*"):
         if path.is_file() and any(key in path.read_bytes() for key in sentinels):
             raise SystemExit(f"Synthetic key found in {path.relative_to(home)}.")
+    if list(home.rglob("unexpected-credential-lookup")):
+        raise SystemExit("An offline Decisions operation attempted credential lookup.")
     print("Verified child-only credentials and scanned the fixture artifacts for key echoes.", flush=True)
 
 

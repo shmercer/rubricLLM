@@ -110,6 +110,24 @@ The rotated array retains 12 invalid outcomes. An uncertain send blocks
 publication and remains inspectable without dispatch.
 [Reproduce the #199 installed check](documentation-release.md#grouped-openai-decisions-results-pin)
 
+### Offline independent OpenAI Decisions
+
+On Pop!_OS with Linux ext4, installed R and the reviewed JudgmentLLM #200
+wheel, the original #39 synthetic essay and 12-trait rubric run with
+`gpt-6-luna`, V4 scores-only, explicit `single` grouping, cache off and
+concurrency 1. Both `live` and `bulk_live` produce 12 distinct physical
+requests, 12 expected scores and 36 supplied probability rows in rubric
+order. The linked usage totals 1,440 input and 48 output tokens per run.
+The grouped control produces the same logical evidence with one physical
+usage record. The fixture supplies no reported charge.
+
+Fresh R reopens the original immutable cuts from their saved references
+without credentials. A separate managed bulk-live fixture leaves one
+ambiguous send unresolved and resumes the 11 untouched questions once
+each. Explicit retry and publication of the unresolved cut are refused.
+This is socket-blocked synthetic evidence for the installed workflow.
+[Reproduce the #200 installed check](documentation-release.md#openai-decisions-results-pin)
+
 ### Offline native Decisions study inputs
 
 Run from the rubricLLM root on Linux with the installed R package, the verified

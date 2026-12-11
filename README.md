@@ -250,24 +250,23 @@ POSIX R with the receipt-compatible JudgmentLLM wheel. Use
 progress in a script. [Scoring progress
 backend](docs/documentation-release.md#scoring-receipt-progress-pin)
 
-Use `recovery_safe = TRUE` to opt into the reviewed bound workflow on
-Linux. The grouped Decisions results wheel starts grouped OpenAI
-Decisions in `live` and `bulk_live` with the OpenAI credential
-configured in R. Use the original run directory and inputs to resume.
-See the [live and bulk scoring
+Use `recovery_safe = TRUE` with the [reviewed JudgmentLLM \#200
+wheel](docs/documentation-release.md#openai-decisions-results-pin) on
+Linux for OpenAI Decisions in `live` and `bulk_live`. Set
+`request_grouping = list(mode = "single")` for one question per request
+or use explicit `"auto"` grouping. Starts and recovery use the OpenAI
+credential configured in R. Use the original run directory and inputs to
+resume. See the [live and bulk scoring
 guide](vignettes/live-and-bulk-scoring.Rmd) for rate limits, recovery
 and per-request accounting.
 
-For a settled grouped OpenAI Decisions run, publish the result cut once
-with the [reviewed \#199
-console](docs/documentation-release.md#grouped-openai-decisions-results-pin).
-Save a reference alongside the original handle. Reopening in fresh R is
+For a settled OpenAI Decisions run, publish the result cut once. Save a
+reference alongside the original handle. Reopening in fresh R is
 credential-free and reads the exact saved cut from that reference. If
-the trusted \#199 console is the first `judgmentllm` on your existing
-`PATH`, `scoring_results()` discovers it automatically. You can also
-select it once with the `rubricllm.backend` option or
-`RUBRICLLM_BACKEND`. The reader checks the installed build even when the
-version matches.
+the reviewed console is the first `judgmentllm` on your existing `PATH`,
+`scoring_results()` discovers it automatically. You can also select it
+once with the `rubricllm.backend` option or `RUBRICLLM_BACKEND`. The
+reader checks the installed build even when the version matches.
 
 ``` r
 publish_scoring_results(read_scoring_run(run_dir), save_reference = TRUE)
@@ -280,7 +279,7 @@ as_probability_table(cut)
 scoring_usage(cut)
 ```
 
-The summary counts each grouped request once for usage. It shows
+The summary counts each physical request once for usage. It shows
 coverage for native probabilities, reported confidence and reported
 category selections. Unreported counters and charges stay missing.
 Decisions cost estimates are unavailable.

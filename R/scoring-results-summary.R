@@ -1,4 +1,4 @@
-#' Summarize a verified grouped Decisions cut offline
+#' Summarize a verified OpenAI Decisions cut offline
 #'
 #' @param object The verified cut returned by [scoring_results()].
 #' @param ... Unused.

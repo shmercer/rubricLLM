@@ -1,8 +1,9 @@
-#' Publish and reopen grouped OpenAI Decisions results
+#' Publish and reopen OpenAI Decisions results
 #'
 #' @param run The original `openai/decisions` live or managed bulk-live run
 #'   handle from [score_responses()] with `recovery_safe = TRUE`, or its
-#'   original directory. The saved preparation proof must be available.
+#'   original directory. The saved preparation proof must be available for
+#'   either grouped or explicit single-question scoring.
 #' @param handoff_sha256 The digest returned by [publish_scoring_results()].
 #'   Omit it to read the result reference saved for the original run.
 #' @param save_reference Logical. Set to `TRUE` to save one result reference
@@ -11,8 +12,9 @@
 #' @param backend `NULL` to use the `rubricllm.backend` option, then
 #'   `RUBRICLLM_BACKEND`, then the first executable `judgmentllm` on `PATH`.
 #'   An explicit executable path or [rubricllm_backend()] descriptor takes
-#'   precedence. Use the reviewed `grouped_decisions_results_backend` wheel
-#'   in `compatibility.json`.
+#'   precedence. Use the reviewed `openai_decisions_results_backend` wheel
+#'   in `compatibility.json`. The earlier `grouped_decisions_results_backend`
+#'   wheel is also accepted for grouped cuts.
 #' @return `publish_scoring_results()` returns a character SHA-256 digest.
 #'   `scoring_results()` returns
 #'   a list with `results` (the normalized data frame from
@@ -161,13 +163,13 @@ save_decisions_result_reference <- function(run, digest, snapshot) {
 
 decisions_results_handle <- function(run) {
   run <- scoring_saved_handle(run)
-  if (!grouped_openai_decisions(run) || !run$mode %in% live_modes) {
+  if (!openai_decisions_route(run) || !run$mode %in% live_modes) {
     decisions_results_unsupported("Result handoff requires an OpenAI Decisions live or managed bulk-live run.", run)
   }
   if (!grouped_decisions_handle(run) || is.null(run$run_id) ||
       !result_sha256(run[["source_manifest_sha256"]])) {
     stop(errorCondition(paste(
-      "Result handoff requires the original recovery_safe = TRUE grouped Decisions handle",
+      "Result handoff requires the original recovery_safe = TRUE Decisions handle",
       "with its saved preparation proof."
     ), class = "rubricllm_run_identity_error", run = run))
   }
@@ -184,22 +186,35 @@ decisions_control_fields <- c("schema_version", "command", "status", "run_id",
 
 decisions_results_backend <- function(run, backend) {
   if (!identical(unname(Sys.info()[["sysname"]]), "Linux")) {
-    decisions_results_unsupported("Grouped Decisions result handoff requires Linux.", run)
+    decisions_results_unsupported("OpenAI Decisions result handoff requires Linux.", run)
   }
-  hint <- paste(
-    "Use the console from the reviewed grouped_decisions_results_backend wheel in compatibility.json.",
-    "Select it with `backend`, the `rubricllm.backend` option or `RUBRICLLM_BACKEND`.",
-    "With no override, discovery uses only the first executable `judgmentllm` on PATH."
-  )
   backend <- tryCatch(scoring_run_backend(run, backend),
     rubricllm_backend_not_found = function(e) {
       stop(errorCondition(
-        sprintf("No usable JudgmentLLM executable found via %s. %s", e$source, hint),
+        sprintf("No usable JudgmentLLM executable found via %s. %s", e$source,
+                decisions_backend_hint(decisions_results_roles)),
         class = "rubricllm_backend_not_found", source = e$source
       ))
     }
   )
-  pin <- read_backend_pin("grouped_decisions_results_backend")
+  verify_decisions_backend(backend, run, decisions_results_roles)
+  backend
+}
+
+decisions_results_roles <- c("openai_decisions_results_backend", "grouped_decisions_results_backend")
+
+decisions_backend_hint <- function(roles) {
+  paste(
+    "Use a console from compatibility.json with the reviewed wheel role",
+    paste(roles, collapse = " or "), "as applicable.",
+    "Select it with `backend`, the `rubricllm.backend` option or `RUBRICLLM_BACKEND`.",
+    "With no override, discovery uses only the first executable `judgmentllm` on PATH."
+  )
+}
+
+verify_decisions_backend <- function(backend, run = NULL, roles) {
+  pins <- lapply(roles, read_backend_pin)
+  hint <- decisions_backend_hint(roles)
   reply <- run_backend_process(
     backend$executable, c("installed-identity", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
@@ -215,19 +230,20 @@ decisions_results_backend <- function(run, backend) {
       !live_object(response$data) ||
       !identical(response$data$installed_identity_version, 1L) ||
       !identical(response$data$package_version, backend$version) ||
-      !identical(response$data$package_version, pin$version) ||
       !result_sha256(response$data$package_payload_sha256)) {
     decisions_results_unsupported(paste(
       "The selected JudgmentLLM console did not provide compatible installed build identity.", hint
     ), run)
   }
-  if (!identical(response$data$package_payload_sha256, pin$package_payload_sha256)) {
+  if (!any(vapply(pins, function(pin) {
+    identical(response$data$package_version, pin$version) &&
+      identical(response$data$package_payload_sha256, pin$package_payload_sha256)
+  }, logical(1)))) {
     decisions_results_unsupported(paste(
-      "The selected JudgmentLLM build does not match the reviewed grouped Decisions result handoff payload.",
+      "The selected JudgmentLLM build does not match the reviewed Decisions payload.",
       hint
     ), run)
   }
-  backend
 }
 
 decisions_results_call <- function(operation, run, backend, digest = NULL) {

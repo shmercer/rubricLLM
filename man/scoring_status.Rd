@@ -85,15 +85,15 @@ A candidate is read-only. Resume and stop require the original ID in
 the saved launch receipt. Store membership and a matching route alone
 cannot establish that identity.
 
-For bound grouped Decisions, status and recovery verify the original
+For bound Decisions, status and recovery verify the original
 preparation identity and seal before using the run. Status is read-only
 and does not require receipt synchronization. A lost prepare or
 start reply can be recovered from the original directory in a fresh R
 session. An unverifiable preparation signals
 \code{rubricllm_run_identity_error} and requires reconciliation. Stock mock
-and grouped OpenAI Decisions recovery use the same sealed start. Use the
-\code{ordinary_grouped_openai_decisions_backend} wheel and the configured OpenAI
-credential in the recovery session for grouped OpenAI Decisions. The
+and supported OpenAI Decisions recovery use the same sealed start. Use the
+reviewed wheel for the original grouping and the configured OpenAI
+credential in the recovery session for OpenAI Decisions. The
 backend preserves successful and unresolved sends without creating another
 attempt for them. Keep the original inputs and omit \code{api_key}, \code{mock_fixture},
 frozen snapshot and explicit retry options in the bound workflow.

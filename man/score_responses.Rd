@@ -41,7 +41,7 @@ For recovery-safe scoring it applies separately to prepare and start.}
 CLI's \code{--mock-fixture} option. Available for \code{mock} / \code{synthetic} only.}
 
 \item{recovery_safe}{Logical. Set to \code{TRUE} to require a durable preparation
-identity and verified seal before starting an eligible grouped V4 run.}
+identity and verified seal before starting an eligible V4 Decisions run.}
 
 \item{progress}{Logical scalar or \code{NULL}. The default (\code{NULL}) requests
 progress in interactive R. Use \code{FALSE} for quiet scoring or \code{TRUE} to
@@ -91,19 +91,22 @@ Ordinary live reports phase changes. Managed bulk-live can also report the
 first committed result group and later commits at least ten seconds apart.
 JudgmentLLM sets this cadence independently of provider and scheduler timing.
 
-\code{recovery_safe = TRUE} requires explicit V4 auto grouping in \code{"live"}
+\code{recovery_safe = TRUE} requires explicit V4 request grouping in \code{"live"}
 or \code{"bulk_live"} and the installed Linux receipt-sync helper on
 persistent local storage. Receipt synchronization was verified on ext4.
-Use the \code{ordinary_grouped_openai_decisions_backend} wheel in
-\code{compatibility.json} to execute supported grouped \code{openai} / \code{decisions}
-runs. Calling this function starts execution with the session's configured
-OpenAI credential, including from Rscript. Omit \code{api_key} and \code{mock_fixture}.
+Use the \code{openai_decisions_results_backend} wheel in \code{compatibility.json}
+for \code{openai} / \code{decisions} with \code{request_grouping = list(mode = "single")}
+or eligible \code{"auto"} grouping. Earlier scoped wheels also support
+grouped OpenAI Decisions. Calling this function starts execution with the
+session's configured OpenAI credential, including from Rscript.
+Omit \code{api_key} and \code{mock_fixture}.
 Preparation and identity checks are credential-free. JudgmentLLM verifies
 and starts the original preparation without a separate approval artifact.
 The earlier \code{grouped_decisions_backend} wheel supports stock mock execution
-and local OpenAI preparation. Gemini Decisions and TypeSafe Jev return
-\code{outcome = "prepared"}. Unsupported configurations and synchronization
-failures stop the bound path before dispatch.
+and local OpenAI preparation for \code{"auto"} grouping. Grouped Gemini
+Decisions and TypeSafe Jev return \code{outcome = "prepared"}. Unsupported
+configurations and synchronization failures stop the bound path before
+dispatch. Independent bound runs use quiet execution.
 
 After a lost reply, keep the original store and inputs. In a fresh R
 session, inspect the original preparation with \code{\link[=scoring_status]{scoring_status()}} and use

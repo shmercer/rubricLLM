@@ -1,4 +1,4 @@
-"""Vary the score replies in the #197 rubric result check only."""
+"""Return the synthetic study distribution for each requested question."""
 
 import json
 import os
@@ -19,8 +19,8 @@ def respond(request):
     original = original_respond(request)
     reply = original.json()
     answers = reply["answers"]
-    assert len(answers) == len(distributions) == 12
-    assert {answer["name"] for answer in answers} == set(distributions)
+    assert len(answers) in (1, len(distributions)) and len(distributions) == 12
+    assert len({answer["name"] for answer in answers}) == len(answers)
     for answer in answers:
         assert answer["type"] == "score"
         distribution = distributions[answer["name"]]

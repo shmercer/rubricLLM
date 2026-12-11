@@ -44,15 +44,15 @@
 #'   the saved launch receipt. Store membership and a matching route alone
 #'   cannot establish that identity.
 #'
-#'   For bound grouped Decisions, status and recovery verify the original
+#'   For bound Decisions, status and recovery verify the original
 #'   preparation identity and seal before using the run. Status is read-only
 #'   and does not require receipt synchronization. A lost prepare or
 #'   start reply can be recovered from the original directory in a fresh R
 #'   session. An unverifiable preparation signals
 #'   `rubricllm_run_identity_error` and requires reconciliation. Stock mock
-#'   and grouped OpenAI Decisions recovery use the same sealed start. Use the
-#'   `ordinary_grouped_openai_decisions_backend` wheel and the configured OpenAI
-#'   credential in the recovery session for grouped OpenAI Decisions. The
+#'   and supported OpenAI Decisions recovery use the same sealed start. Use the
+#'   reviewed wheel for the original grouping and the configured OpenAI
+#'   credential in the recovery session for OpenAI Decisions. The
 #'   backend preserves successful and unresolved sends without creating another
 #'   attempt for them. Keep the original inputs and omit `api_key`, `mock_fixture`,
 #'   frozen snapshot and explicit retry options in the bound workflow.
@@ -118,7 +118,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
     if (!is.null(retry_task_ids) || isTRUE(use_frozen_snapshot) ||
         !is.null(mock_fixture) || !is.null(api_key)) {
       grouped_decisions_unsupported(
-        "Bound grouped Decisions recovery uses the original inputs and supports no key, fixture, snapshot or explicit retry options.",
+        "Bound Decisions recovery uses the original inputs. Omit key, fixture, snapshot and explicit retry options.",
         run
       )
     }
@@ -274,7 +274,7 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     if (identical(name, "resume")) {
       provider <- if (run$provider != "mock") run$provider
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout)
-    } else if (identical(name, "runs start") && grouped_openai_decisions(run)) {
+    } else if (identical(name, "runs start") && openai_decisions_route(run)) {
       run_backend_credential_process(backend$executable, args, "openai",
                                      check_configured = TRUE, timeout = timeout)
     } else {

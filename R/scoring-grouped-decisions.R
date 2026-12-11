@@ -8,39 +8,44 @@ grouped_decisions_spec <- function(wire) {
     identical(wire$execution$request_grouping$mode, "auto")
 }
 
+independent_openai_decisions_spec <- function(wire) {
+  identical(wire$schema_version, 4L) && openai_decisions_route(wire) &&
+    identical(wire$execution$request_grouping$mode, "single")
+}
+
 grouped_decisions_handle <- function(run) identical(run[["schema_version"]], 2L)
 
 grouped_decisions_backend_hint <-
   "Use the installed JudgmentLLM console from the grouped_decisions_backend wheel in compatibility.json."
 
-grouped_openai_decisions <- function(run) {
+openai_decisions_route <- function(run) {
   identical(run$provider, "openai") && identical(run$endpoint, "decisions")
 }
 
 grouped_decisions_can_start <- function(run, backend) {
-  if (!grouped_openai_decisions(run)) return(identical(run$provider, "mock"))
+  if (!openai_decisions_route(run)) return(identical(run$provider, "mock"))
 
-  # Both scoped wheels report 0.1.0a3. The public help distinguishes the
+  # The scoped wheels report 0.1.0a3. The public help distinguishes the
   # older preparation-only wheel without trying a credentialed command.
   help <- run_backend_process(backend$executable, c("runs", "start", "--help"),
     env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"))
   if (identical(help$status, 0L)) {
-    if (grepl("Start or recover an eligible grouped preparation", help$stdout, fixed = TRUE)) {
+    if (grepl("Start or recover an eligible (grouped|Decisions) preparation", help$stdout)) {
       return(TRUE)
     }
     if (grepl("Start or recover an admitted run using its original preparation seal",
               help$stdout, fixed = TRUE)) return(FALSE)
   }
   grouped_decisions_unsupported(paste(
-    "Could not identify the grouped OpenAI Decisions start contract.",
-    "Use the ordinary_grouped_openai_decisions_backend wheel in compatibility.json."
+    "Could not identify the bound OpenAI Decisions start contract.",
+    "Use the openai_decisions_results_backend wheel in compatibility.json."
   ), run)
 }
 
 score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture) {
   if (!is.null(mock_fixture) || !is.null(api_key)) {
     grouped_decisions_unsupported(
-      "Bound grouped Decisions uses configured session credentials. Omit api_key and mock_fixture."
+      "Bound Decisions uses configured session credentials. Omit api_key and mock_fixture."
     )
   }
   target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout)
@@ -63,15 +68,19 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
 }
 
 prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout) {
-  if (!grouped_decisions_spec(wire) || !credential_choice(wire$execution$mode, live_modes)) {
+  independent <- independent_openai_decisions_spec(wire)
+  if (!(grouped_decisions_spec(wire) || independent) ||
+      !credential_choice(wire$execution$mode, live_modes)) {
     grouped_decisions_unsupported(paste(
-      "`recovery_safe = TRUE` requires explicit V4 auto grouping in live or bulk-live mode",
-      "on mock/synthetic, OpenAI Decisions, Gemini Decisions or TypeSafe Jev."
+      "`recovery_safe = TRUE` requires explicit V4 auto grouping on mock/synthetic,",
+      "OpenAI Decisions, Gemini Decisions or TypeSafe Jev, or explicit single grouping",
+      "on OpenAI Decisions. Use live or bulk-live mode."
     ))
   }
   grouped_receipt_helper()
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
+  if (independent) verify_decisions_backend(backend, roles = "openai_decisions_results_backend")
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE)
   handle_path <- file.path(run$store, "run-handle.json")
   identity <- scoring_lifecycle_call(c("runs", "prepare-identity"), run, backend)
@@ -104,7 +113,7 @@ grouped_decisions_unsupported <- function(message, run = NULL) {
 
 grouped_decisions_identity_error <- function(run, cause = NULL) {
   stop(errorCondition(
-    "Could not verify the original grouped Decisions preparation. Preserve the original store for reconciliation.",
+    "Could not verify the original Decisions preparation. Preserve the original store for reconciliation.",
     class = "rubricllm_run_identity_error", run = run, cause = cause
   ))
 }
@@ -117,7 +126,7 @@ grouped_receipt_helper <- function(run = NULL) {
   helper <- if (identical(unname(Sys.info()[["sysname"]]), "Linux")) backend_exec_helper()
   if (is.null(helper)) {
     grouped_receipt_storage_error(
-      "Bound grouped Decisions requires the verified Linux receipt sync helper and a persistent local ext-family filesystem.",
+      "Bound Decisions requires the verified Linux receipt sync helper and a persistent local ext-family filesystem.",
       run
     )
   }
@@ -134,7 +143,7 @@ sync_grouped_receipts <- function(run, files) {
   )
   if (!identical(synced$status, 0L)) {
     grouped_receipt_storage_error(
-      paste("Could not synchronize grouped Decisions receipts and their directories.",
+      paste("Could not synchronize Decisions receipts and their directories.",
             "Use the installed Linux receipt sync helper on persistent local storage (verified on ext4).",
             "Preserve the original store for reconciliation."),
       run
@@ -198,7 +207,7 @@ publish_grouped_decisions_proof <- function(run, seal) {
     linked <- link_grouped_decisions_proof(staged, path)
     unlink(staged)
     if (!linked && is.na(fs::file_info(path, follow = FALSE, fail = FALSE)$type)) {
-      grouped_receipt_storage_error("Could not publish the grouped Decisions preparation proof.", run)
+      grouped_receipt_storage_error("Could not publish the Decisions preparation proof.", run)
     }
   }
   saved <- read_grouped_decisions_receipt(run, function() grouped_decisions_identity_error(run))
