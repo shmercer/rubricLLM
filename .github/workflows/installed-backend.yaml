@@ -213,11 +213,11 @@ jobs:
         with:
           path: rubricllm
           persist-credentials: false
-      - name: Read the reviewed Messages Batch and named audit commits
+      - name: Read the reviewed Batch and named audit commits
         id: pin
         run: |
           set -euo pipefail
-          for pin in ordinary_haiku_batch_backend ordinary_sonnet_batch_backend named_batch_audit_backend; do
+          for pin in ordinary_haiku_batch_backend ordinary_sonnet_batch_backend ordinary_openai_batch_backend named_batch_audit_backend; do
             commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
             printf '%s=%s\n' "$pin" "$commit" >> "$GITHUB_OUTPUT"
           done
@@ -239,18 +239,24 @@ jobs:
           ref: ${{ steps.pin.outputs.ordinary_sonnet_batch_backend }}
           path: ordinary_sonnet_batch_backend
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: shmercer/judgmentllm
+          ref: ${{ steps.pin.outputs.ordinary_openai_batch_backend }}
+          path: ordinary_openai_batch_backend
+          persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: '0.13.6'
           enable-cache: false
-      - name: Rebuild, verify and install the Messages Batch and named audit wheels
+      - name: Rebuild, verify and install the Batch and named audit wheels
         env:
           UV_PYTHON: '3.11.18'
           UV_MANAGED_PYTHON: 'true'
         run: |
           set -euo pipefail
           uv python install --no-bin "$UV_PYTHON"
-          for pin in ordinary_haiku_batch_backend ordinary_sonnet_batch_backend named_batch_audit_backend; do
+          for pin in ordinary_haiku_batch_backend ordinary_sonnet_batch_backend ordinary_openai_batch_backend named_batch_audit_backend; do
             build="$RUNNER_TEMP/$pin"
             commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
             wheel_name=$(jq -er --arg pin "$pin" '.[$pin].wheel' inst/compatibility.json)
@@ -260,7 +266,7 @@ jobs:
             (
               cd "$GITHUB_WORKSPACE/$pin"
               test "$(git rev-parse HEAD)" = "$commit"
-              if [[ "$pin" == named_batch_audit_backend || "$pin" == ordinary_sonnet_batch_backend ]]; then
+              if [[ "$pin" != ordinary_haiku_batch_backend ]]; then
                 export SOURCE_DATE_EPOCH=1580601600
               fi
               uv export --locked --only-group dev --no-emit-project -o "$build/build-requirements.txt" >/dev/null
@@ -268,7 +274,9 @@ jobs:
                 --require-hashes --out-dir "$build/wheel"
               printf '%s  %s\n' "$digest" "$wheel" | sha256sum --check --strict
               export UV_PROJECT_ENVIRONMENT="$build/venv"
-              uv sync --locked --no-default-groups --no-install-project --no-build --extra anthropic
+              extra=anthropic
+              if [[ "$pin" == ordinary_openai_batch_backend ]]; then extra=openai; fi
+              uv sync --locked --no-default-groups --no-install-project --no-build --extra "$extra"
               uv pip install --offline --no-index --no-deps --python "$UV_PROJECT_ENVIRONMENT/bin/python" "$wheel"
               uv pip check --python "$UV_PROJECT_ENVIRONMENT/bin/python"
             )
@@ -302,3 +310,10 @@ jobs:
           wheel="$sonnet/wheel/$(jq -er '.ordinary_sonnet_batch_backend.wheel' inst/compatibility.json)"
           R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
             "$wheel" "$sonnet/venv" --ordinary-sonnet-batch "$GITHUB_WORKSPACE/ordinary_sonnet_batch_backend"
+      - name: Check the public ordinary OpenAI Responses Batch lifecycle offline
+        run: |
+          set -euo pipefail
+          openai="$RUNNER_TEMP/ordinary_openai_batch_backend"
+          wheel="$openai/wheel/$(jq -er '.ordinary_openai_batch_backend.wheel' inst/compatibility.json)"
+          R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
+            "$wheel" "$openai/venv" --ordinary-openai-batch "$GITHUB_WORKSPACE/ordinary_openai_batch_backend"

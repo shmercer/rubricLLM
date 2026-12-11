@@ -59,6 +59,7 @@ check_credentials <- function(backend, phase, probe) {
     rubric <- rubric_spec("001", "Writing", list(rubric_trait("01", "Clarity", "", c(Low = 0, High = 3))))
     native <- scoring_spec(
       "openai", "responses", "gpt-6-luna", input, rubric, account_scope = "synthetic-account",
+      capture = "full",
       execution = execution_spec(mode = "batch_native"),
       prompt = prompt_spec(structured_output = "text")
     )
@@ -151,6 +152,9 @@ check_credentials <- function(backend, phase, probe) {
   ))
   stopifnot(inherits(refusal, "rubricllm_backend_command_error"), refusal$exit_status == 1L,
             identical(refusal$category, "execution"), identical(refusal$run$run_id, original$run_id),
+            identical(refusal$command, "batch submit"),
+            dir.exists(rubricLLM:::batch_submit_claim(original)),
+            !file.exists(rubricLLM:::batch_openai_claim(original)),
             is.na(Sys.getenv("OPENAI_API_KEY", unset = NA_character_)),
             identical(scoring_status(original, backend)$data$batch, native$data$batch))
   no_credentials(refusal)

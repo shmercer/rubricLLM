@@ -11,11 +11,16 @@ model <- args[[4L]]
 order <- args[[5L]]
 audit_console <- args[[6L]]
 phase <- args[[7L]]
+ordinary <- identical(phase, "prepare") && identical(args[8L], "ordinary")
 store <- file.path(case, "store")
 item <- "essay_demo_001"
+grouped <- identical(model, "gpt-6-luna")
+if (ordinary && !grouped) {
+  fixture$traits <- fixture$traits[1L]
+  fixture$rubric$traits <- fixture$rubric$traits[1L]
+}
 labels <- setNames(rep(fixture$labels, length.out = length(fixture$traits)), fixture$traits)
 explanations <- setNames(paste("Synthetic caf\u00e9, trait", seq_along(fixture$traits)), fixture$traits)
-grouped <- identical(model, "gpt-6-luna")
 groups <- if (grouped) list(fixture$traits) else as.list(fixture$traits)
 
 audit_at <- function(run, path) {
@@ -73,7 +78,7 @@ if (identical(phase, "prepare")) {
       native_mechanism = "openai.responses.text.format"))
   plan <- plan_scoring(spec, console)$data
   preview <- preview_scoring(spec, item, backend = console, prepared = TRUE)$data
-  stopifnot(identical(plan$response_count, 1L), identical(plan$logical_tasks, 12L),
+  stopifnot(identical(plan$response_count, 1L), identical(plan$logical_tasks, length(fixture$traits)),
             plan$requests == length(groups), identical(preview$availability, "exact"),
             length(preview$requests) == length(groups))
   run <- prepare_scoring_batch(spec, store, console)

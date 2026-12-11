@@ -23,10 +23,12 @@
 #'   jobs, or `"partial"` when the CLI reports unresolved or unsuccessful
 #'   work. `batch$summary` carries the CLI counts, and `batch$accepted_jobs`
 #'   lists the original accepted shard, submission and remote job IDs.
-#'   R verifies those IDs through the offline create proof for ordinary Sonnet
-#'   and through the public provenance export for the other submission routes.
-#'   Ordinary Haiku and Sonnet handles also keep `batch$create_receipt` with
-#'   the original create acknowledgment.
+#'   R verifies those IDs through the offline create proof for ordinary
+#'   Sonnet and strict native Luna and Terra Responses Batch, and through
+#'   the public provenance export for the other submission routes.
+#'   These ordinary routes and Haiku keep `batch$create_receipt` with the
+#'   original acknowledgment. The ordinary Responses handle also saves
+#'   `batch$create_proof_sha256`.
 #'   Haiku additionally records `batch$accepted_bundle_id`. Reopen the handle in a fresh R
 #'   session with [read_scoring_run()] and inspect current local counts with
 #'   [scoring_status()].
@@ -50,6 +52,13 @@
 #'   128 members and 100,000 request bytes, with an explicit cap of at most
 #'   8,192 tokens per member. JudgmentLLM verifies the original sealed requests.
 #'   Both routes use a workspace-scoped Anthropic key.
+#'   For ordinary `gpt-6-luna` and `gpt-6.1-terra` Responses Batch, use
+#'   the `ordinary_openai_batch_backend` wheel from `compatibility.json`.
+#'   Use strict native JSON Schema, cache off, an explicit output cap and
+#'   omitted sampling controls. JudgmentLLM validates the original shard.
+#'   Submission allows at most 30 seconds and 1,024 I/O steps. If either
+#'   bound is exceeded, correct it and submit from the same prepared store.
+#'   Configure `OPENAI_API_KEY` in the R session and call submit once.
 #'   Other Anthropic Messages scope and Gemini Developer support local
 #'   preparation and status in this R workflow. Unsupported
 #'   routes or operations raise `rubricllm_scoring_batch_unsupported`.
@@ -62,13 +71,13 @@
 #'   submit raises `rubricllm_batch_submission_state_error`. Use status to
 #'   inspect the original store. Preserve any unresolved operations as
 #'   reported by the backend. A partial handle can include accepted jobs.
-#'   For ordinary Haiku and Sonnet, [collect_scoring_batch()] can recover a verified
-#'   acknowledgment that JudgmentLLM committed before R stopped.
+#'   For ordinary Responses, Haiku and Sonnet, [collect_scoring_batch()] can
+#'   recover a verified acknowledgment that JudgmentLLM committed before R stopped.
 #'   The command never waits for scoring results.
 #'
 #'   Backend errors after staging include the run handle. R saves the create
 #'   acknowledgment before verifying accepted job identity on the ordinary
-#'   Messages routes. Batch status is a credential-free local snapshot.
+#'   Responses and Messages routes. Batch status is a credential-free local snapshot.
 #' @seealso [scoring_status()], [scoring_spec()]
 #' @export
 prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = NULL) {
@@ -122,17 +131,29 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
     }
   }
 
-  provider <- if (run$provider != "mock") run$provider
-  env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   config <- file.path(run$store, "scoring.json")
   if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
     stop(errorCondition("Submission requires the original scoring.json in the run directory.",
                         class = "rubricllm_run_storage_error", run = run))
   }
+  openai <- batch_openai_native_config(run, config)
+  if (openai) {
+    if (deadline_seconds > 30 || max_io_steps > 1024L) {
+      batch_unsupported("Ordinary Responses Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
+    }
+    check_named_batch_audit_backend(backend, 2L, run, "ordinary_openai_batch_backend")
+  }
+  provider <- if (run$provider != "mock") run$provider
+  env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   # The directory is an atomic, permanent claim on this R receipt. It
   # survives process loss and excludes concurrent R submitters.
   if (!dir.create(batch_submit_claim(run), mode = "0700", showWarnings = FALSE)) {
     batch_submission_state_error(run)
+  }
+  # Persist the proof-required route before the child can send anything.
+  if (openai && !dir.create(batch_openai_claim(run), mode = "0700", showWarnings = FALSE)) {
+    stop(errorCondition("Could not save the original Responses Batch submission claim.",
+                        class = "rubricllm_run_storage_error", run = run))
   }
   run$outcome <- "unknown"
   run$exit_status <- NULL
@@ -147,9 +168,10 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   # Save the acknowledgment before asking the local exporter for identities.
   run$batch["summary"] <- list(batch)
   if (!is.null(batch) && batch$accepted_jobs == 0L) run$batch$accepted_jobs <- list()
-  if (anthropic && !is.null(batch) && batch$accepted_jobs > 0L) {
+  if ((anthropic || openai) && !is.null(batch) && batch$accepted_jobs > 0L) {
     receipt <- response$data[["create_receipt"]]
-    if (batch$accepted_jobs != 1L || !anthropic_create_receipt(receipt) ||
+    valid_receipt <- if (openai) openai_create_receipt else anthropic_create_receipt
+    if (batch$accepted_jobs != 1L || !valid_receipt(receipt) ||
         !identical(response$data[["source_manifest_sha256"]], run$batch$manifest_sha256)) {
       batch_protocol_error("batch submit", run, attr(response, "exit_status"))
     }
@@ -160,8 +182,14 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
     if (batch_ordinary_haiku(run)) {
       run <- bind_haiku_batch_jobs(run, backend)
     } else {
-      run$batch$accepted_jobs <- if (sonnet) sonnet_batch_create_proof(run, backend)$jobs else
-        batch_accepted_jobs(run, backend)
+      if (openai) {
+        proof <- batch_create_proof(run, backend, openai_create_receipt)
+        run$batch$accepted_jobs <- proof$jobs
+        run$batch$create_proof_sha256 <- proof$sha256
+      } else {
+        run$batch$accepted_jobs <- if (sonnet) sonnet_batch_create_proof(run, backend)$jobs else
+          batch_accepted_jobs(run, backend)
+      }
       write_live_handle(run, file.path(run$store, "run-handle.json"))
     }
   }
@@ -264,6 +292,52 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
   attr(response, "backend_version") <- backend$version
   attr(response, "exit_status") <- process$status
   response
+}
+
+# The proof is issued offline by the same pinned console that owns collection.
+batch_create_proof <- function(run, backend, valid_receipt) {
+  saved_sha256 <- run$batch$create_proof_sha256
+  response <- batch_call("create-proof", run, backend,
+                         c("--manifest-sha256", run$batch$manifest_sha256,
+                           if (!is.null(saved_sha256)) c("--expected-create-proof-sha256", saved_sha256)))
+  if (response$status == "error") batch_command_error(response, run)
+  invalid <- function() batch_protocol_error("batch create-proof", run, attr(response, "exit_status"))
+  mismatch <- function() {
+    stop(errorCondition(paste("Batch collection requires the verified original create receipt",
+                              "and job identities. Inspect the original store with scoring_status()."),
+                        class = "rubricllm_run_identity_error", run = run))
+  }
+  proof <- response$data
+  fields <- c("proof_version", "source_manifest_sha256", "state", "acceptance", "create_proof_sha256")
+  if (!identical(response$run_id, run$run_id) || !result_has_fields(proof, fields) ||
+      !identical(proof$proof_version, 1L) ||
+      !result_sha256(proof$source_manifest_sha256) ||
+      !credential_choice(proof$state, c("accepted", "unresolved", "mismatch"))) invalid()
+  if (proof$state != "accepted") {
+    if (!is.null(proof$acceptance) || !is.null(proof$create_proof_sha256)) invalid()
+    mismatch()
+  }
+
+  accepted <- proof$acceptance
+  fields <- c("schema_version", "run_id", "source_manifest_sha256", "shard_id",
+              "submission_id", "create_receipt")
+  if (!result_has_fields(accepted, fields) || !identical(accepted$schema_version, 1L) ||
+      !identical(proof$source_manifest_sha256, run$batch$manifest_sha256) ||
+      !identical(accepted$source_manifest_sha256, run$batch$manifest_sha256) ||
+      !identical(accepted$run_id, run$run_id) ||
+      !result_sha256(proof$create_proof_sha256) ||
+      !valid_receipt(accepted$create_receipt) ||
+      !identical(accepted$submission_id, accepted$create_receipt$instance_id)) invalid()
+
+  receipt <- accepted$create_receipt
+  jobs <- list(list(shard_id = accepted$shard_id, submission_id = accepted$submission_id,
+                    remote_id = receipt$remote_id))
+  if (!batch_job_identities(jobs)) invalid()
+  saved <- run$batch$create_receipt
+  if ((!is.null(saved_sha256) && !identical(proof$create_proof_sha256, saved_sha256)) ||
+      (!is.null(saved) && !identical(receipt[names(saved)], saved)) ||
+      (length(run$batch$accepted_jobs) && !identical(jobs, run$batch$accepted_jobs))) mismatch()
+  list(receipt = saved %||% receipt, jobs = jobs, sha256 = proof$create_proof_sha256)
 }
 
 batch_response <- function(process, command, run, refresh = FALSE) {
@@ -404,10 +478,13 @@ read_scoring_batch_handle <- function(run, invalid) {
   }
 
   batch <- run$batch
+  if (!live_object(batch)) invalid()
+  openai <- batch_ordinary_openai(run)
   fields <- c("manifest", "manifest_sha256", "summary", "accepted_jobs")
-  if (batch_ordinary_anthropic(run) && "create_receipt" %in% names(batch)) {
+  if ((batch_ordinary_anthropic(run) || openai) && "create_receipt" %in% names(batch)) {
     fields <- c(fields, "create_receipt")
   }
+  if (openai && "create_proof_sha256" %in% names(batch)) fields <- c(fields, "create_proof_sha256")
   if (batch_ordinary_haiku(run) && "accepted_bundle_id" %in% names(batch)) {
     fields <- c(fields, "accepted_bundle_id")
   }
@@ -418,13 +495,17 @@ read_scoring_batch_handle <- function(run, invalid) {
       (!is.null(batch$accepted_jobs) &&
        (!batch_job_identities(batch$accepted_jobs) || is.null(batch$summary) ||
         length(batch$accepted_jobs) != batch$summary$accepted_jobs))) invalid()
-  if (!is.null(batch$create_receipt) &&
-      (!batch_ordinary_anthropic(run) || !anthropic_create_receipt(batch$create_receipt) ||
-       !identical(batch$summary$accepted_jobs, 1L))) invalid()
-  if (batch_ordinary_sonnet(run) && length(batch$accepted_jobs)) {
+  if (!is.null(batch$create_receipt)) {
+    valid_receipt <- if (openai) openai_create_receipt else anthropic_create_receipt
+    if (!valid_receipt(batch$create_receipt) || !identical(batch$summary$accepted_jobs, 1L)) invalid()
+  }
+  if (openai && !is.null(batch$create_proof_sha256) &&
+      (!result_sha256(batch$create_proof_sha256) || length(batch$accepted_jobs) != 1L)) invalid()
+  if ((openai || batch_ordinary_sonnet(run)) && length(batch$accepted_jobs)) {
     job <- batch$accepted_jobs[[1L]]
     receipt <- batch$create_receipt
-    if (is.null(receipt) || !identical(job$submission_id, receipt$instance_id) ||
+    if (is.null(receipt) || (openai && is.null(batch$create_proof_sha256)) ||
+        !identical(job$submission_id, receipt$instance_id) ||
         !identical(job$remote_id, receipt$remote_id)) invalid()
   }
   if (!is.null(batch$accepted_bundle_id) &&
