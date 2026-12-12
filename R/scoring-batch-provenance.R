@@ -17,7 +17,8 @@
 #'   saved settled reference requires the reviewed `settled_direct_batch_backend`.
 #' @return The manifest, records and normalized results described in
 #'   [read_rubric_audit()], with `verification = "verified"` and the backend
-#'   control envelope in `provenance`.
+#'   control envelope in `provenance`, as a `rubric_batch_audit` list.
+#'   Use [summary()][summary.rubric_batch_audit] for an in-memory overview.
 #' @details The reviewed backend verifies the named cut in the original store
 #'   offline. The cut must match the saved preparation and include any accepted
 #'   job identities recorded in the supplied run receipt. The function reads
@@ -124,7 +125,7 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   }
   audit$verification <- "verified"
   audit$provenance <- response
-  audit
+  structure(audit, class = "rubric_batch_audit")
 }
 
 # The public reader and Anthropic recovery check their selected backend before

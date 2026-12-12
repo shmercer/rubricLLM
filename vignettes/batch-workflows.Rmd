@@ -411,10 +411,22 @@ without credentials.
 
 ```{r, eval=FALSE}
 audit <- scoring_batch_provenance("messages-batch")
+summary(audit)
 audit$results
-scoring_batch_usage("messages-batch")
 ```
 
+The summary works from the audit already in memory. It shows committed
+result counts by status and complete score ranges by trait and score kind.
+A grouped response can produce several trait rows and one set of physical
+usage counters. The member counts show how many attempts have receipts and
+which are pending or lack an accepted job. A token total is unavailable
+when any prepared member lacks that counter. The number reporting each
+counter shows the coverage, including any explicitly reported zeros.
+Provider charges retain their reported amount, currency and source.
+Estimated cost is unavailable in this workflow.
+
+Use `scoring_batch_usage("messages-batch")` when you need the per-attempt
+table directly from the saved reference.
 Supply an explicit bundle ID to read a historical cut. Historical
 score-only Haiku uses its original receipt workflow and explicit ID.
 
