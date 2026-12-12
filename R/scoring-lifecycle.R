@@ -199,7 +199,12 @@ stop_scoring <- function(run, backend = NULL) {
 #' @export
 cancel_scoring <- function(run) {
   run <- scoring_saved_handle(run)
-  reject_batch_in_live_lifecycle(run)
+  if (run$mode == "batch_native") {
+    batch_unsupported(
+      "rubricLLM does not support native Batch cancellation. Inspect the original store with scoring_status().",
+      run
+    )
+  }
   stop(errorCondition(
     "JudgmentLLM has no public provider cancellation command for live or bulk-live runs. Use stop_scoring() to stop local scheduling.",
     class = "rubricllm_scoring_cancel_unsupported", run = run

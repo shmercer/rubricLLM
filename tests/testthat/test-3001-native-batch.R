@@ -394,9 +394,11 @@ test_that("typed Batch prepare and status keep the exact local identity", {
   expect_identical(prepared$batch$accepted_jobs, list())
   expect_identical(scoring_status(prepared)$run_id, run_id)
   expect_identical(calls, c("prepare", "status"))
-  for (fun in list(resume_scoring, stop_scoring, cancel_scoring)) {
+  for (fun in list(resume_scoring, stop_scoring)) {
     expect_error(fun(prepared), class = "rubricllm_scoring_batch_unsupported")
   }
+  expect_error(cancel_scoring(prepared), "Inspect the original store with scoring_status",
+               class = "rubricllm_scoring_batch_unsupported")
   expect_identical(calls, c("prepare", "status"))
 })
 
