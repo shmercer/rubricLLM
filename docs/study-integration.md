@@ -48,6 +48,21 @@ matrix](https://github.com/shmercer/judgmentLLM/issues/112).
 
 ## Installed R acceptance
 
+Use interactive R or RStudio as the primary researcher walkthrough. Begin
+with a durable, discoverable JudgmentLLM installation and `check_setup()`.
+Distinguish console availability, verified build identity and local provider
+key presence from route support and authentication. Keep paths and hashes
+optional in ordinary R scripts. External installation remains user-run.
+
+In the general-purpose walkthrough, use researcher-authored synthetic tasks,
+editable rubrics with alternative trait IDs and nonconsecutive codes, and
+varied exemplar sets. Use ordinary R inputs to prepare and execute through
+synthetic transport. Check progress, reopen and recover by the original
+reference in fresh installed R, summarize results and usage, and join
+scientific results by original ID. Keep direct CLI staging for advanced use.
+The #39 case below remains the exact study qualification and regression
+fixture. [Researcher walkthrough (#89)](https://github.com/shmercer/rubricLLM/issues/89)
+
 1. **Import and preview the original rubric.** Use the committed
    [JudgmentLLM Issue #39 package](https://github.com/shmercer/judgmentllm/tree/80c89603884483b10935047c26aec6d685d1c01c/examples/study-native)
    and its synthetic essay. Verify canonical round trips through the supported

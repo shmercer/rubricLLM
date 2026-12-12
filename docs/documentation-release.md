@@ -53,6 +53,23 @@ Group pkgdown reference by setup, prepare rubric/data, rubric editing, prompt te
 
 ### Installed backend integration
 
+The read-only `check_setup()` uses the existing local version and installed
+identity contracts and the local API-key presence check. Exact build identity
+is available only on consoles with a compatible public identity report and
+package payload fingerprints recorded for the reviewed builds. A shared
+durable installation for ordinary rubric and comparative workflows still
+depends on JudgmentLLM publishing a commonly supported build with
+machine-readable identity and action compatibility for both packages.
+Use the same `check_setup(provider, executable, quiet, details)` interface and
+`backend`, `build` and `credentials` status fields for later pairwiseLLM
+adoption, with each package retaining its own discovery settings.
+User-run Linux, macOS and Windows setup still needs reviewed distribution
+artifacts, pinned dependency sets (including applicable SDK extras),
+stable console locations, and verified platform-specific installation and
+discovery instructions. Keep distribution and updates outside R.
+[Shared study and setup work](https://github.com/shmercer/judgmentllm/issues/112) ·
+[pairwiseLLM adoption](https://github.com/shmercer/pairwiseLLM/issues/352)
+
 `Linux installed backend` runs as a standalone check on PRs to `main` and by
 manual dispatch. It is advisory during rollout. The three Standard R CMD check
 requirements remain in place.

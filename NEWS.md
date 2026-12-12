@@ -1,5 +1,11 @@
 # rubricLLM 0.0.0.9000
 
+## Setup
+
+* Use `check_setup()` for an offline report on the selected JudgmentLLM
+  console and its installed build identity, with optional local provider
+  key presence and quiet scripted use (#89, #17).
+
 ## Scoring and recovery
 
 * Use `summary()` on the verified audit from `scoring_batch_provenance()`

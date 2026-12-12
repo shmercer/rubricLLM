@@ -19,18 +19,22 @@ check_llm_api_keys <- function(verbose = TRUE) {
   services <- c("OpenAI", "Anthropic", "Gemini Developer", "Vertex AI (API key)",
                 "Together AI", "Ollama", "TypeSafe Jev")
   vars <- unlist(backend_key_variables, use.names = FALSE)
-  values <- Sys.getenv(vars)
   keys <- tibble::tibble(
     backend = rep(names(backend_key_variables), lengths(backend_key_variables)),
     service = rep(services, lengths(backend_key_variables)),
     env_var = vars,
-    has_key = nzchar(suppressWarnings(trimws(values, whitespace = "[\\h\\v]")))
+    has_key = backend_key_presence(vars)
   )
   if (verbose) {
     message(sum(keys$has_key), " of ", nrow(keys), " API key variables are nonblank. ",
             "This checks presence only. For backend status, use rubricllm_auth_status().")
   }
   keys
+}
+
+# Report presence only. Keep values inside this local check.
+backend_key_presence <- function(variables) {
+  nzchar(suppressWarnings(trimws(Sys.getenv(variables), whitespace = "[\\h\\v]")))
 }
 
 #' Inspect or explicitly verify JudgmentLLM authentication
