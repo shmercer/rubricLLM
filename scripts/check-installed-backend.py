@@ -691,6 +691,11 @@ if __name__ == "__main__":
         check = runpy.run_path(str(scripts / "check-ordinary-sonnet-batch.py"))["check"]
         check(scripts, Path(sys.argv[1]), home, sys.argv[3], verify_scoped_wheel, both_models=True)
         sys.exit()
+    if sys.argv[2:3] in (["--settled-openai-batch"], ["--settled-anthropic-batch"]):
+        family = "openai" if sys.argv[2] == "--settled-openai-batch" else "sonnet"
+        check = runpy.run_path(str(scripts / f"check-ordinary-{family}-batch.py"))["check"]
+        check(scripts, Path(sys.argv[1]), home, sys.argv[3], verify_scoped_wheel, settled=True)
+        sys.exit()
     study_checks = {
         "--openai-study": ("saved_batch_audit_backend", "check-openai-study-inputs.R"),
         "--openai-combined-study": ("saved_batch_audit_backend", "check-openai-combined-study.R"),

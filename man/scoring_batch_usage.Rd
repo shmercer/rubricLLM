@@ -12,7 +12,9 @@ Batch handle, or the directory accepted by \code{\link[=read_scoring_run]{read_s
 and preparation receipt must be available.}
 
 \item{bundle_id}{The exact \code{bundle_id} from a published OpenAI Batch v2,
-Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.}
+Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
+Omit it to reopen the settled cut saved by
+\code{collect_scoring_batch(save_reference = TRUE)}.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
@@ -20,7 +22,8 @@ an explicit path or backend descriptor for the reviewed
 Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
 \code{ordinary_anthropic_batch_backend} console used for submission and
 collection. Use \code{ordinary_openai_batch_backend}
-for ordinary strict native Luna and Terra Responses Batch.}
+for ordinary strict native Luna and Terra Responses Batch. Reopening a
+saved settled reference requires the reviewed \code{settled_direct_batch_backend}.}
 }
 \value{
 A data frame with one row per prepared rubric member attempt in
@@ -40,7 +43,8 @@ This function reopens and verifies the named OpenAI Batch v2,
 Anthropic Messages Batch v3 or Gemini Developer Batch v4 cut with
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and the
 scoped audit wheel. It requires the original store and receipt. Use one
-cut per run for accounting.
+cut per run for accounting. Omit \code{bundle_id} to use the saved settled
+reference, or pass an explicit ID to select a historical cut.
 Detached files can be inspected with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
 
 \code{member_state} is \code{"pending"} for a member of an accepted job whose

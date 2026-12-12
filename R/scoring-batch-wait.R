@@ -46,6 +46,10 @@
 #'   Use `FALSE` for quiet collection or `TRUE` to request progress in either
 #'   interactive or noninteractive R. `TRUE` requires POSIX and a console
 #'   whose `batch collect --help` lists `--progress-jsonl`.
+#' @param save_reference Logical. Set to `TRUE` to save the verified settled
+#'   cut for an ordinary proof-bound Responses or Messages rubric Batch.
+#'   Requires the reviewed `settled_direct_batch_backend` in
+#'   `compatibility.json`.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   when collection can continue on the same store. The `run` attribute
@@ -55,6 +59,9 @@
 #'   Inspect `data$batch` and use the same store for a later collection. For historical Haiku,
 #'   `attr(result, "bundle_id")` identifies the verified v3 audit cut for
 #'   [scoring_batch_provenance()] and [scoring_batch_usage()].
+#'   With `save_reference = TRUE`, successful settled collection returns
+#'   `data$settled_cut` and saves it as `rubricllm-batch-result-reference.json`
+#'   in the original store. A partial outcome does not save a reference.
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
 #'   and Sonnet Messages routes. Use the same Anthropic key that submitted the
@@ -70,9 +77,12 @@
 #'   An unresolved create without a verified acknowledgment raises
 #'   `rubricllm_run_identity_error`. Each Anthropic pass is bounded by
 #'   30 seconds, 1,024 I/O steps and 128 result rows. To read direct Messages results and
-#'   usage, publish a v3 audit explicitly and supply its bundle ID to
+#'   usage, use the saved settled reference or publish a v3 audit explicitly
+#'   and supply its bundle ID to
 #'   [scoring_batch_provenance()] or [scoring_batch_usage()].
-#'   Use the same explicit cut selection for ordinary Responses with a v2 audit.
+#'   Ordinary Responses uses the same workflow with a v2 audit. Keep the
+#'   original store in place. Repeat opt-in collection can reuse the same
+#'   registered cut. An existing reference must agree with that cut.
 #'   JudgmentLLM verifies the original scope and retains durable evidence.
 #'   A short wait on a sealed study job requires the accepted job to be visible
 #'   in the original store.
@@ -99,10 +109,11 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
                                   mock_fixture = NULL, openai_study_seal = NULL,
                                   deadline_seconds = NULL, max_polls = NULL,
                                   max_io_steps = NULL, max_result_rows = NULL,
-                                  progress = NULL) {
+                                  progress = NULL, save_reference = FALSE) {
   if (!is.null(progress) && !live_flag(progress)) {
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
+  if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
   duration <- batch_wait_seconds(wait_seconds, "wait_seconds", maximum = 86400)
   interval <- batch_wait_seconds(poll_interval_seconds, "poll_interval_seconds")
   deadline <- batch_wait_seconds(deadline_seconds, "deadline_seconds",
@@ -148,9 +159,15 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   }
   fixture <- live_fixture_args(run, mock_fixture)
   anthropic <- batch_ordinary_anthropic(run)
+  unsupported_reference <- function() {
+    batch_unsupported("Saving a settled reference requires ordinary proof-bound Responses or Messages Batch.",
+                      run)
+  }
+  if (save_reference && !openai && !anthropic) unsupported_reference()
   legacy_haiku <- FALSE
   if (anthropic) {
     legacy_haiku <- check_anthropic_batch_scope(run)
+    if (save_reference && legacy_haiku) unsupported_reference()
     if ((deadline_seconds %||% 30) > 30 || (max_io_steps %||% 1024L) > 1024L ||
         (max_result_rows %||% 128L) > 128L) {
       batch_unsupported("Ordinary Anthropic Batch allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass.", run)
@@ -171,7 +188,9 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   proof_args <- character()
   if (proof_required) {
     if (openai) backend <- scoring_run_backend(run, backend)
-    roles <- if (openai) "ordinary_openai_batch_backend" else anthropic_direct_batch_roles(run$model)
+    roles <- if (save_reference) batch_settled_backend_role else if (openai) {
+      "ordinary_openai_batch_backend"
+    } else anthropic_direct_batch_roles(run$model)
     check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
     if (!dir.exists(batch_submit_claim(run))) {
       stop(errorCondition("Batch collection requires a submission in the original R store.",
@@ -183,12 +202,15 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   }
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
-  args <- c("--wait", duration, interval, bounds, fixture, study_args, proof_args)
+  args <- c("--wait", duration, interval, bounds, fixture, study_args, proof_args,
+            if (save_reference) "--publish-settled-cut")
   response <- batch_call("collect", run, backend, args, api_key = api_key, env = env,
                          timeout = (wait_seconds %||% deadline_seconds %||% 30) + 30,
                          progress = progress)
   if (response$status == "error") batch_command_error(response, run)
   invalid <- function() batch_protocol_error("batch collect", run, attr(response, "exit_status"))
+  cut <- response$data[["settled_cut"]]
+  if (save_reference && response$status == "partial" && !is.null(cut)) invalid()
   if (proof_required) {
     echo <- response$data$create_proof_sha256
     if (!identical(response$run_id, run$run_id) ||
@@ -207,6 +229,11 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   if (legacy_haiku) {
     if (!identical(response$data$batch$accepted_jobs, 1L)) invalid()
     attr(response, "bundle_id") <- haiku_batch_audit(run, backend)$bundle_id
+  }
+  if (save_reference && response$status == "ok") {
+    cut <- batch_settled_cut(cut, run, invalid, proof$sha256)
+    verify_batch_audit(run, backend, cut$bundle_id, settled_cut = cut)
+    save_batch_result_reference(run, cut)
   }
   attr(response, "run") <- run
   response
@@ -237,10 +264,11 @@ batch_wait_backend <- function(run, backend, args, progress) {
   sealed <- "--openai-study-seal" %in% args
   flags <- c("--wait", "--wait-seconds", "--poll-interval-seconds",
              intersect(c("--deadline-seconds", "--max-polls", "--max-io-steps", "--max-result-rows",
-                         "--expected-create-proof-sha256"), args),
+                         "--expected-create-proof-sha256", "--publish-settled-cut"), args),
              if (sealed) c("--config", "--openai-study-seal"))
   required <- function() {
-    pin <- if (batch_ordinary_openai(run)) "ordinary_openai_batch_backend" else if (
+    pin <- if ("--publish-settled-cut" %in% flags) batch_settled_backend_role else if (
+      batch_ordinary_openai(run)) "ordinary_openai_batch_backend" else if (
       batch_ordinary_sonnet(run) || "--expected-create-proof-sha256" %in% flags
     ) "ordinary_anthropic_batch_backend" else if (
       batch_ordinary_haiku(run)) "ordinary_haiku_batch_backend" else if (isTRUE(progress)) {

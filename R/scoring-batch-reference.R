@@ -1,0 +1,63 @@
+batch_settled_backend_role <- "settled_direct_batch_backend"
+
+batch_settled_cut <- function(cut, run, invalid, proof = run$batch$create_proof_sha256) {
+  hashes <- c("store_sha256", "source_manifest_sha256", "create_proof_sha256",
+              "bundle_id", "audit_manifest_sha256")
+  fields <- c("schema_version", "run_id", "provider", "model", hashes)
+  if (!result_has_fields(cut, fields) ||
+      !identical(cut$schema_version, 1L) ||
+      !identical(cut$run_id, run$run_id) ||
+      !identical(cut$provider, run$provider) ||
+      !identical(cut$model, run$model) ||
+      !identical(cut$source_manifest_sha256, run$batch$manifest_sha256) ||
+      !all(vapply(cut[hashes], result_sha256, logical(1))) ||
+      (!is.null(proof) && !identical(cut$create_proof_sha256, proof))) invalid()
+  cut[fields]
+}
+
+batch_result_reference_path <- function(run) {
+  file.path(run$store, "rubricllm-batch-result-reference.json")
+}
+
+batch_result_reference_error <- function(message, run) {
+  stop(errorCondition(message, class = "rubricllm_result_reference_error", run = run))
+}
+
+read_batch_result_reference <- function(run) {
+  path <- batch_result_reference_path(run)
+  info <- fs::file_info(path, follow = FALSE, fail = FALSE)
+  if (is.na(info$type)) {
+    batch_result_reference_error(
+      "No saved settled Batch reference. Collect with save_reference = TRUE or supply an explicit bundle_id.",
+      run
+    )
+  }
+  invalid <- function() {
+    batch_result_reference_error("Invalid or mismatched saved settled Batch reference.", run)
+  }
+  limit <- 4096L
+  if (!isTRUE(info$type == "file") || !result_count(info$size) || info$size > limit) invalid()
+  cut <- tryCatch({
+    bytes <- readBin(path, "raw", n = limit + 1L)
+    if (length(bytes) != info$size) invalid()
+    jsonlite::parse_json(rawToChar(bytes))
+  }, error = function(e) invalid(), warning = function(w) invalid())
+  batch_settled_cut(cut, run, invalid)
+}
+
+save_batch_result_reference <- function(run, cut) {
+  path <- batch_result_reference_path(run)
+  if (is.na(fs::file_info(path, follow = FALSE, fail = FALSE)$type)) {
+    staged <- tempfile(".rubricllm-batch-reference-", tmpdir = run$store)
+    on.exit(unlink(staged))
+    write_live_document(rubric_encode_json(cut), staged, run)
+    # Publish a complete document without replacing a racing or existing reference.
+    if (!suppressWarnings(file.link(staged, path)) &&
+        is.na(fs::file_info(path, follow = FALSE, fail = FALSE)$type)) {
+      batch_result_reference_error("Could not save the settled Batch reference.", run)
+    }
+  }
+  if (!identical(read_batch_result_reference(run), cut)) {
+    batch_result_reference_error("A different settled Batch reference is already saved.", run)
+  }
+}

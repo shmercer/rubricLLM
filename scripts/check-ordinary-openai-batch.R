@@ -1,9 +1,12 @@
 # Each phase runs in a fresh R session with the installed package.
 library(rubricLLM)
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
+source(file.path(dirname(script), "check-settled-batch.R"))
 args <- commandArgs(trailingOnly = TRUE)
 options(rubricllm.backend = args[[1L]])
 root <- args[[2L]]
 phase <- args[[3L]]
+settled <- phase == "collect" && identical(args[4L], "settled")
 case <- basename(root)
 store <- file.path(root, "store")
 prepared <- jsonlite::read_json(file.path(root, "prepared.json"))
@@ -77,9 +80,12 @@ if (phase == "submit-bounds") {
   } else {
     local <- scoring_status(store)$data$batch
     stopifnot(local$accepted_jobs == if (case == "luna") 0L else 1L)
-    pending <- collect_scoring_batch(store, max_result_rows = 1L, progress = FALSE)
+    pending <- collect_scoring_batch(store, max_result_rows = 1L, progress = FALSE,
+                                     save_reference = settled)
     stopifnot(identical(pending$status, "partial"))
-    result <- collect_scoring_batch(store, progress = FALSE)
+    if (settled) check_partial_batch_reference(root, store, pending)
+    result <- collect_scoring_batch(store, progress = FALSE, save_reference = settled)
+    check_collected_batch_reference(store, result, settled)
     saved <- read_scoring_run(store)
     receipt <- saved$batch$create_receipt
     stopifnot(identical(result$status, "ok"), identical(result$run_status, "completed"),
@@ -92,6 +98,8 @@ if (phase == "submit-bounds") {
               is.null(attr(result, "bundle_id")), is.null(saved$batch$accepted_bundle_id))
     if (case == "terra") stopifnot(identical(saved, run))
   }
+} else if (phase == "settled-audit") {
+  check_saved_batch_reference(root, store, args[[4L]], rows = 1L, input = 20, output = 10)
 } else {
   stopifnot(phase == "audit")
   bundle_id <- args[[4L]]

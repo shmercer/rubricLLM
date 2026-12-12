@@ -2,6 +2,12 @@
 
 ## Scoring and recovery
 
+* Opt in to a saved settled result with
+  `collect_scoring_batch(save_reference = TRUE)` using JudgmentLLM #219
+  for ordinary proof-bound Responses or Messages rubric Batch.
+  Reopen results or usage without a bundle ID. Explicit bundle IDs still
+  select historical cuts (#13, #16, #89).
+
 * Use the verified JudgmentLLM #214 console for grouped and independent
   Claude Haiku 5.5 and Sonnet 5.5 native Messages Batch. Haiku supports its
   Batch reasoning settings and all three explanation orders. Direct Haiku

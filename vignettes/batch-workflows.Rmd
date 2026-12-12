@@ -378,6 +378,33 @@ and independent Terra with scores first, both with two scored exemplars.
 It verifies one upload and create per original store and accounts for usage
 once per physical member. [Installed check](../docs/documentation-release.md#ordinary-openai-responses-batch-pin)
 
+## Reopen a saved settled cut
+
+On the reviewed `settled_direct_batch_backend`, ordinary proof-bound
+OpenAI Responses and Anthropic Messages rubric Batch can save the exact
+settled cut during collection. Use the console from that wheel and the
+original provider credential while collecting.
+
+```{r, eval=FALSE}
+collected <- collect_scoring_batch("messages-batch", save_reference = TRUE)
+```
+
+On success the collector stores the verified cut in
+`rubricllm-batch-result-reference.json` in the original store. A partial
+collection can already contain result rows. The reference is saved only
+after the backend verifies settlement. Keep the original store in place.
+In fresh R, configure the same reviewed console and read the saved cut
+without credentials.
+
+```{r, eval=FALSE}
+audit <- scoring_batch_provenance("messages-batch")
+audit$results
+scoring_batch_usage("messages-batch")
+```
+
+Supply an explicit bundle ID to read a historical cut. Historical
+score-only Haiku uses its original receipt workflow and explicit ID.
+
 ## Inspect a saved Batch audit
 
 For OpenAI Batch v2, Anthropic Messages Batch v3 and Gemini Developer Batch

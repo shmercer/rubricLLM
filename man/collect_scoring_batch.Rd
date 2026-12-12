@@ -16,7 +16,8 @@ collect_scoring_batch(
   max_polls = NULL,
   max_io_steps = NULL,
   max_result_rows = NULL,
-  progress = NULL
+  progress = NULL,
+  save_reference = FALSE
 )
 }
 \arguments{
@@ -76,6 +77,11 @@ in interactive POSIX R sessions with a progress-capable console.
 Use \code{FALSE} for quiet collection or \code{TRUE} to request progress in either
 interactive or noninteractive R. \code{TRUE} requires POSIX and a console
 whose \verb{batch collect --help} lists \code{--progress-jsonl}.}
+
+\item{save_reference}{Logical. Set to \code{TRUE} to save the verified settled
+cut for an ordinary proof-bound Responses or Messages rubric Batch.
+Requires the reviewed \code{settled_direct_batch_backend} in
+\code{compatibility.json}.}
 }
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
@@ -87,6 +93,9 @@ stopped before verifying the proof under backend ownership.
 Inspect \code{data$batch} and use the same store for a later collection. For historical Haiku,
 \code{attr(result, "bundle_id")} identifies the verified v3 audit cut for
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.
+With \code{save_reference = TRUE}, successful settled collection returns
+\code{data$settled_cut} and saves it as \code{rubricllm-batch-result-reference.json}
+in the original store. A partial outcome does not save a reference.
 }
 \description{
 Wait for and collect accepted native Batch jobs
@@ -107,9 +116,12 @@ receipt to the outcome.
 An unresolved create without a verified acknowledgment raises
 \code{rubricllm_run_identity_error}. Each Anthropic pass is bounded by
 30 seconds, 1,024 I/O steps and 128 result rows. To read direct Messages results and
-usage, publish a v3 audit explicitly and supply its bundle ID to
+usage, use the saved settled reference or publish a v3 audit explicitly
+and supply its bundle ID to
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} or \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.
-Use the same explicit cut selection for ordinary Responses with a v2 audit.
+Ordinary Responses uses the same workflow with a v2 audit. Keep the
+original store in place. Repeat opt-in collection can reuse the same
+registered cut. An existing reference must agree with that cut.
 JudgmentLLM verifies the original scope and retains durable evidence.
 A short wait on a sealed study job requires the accepted job to be visible
 in the original store.

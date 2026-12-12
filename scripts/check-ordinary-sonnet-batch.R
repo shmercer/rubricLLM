@@ -2,12 +2,14 @@
 library(rubricLLM)
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
 source(file.path(dirname(script), "study-input-fixture.R"))
+source(file.path(dirname(script), "check-settled-batch.R"))
 args <- commandArgs(trailingOnly = TRUE)
 backend <- rubricllm_backend(args[[1L]])
 study <- args[[2L]]
 root <- args[[3L]]
 phase <- args[[4L]]
 legacy <- args[[5L]]
+settled <- phase == "collect" && identical(args[6L], "settled")
 store <- file.path(root, "store")
 case <- basename(root)
 haiku <- identical(case, "haiku")
@@ -20,6 +22,11 @@ mechanism <- "anthropic.messages.output_config.format"
 explanations <- paste0("Synthetic explanation for ", traits, ".")
 stopifnot(Sys.getenv("ANTHROPIC_API_KEY") == "")
 options(rubricllm.backend = backend$executable)
+
+if (phase == "settled-audit") {
+  check_saved_batch_reference(root, store, args[[6L]], rows = length(traits), input = 7, output = 3)
+  quit(save = "no")
+}
 
 fails_as <- function(expr, class) {
   failure <- tryCatch(force(expr), error = identity)
@@ -294,11 +301,15 @@ if (!grouped) {
   fails_as(collect_scoring_batch(store, progress = FALSE, api_key = "synthetic-replaced-key"),
            "rubricllm_backend_command_error")
 }
-pending <- collect_scoring_batch(store, max_result_rows = 1L, progress = FALSE)
+pending <- collect_scoring_batch(store, max_result_rows = 1L, progress = FALSE,
+                                 save_reference = settled)
 stopifnot(identical(pending$status, "partial"), is.null(attr(pending, "bundle_id")),
           grepl("^[0-9a-f]{64}$", pending$data$create_proof_sha256),
           !is.null(attr(pending, "run")$batch$create_receipt))
-finished <- collect_scoring_batch(store, max_result_rows = 1L, progress = FALSE)
+if (settled) check_partial_batch_reference(root, store, pending)
+finished <- collect_scoring_batch(store, max_result_rows = 1L, progress = FALSE,
+                                  save_reference = settled)
+check_collected_batch_reference(store, finished, settled)
 saved <- read_scoring_run(store)
 receipt <- saved$batch$create_receipt
 stopifnot(identical(finished$status, "ok"), identical(finished$run_status, "completed"),
@@ -314,6 +325,7 @@ if (case != "grouped") stopifnot(identical(saved, run))
 if (haiku) stopifnot(identical(saved$batch$create_proof_sha256, finished$data$create_proof_sha256))
 Sys.unsetenv(c("ANTHROPIC_API_KEY", "OPENAI_API_KEY"))
 bundle_id <- publish(saved)
+if (settled) writeLines(bundle_id, file.path(root, "explicit-after.txt"))
 fails_as(scoring_batch_provenance(store, bundle_id, legacy), "rubricllm_scoring_batch_unsupported")
 fails_as(scoring_batch_provenance(store, readLines(prepared_bundle)), "rubricllm_backend_protocol_error")
 audit <- scoring_batch_provenance(store, bundle_id)

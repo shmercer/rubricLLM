@@ -5,13 +5,16 @@
 #'   and preparation receipt must be available.
 #' @param bundle_id The exact `bundle_id` from a published OpenAI Batch v2,
 #'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
+#'   Omit it to reopen the settled cut saved by
+#'   `collect_scoring_batch(save_reference = TRUE)`.
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
 #'   an explicit path or backend descriptor for the reviewed
 #'   `named_batch_audit_backend` wheel in `compatibility.json`. For direct
 #'   Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
 #'   `ordinary_anthropic_batch_backend` console used for submission and
 #'   collection. Use `ordinary_openai_batch_backend`
-#'   for ordinary strict native Luna and Terra Responses Batch.
+#'   for ordinary strict native Luna and Terra Responses Batch. Reopening a
+#'   saved settled reference requires the reviewed `settled_direct_batch_backend`.
 #' @return The manifest, records and normalized results described in
 #'   [read_rubric_audit()], with `verification = "verified"` and the backend
 #'   control envelope in `provenance`.
@@ -32,8 +35,11 @@
 #'   R checks the saved model against the sealed preparation before selecting
 #'   the compatible audit console, including for cuts without result rows.
 #'   For historical Haiku, pass the bundle ID returned by
-#'   [collect_scoring_batch()]. For ordinary Responses and direct Messages, publish a
-#'   cut explicitly with the same verified console. The reader matches the
+#'   [collect_scoring_batch()]. For ordinary Responses and direct Messages,
+#'   the saved reference selects the registered settled cut and its exact
+#'   audit digest. Reopening verifies these against the original store
+#'   without credentials or publication. Explicit IDs select historical
+#'   cuts independently of the saved reference. The reader matches the
 #'   saved create receipt to the verified audit. An accepted direct Haiku
 #'   cut also requires the original receipt, job identity and offline create
 #'   proof saved in the R handle.
@@ -58,6 +64,8 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
     stop(errorCondition("Saved audit verification requires the original Batch receipt and its job identities.",
                         class = "rubricllm_run_identity_error", run = run))
   }
+  settled_cut <- if (missing(bundle_id)) read_batch_result_reference(run)
+  if (!is.null(settled_cut)) bundle_id <- settled_cut$bundle_id
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
   }
@@ -68,7 +76,15 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   direct_haiku <- haiku &&
     identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE, manifest = preparation), FALSE)
   openai <- batch_ordinary_openai(run)
-  roles <- if (openai) "ordinary_openai_batch_backend" else if (sonnet) {
+  if (!is.null(settled_cut) &&
+      (!(openai || sonnet || direct_haiku) || length(run$batch$accepted_jobs) != 1L ||
+       is.null(run$batch$create_receipt))) {
+    batch_result_reference_error("A saved settled Batch reference requires the original direct Batch receipt.",
+                                 run)
+  }
+  roles <- if (!is.null(settled_cut)) batch_settled_backend_role else if (openai) {
+    "ordinary_openai_batch_backend"
+  } else if (sonnet) {
     c(anthropic_direct_batch_roles(model), if (!length(run$batch$accepted_jobs)) "named_batch_audit_backend")
   } else if (haiku) {
     c(anthropic_direct_batch_roles(model), if (!direct_haiku) "named_batch_audit_backend")
@@ -77,7 +93,7 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   } else "named_batch_audit_backend"
   backend <- scoring_run_backend(run, backend)
   check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
-  response <- verify_batch_audit(run, backend, bundle_id)
+  response <- verify_batch_audit(run, backend, bundle_id, settled_cut)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   # The local reader checks the consumed bytes against the named response.
   audit <- read_audit_bundle(response$data$manifest, batch_path(response$data$manifest_path))
@@ -113,10 +129,17 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
 
 # The public reader and Anthropic recovery check their selected backend before
 # sharing the same named-cut verification and manifest binding.
-verify_batch_audit <- function(run, backend, bundle_id) {
-  response <- batch_call("provenance", run, backend, c("--bundle-id", bundle_id))
+verify_batch_audit <- function(run, backend, bundle_id, settled_cut = NULL) {
+  args <- c("--bundle-id", bundle_id,
+            if (!is.null(settled_cut)) c("--settled-audit-sha256", settled_cut$audit_manifest_sha256))
+  response <- batch_call("provenance", run, backend, args)
   if (response$status == "error") batch_command_error(response, run)
   batch_audit_manifest(response, run, bundle_id)
+  if (!is.null(settled_cut)) {
+    invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
+    verified <- batch_settled_cut(response$data[["settled_cut"]], run, invalid)
+    if (!identical(verified, settled_cut)) invalid()
+  }
   response
 }
 
@@ -146,11 +169,18 @@ batch_audit_manifest <- function(response, run, bundle_id = NULL) {
 }
 
 check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
+  ordinary_roles <- c("ordinary_openai_batch_backend", "ordinary_anthropic_batch_backend")
+  if (any(roles %in% ordinary_roles) && !is.null(read_backend_pin(batch_settled_backend_role))) {
+    roles <- c(roles, batch_settled_backend_role)
+  }
   pins <- lapply(roles, read_backend_pin)
   unsupported <- function(detail) {
     batch_unsupported(paste0(detail, " Select the JudgmentLLM console from the reviewed ",
                              paste0("`", roles, "` ", collapse = "or "),
                              "wheel in `compatibility.json`."), run)
+  }
+  if (all(vapply(pins, is.null, logical(1)))) {
+    unsupported("No reviewed JudgmentLLM pin is recorded for this operation.")
   }
   probe <- run_backend_process(
     backend$executable, c("installed-identity", "--json"),

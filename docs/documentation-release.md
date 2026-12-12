@@ -547,6 +547,38 @@ one upload and one create per store and compares the uploaded bytes to the
 prepared shard. [Study evidence](study-integration.md#ordinary-openai-responses-batch)
 for the remaining qualification scope.
 
+#### Settled direct rubric Batch pin
+
+The `settled_direct_batch_backend` role uses JudgmentLLM 0.1.0a3 at merged
+[#219](https://github.com/shmercer/judgmentllm/pull/219),
+`80ce18eb0b4deb0f572505c7619157d8748740b1`, tree
+`020a4586257b79c4dd2cf1dc362630aae873c7b9`. Build a wheel from the
+committed source with the lock-pinned offline procedure below, uv 0.13.6,
+CPython 3.11.18 and `SOURCE_DATE_EPOCH=1580601600`. The wheel SHA-256 is
+`4e20479500994592345daff7c7fc1fa4165ff0ffee9defe6504ae569972e818b`.
+The installed payload fingerprint is
+`86b402935dcdc39c0680a01749ef87a1d65fb6d51de5c30d67ba270e420d6e6b`.
+Install with the locked OpenAI and Anthropic extras for both checks.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/settled-venv \
+  --settled-openai-batch /path/to/JudgmentLLM
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/settled-venv \
+  --settled-anthropic-batch /path/to/JudgmentLLM
+```
+
+Both Linux fixtures verify the wheel, installed console and pinned source
+tree. The Responses fixture exercises ordinary default collection on Luna
+and settled references on Terra. The Messages fixture exercises grouped
+Haiku and recovery of the original grouped Sonnet job. A partial pass
+already has result rows and leaves the saved reference absent. Fresh R
+reads the same registered settled cut and usage without credentials, then
+rejects substitutions with valid partial or later cuts and confirms that
+explicit historical reads still succeed. The store files and synthetic
+transport ledger are checked around the fresh reads.
+
 #### Saved Batch audit pin
 
 The scoped `saved_batch_audit_backend` pin uses merged JudgmentLLM commit
