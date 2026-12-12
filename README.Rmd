@@ -300,10 +300,11 @@ reopen the original store and use the bundle ID returned by collection.
 
 With the reviewed `settled_direct_batch_backend`, collect an ordinary
 proof-bound Responses or Messages rubric Batch with
-`collect_scoring_batch(saved, save_reference = TRUE)`. After settlement,
-reopen the exact scores with `scoring_batch_provenance(saved)$results`
-and physical usage with `scoring_batch_usage(saved)` in a fresh R
-session without credentials. Keep the original store in place.
+`collect_scoring_batch(saved, save_reference = TRUE)`. In fresh R without
+credentials, reopen the cut with `audit <- scoring_batch_provenance(saved)`.
+Use `summary(audit)` for logical outcomes, score ranges and physical usage,
+and `audit$results` for the exact result rows. Keep the original store in place.
+[Saved settled cut workflow](vignettes/batch-workflows.Rmd#reopen-a-saved-settled-cut)
 
 For explicit historical selection, configure the compatible audit console
 with `options(rubricllm.backend = audit_console)` and use

@@ -61,6 +61,8 @@ receipt evidence. The audit pin disables new OpenAI scientific retry
 submissions. Token totals and costs are reported only when present.
 Cache and reasoning counters can be included in the reported parent
 counts. Keep missing counters visible when aggregating.
+Use \link[=summary.rubric_batch_audit]{summary()} on an audit already in memory
+for usage totals and coverage.
 }
 \seealso{
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}}, \code{\link[=scoring_usage]{scoring_usage()}}

@@ -29,15 +29,6 @@ summary.rubric_scoring_results <- function(object, ...) {
   scores <- as_score_table(object)
   usage <- scoring_usage(object)
 
-  complete <- scores[scores$status == "complete", ]
-  groups <- unique(complete[c("trait_id", "primary_score_kind")])
-  group <- match(analysis_key(complete, names(groups)), analysis_key(groups, names(groups)))
-  values <- split(complete$primary_score, factor(group, levels = seq_len(nrow(groups))))
-  row.names(groups) <- NULL
-  groups$n_scores <- lengths(values)
-  groups$min_score <- vapply(values, min, numeric(1))
-  groups$max_score <- vapply(values, max, numeric(1))
-
   counters <- usage[decisions_usage_counters]
   tokens <- data.frame(
     counter = names(counters),
@@ -59,7 +50,7 @@ summary.rubric_scoring_results <- function(object, ...) {
     handoff_sha256 = object$handoff_sha256,
     bundle_id = object$bundle_id,
     outcomes = table(scores$status),
-    scores = groups,
+    scores = scoring_summary_ranges(scores),
     evidence = c(
       native_probabilities = sum(lengths(scores$probabilities) > 0L),
       reported_confidence = sum(!is.na(scores$confidence)),
@@ -71,6 +62,18 @@ summary.rubric_scoring_results <- function(object, ...) {
     n_submissions_without_reported_charge = sum(!reported),
     estimated_cost = NA_real_
   ), class = "summary_rubric_scoring_results")
+}
+
+scoring_summary_ranges <- function(scores) {
+  complete <- scores[scores$status == "complete", ]
+  groups <- unique(complete[c("trait_id", "primary_score_kind")])
+  group <- match(analysis_key(complete, names(groups)), analysis_key(groups, names(groups)))
+  values <- split(complete$primary_score, factor(group, levels = seq_len(nrow(groups))))
+  row.names(groups) <- NULL
+  groups$n_scores <- lengths(values)
+  groups$min_score <- vapply(values, min, numeric(1))
+  groups$max_score <- vapply(values, max, numeric(1))
+  groups
 }
 
 #' @export
