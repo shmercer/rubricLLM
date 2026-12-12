@@ -17,6 +17,10 @@
   RStudio Project and standalone R, and how to recheck it after restarting
   R in the project (#35, #21).
 
+* `check_setup()` lists the selected provider's API-key variable presence in
+  its messages and returns `authentication` and `route_access` as `"unknown"`
+  in the credential diagnostic (#35).
+
 ## Scoring and recovery
 
 * The Native Batch guide shows how to inspect and collect the original job

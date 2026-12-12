@@ -5,6 +5,11 @@ test_that("setup distinguishes missing, unusable and unsupported selections", {
   expect_message(report <- check_setup(quiet = FALSE), "not found on PATH")
   expect_identical(report$backend$status, "missing")
   expect_identical(report$build$status, "not_checked")
+  expect_identical(report$credentials, list(
+    status = "not_checked", message = NULL, provider = NULL,
+    presence = stats::setNames(logical(), character()),
+    authentication = "unknown", route_access = "unknown"
+  ))
 
   withr::local_options(rubricllm.backend = file.path(root, "private-fixture-path"))
   expect_no_message(report <- check_setup(quiet = TRUE))
@@ -79,15 +84,29 @@ test_that("setup reports selected local presence without credential handoff", {
   missing <- file.path(withr::local_tempdir(), "missing-console")
   output <- capture.output(report <- check_setup("gemini", missing, quiet = FALSE),
                            type = "message")
-  expect_true(any(grepl("presence only", output, fixed = TRUE)))
-  expect_identical(report$credentials$status, "present")
-  expect_identical(report$credentials$presence, c(GOOGLE_API_KEY = FALSE, GEMINI_API_KEY = TRUE))
+  unknown <- "Provider authentication and route access are unknown."
+  expected <- paste("GOOGLE_API_KEY is unset or blank, GEMINI_API_KEY is nonblank.", unknown)
+  expect_identical(output[[2L]], expected)
+  expect_identical(report$credentials, list(
+    status = "present", message = expected, provider = "gemini",
+    presence = c(GOOGLE_API_KEY = FALSE, GEMINI_API_KEY = TRUE),
+    authentication = "unknown", route_access = "unknown"
+  ))
   expect_false(any(grepl("synthetic-", c(output, capture.output(str(report))), fixed = TRUE)))
   expect_identical(Sys.getenv("GEMINI_API_KEY"), "synthetic-presence")
 
   withr::local_envvar(c(GEMINI_API_KEY = NA))
-  expect_identical(check_setup("gemini", missing, quiet = TRUE)$credentials$status, "missing")
-  expect_identical(check_setup("ollama", missing, quiet = TRUE)$credentials$status,
-                   "not_applicable")
+  expect_no_message(report <- check_setup("gemini", missing, quiet = TRUE))
+  expect_identical(report$credentials, list(
+    status = "missing",
+    message = paste("GOOGLE_API_KEY is unset or blank, GEMINI_API_KEY is unset or blank.", unknown),
+    provider = "gemini", presence = c(GOOGLE_API_KEY = FALSE, GEMINI_API_KEY = FALSE),
+    authentication = "unknown", route_access = "unknown"
+  ))
+  expect_identical(check_setup("ollama", missing, quiet = TRUE)$credentials, list(
+    status = "not_applicable", message = paste("Ollama has no API-key variable.", unknown),
+    provider = "ollama", presence = stats::setNames(logical(), character()),
+    authentication = "unknown", route_access = "unknown"
+  ))
   expect_error(check_setup("Gemini"), "exact JudgmentLLM provider")
 })
