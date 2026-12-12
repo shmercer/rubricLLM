@@ -118,7 +118,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   backend <- scoring_run_backend(run, backend)
   anthropic <- batch_ordinary_anthropic(run)
   if (batch_ordinary_sonnet(run)) {
-    check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run))
+    check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model))
   }
   legacy_haiku <- FALSE
   if (anthropic) {
@@ -127,7 +127,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
     }
     legacy_haiku <- check_anthropic_batch_scope(run)
     if (batch_ordinary_haiku(run) && !legacy_haiku) {
-      check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run))
+      check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model))
     }
     if (deadline_seconds > 30 || max_io_steps > 1024L) {
       batch_unsupported("Ordinary Anthropic Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)

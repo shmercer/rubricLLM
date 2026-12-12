@@ -8,6 +8,8 @@
   collection verifies the original create proof before applying credentials.
   Audit and usage readers verify that proof against the original preparation,
   saved receipt and job before opening an accepted direct Haiku cut.
+  Anthropic audit readers bind the saved model to the sealed preparation
+  before selecting the audit console, including for cuts without result rows.
   The historical one-member score-only Haiku receipt retains its recovery
   path (#17, #89).
 

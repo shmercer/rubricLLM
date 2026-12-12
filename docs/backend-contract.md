@@ -625,8 +625,10 @@ The `named_batch_audit_backend` wheel publishes native `anthropic/messages`
 Batch v3 audits and reopens registered cuts with `results provenance --bundle-id`.
 The backend checks the cut against the original run seal, verifies the
 registered manifest and companion bytes, and checks retained HTTP diagnostic
-facts against their source. R binds the cut to the original preparation
-digest and accepted job in the R receipt. `scoring_batch_usage()` reconciles
+facts against their source. Before selecting the audit console, R checks
+the saved model against the sealed preparation's generation and Batch
+context. R binds the cut to the original preparation digest and accepted
+job in the R receipt, including cuts without results. `scoring_batch_usage()` reconciles
 the schema 1 trait results with the member receipts and keeps unreported
 counters and cost missing. `read_rubric_audit()` reads detached v3 bundles
 with `verification = "not_verified"`. This workflow covers offline inspection.

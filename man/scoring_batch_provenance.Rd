@@ -45,6 +45,8 @@ from installed wheel metadata. The selected console verifies the exact
 registered cut without publishing a new one. OpenAI v2 cuts require
 snapshot attestation. For Anthropic v3, JudgmentLLM checks the cut against
 the run seal, the published artifacts, and the retained HTTP diagnostics.
+R checks the saved model against the sealed preparation before selecting
+the compatible audit console, including for cuts without result rows.
 For historical Haiku, pass the bundle ID returned by
 \code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. For ordinary Responses and direct Messages, publish a
 cut explicitly with the same verified console. The reader matches the

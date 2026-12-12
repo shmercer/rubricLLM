@@ -171,7 +171,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   proof_args <- character()
   if (proof_required) {
     if (openai) backend <- scoring_run_backend(run, backend)
-    roles <- if (openai) "ordinary_openai_batch_backend" else anthropic_direct_batch_roles(run)
+    roles <- if (openai) "ordinary_openai_batch_backend" else anthropic_direct_batch_roles(run$model)
     check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
     if (!dir.exists(batch_submit_claim(run))) {
       stop(errorCondition("Batch collection requires a submission in the original R store.",

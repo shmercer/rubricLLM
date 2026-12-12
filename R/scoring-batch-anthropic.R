@@ -12,14 +12,12 @@ batch_ordinary_anthropic <- function(run) batch_ordinary_haiku(run) || batch_ord
 
 # The current Messages wheel covers both models. Keep the reviewed Sonnet-only
 # wheel compatible with Sonnet stores and existing installations.
-anthropic_direct_batch_roles <- function(run) {
+anthropic_direct_batch_roles <- function(model) {
   c("ordinary_anthropic_batch_backend",
-    if (batch_ordinary_sonnet(run)) "ordinary_sonnet_batch_backend")
+    if (identical(model, "claude-sonnet-5-5")) "ordinary_sonnet_batch_backend")
 }
 
-# Returns TRUE for historical score-only Haiku and FALSE for direct scope.
-# Audit readers can also inspect named cuts outside ordinary dispatch scope.
-check_anthropic_batch_scope <- function(run, allow_audit_only = FALSE) {
+read_anthropic_batch_preparation <- function(run) {
   path <- run$batch$manifest
   invalid <- function() batch_protocol_error("Batch manifest", run)
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
@@ -32,17 +30,31 @@ check_anthropic_batch_scope <- function(run, allow_audit_only = FALSE) {
       !identical(digest::digest(bytes, algo = "sha256", serialize = FALSE),
                  run$batch$manifest_sha256)) invalid()
   manifest <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) invalid())
+  if (!live_object(manifest) || !identical(manifest[["schema_version"]], 14L) ||
+      !identical(manifest[["run_id"]], run$run_id)) invalid()
+  generation <- manifest[["generation"]]
+  context <- manifest[["batch_context"]]
+  execution <- manifest[["execution"]]
+  if (!live_object(generation) || !live_object(context) || !live_object(execution) ||
+      !identical(generation[["provider"]], "anthropic") ||
+      !identical(generation[["provider"]], run$provider) ||
+      !identical(generation[["endpoint"]], run$endpoint) ||
+      !identical(generation[["endpoint"]], context[["endpoint"]]) ||
+      !identical(generation[["model"]], run$model) ||
+      !identical(generation[["model"]], context[["model"]]) ||
+      !identical(execution[["mode"]], run$mode)) invalid()
+  manifest
+}
+
+# Returns TRUE for historical score-only Haiku and FALSE for direct scope.
+# Audit readers can also inspect named cuts outside ordinary dispatch scope.
+check_anthropic_batch_scope <- function(run, allow_audit_only = FALSE,
+                                        manifest = read_anthropic_batch_preparation(run)) {
   execution <- manifest[["execution"]]
   generation <- manifest[["generation"]]
   settings <- generation[["settings"]]
   cap <- settings[["max_output_tokens"]]
-  if (!identical(manifest[["schema_version"]], 14L) ||
-      !identical(manifest[["run_id"]], run$run_id) ||
-      !identical(manifest[["task_kind"]], "rubric") ||
-      !identical(generation[["provider"]], run$provider) ||
-      !identical(generation[["endpoint"]], run$endpoint) ||
-      !identical(generation[["model"]], run$model) ||
-      !identical(execution[["mode"]], run$mode) ||
+  if (!identical(manifest[["task_kind"]], "rubric") ||
       !identical(manifest[["batch_shard_count"]], 1L) ||
       !identical(execution[["cache_policy"]], "off") ||
       !result_count(cap) || cap < 1L) {
@@ -55,7 +67,7 @@ check_anthropic_batch_scope <- function(run, allow_audit_only = FALSE) {
     batch_unsupported("Ordinary Anthropic Batch allows up to 128 members and an explicit cap up to 8,192 tokens.", run)
   }
   # JudgmentLLM verifies the original native schema and prepared request before dispatch.
-  batch_ordinary_haiku(run) && identical(members, 1L) &&
+  identical(generation[["model"]], "claude-haiku-5-5") && identical(members, 1L) &&
     identical(execution[["grouping"]], "independent") &&
     identical(execution[["explanations"]], FALSE) &&
     is.null(settings[["reasoning"]]) && cap <= 2048L
