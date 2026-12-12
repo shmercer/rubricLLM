@@ -183,11 +183,7 @@ check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
   if (all(vapply(pins, is.null, logical(1)))) {
     unsupported("No reviewed JudgmentLLM pin is recorded for this operation.")
   }
-  probe <- run_backend_process(
-    backend$executable, c("installed-identity", "--json"),
-    env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-    timeout = 5, max_output_bytes = 4096L
-  )
+  probe <- probe_backend_identity(backend)
   if (!identical(probe$status, 0L)) {
     unsupported("The selected JudgmentLLM console did not provide installed build identity.")
   }
@@ -207,10 +203,7 @@ check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
       !result_sha256(identity$package_payload_sha256)) {
     unsupported("The selected JudgmentLLM console returned incompatible installed identity metadata.")
   }
-  if (!any(vapply(pins, function(pin) {
-    identical(identity$package_version, pin$version) &&
-      identical(identity$package_payload_sha256, pin$package_payload_sha256)
-  }, logical(1)))) {
+  if (!any(vapply(pins, function(pin) backend_identity_matches(identity, pin), logical(1)))) {
     unsupported("The selected JudgmentLLM build does not match the reviewed package payload fingerprint.")
   }
   verification <- identity$named_batch_audit_verification

@@ -243,30 +243,13 @@ verify_decisions_backend <- function(backend, run = NULL, roles) {
       paste("This rubricLLM build has no accepted Decisions backend pin for these roles.", hint), run
     )
   }
-  reply <- run_backend_process(
-    backend$executable, c("installed-identity", "--json"),
-    env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-    timeout = 5, max_output_bytes = 4096L
-  )
-  response <- tryCatch(jsonlite::parse_json(reply$stdout),
-                       error = function(e) NULL, warning = function(w) NULL)
-  if (!identical(reply$status, 0L) || !result_has_fields(response, decisions_control_fields) ||
-      !identical(response$schema_version, 1L) || !identical(response$command, "installed-identity") ||
-      !identical(response$status, "ok") || !is.null(response$run_id) ||
-      !is.null(response$run_status) || !is.null(response$error) ||
-      !live_object(response$artifacts) || length(response$artifacts) ||
-      !live_object(response$data) ||
-      !identical(response$data$installed_identity_version, 1L) ||
-      !identical(response$data$package_version, backend$version) ||
-      !result_sha256(response$data$package_payload_sha256)) {
+  identity <- installed_backend_identity(backend)
+  if (is.null(identity)) {
     decisions_results_unsupported(paste(
       "The selected JudgmentLLM console did not provide compatible installed build identity.", hint
     ), run)
   }
-  if (!any(vapply(pins, function(pin) {
-    identical(response$data$package_version, pin$version) &&
-      identical(response$data$package_payload_sha256, pin$package_payload_sha256)
-  }, logical(1)))) {
+  if (!any(vapply(pins, function(pin) backend_identity_matches(identity, pin), logical(1)))) {
     decisions_results_unsupported(paste(
       "The selected JudgmentLLM build does not match the reviewed Decisions payload.",
       hint

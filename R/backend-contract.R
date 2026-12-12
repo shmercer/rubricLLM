@@ -1,7 +1,45 @@
 read_backend_pin <- function(role = "backend") {
+  read_backend_compatibility()[[role]]
+}
+
+read_backend_compatibility <- function() {
   pin_file <- system.file("compatibility.json", package = "rubricLLM",
                           mustWork = TRUE)
-  jsonlite::read_json(pin_file)[[role]]
+  jsonlite::read_json(pin_file)
+}
+
+probe_backend_identity <- function(backend) {
+  run_backend_process(
+    backend$executable, c("installed-identity", "--json"),
+    env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
+    timeout = 5, max_output_bytes = 4096L
+  )
+}
+
+installed_backend_identity <- function(backend) {
+  reply <- probe_backend_identity(backend)
+  if (!identical(reply$status, 0L)) return(NULL)
+  response <- tryCatch(jsonlite::parse_json(reply$stdout),
+                       error = function(e) NULL, warning = function(w) NULL)
+  fields <- c("schema_version", "command", "status", "run_id", "run_status",
+              "artifacts", "data", "error")
+  if (!result_has_fields(response, fields) ||
+      !identical(response$schema_version, 1L) ||
+      !identical(response$command, "installed-identity") ||
+      !identical(response$status, "ok") || !is.null(response$run_id) ||
+      !is.null(response$run_status) || !is.null(response$error) ||
+      !live_object(response$artifacts) || length(response$artifacts) ||
+      !live_object(response$data) ||
+      !identical(response$data$installed_identity_version, 1L) ||
+      !identical(response$data$package_version, backend$version) ||
+      !result_sha256(response$data$package_payload_sha256)) return(NULL)
+
+  response$data
+}
+
+backend_identity_matches <- function(identity, pin) {
+  identical(identity$package_version, pin$version) &&
+    identical(identity$package_payload_sha256, pin$package_payload_sha256)
 }
 
 # The caller checks the process exit status before passing stdout here.

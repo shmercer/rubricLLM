@@ -1,0 +1,93 @@
+test_that("setup distinguishes missing, unusable and unsupported selections", {
+  root <- withr::local_tempdir()
+  withr::local_options(rubricllm.backend = NULL)
+  withr::local_envvar(c(RUBRICLLM_BACKEND = NA, PATH = root))
+  expect_message(report <- check_setup(quiet = FALSE), "not found on PATH")
+  expect_identical(report$backend$status, "missing")
+  expect_identical(report$build$status, "not_checked")
+
+  withr::local_options(rubricllm.backend = file.path(root, "private-fixture-path"))
+  expect_no_message(report <- check_setup(quiet = TRUE))
+  expect_identical(report$backend$status, "unusable")
+  expect_match(report$backend$message, "rubricllm.backend", fixed = TRUE)
+  expect_false(grepl("private-fixture-path", report$backend$message, fixed = TRUE))
+
+  local_mocked_bindings(
+    find_backend_executable = function(...) "synthetic-console",
+    run_backend_process = function(executable, args, ...) {
+      expect_identical(args, "--version")
+      list(status = 0L, stdout = "judgmentllm 9.9.9\n")
+    }
+  )
+  report <- check_setup(quiet = TRUE)
+  expect_identical(report$backend$status, "incompatible")
+  expect_identical(report$backend$version, "9.9.9")
+  expect_match(report$backend$message, "Unsupported JudgmentLLM version")
+  expect_identical(report$build$status, "not_checked")
+})
+
+test_that("setup probes once per command and verifies a recorded payload", {
+  executable <- "synthetic-console"
+  known <- read_backend_pin("named_batch_audit_backend")$package_payload_sha256
+  payload <- known
+  identity_exit <- 0L
+  calls <- list()
+  local_mocked_bindings(
+    find_backend_executable = function(...) executable,
+    run_backend_process = function(executable, args, env, ...) {
+      calls[[length(calls) + 1L]] <<- args
+      expect_false(any(unlist(backend_key_variables) %in% names(env)))
+      if (identical(args, "--version")) {
+        return(list(status = 0L, stdout = "judgmentllm 0.1.0a3\n"))
+      }
+      list(status = identity_exit, stdout = paste0(
+        '{"schema_version":1,"command":"installed-identity","status":"ok","run_id":null,',
+        '"run_status":null,"artifacts":{},"error":null,"data":{"installed_identity_version":1,',
+        '"package_version":"0.1.0a3","package_payload_sha256":"', payload, '"}}'
+      ))
+    }
+  )
+
+  report <- check_setup(quiet = TRUE)
+  expect_identical(calls, list("--version", c("installed-identity", "--json")))
+  expect_identical(report$backend$status, "available")
+  expect_identical(report$build$status, "verified")
+  expect_identical(report$credentials$status, "not_checked")
+  expect_null(report$backend$executable)
+  expect_null(report$build$package_payload_sha256)
+
+  report <- check_setup(quiet = TRUE, details = TRUE)
+  expect_identical(report$backend$executable, executable)
+  expect_identical(report$build$package_payload_sha256, known)
+  expect_identical(report$build$roles, "named_batch_audit_backend")
+
+  payload <- strrep("a", 64L)
+  expect_identical(check_setup(quiet = TRUE)$build$status, "unrecognized")
+  payload <- "malformed"
+  expect_identical(check_setup(quiet = TRUE)$build$status, "unavailable")
+  identity_exit <- 2L
+  payload <- known
+  expect_identical(check_setup(quiet = TRUE)$build$status, "unavailable")
+})
+
+test_that("setup reports selected local presence without credential handoff", {
+  withr::local_envvar(c(GOOGLE_API_KEY = " ", GEMINI_API_KEY = "synthetic-presence",
+                       OPENAI_API_KEY = "synthetic-unrelated"))
+  local_mocked_bindings(run_backend_credential_process = function(...) {
+    stop("Unexpected credential handoff.")
+  })
+  missing <- file.path(withr::local_tempdir(), "missing-console")
+  output <- capture.output(report <- check_setup("gemini", missing, quiet = FALSE),
+                           type = "message")
+  expect_true(any(grepl("presence only", output, fixed = TRUE)))
+  expect_identical(report$credentials$status, "present")
+  expect_identical(report$credentials$presence, c(GOOGLE_API_KEY = FALSE, GEMINI_API_KEY = TRUE))
+  expect_false(any(grepl("synthetic-", c(output, capture.output(str(report))), fixed = TRUE)))
+  expect_identical(Sys.getenv("GEMINI_API_KEY"), "synthetic-presence")
+
+  withr::local_envvar(c(GEMINI_API_KEY = NA))
+  expect_identical(check_setup("gemini", missing, quiet = TRUE)$credentials$status, "missing")
+  expect_identical(check_setup("ollama", missing, quiet = TRUE)$credentials$status,
+                   "not_applicable")
+  expect_error(check_setup("Gemini"), "exact JudgmentLLM provider")
+})

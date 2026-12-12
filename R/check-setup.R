@@ -1,0 +1,155 @@
+#' Check your local JudgmentLLM setup
+#'
+#' Find the selected console and check its version and installed build identity
+#' offline. Use a trusted installation. Discovery follows [rubricllm_backend()]
+#' and keeps the selected console even when the check finds a problem.
+#'
+#' @param provider Optional exact lowercase JudgmentLLM provider ID for a
+#'   local API-key presence check (see [check_llm_api_keys()]). The check uses
+#'   only the named variables for that provider. For Vertex this covers the
+#'   API-key variable alone. For Ollama there is no API-key variable.
+#' @param executable Optional path to the JudgmentLLM console, as in
+#'   [rubricllm_backend()].
+#' @param quiet Suppress messages. Defaults to `TRUE` in noninteractive R.
+#' @param details Include the resolved executable path, reported package
+#'   payload fingerprint and matching compatibility record names when available.
+#' @return Invisibly, a list with three diagnostic lists. Each has a `status`
+#'   and a human-readable `message` (or `NULL` for a skipped check).
+#'   \describe{
+#'     \item{`backend`}{`available`, `missing`, `unusable` or `incompatible`.
+#'     Includes the `version` when available and safe to report.}
+#'     \item{`build`}{`verified` if the installed identity matches a reviewed
+#'     package payload, `unrecognized` if a reported payload has no match,
+#'     `unavailable` if the console could not supply compatible identity,
+#'     or `not_checked` if the version check did not pass.}
+#'     \item{`credentials`}{`present`, `missing`, `not_applicable` or
+#'     `not_checked`. Includes the `provider` and named logical `presence`
+#'     flags for its API-key variables.}
+#'   }
+#' @details Build verification compares reported package metadata with
+#'   the compatibility records. Wheel integrity and workflow-specific
+#'   compatibility require their own checks.
+#'   A credential presence result says only whether a variable is nonblank.
+#'   The check leaves configuration alone and runs without credential handoff,
+#'   provider requests or network access.
+#' @examples
+#' \dontrun{
+#' check_setup()
+#' report <- check_setup(provider = "openai", quiet = TRUE)
+#' report$backend$status
+#' report$build$status
+#' report$credentials$status
+#' }
+#' @export
+check_setup <- function(provider = NULL, executable = NULL,
+                        quiet = !interactive(), details = FALSE) {
+  if (!is.null(provider) && !credential_choice(provider, names(backend_key_variables))) {
+    stop("Select one exact JudgmentLLM provider ID.", call. = FALSE)
+  }
+  if (!identical(quiet, TRUE) && !identical(quiet, FALSE)) {
+    stop("`quiet` must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (!identical(details, TRUE) && !identical(details, FALSE)) {
+    stop("`details` must be TRUE or FALSE.", call. = FALSE)
+  }
+
+  backend <- tryCatch(
+    rubricllm_backend(executable),
+    rubricllm_backend_not_found = function(e) e,
+    rubricllm_backend_process_error = function(e) e,
+    rubricllm_backend_version_failed = function(e) e,
+    rubricllm_invalid_backend_version = function(e) e,
+    rubricllm_unsupported_backend_version = function(e) e
+  )
+  report <- list(
+    backend = setup_backend_status(backend),
+    build = list(status = "not_checked", message = NULL),
+    credentials = setup_credential_status(provider)
+  )
+  if (report$backend$status == "available") {
+    report$build <- setup_build_status(backend, details)
+    if (details) report$backend$executable <- backend$executable
+  }
+  if (!quiet) {
+    for (diagnostic in report) {
+      if (!is.null(diagnostic$message)) message(diagnostic$message)
+    }
+  }
+  invisible(report)
+}
+
+setup_backend_status <- function(backend) {
+  if (inherits(backend, "rubricllm_backend_not_found")) {
+    missing <- identical(backend$source, "`PATH`")
+    description <- if (missing) {
+      "JudgmentLLM was not found on PATH."
+    } else {
+      paste("The JudgmentLLM selection from", backend$source, "is not usable.")
+    }
+    return(list(
+      status = if (missing) "missing" else "unusable",
+      message = paste(description, "See the Backend Setup guide to select a reviewed console."),
+      version = NULL
+    ))
+  }
+  if (inherits(backend, "error")) {
+    incompatible <- inherits(backend, "rubricllm_unsupported_backend_version")
+    return(list(
+      status = if (incompatible) "incompatible" else "unusable",
+      message = conditionMessage(backend),
+      version = backend$version
+    ))
+  }
+  list(status = "available", message = paste("Found JudgmentLLM", backend$version),
+       version = backend$version)
+}
+
+setup_build_status <- function(backend, details) {
+  identity <- tryCatch(installed_backend_identity(backend),
+                       rubricllm_backend_process_error = function(e) NULL)
+  if (is.null(identity)) {
+    return(list(
+      status = "unavailable",
+      message = paste("This console could not supply a usable build identity.",
+                      "See the Backend Setup guide for reviewed builds.")
+    ))
+  }
+  pins <- read_backend_compatibility()
+  pins <- Filter(function(pin) is.list(pin) && identical(pin$name, "judgmentllm"), pins)
+  roles <- names(pins)[vapply(pins, function(pin) backend_identity_matches(identity, pin),
+                              logical(1))]
+  result <- if (length(roles)) {
+    list(status = "verified",
+         message = paste("The installed package fingerprint matches a reviewed JudgmentLLM build.",
+                         "See the workflow guide for supported actions."))
+  } else {
+    list(status = "unrecognized",
+         message = paste("The installed package did not match a recorded build fingerprint.",
+                         "See the Backend Setup guide for reviewed builds."))
+  }
+  if (details) {
+    result$package_payload_sha256 <- identity$package_payload_sha256
+    result$roles <- roles
+  }
+  result
+}
+
+setup_credential_status <- function(provider) {
+  result <- list(status = "not_checked", message = NULL, provider = provider,
+                 presence = stats::setNames(logical(), character()))
+  if (is.null(provider)) return(result)
+  variables <- backend_key_variables[[provider]]
+  if (!length(variables)) {
+    result$status <- "not_applicable"
+    result$message <- paste("There is no API-key variable for", provider)
+    return(result)
+  }
+  result$presence <- stats::setNames(backend_key_presence(variables), variables)
+  present <- any(result$presence)
+  result$status <- if (present) "present" else "missing"
+  description <- if (present) "Nonblank API-key variable found for" else {
+    "No nonblank API-key variable found for"
+  }
+  result$message <- paste0(description, " ", provider, ". This checks variable presence only.")
+  result
+}

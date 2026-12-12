@@ -11,6 +11,7 @@ reference:
   - rubricLLM-package
 - title: Backend and credentials
   contents:
+  - check_setup
   - rubricllm_backend
   - check_llm_api_keys
   - rubricllm_auth_status

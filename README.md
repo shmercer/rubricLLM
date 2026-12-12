@@ -374,15 +374,18 @@ install, run pip with `--no-index` in the virtual environment and use a
 local wheelhouse containing the reviewed wheel and its dependencies.
 
 ``` r
-rubricLLM::rubricllm_backend("./.venv/bin/judgmentllm")         # Linux/macOS
-rubricLLM::rubricllm_backend("./.venv/Scripts/judgmentllm.exe") # Windows
+rubricLLM::check_setup()  # Show diagnostics in an interactive R session.
+setup <- rubricLLM::check_setup(provider = "openai", quiet = TRUE)
+setup$build$status
 ```
 
-When you omit the argument, discovery checks the R option
-`rubricllm.backend`, then the path variable `RUBRICLLM_BACKEND`, then
-the first matching executable on `PATH`. Use a file path for the option
-or environment variable. An invalid selection fails at that source. The
-check runs only `--version` and needs zero live calls or credentials.
+Discovery uses an explicit `executable` first, then the R option
+`rubricllm.backend`, the environment variable `RUBRICLLM_BACKEND`, and
+the first executable JudgmentLLM on `PATH`. The report explains problems
+with the selected console. Build verification uses the installed package
+fingerprint when available. Select the reviewed build for your workflow
+using the [backend setup guide](vignettes/backend-setup.Rmd). The
+optional provider check reports local API-key variable presence only.
 
 On Unix, a source installation of rubricLLM uses R’s C toolchain to
 build the helper that launches the selected console directly. Reinstall
