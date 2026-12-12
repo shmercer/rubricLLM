@@ -8,13 +8,14 @@
 #'   wheel in `compatibility.json` for the sealed GPT-6 Luna study workflow
 #'   and `batch_wait_backend` for the general waiter. For POSIX progress, use
 #'   `batch_progress_backend` for the general progress-enabled workflow.
-#'   Use `ordinary_haiku_batch_backend` or `ordinary_sonnet_batch_backend` for
-#'   the corresponding Anthropic Messages workflow. Ordinary native Luna,
-#'   Terra, Haiku and Sonnet use [rubricllm_backend()] discovery when `backend`
-#'   is `NULL`. Ordinary native Responses and Sonnet also verify the installed
-#'   payload fingerprint. Verify the wheel SHA-256 at installation.
+#'   Use `ordinary_anthropic_batch_backend` for Haiku and Sonnet Messages.
+#'   Reopen historical score-only Haiku stores with their original reviewed
+#'   console. Ordinary native Luna, Terra, Haiku and Sonnet use
+#'   [rubricllm_backend()] discovery when `backend` is `NULL`. Proof-bound
+#'   routes verify the installed payload fingerprint. Verify the wheel
+#'   SHA-256 at installation.
 #' @param wait_seconds Optional positive finite total wait in seconds, up
-#'   to 86,400. `NULL` uses the backend's short wait (30 seconds). Haiku
+#'   to 86,400. `NULL` uses the backend's short wait (30 seconds). Historical Haiku
 #'   acknowledgment recovery can add one separately bounded status refresh
 #'   before this collection wait.
 #' @param poll_interval_seconds Optional positive finite interval between
@@ -48,18 +49,18 @@
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   when collection can continue on the same store. The `run` attribute
-#'   carries the original receipt after verification. An ordinary native
-#'   Responses or Sonnet partial outcome can lack this attribute if collection
+#'   carries the original receipt after verification. A proof-bound
+#'   partial outcome can lack this attribute if collection
 #'   stopped before verifying the proof under backend ownership.
-#'   Inspect `data$batch` and use the same store for a later collection. For ordinary Haiku,
+#'   Inspect `data$batch` and use the same store for a later collection. For historical Haiku,
 #'   `attr(result, "bundle_id")` identifies the verified v3 audit cut for
 #'   [scoring_batch_provenance()] and [scoring_batch_usage()].
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
 #'   and Sonnet Messages routes. Use the same Anthropic key that submitted the
-#'   original job. Haiku can recover an already committed acknowledgment from
+#'   original job. Historical Haiku can recover an already committed acknowledgment from
 #'   verified v3 provenance and uses a bounded status refresh when needed.
-#'   For ordinary native Responses and Sonnet, R verifies the original create
+#'   For ordinary native Responses and direct Haiku and Sonnet, R verifies the original create
 #'   receipt and exact job IDs with the offline create proof before a
 #'   credentialed read. Use the original OpenAI key for Responses. This also works
 #'   when the receipt was committed before the interruption and has yet to
@@ -68,7 +69,7 @@
 #'   receipt to the outcome.
 #'   An unresolved create without a verified acknowledgment raises
 #'   `rubricllm_run_identity_error`. Each Anthropic pass is bounded by
-#'   30 seconds, 1,024 I/O steps and 128 result rows. To read Sonnet results and
+#'   30 seconds, 1,024 I/O steps and 128 result rows. To read direct Messages results and
 #'   usage, publish a v3 audit explicitly and supply its bundle ID to
 #'   [scoring_batch_provenance()] or [scoring_batch_usage()].
 #'   Use the same explicit cut selection for ordinary Responses with a v2 audit.
@@ -147,15 +148,16 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   }
   fixture <- live_fixture_args(run, mock_fixture)
   anthropic <- batch_ordinary_anthropic(run)
-  haiku <- batch_ordinary_haiku(run)
+  legacy_haiku <- FALSE
   if (anthropic) {
-    check_anthropic_batch_scope(run)
+    legacy_haiku <- check_anthropic_batch_scope(run)
     if ((deadline_seconds %||% 30) > 30 || (max_io_steps %||% 1024L) > 1024L ||
         (max_result_rows %||% 128L) > 128L) {
       batch_unsupported("Ordinary Anthropic Batch allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass.", run)
     }
     backend <- scoring_run_backend(run, backend)
-    if (haiku) {
+    if (legacy_haiku) {
+      if (!is.null(run$batch$create_proof_sha256)) batch_protocol_error("Batch receipt", run)
       if (is.null(run$batch$create_receipt)) {
         run <- recover_haiku_batch_acknowledgment(run, backend, api_key, c(deadline, io))
       } else if (is.null(run$batch$accepted_jobs)) {
@@ -165,18 +167,18 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
       }
     }
   }
-  sonnet <- batch_ordinary_sonnet(run)
+  proof_required <- openai || (anthropic && !legacy_haiku)
   proof_args <- character()
-  if (sonnet || openai) {
+  if (proof_required) {
     if (openai) backend <- scoring_run_backend(run, backend)
-    role <- if (openai) "ordinary_openai_batch_backend" else "ordinary_sonnet_batch_backend"
-    check_named_batch_audit_backend(backend, batch_audit_schema(run), run, role)
+    roles <- if (openai) "ordinary_openai_batch_backend" else anthropic_direct_batch_roles(run)
+    check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
     if (!dir.exists(batch_submit_claim(run))) {
       stop(errorCondition("Batch collection requires a submission in the original R store.",
                           class = "rubricllm_run_identity_error", run = run))
     }
-    proof <- if (openai) batch_create_proof(run, backend, openai_create_receipt) else
-      sonnet_batch_create_proof(run, backend)
+    valid_receipt <- if (openai) openai_create_receipt else anthropic_create_receipt
+    proof <- batch_create_proof(run, backend, valid_receipt)
     proof_args <- c("--expected-create-proof-sha256", proof$sha256)
   }
   provider <- if (run$provider != "mock") run$provider
@@ -187,7 +189,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
                          progress = progress)
   if (response$status == "error") batch_command_error(response, run)
   invalid <- function() batch_protocol_error("batch collect", run, attr(response, "exit_status"))
-  if (sonnet || openai) {
+  if (proof_required) {
     echo <- response$data$create_proof_sha256
     if (!identical(response$run_id, run$run_id) ||
         !identical(response$data$source_manifest_sha256, manifest_sha256)) invalid()
@@ -198,11 +200,11 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
       run$batch$summary <- response$data$batch
       run$batch$create_receipt <- proof$receipt
       run$batch$accepted_jobs <- proof$jobs
-      if (openai) run$batch$create_proof_sha256 <- proof$sha256
+      if (openai || batch_ordinary_haiku(run)) run$batch$create_proof_sha256 <- proof$sha256
       run <- save_batch_handle(run, response, "submitted")
     }
   }
-  if (haiku) {
+  if (legacy_haiku) {
     if (!identical(response$data$batch$accepted_jobs, 1L)) invalid()
     attr(response, "bundle_id") <- haiku_batch_audit(run, backend)$bundle_id
   }
@@ -239,7 +241,8 @@ batch_wait_backend <- function(run, backend, args, progress) {
              if (sealed) c("--config", "--openai-study-seal"))
   required <- function() {
     pin <- if (batch_ordinary_openai(run)) "ordinary_openai_batch_backend" else if (
-      batch_ordinary_sonnet(run)) "ordinary_sonnet_batch_backend" else if (
+      batch_ordinary_sonnet(run) || "--expected-create-proof-sha256" %in% flags
+    ) "ordinary_anthropic_batch_backend" else if (
       batch_ordinary_haiku(run)) "ordinary_haiku_batch_backend" else if (isTRUE(progress)) {
       "batch_progress_backend"
     } else if (sealed) {

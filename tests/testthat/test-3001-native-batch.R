@@ -613,17 +613,28 @@ test_that("Sonnet rejects a same-version legacy build before dispatch", {
   expect_false(file.exists(batch_submit_claim(run)))
 })
 
-for (provider in c("anthropic", "openai")) {
-  test_that(sprintf("%s collection attaches a receipt only with the matching owned proof", provider), {
+test_that("a supplied Haiku proof cannot replace an unbound saved receipt", {
+  saved <- structure(list(run_id = "001", provider = "anthropic", endpoint = "messages",
+    model = "claude-haiku-5-5", store = withr::local_tempdir(),
+    batch = list(manifest_sha256 = strrep("a", 64L))), class = "rubricllm_run")
+  local_mocked_bindings(read_scoring_run = function(...) saved)
+  changed <- saved
+  changed$batch$create_proof_sha256 <- strrep("b", 64L)
+  expect_error(collect_scoring_batch(changed, api_key = 1L, progress = FALSE),
+               class = "rubricllm_run_storage_error")
+})
+
+for (model in c("claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6-luna")) {
+  test_that(sprintf("%s collection attaches a receipt only with the matching owned proof", model), {
     store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
     manifest <- file.path(store, "manifest.json")
     writeLines("synthetic sealed Sonnet manifest", manifest)
     seal <- digest::digest(manifest, algo = "sha256", file = TRUE)
     commitment <- strrep("b", 64L)
-    openai <- identical(provider, "openai")
-    saved <- list(run_id = "001", provider = provider,
+    openai <- identical(model, "gpt-6-luna")
+    saved <- list(run_id = "001", provider = if (openai) "openai" else "anthropic",
       endpoint = if (openai) "responses" else "messages",
-      model = if (openai) "gpt-6-luna" else "claude-sonnet-5-5", mode = "batch_native", store = store,
+      model = model, mode = "batch_native", store = store,
       batch = list(manifest = manifest, manifest_sha256 = seal,
         accepted_jobs = list(list(shard_id = "001", submission_id = "002", remote_id = "0003"))))
     dir.create(batch_submit_claim(saved))
@@ -632,10 +643,9 @@ for (provider in c("anthropic", "openai")) {
     status <- "partial"
     local_mocked_bindings(
       scoring_saved_handle = function(run) saved,
-      check_anthropic_batch_scope = function(...) NULL,
+      check_anthropic_batch_scope = function(...) FALSE,
       scoring_run_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
       check_named_batch_audit_backend = function(...) NULL,
-      sonnet_batch_create_proof = function(...) list(sha256 = commitment),
       batch_create_proof = function(...) list(sha256 = commitment),
       backend_credential_env = function(...) NULL,
       batch_call = function(action, run, backend, extra, ...) {

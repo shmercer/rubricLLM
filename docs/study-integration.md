@@ -445,7 +445,18 @@ or a mismatched original receipt prevents provider reads. The result cut
 is explicitly published and selected. Provider serving, returned field
 order, pricing and an automatic result-cut handoff remain open.
 
-### Ordinary Sonnet Messages Batch
+### Ordinary direct Haiku and Sonnet Messages Batch
+
+The [#214 installed check](documentation-release.md#ordinary-messages-batch-pin)
+uses the same console for both models. It compares R's exact Haiku prompt
+and native schema previews to grouped and independent sealed requests
+across scores-only and all three explanation orders. The offline cases cover
+omitted reasoning, all five Haiku effort labels and explicit adaptive mode.
+A fresh R process collects one synthetic grouped Haiku job from the original
+verified receipt and reconciles 12 ordered category scores and explanations
+with one usage row. Altered proofs or receipt identities fail before the
+relevant credential or provider access. The prior single-member score-only
+qualification remains a separate scope.
 
 The [#210 installed R check](documentation-release.md#ordinary-sonnet-batch-pin)
 covers the ordinary direct Anthropic Messages route under #12, #13 and #17.

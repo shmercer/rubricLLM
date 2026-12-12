@@ -448,9 +448,40 @@ each case, with one create per run. A lost
 acknowledgment stays unresolved without further transport.
 Account-specific provider serving and billing await separate qualification.
 
+#### Ordinary Messages Batch pin
+
+The `ordinary_anthropic_batch_backend` wheel covers direct Haiku 5.5 and
+Sonnet 5.5 on JudgmentLLM 0.1.0a3 from merged
+[#214](https://github.com/shmercer/judgmentllm/pull/214),
+`dd445560030a24ece005873789a60b130691491e`, tree
+`1dc063fe3e6e8dc3c0653e13b0ab7e936af8756d`. The reviewed SHA-256 is
+`52384654a204e84109dfc9b245f582073b2b5a83b3d448de268dcd36a7c6a2f9`.
+The installed payload fingerprint is
+`e948ad94d7abad26ce1ee99fccd71ac0538cf714a5530620c26b68a20ccefcca`.
+Build with `SOURCE_DATE_EPOCH=1580601600` and install with the locked Anthropic
+extra. Use CPython 3.11.18, the merged checkout (or its exact tree) and the
+installed R package.
+
+```sh
+R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
+  /path/to/judgmentllm-0.1.0a3-py3-none-any.whl /path/to/messages-venv \
+  --ordinary-anthropic-batch /path/to/JudgmentLLM
+```
+
+The socket-isolated installed check reuses the Sonnet lifecycle cases and
+exercises Haiku Markdown and CSV rubric authoring, prompt file round-tripping,
+and exact grouped and independent prompt and schema previews against the
+sealed requests. It checks both omitted and explicit controls and all three
+explanation orders. One Haiku grouped request is submitted to the synthetic
+transport and collected in a fresh R process. The check rejects a wrong
+saved proof before the credentialed subprocess and a wrong owned proof
+before backend credential lookup. It verifies one physical usage observation
+for the grouped scores. Provider serving, response property order and billing
+still require separate qualification.
+
 #### Ordinary Sonnet Batch pin
 
-The `ordinary_sonnet_batch_backend` role uses JudgmentLLM 0.1.0a3 at merged
+The compatible Sonnet-only `ordinary_sonnet_batch_backend` role uses JudgmentLLM 0.1.0a3 at merged
 [#210](https://github.com/shmercer/judgmentllm/pull/210),
 `ecaca402e46bc52d34c8428247e45896231a4f46`. Its tree is
 `30d4b405ec5670337c76c8158ed451c2c6b2106c`. The reviewed wheel SHA-256 is

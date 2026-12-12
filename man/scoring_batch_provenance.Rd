@@ -16,9 +16,10 @@ Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
-\code{named_batch_audit_backend} wheel in \code{compatibility.json}. For ordinary
-Sonnet 5.5 receipts, use the same \code{ordinary_sonnet_batch_backend} console
-used for submission and collection. Use \code{ordinary_openai_batch_backend}
+\code{named_batch_audit_backend} wheel in \code{compatibility.json}. For direct
+Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
+\code{ordinary_anthropic_batch_backend} console used for submission and
+collection. Use \code{ordinary_openai_batch_backend}
 for ordinary strict native Luna and Terra Responses Batch.}
 }
 \value{
@@ -44,8 +45,8 @@ from installed wheel metadata. The selected console verifies the exact
 registered cut without publishing a new one. OpenAI v2 cuts require
 snapshot attestation. For Anthropic v3, JudgmentLLM checks the cut against
 the run seal, the published artifacts, and the retained HTTP diagnostics.
-For ordinary Haiku, pass the bundle ID returned by
-\code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. For ordinary Responses and Sonnet, publish a
+For historical Haiku, pass the bundle ID returned by
+\code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. For ordinary Responses and direct Messages, publish a
 cut explicitly with the same verified console. The reader matches the
 saved create receipt to the verified audit.
 Use \code{\link[=read_rubric_audit]{read_rubric_audit()}} to inspect detached bundles or older OpenAI v2

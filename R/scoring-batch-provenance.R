@@ -7,9 +7,10 @@
 #'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
 #'   an explicit path or backend descriptor for the reviewed
-#'   `named_batch_audit_backend` wheel in `compatibility.json`. For ordinary
-#'   Sonnet 5.5 receipts, use the same `ordinary_sonnet_batch_backend` console
-#'   used for submission and collection. Use `ordinary_openai_batch_backend`
+#'   `named_batch_audit_backend` wheel in `compatibility.json`. For direct
+#'   Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
+#'   `ordinary_anthropic_batch_backend` console used for submission and
+#'   collection. Use `ordinary_openai_batch_backend`
 #'   for ordinary strict native Luna and Terra Responses Batch.
 #' @return The manifest, records and normalized results described in
 #'   [read_rubric_audit()], with `verification = "verified"` and the backend
@@ -28,8 +29,8 @@
 #'   registered cut without publishing a new one. OpenAI v2 cuts require
 #'   snapshot attestation. For Anthropic v3, JudgmentLLM checks the cut against
 #'   the run seal, the published artifacts, and the retained HTTP diagnostics.
-#'   For ordinary Haiku, pass the bundle ID returned by
-#'   [collect_scoring_batch()]. For ordinary Responses and Sonnet, publish a
+#'   For historical Haiku, pass the bundle ID returned by
+#'   [collect_scoring_batch()]. For ordinary Responses and direct Messages, publish a
 #'   cut explicitly with the same verified console. The reader matches the
 #'   saved create receipt to the verified audit.
 #'   Use [read_rubric_audit()] to inspect detached bundles or older OpenAI v2
@@ -58,9 +59,13 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   }
   backend <- scoring_run_backend(run, backend)
   sonnet <- batch_ordinary_sonnet(run)
+  haiku <- batch_ordinary_haiku(run)
+  proved_haiku <- haiku && !is.null(run$batch$create_proof_sha256)
   openai <- batch_ordinary_openai(run)
   roles <- if (openai) "ordinary_openai_batch_backend" else if (sonnet) {
-    c("ordinary_sonnet_batch_backend", if (!length(run$batch$accepted_jobs)) "named_batch_audit_backend")
+    c(anthropic_direct_batch_roles(run), if (!length(run$batch$accepted_jobs)) "named_batch_audit_backend")
+  } else if (haiku) {
+    c(anthropic_direct_batch_roles(run), if (!proved_haiku) "named_batch_audit_backend")
   } else if (batch_direct_responses(run)) {
     c("named_batch_audit_backend", "ordinary_openai_batch_backend")
   } else "named_batch_audit_backend"
@@ -81,8 +86,9 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
     if (openai) check_openai_audit_receipt(run, jobs, audit$operations, invalid) else
       check_anthropic_audit_receipt(run, jobs, audit$operations, invalid)
   }
-  if ((sonnet || openai) && ((length(jobs) && is.null(run$batch$create_receipt)) ||
-                            !all(audit$results$model %in% run$model))) invalid()
+  if ((sonnet || openai || proved_haiku) &&
+      ((length(jobs) && is.null(run$batch$create_receipt)) ||
+       !all(audit$results$model %in% run$model))) invalid()
   audit$verification <- "verified"
   audit$provenance <- response
   audit

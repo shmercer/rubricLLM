@@ -128,12 +128,12 @@ account. The installed public CLI
 has mock flags for the mock route. Its OpenAI Responses fixture for an
 accepted native job requires a checkout-only synthetic transport seam.
 The general wheel has offline Anthropic V14 preparation. For the scoped
-ordinary Haiku lifecycle, use the verified #192 wheel, a workspace-scoped
-`ANTHROPIC_API_KEY`, and the same key when collecting from the original
-accepted R receipt. For ordinary Sonnet 5.5, use the verified #210 console and
-the same workspace-scoped `ANTHROPIC_API_KEY` across submit and collection.
-Preparation, local status, create proof and named audit verification stay credential-free.
-[Installed Sonnet Batch check](documentation-release.md#ordinary-sonnet-batch-pin)
+historical independent score-only Haiku lifecycle, the verified #192 wheel
+supports recovery from the original accepted R receipt. Direct Haiku 5.5
+and Sonnet 5.5 use the same verified #214 console. Use the original
+workspace-scoped `ANTHROPIC_API_KEY` across submit and collection.
+Preparation, local status, create proof and named audit verification stay
+credential-free. [Installed Messages Batch check](documentation-release.md#ordinary-messages-batch-pin)
 
 Ordinary native Luna and Terra Responses Batch uses the configured
 `OPENAI_API_KEY` with the verified #212 console. Submit and proof-bound

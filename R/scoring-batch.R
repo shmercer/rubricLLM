@@ -24,12 +24,12 @@
 #'   work. `batch$summary` carries the CLI counts, and `batch$accepted_jobs`
 #'   lists the original accepted shard, submission and remote job IDs.
 #'   R verifies those IDs through the offline create proof for ordinary
-#'   Sonnet and strict native Luna and Terra Responses Batch, and through
-#'   the public provenance export for the other submission routes.
-#'   These ordinary routes and Haiku keep `batch$create_receipt` with the
-#'   original acknowledgment. The ordinary Responses handle also saves
-#'   `batch$create_proof_sha256`.
-#'   Haiku additionally records `batch$accepted_bundle_id`. Reopen the handle in a fresh R
+#'   direct Haiku and Sonnet and strict native Luna and Terra Responses Batch,
+#'   and through the public provenance export for the other submission routes.
+#'   Ordinary native Anthropic and Responses Batch keep `batch$create_receipt`
+#'   with the original acknowledgment. Direct Haiku and ordinary Responses
+#'   also save `batch$create_proof_sha256`. Historical Haiku receipts record
+#'   `batch$accepted_bundle_id`. Reopen the handle in a fresh R
 #'   session with [read_scoring_run()] and inspect current local counts with
 #'   [scoring_status()].
 #' @details Preparation stages the typed configuration and freezes the work
@@ -43,15 +43,16 @@
 #'
 #'   The reviewed backends support preparation and submit for the synthetic
 #'   mock, OpenAI generative Batch and ordinary Haiku and Sonnet Messages routes.
-#'   Use the `ordinary_haiku_batch_backend` wheel in `compatibility.json` with
-#'   one response and one criterion, independent score-only native schema,
-#'   cache off, omitted reasoning, and a positive explicit output cap of
-#'   at most 2,048 tokens. Use the `ordinary_sonnet_batch_backend` wheel for
-#'   direct Claude Sonnet 5.5 rubric scoring with native schema and cache off.
-#'   Sonnet supports independent and grouped scoring in one shard of up to
-#'   128 members and 100,000 request bytes, with an explicit cap of at most
-#'   8,192 tokens per member. JudgmentLLM verifies the original sealed requests.
-#'   Both routes use a workspace-scoped Anthropic key.
+#'   Use the `ordinary_anthropic_batch_backend` wheel in `compatibility.json`
+#'   for Claude Haiku 5.5 and Sonnet 5.5 with native schema and cache off.
+#'   Grouped and independent scoring support one shard of up to 128 members
+#'   and 100,000 request bytes, with an explicit cap of at most 8,192 tokens
+#'   per member. Haiku accepts optional `low`, `medium`, `high`, `xhigh` or
+#'   `max` effort and `adaptive` mode. All three explanation orders are supported.
+#'   JudgmentLLM verifies the original sealed requests. Configure a
+#'   workspace-scoped Anthropic key. The original single-member independent
+#'   score-only Haiku case with omitted reasoning and a cap of at most 2,048
+#'   tokens also supports the reviewed `ordinary_haiku_batch_backend` wheel.
 #'   For ordinary `gpt-6-luna` and `gpt-6.1-terra` Responses Batch, use
 #'   the `ordinary_openai_batch_backend` wheel from `compatibility.json`.
 #'   Use strict native JSON Schema, cache off, an explicit output cap and
@@ -116,20 +117,26 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   fixture <- live_fixture_args(run, mock_fixture)
   backend <- scoring_run_backend(run, backend)
   anthropic <- batch_ordinary_anthropic(run)
-  sonnet <- batch_ordinary_sonnet(run)
-  if (sonnet) {
-    check_named_batch_audit_backend(backend, 3L, run, "ordinary_sonnet_batch_backend")
+  if (batch_ordinary_sonnet(run)) {
+    check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run))
+  }
+  legacy_haiku <- FALSE
+  if (anthropic) {
+    if (!identical(batch_manifest_digest(run$batch$manifest, run), run$batch$manifest_sha256)) {
+      batch_protocol_error("Batch manifest", run)
+    }
+    legacy_haiku <- check_anthropic_batch_scope(run)
+    if (batch_ordinary_haiku(run) && !legacy_haiku) {
+      check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run))
+    }
+    if (deadline_seconds > 30 || max_io_steps > 1024L) {
+      batch_unsupported("Ordinary Anthropic Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
+    }
   }
   status <- scoring_batch_status(run, backend, checked = TRUE)
   batch <- status$data$batch
   if (batch$jobs == 0L || batch$local_stop || batch$cancel_all ||
       !batch_without_submissions(batch) || batch$conflicts > 0L) batch_submission_state_error(run)
-  if (anthropic) {
-    check_anthropic_batch_scope(run)
-    if (deadline_seconds > 30 || max_io_steps > 1024L) {
-      batch_unsupported("Ordinary Anthropic Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
-    }
-  }
 
   config <- file.path(run$store, "scoring.json")
   if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
@@ -179,16 +186,15 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   }
   run <- save_batch_handle(run, response, "submitted")
   if (!is.null(batch) && batch$accepted_jobs > 0L) {
-    if (batch_ordinary_haiku(run)) {
+    if (legacy_haiku) {
       run <- bind_haiku_batch_jobs(run, backend)
     } else {
-      if (openai) {
-        proof <- batch_create_proof(run, backend, openai_create_receipt)
+      if (openai || anthropic) {
+        proof <- batch_create_proof(run, backend, valid_receipt)
         run$batch$accepted_jobs <- proof$jobs
-        run$batch$create_proof_sha256 <- proof$sha256
+        if (openai || batch_ordinary_haiku(run)) run$batch$create_proof_sha256 <- proof$sha256
       } else {
-        run$batch$accepted_jobs <- if (sonnet) sonnet_batch_create_proof(run, backend)$jobs else
-          batch_accepted_jobs(run, backend)
+        run$batch$accepted_jobs <- batch_accepted_jobs(run, backend)
       }
       write_live_handle(run, file.path(run$store, "run-handle.json"))
     }
@@ -480,12 +486,16 @@ read_scoring_batch_handle <- function(run, invalid) {
   batch <- run$batch
   if (!live_object(batch)) invalid()
   openai <- batch_ordinary_openai(run)
+  haiku <- batch_ordinary_haiku(run)
+  proved_haiku <- haiku && "create_proof_sha256" %in% names(batch)
   fields <- c("manifest", "manifest_sha256", "summary", "accepted_jobs")
   if ((batch_ordinary_anthropic(run) || openai) && "create_receipt" %in% names(batch)) {
     fields <- c(fields, "create_receipt")
   }
-  if (openai && "create_proof_sha256" %in% names(batch)) fields <- c(fields, "create_proof_sha256")
-  if (batch_ordinary_haiku(run) && "accepted_bundle_id" %in% names(batch)) {
+  if ((openai || proved_haiku) && "create_proof_sha256" %in% names(batch)) {
+    fields <- c(fields, "create_proof_sha256")
+  }
+  if (haiku && !proved_haiku && "accepted_bundle_id" %in% names(batch)) {
     fields <- c(fields, "accepted_bundle_id")
   }
   if (!result_string(run$run_id) || is.null(run$run_status) ||
@@ -499,9 +509,12 @@ read_scoring_batch_handle <- function(run, invalid) {
     valid_receipt <- if (openai) openai_create_receipt else anthropic_create_receipt
     if (!valid_receipt(batch$create_receipt) || !identical(batch$summary$accepted_jobs, 1L)) invalid()
   }
-  if (openai && !is.null(batch$create_proof_sha256) &&
+  if ((proved_haiku || (openai && !is.null(batch$create_proof_sha256))) &&
       (!result_sha256(batch$create_proof_sha256) || length(batch$accepted_jobs) != 1L)) invalid()
-  if ((openai || batch_ordinary_sonnet(run)) && length(batch$accepted_jobs)) {
+  if (haiku && length(batch$accepted_jobs) && !proved_haiku && is.null(batch$accepted_bundle_id)) {
+    invalid()
+  }
+  if ((openai || proved_haiku || batch_ordinary_sonnet(run)) && length(batch$accepted_jobs)) {
     job <- batch$accepted_jobs[[1L]]
     receipt <- batch$create_receipt
     if (is.null(receipt) || (openai && is.null(batch$create_proof_sha256)) ||

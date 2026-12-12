@@ -477,7 +477,7 @@ accepted jobs when present. An export failure leaves the acknowledgment
 saved with job ID evidence unavailable through that handle. Inspect the
 original provenance with the same public CLI command.
 
-On the scoped ordinary Haiku pin, R also preserves the complete typed
+For historical single-member score-only Haiku, R preserves the complete typed
 `data.create_receipt` and matches its seal to `data.source_manifest_sha256`.
 R asks JudgmentLLM to verify the named v3 cut and checks the public jobs
 and operations companions against the accepted instance and remote IDs,
@@ -498,10 +498,10 @@ and Chat Completions prepare and submit. The production verification here
 ends at offline preparation. Anthropic Messages V14 and Gemini Developer
 V15 are local preparation and status scopes on the general pin. The
 scoped #192 wheel supports the ordinary single-member Haiku native-schema
-route. The [#210 wheel](documentation-release.md#ordinary-sonnet-batch-pin)
-supports direct Sonnet 5.5 native rubric submission and receipt-backed
-collection. R checks the exact installed payload before enabling Sonnet
-execution. R calls `batch create-proof` with the original run, store and
+route. The [#214 wheel](documentation-release.md#ordinary-messages-batch-pin)
+supports direct Haiku 5.5 and Sonnet 5.5 native rubric submission and
+receipt-backed collection. R checks the exact installed payload before
+enabling direct execution. R calls `batch create-proof` with the original run, store and
 preparation seal to verify the original receipt and exact shard, submission
 and remote job IDs. When acceptance was committed before interruption, the
 proof can recover it before projection. R passes the proof digest as
@@ -613,10 +613,11 @@ console must pass. A mismatch stops at that selection. The fingerprint
 describes installed wheel metadata. Wheel source and file verification are
 performed separately. [Build and test evidence](documentation-release.md#named-batch-audit-pin)
 
-Ordinary Haiku uses the #192 console for submission, collection and internal
-v3 receipt recovery. Public named reads use the #193 console with the bundle
-ID returned by collection. The reader still checks the saved Haiku create
-receipt against the cut's job and operation. [Haiku workflow](../vignettes/batch-workflows.Rmd#submit-and-collect-one-haiku-job)
+Historical score-only Haiku supports the #192 console for submission,
+collection and internal v3 receipt recovery, with the #193 console for
+public named reads. Use the bundle ID returned by collection. The reader
+checks the saved Haiku create receipt against the cut's job and operation.
+[Historical Haiku workflow](../vignettes/batch-workflows.Rmd#submit-and-collect-one-haiku-job)
 
 #### Saved Anthropic Messages Batch audit inspection
 

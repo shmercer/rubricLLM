@@ -203,6 +203,9 @@ in this pin. Production collection qualification remains a separate gate.
 
 ## Submit and collect one Haiku job
 
+This is the historical independent score-only workflow. For grouped scoring,
+explanations or explicit reasoning, see the
+[direct Messages workflow](#submit-and-collect-a-sonnet-job).
 Use the verified `ordinary_haiku_batch_backend` console for preparation,
 submission and collection. The Linux installed check exercised a one-row, one-criterion
 projection of the synthetic JudgmentLLM #39 rubric using the native schema
@@ -255,18 +258,21 @@ audit$results
 scoring_batch_usage("haiku-batch", bundle_id)
 ```
 
-## Submit and collect a Sonnet job
+## Submit and collect a direct Haiku or Sonnet job {#submit-and-collect-a-sonnet-job}
 
-Use the verified `ordinary_sonnet_batch_backend` wheel in
+Use the verified `ordinary_anthropic_batch_backend` wheel (JudgmentLLM #214) in
 `compatibility.json` for the entire workflow. The grouped example uses an
 authored rubric, a CSV with `item_id` and `text`, and a
 [rubric exemplar set](reference-examples-and-exemplars.Rmd). Include `{{ exemplars }}` in the prompt
 where you want the scored exemplars and their human rationale rendered.
-For an independent score-only case, use one response and trait,
-`grouping = "independent"`, `explanations = FALSE`, and
-`generation_spec(max_output_tokens = 2048L)`.
+Set `grouping = "independent"` for one request per trait. When explanations
+are enabled, choose `"together"`, `"scores_first"` or `"explanations_first"`.
+Haiku supports `low`, `medium`, `high`, `xhigh` and `max` effort and
+`adaptive` mode. Set either control independently or omit both for the baseline.
+An independent Haiku run with one score-only member, omitted reasoning and
+a cap up to 2,048 tokens uses the historical receipt workflow above.
 
-The ordinary Sonnet route accepts a single original V14 shard with up to
+Direct Messages Batch accepts a single original V14 shard with up to
 128 members, a 100,000-byte request body and up to 8,192 output tokens per
 member. Prepare locally, then submit once with a workspace-scoped Anthropic
 key. In fresh R, configure the same key and console and collect from the
@@ -277,9 +283,9 @@ Use `scoring_status()` to inspect unresolved acceptance. Keep the store and sour
 job.
 
 ```{r, eval=FALSE}
-backend <- rubricllm_backend("/path/to/verified-sonnet-venv/bin/judgmentllm")
+options(rubricllm.backend = "/path/to/verified-messages-venv/bin/judgmentllm")
 spec <- scoring_spec(
-  "anthropic", "messages", "claude-sonnet-5-5",
+  "anthropic", "messages", "claude-haiku-5-5", # or "claude-sonnet-5-5"
   input = "responses.csv", rubric = rubric, exemplars = exemplars,
   generation = generation_spec(max_output_tokens = 8192L, effort = "high", mode = "adaptive"),
   execution = execution_spec("batch_native", grouping = "grouped",
@@ -288,15 +294,16 @@ spec <- scoring_spec(
                        native_mechanism = "anthropic.messages.output_config.format",
                        output_order = "explanations_first")
 )
-prepared <- prepare_scoring_batch(spec, "sonnet-batch", backend = backend)
-submitted <- submit_scoring_batch(prepared, backend = backend)
+preview_scoring(spec, item_id = "essay_demo_001")
+prepared <- prepare_scoring_batch(spec, "messages-batch")
+submitted <- submit_scoring_batch(prepared)
 ```
 
 ```{r, eval=FALSE}
 library(rubricLLM)
-backend <- rubricllm_backend("/path/to/verified-sonnet-venv/bin/judgmentllm")
-saved <- read_scoring_run("sonnet-batch")
-collected <- collect_scoring_batch(saved, backend = backend)
+options(rubricllm.backend = "/path/to/verified-messages-venv/bin/judgmentllm")
+saved <- read_scoring_run("messages-batch")
+collected <- collect_scoring_batch(saved)
 ```
 
 Once you have the results you want to inspect, publish a v3 audit through
@@ -304,15 +311,16 @@ that same console using `results provenance --run RUN_ID --store STORE --json`.
 Save its `data.manifest.bundle_id` and pass it to both R readers.
 
 ```{r, eval=FALSE}
-audit <- scoring_batch_provenance("sonnet-batch", bundle_id, backend = backend)
+audit <- scoring_batch_provenance("messages-batch", bundle_id)
 audit$results
-scoring_batch_usage("sonnet-batch", bundle_id, backend = backend)
+scoring_batch_usage("messages-batch", bundle_id)
 ```
 
-The installed synthetic check verifies grouped explanations and 12 ordered
-scores from one physical request, plus the independent score-only case.
+The installed synthetic check verifies exact Haiku previews and preparation
+for both grouping modes and all explanation orders. One grouped Haiku and
+the Sonnet fixtures exercise original-job collection and once-per-member usage.
 Live provider qualification and the result acceptance handoff remain
-tracked separately. [Installed check](../docs/documentation-release.md#ordinary-sonnet-batch-pin) ·
+tracked separately. [Installed check](../docs/documentation-release.md#ordinary-messages-batch-pin) ·
 [Result acceptance dependency](https://github.com/shmercer/rubricLLM/issues/89)
 
 ## Submit and collect an ordinary Responses job
@@ -437,7 +445,7 @@ publications lack snapshot attestation and remain readable as `"not_verified"`.
 | V3 `openai/responses` and `openai/chat.completions` | Installed offline check with the reviewed OpenAI extra | Public CLI and scoped credential handoff. Accepted production jobs require separate qualification. |
 | Ordinary native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic preparation, status and named v2 audit | Public R submit and proof-bound fresh-session collection verified on synthetic transport with #212 |
 | Sealed native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic matrix verifies R preparation, local status, and audit. R collection is verified for grouped Luna with explanations first. | The sealed CLI handles approval, submission, and refresh. |
-| V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Ordinary Haiku 5.5 (#192) and direct Sonnet 5.5 (#210) submit and collect verified on synthetic transport |
+| V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Direct Haiku 5.5 and Sonnet 5.5 (#214) and historical Haiku (#192) submit and collect verified on synthetic transport |
 | V3 `gemini/models.generate_content` | Installed offline V15 check | Gemini's sealed remote admission requires a keyring module absent from the pinned wheel |
 | Decisions routes, TypeSafe Jev and other routes | Unsupported by this workflow | Unsupported by this workflow |
 

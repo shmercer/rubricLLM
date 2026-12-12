@@ -687,6 +687,10 @@ if __name__ == "__main__":
         check = runpy.run_path(str(script))["check"]
         check(scripts, Path(sys.argv[1]), home, sys.argv[3], verify_scoped_wheel)
         sys.exit()
+    if sys.argv[2:3] == ["--ordinary-anthropic-batch"]:
+        check = runpy.run_path(str(scripts / "check-ordinary-sonnet-batch.py"))["check"]
+        check(scripts, Path(sys.argv[1]), home, sys.argv[3], verify_scoped_wheel, both_models=True)
+        sys.exit()
     study_checks = {
         "--openai-study": ("saved_batch_audit_backend", "check-openai-study-inputs.R"),
         "--openai-combined-study": ("saved_batch_audit_backend", "check-openai-combined-study.R"),

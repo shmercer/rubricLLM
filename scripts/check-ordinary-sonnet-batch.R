@@ -10,11 +10,12 @@ phase <- args[[4L]]
 legacy <- args[[5L]]
 store <- file.path(root, "store")
 case <- basename(root)
-grouped <- identical(case, "grouped")
+haiku <- identical(case, "haiku")
+grouped <- case %in% c("grouped", "haiku")
 fixture <- read_study_rubric(study)
 traits <- if (grouped) fixture$traits else "introductory_sentence"
 item <- "essay_demo_001"
-model <- "claude-sonnet-5-5"
+model <- if (haiku) "claude-haiku-5-5" else "claude-sonnet-5-5"
 mechanism <- "anthropic.messages.output_config.format"
 explanations <- paste0("Synthetic explanation for ", traits, ".")
 stopifnot(Sys.getenv("ANTHROPIC_API_KEY") == "")
@@ -37,6 +38,10 @@ publish <- function(run) {
 manifest_hash <- file.path(root, "manifest.sha256")
 prepared_bundle <- file.path(root, "prepared-bundle.txt")
 if (phase == "prepare") {
+  if (haiku) {
+    source(file.path(dirname(script), "check-haiku-direct-preflight.R"))
+    check_haiku_direct_preflight(fixture, root, model, mechanism, publish)
+  }
   rubric <- fixture$rubric
   if (!grouped) {
     rubric <- rubric_spec(rubric$rubric_id, rubric$name, rubric$traits[fixture$traits %in% traits],
@@ -78,6 +83,11 @@ if (phase == "prepare") {
     text <- prepare_scoring_batch(spec(output = "text"), file.path(root, "text"))
     fails_as(submit_scoring_batch(text, api_key = "synthetic-anthropic-carrier-alpha-key"),
              "rubricllm_scoring_batch_unsupported")
+  }
+  if (haiku) {
+    over_cap <- prepare_scoring_batch(spec(cap = 8193L), file.path(root, "over-cap"))
+    fails_as(submit_scoring_batch(over_cap, api_key = 1L), "rubricllm_scoring_batch_unsupported")
+    stopifnot(identical(read_scoring_run(over_cap$store)$outcome, "prepared"))
   }
 
   view <- preview_scoring(spec(), item, traits[[1L]])$data
@@ -146,13 +156,14 @@ Sys.setenv(ANTHROPIC_API_KEY = "synthetic-anthropic-carrier-alpha-key",
 if (phase == "submit") {
   fails_as(submit_scoring_batch(store, backend = legacy), "rubricllm_scoring_batch_unsupported")
   stopifnot(identical(read_scoring_run(store), run))
-  if (grouped) {
+  if (case == "grouped") {
     failure <- fails_as(submit_scoring_batch(store), "rubricllm_backend_protocol_error")
     stopifnot(failure$exit_status == 77L, identical(read_scoring_run(store)$outcome, "unknown"))
   } else {
     submitted <- submit_scoring_batch(store)
     stopifnot(identical(submitted$outcome, if (case == "unknown") "partial" else "submitted"))
-    if (case == "independent") stopifnot(length(submitted$batch$accepted_jobs) == 1L)
+    if (case != "unknown") stopifnot(length(submitted$batch$accepted_jobs) == 1L)
+    if (haiku) stopifnot(grepl("^[0-9a-f]{64}$", submitted$batch$create_proof_sha256))
   }
   quit(save = "no")
 }
@@ -170,11 +181,23 @@ if (phase == "mismatch") {
     changed_job$batch$create_receipt$remote_id <- "msgbatch_replaced"
     changed_job$batch$accepted_jobs[[1L]]$submission_id <- strrep("a", 64L)
     changed_job$batch$accepted_jobs[[1L]]$remote_id <- "msgbatch_replaced"
-    for (tampered in list(changed_receipt, changed_shard, changed_job)) {
+    variants <- list(changed_receipt, changed_shard, changed_job)
+    if (haiku) {
+      changed_proof <- recorded
+      changed_proof$batch$create_proof_sha256 <- strrep("0", 64L)
+      variants <- c(variants, list(changed_proof))
+    }
+    for (tampered in variants) {
       jsonlite::write_json(tampered, path, auto_unbox = TRUE, null = "null")
       # A bad explicit key would fail credential setup if the proof check ran late.
       fails_as(collect_scoring_batch(store, api_key = 1L, progress = FALSE),
                "rubricllm_run_identity_error")
+    }
+    if (haiku) {
+      recorded$batch$create_proof_sha256 <- NULL
+      jsonlite::write_json(recorded, path, auto_unbox = TRUE, null = "null")
+      fails_as(collect_scoring_batch(store, api_key = 1L, progress = FALSE),
+               "rubricllm_run_storage_error")
     }
   }
   check_saved_mismatches()
@@ -223,7 +246,8 @@ stopifnot(identical(finished$status, "ok"), identical(finished$run_status, "comp
           is.null(saved$batch$accepted_bundle_id), is.null(attr(finished, "bundle_id")),
           Sys.getenv("ANTHROPIC_API_KEY") == "synthetic-anthropic-carrier-alpha-key",
           Sys.getenv("OPENAI_API_KEY") == "synthetic-sonnet-unrelated")
-if (!grouped) stopifnot(identical(saved, run))
+if (case != "grouped") stopifnot(identical(saved, run))
+if (haiku) stopifnot(identical(saved$batch$create_proof_sha256, finished$data$create_proof_sha256))
 Sys.unsetenv(c("ANTHROPIC_API_KEY", "OPENAI_API_KEY"))
 bundle_id <- publish(saved)
 fails_as(scoring_batch_provenance(store, bundle_id, legacy), "rubricllm_scoring_batch_unsupported")

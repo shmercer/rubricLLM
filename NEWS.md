@@ -2,6 +2,13 @@
 
 ## Scoring and recovery
 
+* Use the verified JudgmentLLM #214 console for grouped and independent
+  Claude Haiku 5.5 and Sonnet 5.5 native Messages Batch. Haiku supports its
+  Batch reasoning settings and all three explanation orders. Direct Haiku
+  collection verifies the original create proof before applying credentials.
+  The historical one-member score-only Haiku receipt retains its recovery
+  path (#17, #89).
+
 * Submit and collect ordinary strict native Responses Batch for GPT-6 Luna and
   GPT-6.1 Terra using JudgmentLLM #212 and the configured OpenAI key. Fresh R
   verifies the original create proof before provider reads, including after a

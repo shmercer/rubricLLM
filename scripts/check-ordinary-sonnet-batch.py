@@ -9,8 +9,9 @@ from pathlib import Path
 from zipfile import ZipFile
 
 
-def check(scripts, wheel, home, checkout, verify_scoped_wheel):
-    pin = verify_scoped_wheel(scripts, wheel, "ordinary_sonnet_batch_backend")
+def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, both_models=False):
+    role = "ordinary_anthropic_batch_backend" if both_models else "ordinary_sonnet_batch_backend"
+    pin = verify_scoped_wheel(scripts, wheel, role)
     git = ["git", "--no-replace-objects", "-C", checkout]
 
     def source(path):
@@ -18,7 +19,7 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel):
 
     tree = subprocess.check_output([*git, "rev-parse", "HEAD^{tree}"], text=True).strip()
     if tree != pin["tree"]:
-        raise SystemExit("The Sonnet Batch fixture tree does not match merged JudgmentLLM #210.")
+        raise SystemExit("The Messages Batch fixture tree does not match the reviewed pin.")
     with ZipFile(wheel) as archive:
         for name in archive.namelist():
             if name.startswith("judgmentllm/") and not name.endswith("/"):
@@ -33,7 +34,8 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel):
         fixture, bootstrap, study / "native-previews.jsonl.gz.base64",
         *(study / "sources/rubric" / path for path in (
             "responses_demo.csv", "rubric_12_traits.yaml",
-            "prompts/all_12_score_explanation.txt", "prompts/one_trait_score_only.txt",
+            "prompts/all_12_score_explanation.txt", "prompts/all_12_score_only.txt",
+            "prompts/one_trait_score_only.txt", "prompts/one_trait_score_explanation.txt",
         )),
     )
     for path in paths:
@@ -49,7 +51,8 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel):
             for file in (root / "store").rglob("*") if file.is_file()
         }
 
-    cases = {"grouped": "after_ordinary_create_binding", "independent": "", "unknown": "lost_ack"}
+    cases = {"haiku": ""} if both_models else {}
+    cases.update({"grouped": "after_ordinary_create_binding", "independent": "", "unknown": "lost_ack"})
     for case, fault in cases.items():
         root = home / case
         root.mkdir(mode=0o700)
@@ -82,7 +85,11 @@ if remote and command == ["batch", "collect"]:
     flag = "--expected-create-proof-sha256"
     assert flag in sys.argv and len(sys.argv[sys.argv.index(flag) + 1]) == 64
     if Path("inject-session-drift").exists():
-        fault = "drift_unprojected_receipt"
+        if {case == "haiku"!r}:
+            sys.argv[sys.argv.index(flag) + 1] = "0" * 64
+            fault = "forbid_ordinary_auth"
+        else:
+            fault = "drift_unprojected_receipt"
 sys.argv = [{str(home / bootstrap)!r}, {str(console)!r}, "wheel", mode, fault, *sys.argv[1:]]
 runpy.run_path(sys.argv[0], run_name="__main__")
 """, encoding="utf-8")
@@ -122,23 +129,24 @@ else:
         assert service.events() == [("POST", batch)]
         body = service.body()
         assert body == (root / "sealed-request.json").read_bytes()
-        if case == "independent":
+        if case in {"independent", "haiku"}:
             before = store_hashes(root)
             calls = (root / "credentialed-commands").read_bytes()
             phase("mismatch")
             assert store_hashes(root) == before
             assert (root / "credentialed-commands").read_bytes() == calls
             assert service.events() == [("POST", batch)]
-            print("Saved receipt, shard and replacement job mismatches refused before credentialed dispatch.",
+            print("Saved proof or receipt and job mismatches refused before credentialed dispatch.",
                   flush=True)
-        if case == "grouped":
+        if case in {"grouped", "haiku"}:
             drift = root / "inject-session-drift"
             drift.touch()
             try:
                 phase("drift")
             finally:
                 drift.unlink()
-            assert (root / "drift-create-proof-job").read_text(encoding="utf-8") == "collect"
+            if case == "grouped":
+                assert (root / "drift-create-proof-job").read_text(encoding="utf-8") == "collect"
             assert service.events() == [("POST", batch)]
             print("Owned session drift refused before SDK, credential lookup and provider reads.", flush=True)
         phase("collect")
