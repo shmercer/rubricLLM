@@ -48,7 +48,9 @@ the run seal, the published artifacts, and the retained HTTP diagnostics.
 For historical Haiku, pass the bundle ID returned by
 \code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. For ordinary Responses and direct Messages, publish a
 cut explicitly with the same verified console. The reader matches the
-saved create receipt to the verified audit.
+saved create receipt to the verified audit. An accepted direct Haiku
+cut also requires the original receipt, job identity and offline create
+proof saved in the R handle.
 Use \code{\link[=read_rubric_audit]{read_rubric_audit()}} to inspect detached bundles or older OpenAI v2
 bundles as \code{"not_verified"}.
 A failed verification raises an error. To publish the current cut, use

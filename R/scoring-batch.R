@@ -309,7 +309,7 @@ batch_create_proof <- function(run, backend, valid_receipt) {
   if (response$status == "error") batch_command_error(response, run)
   invalid <- function() batch_protocol_error("batch create-proof", run, attr(response, "exit_status"))
   mismatch <- function() {
-    stop(errorCondition(paste("Batch collection requires the verified original create receipt",
+    stop(errorCondition(paste("Batch verification requires the verified original create receipt",
                               "and job identities. Inspect the original store with scoring_status()."),
                         class = "rubricllm_run_identity_error", run = run))
   }

@@ -17,13 +17,21 @@ anthropic_direct_batch_roles <- function(run) {
     if (batch_ordinary_sonnet(run)) "ordinary_sonnet_batch_backend")
 }
 
-# Returns TRUE for the historical Haiku scope, which keeps the original audit
-# and recovery protocol. Select the branch from the sealed manifest.
-check_anthropic_batch_scope <- function(run) {
+# Returns TRUE for historical score-only Haiku and FALSE for direct scope.
+# Audit readers can also inspect named cuts outside ordinary dispatch scope.
+check_anthropic_batch_scope <- function(run, allow_audit_only = FALSE) {
   path <- run$batch$manifest
   invalid <- function() batch_protocol_error("Batch manifest", run)
-  if (!isTRUE(file.size(path) <= scoring_handle_max_bytes)) invalid()
-  manifest <- tryCatch(jsonlite::read_json(path), error = function(e) invalid())
+  info <- fs::file_info(path, follow = FALSE, fail = FALSE)
+  if (!isTRUE(info$type == "file") ||
+      !identical(tryCatch(normalizePath(path, winslash = "/", mustWork = TRUE),
+                          error = function(e) NULL), path)) invalid()
+  bytes <- tryCatch(readBin(path, "raw", n = scoring_handle_max_bytes + 1L),
+                    error = function(e) invalid())
+  if (length(bytes) > scoring_handle_max_bytes ||
+      !identical(digest::digest(bytes, algo = "sha256", serialize = FALSE),
+                 run$batch$manifest_sha256)) invalid()
+  manifest <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) invalid())
   execution <- manifest[["execution"]]
   generation <- manifest[["generation"]]
   settings <- generation[["settings"]]
@@ -38,10 +46,12 @@ check_anthropic_batch_scope <- function(run) {
       !identical(manifest[["batch_shard_count"]], 1L) ||
       !identical(execution[["cache_policy"]], "off") ||
       !result_count(cap) || cap < 1L) {
+    if (allow_audit_only) return(NULL)
     batch_unsupported("Ordinary Anthropic Batch requires one cache-off V14 rubric shard with an explicit output cap.", run)
   }
   members <- manifest[["batch_member_count"]]
   if (!result_count(members) || members < 1L || members > 128L || cap > 8192L) {
+    if (allow_audit_only) return(NULL)
     batch_unsupported("Ordinary Anthropic Batch allows up to 128 members and an explicit cap up to 8,192 tokens.", run)
   }
   # JudgmentLLM verifies the original native schema and prepared request before dispatch.

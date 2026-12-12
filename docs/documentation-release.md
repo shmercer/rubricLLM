@@ -473,11 +473,15 @@ exercises Haiku Markdown and CSV rubric authoring, prompt file round-tripping,
 and exact grouped and independent prompt and schema previews against the
 sealed requests. It checks both omitted and explicit controls and all three
 explanation orders. One Haiku grouped request is submitted to the synthetic
-transport and collected in a fresh R process. The check rejects a wrong
-saved proof before the credentialed subprocess and a wrong owned proof
-before backend credential lookup. It verifies one physical usage observation
-for the grouped scores. Provider serving, response property order and billing
-still require separate qualification.
+transport and collected in a fresh R process. Haiku checks a wrong saved
+proof before the credentialed subprocess and an injected wrong collection
+proof before backend credential lookup. The audit and usage regression
+reopens the zero-job cut, refuses an unbound accepted cut, then reopens it
+against the bound receipt. Edited preparation, proof, receipt and job
+identities are rejected. The grouped results have one physical usage
+observation. Sonnet exercises the interrupted create, lost acknowledgment,
+and owned-session receipt drift cases. Provider serving, response property
+order and billing still require separate qualification.
 
 #### Ordinary Sonnet Batch pin
 

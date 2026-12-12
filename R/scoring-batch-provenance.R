@@ -32,7 +32,9 @@
 #'   For historical Haiku, pass the bundle ID returned by
 #'   [collect_scoring_batch()]. For ordinary Responses and direct Messages, publish a
 #'   cut explicitly with the same verified console. The reader matches the
-#'   saved create receipt to the verified audit.
+#'   saved create receipt to the verified audit. An accepted direct Haiku
+#'   cut also requires the original receipt, job identity and offline create
+#'   proof saved in the R handle.
 #'   Use [read_rubric_audit()] to inspect detached bundles or older OpenAI v2
 #'   bundles as `"not_verified"`.
 #'   A failed verification raises an error. To publish the current cut, use
@@ -60,12 +62,12 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   backend <- scoring_run_backend(run, backend)
   sonnet <- batch_ordinary_sonnet(run)
   haiku <- batch_ordinary_haiku(run)
-  proved_haiku <- haiku && !is.null(run$batch$create_proof_sha256)
+  direct_haiku <- haiku && identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE), FALSE)
   openai <- batch_ordinary_openai(run)
   roles <- if (openai) "ordinary_openai_batch_backend" else if (sonnet) {
     c(anthropic_direct_batch_roles(run), if (!length(run$batch$accepted_jobs)) "named_batch_audit_backend")
   } else if (haiku) {
-    c(anthropic_direct_batch_roles(run), if (!proved_haiku) "named_batch_audit_backend")
+    c(anthropic_direct_batch_roles(run), if (!direct_haiku) "named_batch_audit_backend")
   } else if (batch_direct_responses(run)) {
     c("named_batch_audit_backend", "ordinary_openai_batch_backend")
   } else "named_batch_audit_backend"
@@ -86,9 +88,19 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
     if (openai) check_openai_audit_receipt(run, jobs, audit$operations, invalid) else
       check_anthropic_audit_receipt(run, jobs, audit$operations, invalid)
   }
-  if ((sonnet || openai || proved_haiku) &&
+  if ((sonnet || openai || direct_haiku) &&
       ((length(jobs) && is.null(run$batch$create_receipt)) ||
        !all(audit$results$model %in% run$model))) invalid()
+  if (direct_haiku) {
+    accepted <- length(jobs) || any(vapply(audit$operations, function(operation) {
+      identical(operation$intent$kind, "create") && identical(operation$receipt$outcome, "accepted")
+    }, logical(1)))
+    if (accepted) {
+      if (length(jobs) != 1L || !identical(original_jobs, jobs) ||
+          !result_sha256(run$batch$create_proof_sha256)) invalid()
+      batch_create_proof(run, backend, anthropic_create_receipt)
+    }
+  }
   audit$verification <- "verified"
   audit$provenance <- response
   audit

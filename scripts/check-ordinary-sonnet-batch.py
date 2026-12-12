@@ -9,7 +9,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 
-def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, both_models=False):
+def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, both_models=False, audit_only=False):
     role = "ordinary_anthropic_batch_backend" if both_models else "ordinary_sonnet_batch_backend"
     pin = verify_scoped_wheel(scripts, wheel, role)
     git = ["git", "--no-replace-objects", "-C", checkout]
@@ -53,6 +53,8 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, both_models=Fa
 
     cases = {"haiku": ""} if both_models else {}
     cases.update({"grouped": "after_ordinary_create_binding", "independent": "", "unknown": "lost_ack"})
+    if audit_only:
+        cases = {"haiku" if both_models else "independent": ""}
     for case, fault in cases.items():
         root = home / case
         root.mkdir(mode=0o700)
@@ -121,7 +123,7 @@ else:
             ], stdin=subprocess.DEVNULL, check=True, timeout=180)
             assert not (root / "forbidden-io").exists()
 
-        phase("prepare")
+        phase("prepare-audit" if audit_only else "prepare")
         assert service.events() == []
         service.set("message_override", (root / "assessment.json").read_text(encoding="utf-8"))
         phase("submit")
@@ -129,6 +131,17 @@ else:
         assert service.events() == [("POST", batch)]
         body = service.body()
         assert body == (root / "sealed-request.json").read_bytes()
+        model = "Haiku" if case == "haiku" else "Sonnet"
+        if case in {"independent", "haiku"}:
+            before = store_hashes(root)
+            calls = (root / "credentialed-commands").read_bytes()
+            phase("audit-binding")
+            assert store_hashes(root) == before
+            assert (root / "credentialed-commands").read_bytes() == calls
+            assert service.events() == [("POST", batch)]
+            print(f"{model}: audit binding check made no credentialed launch or transport call.", flush=True)
+        if audit_only:
+            continue
         if case in {"independent", "haiku"}:
             before = store_hashes(root)
             calls = (root / "credentialed-commands").read_bytes()
@@ -136,7 +149,7 @@ else:
             assert store_hashes(root) == before
             assert (root / "credentialed-commands").read_bytes() == calls
             assert service.events() == [("POST", batch)]
-            print("Saved proof or receipt and job mismatches refused before credentialed dispatch.",
+            print(f"{model}: saved receipt, job or proof mismatches refused before credentialed dispatch.",
                   flush=True)
         if case in {"grouped", "haiku"}:
             drift = root / "inject-session-drift"
@@ -148,7 +161,12 @@ else:
             if case == "grouped":
                 assert (root / "drift-create-proof-job").read_text(encoding="utf-8") == "collect"
             assert service.events() == [("POST", batch)]
-            print("Owned session drift refused before SDK, credential lookup and provider reads.", flush=True)
+            if case == "grouped":
+                print("Sonnet: owned-session receipt drift refused before SDK, credential lookup and reads.",
+                      flush=True)
+            else:
+                print("Haiku: injected wrong proof flag refused before SDK, credential lookup and reads.",
+                      flush=True)
         phase("collect")
         saved = json.loads((root / "store/run-handle.json").read_bytes())["batch"]
         if case == "unknown":
@@ -167,4 +185,4 @@ else:
                 data = path.read_bytes()
                 assert not any(key in data or hashlib.sha256(key).hexdigest().encode() in data
                                for key in sentinels)
-        print(f"{case}: one POST, exact sealed bytes {hashlib.sha256(body).hexdigest()}.", flush=True)
+        print(f"{model} {case}: one POST, exact sealed bytes {hashlib.sha256(body).hexdigest()}.", flush=True)

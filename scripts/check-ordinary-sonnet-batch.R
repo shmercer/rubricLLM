@@ -37,8 +37,8 @@ publish <- function(run) {
 
 manifest_hash <- file.path(root, "manifest.sha256")
 prepared_bundle <- file.path(root, "prepared-bundle.txt")
-if (phase == "prepare") {
-  if (haiku) {
+if (phase %in% c("prepare", "prepare-audit")) {
+  if (haiku && phase == "prepare") {
     source(file.path(dirname(script), "check-haiku-direct-preflight.R"))
     check_haiku_direct_preflight(fixture, root, model, mechanism, publish)
   }
@@ -151,6 +151,66 @@ if (phase == "prepare") {
 run <- read_scoring_run(store)
 stopifnot(identical(digest::digest(run$batch$manifest, algo = "sha256", file = TRUE),
                     readLines(manifest_hash)))
+if (phase == "audit-binding") {
+  stopifnot(Sys.getenv("OPENAI_API_KEY") == "", length(run$batch$accepted_jobs) == 1L)
+  bundle_id <- readLines(file.path(root, "accepted-bundle.txt"))
+  readers <- list(scoring_batch_provenance, scoring_batch_usage)
+  reject_cut <- function() {
+    for (reader in readers) fails_as(reader(store, bundle_id), "rubricllm_backend_protocol_error")
+  }
+  check_audit_binding <- function() {
+    path <- file.path(store, "run-handle.json")
+    saved <- readBin(path, "raw", n = file.size(path))
+    on.exit(writeBin(saved, path), add = TRUE)
+    if (haiku) {
+      # Simulate an accepted cut from a CLI submission while R still has
+      # only the original preparation receipt in this synthetic store.
+      prepared <- file.path(store, ".batch-preparation.json")
+      claim <- file.path(store, ".batch-submit-attempted")
+      hidden <- file.path(root, "saved-submit-claim")
+      stopifnot(file.rename(claim, hidden))
+      on.exit(stopifnot(file.rename(hidden, claim)), add = TRUE)
+      writeBin(readBin(prepared, "raw", n = file.size(prepared)), path)
+      stopifnot(identical(read_scoring_run(store)$batch$accepted_jobs, list()))
+      unbound_cut <- readLines(prepared_bundle)
+      stopifnot(identical(scoring_batch_provenance(store, unbound_cut)$verification, "verified"),
+                identical(scoring_batch_usage(store, unbound_cut)$member_state, "no_accepted_job"))
+      reject_cut()
+      cat("Haiku: zero-job cut readable and accepted cut rejected by both unbound readers.\n")
+    }
+    writeBin(saved, path)
+    stopifnot(identical(scoring_batch_provenance(store, bundle_id)$verification, "verified"),
+              identical(scoring_batch_usage(store, bundle_id)$member_state, "pending"))
+    recorded <- jsonlite::read_json(path)
+    receipt <- shard <- recorded
+    receipt$batch$create_receipt$expires_at <- "2030-01-03T00:00:00Z"
+    shard$batch$accepted_jobs[[1L]]$shard_id <- "changed-shard"
+    for (changed in list(receipt, shard)) {
+      jsonlite::write_json(changed, path, auto_unbox = TRUE, null = "null")
+      reject_cut()
+    }
+    if (haiku) {
+      proof <- historical <- recorded
+      proof$batch$create_proof_sha256 <- strrep("0", 64L)
+      jsonlite::write_json(proof, path, auto_unbox = TRUE, null = "null")
+      for (reader in readers) fails_as(reader(store, bundle_id), "rubricllm_run_identity_error")
+      historical$batch$create_proof_sha256 <- NULL
+      historical$batch$accepted_bundle_id <- bundle_id
+      jsonlite::write_json(historical, path, auto_unbox = TRUE, null = "null")
+      reject_cut()
+      writeBin(saved, path)
+      manifest <- run$batch$manifest
+      sealed <- readBin(manifest, "raw", n = file.size(manifest))
+      on.exit(writeBin(sealed, manifest), add = TRUE)
+      writeBin(c(sealed, charToRaw(" ")), manifest)
+      reject_cut()
+    }
+  }
+  check_audit_binding()
+  stopifnot(identical(read_scoring_run(store), run))
+  cat(model, "opened the bound audit and usage and rejected altered identity without credentials.\n")
+  quit(save = "no")
+}
 Sys.setenv(ANTHROPIC_API_KEY = "synthetic-anthropic-carrier-alpha-key",
            OPENAI_API_KEY = "synthetic-sonnet-unrelated")
 if (phase == "submit") {
@@ -164,6 +224,10 @@ if (phase == "submit") {
     stopifnot(identical(submitted$outcome, if (case == "unknown") "partial" else "submitted"))
     if (case != "unknown") stopifnot(length(submitted$batch$accepted_jobs) == 1L)
     if (haiku) stopifnot(grepl("^[0-9a-f]{64}$", submitted$batch$create_proof_sha256))
+    if (case == "independent" || haiku) {
+      Sys.unsetenv(c("ANTHROPIC_API_KEY", "OPENAI_API_KEY"))
+      writeLines(publish(submitted), file.path(root, "accepted-bundle.txt"))
+    }
   }
   quit(save = "no")
 }

@@ -6,6 +6,8 @@
   Claude Haiku 5.5 and Sonnet 5.5 native Messages Batch. Haiku supports its
   Batch reasoning settings and all three explanation orders. Direct Haiku
   collection verifies the original create proof before applying credentials.
+  Audit and usage readers verify that proof against the original preparation,
+  saved receipt and job before opening an accepted direct Haiku cut.
   The historical one-member score-only Haiku receipt retains its recovery
   path (#17, #89).
 
