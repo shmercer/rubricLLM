@@ -102,6 +102,8 @@ work.
 
 On mock, OpenAI and ordinary Haiku routes, the backend publishes a local
 provenance export so R can verify accepted job IDs. If that export fails, the handle still records the acknowledgment.
+For an ordinary proof-bound job, see [Reopen a saved settled cut](#reopen-a-saved-settled-cut)
+for the R workflow.
 The store's public `judgmentllm results provenance --run RUN_ID --store STORE --json`
 command provides the job evidence once export is available. For a verifiable
 OpenAI Batch audit, use the audit console described below to publish the cut.
@@ -393,27 +395,97 @@ once per physical member. [Installed check](../docs/documentation-release.md#ord
 
 ## Reopen a saved settled cut
 
-On the reviewed `settled_direct_batch_backend`, ordinary proof-bound
-OpenAI Responses and Anthropic Messages rubric Batch can save the exact
-settled cut during collection. Use the console from that wheel and the
-original provider credential while collecting.
+For one ordinary proof-bound OpenAI Responses or Anthropic Messages rubric
+Batch job, use the console installed from the reviewed
+`settled_direct_batch_backend` wheel (JudgmentLLM #219). Check the wheel's
+SHA-256 in the package's `compatibility.json` as described in
+[Backend Setup](backend-setup.html). Several builds share the same version.
+Use the console from the verified wheel for collection and reopening.
+
+Start in your study project directory. Replace the two paths below with
+the run directory you passed to `prepare_scoring_batch()` for this job and
+the executable in your reviewed JudgmentLLM installation. Keep the original
+store and inputs in place. Save the two resolved paths in a project file
+for this job. Use a distinct filename for each job and the same filename
+in both sessions.
+
+`read_scoring_run()` reopens the saved R handle. `scoring_status()` reads the
+latest committed local snapshot without credentials or provider polling.
+Check `accepted_jobs` and `unresolved_operations`. The local run can say
+`"submitted"` after preparation, with zero accepted jobs.
 
 ```{r, eval=FALSE}
-collected <- collect_scoring_batch("messages-batch", save_reference = TRUE)
+library(rubricLLM)
+run_dir <- "path/to/your-original-run-directory"
+backend <- rubricllm_backend("path/to/your-reviewed/judgmentllm")
+saved <- read_scoring_run(run_dir)
+saveRDS(list(run_dir = saved$store, executable = backend$executable),
+        "settled-batch-location.rds")
+local_status <- scoring_status(saved, backend = backend)
+local_status$data$batch[c("accepted_jobs", "unresolved_operations",
+                         "missing_members", "conflicts")]
 ```
 
-On success the collector stores the verified cut in
-`rubricllm-batch-result-reference.json` in the original store. A partial
-collection can already contain result rows. The reference is saved only
-after the backend verifies settlement. Keep the original store in place.
-In fresh R, configure the same reviewed console and read the saved cut
-without credentials.
+Configure the original provider credential in this R session as shown in
+[Backend Setup](backend-setup.html#set-up-credentials-in-r) before collecting.
+Collection reads the original accepted job. It can recover an acknowledgment
+that JudgmentLLM committed before R stopped. After an interruption, timeout,
+or uncertain submission, inspect the original store and use that same store
+for collection. If acceptance is still unresolved, preserve the store for
+diagnosis. Do not submit again.
 
 ```{r, eval=FALSE}
-audit <- scoring_batch_provenance("messages-batch")
+collected <- collect_scoring_batch(
+  saved, backend = backend, wait_seconds = 60, poll_interval_seconds = 30,
+  deadline_seconds = 15, progress = FALSE, save_reference = TRUE
+)
+collected$status
+collected$data$batch
+```
+
+`wait_seconds` bounds the backend wait, `deadline_seconds` bounds one pass,
+and `poll_interval_seconds` sets the polling cadence. An extended wait
+uses a cadence of at least 30 seconds. `progress = FALSE` keeps collection
+quiet. With the default, supported POSIX consoles stream R messages in
+interactive sessions. Scripts are quiet by default, and Windows and older
+consoles use quiet collection. Explicit `progress = TRUE` requires POSIX
+and a console with streaming support. Updates describe local evidence.
+Use the returned outcome to decide what to do next.
+
+While the job is pending, some members may still have no local result.
+A `"partial"` pass can already contain rows or report zero missing members.
+A terminal job has stopped running at the provider. It can have failed
+members or evidence still to reconcile. Inspect missing or conflicting
+evidence and collect again on the original store as needed. With
+`save_reference = TRUE`, read the settled audit after a successful return
+with `data$settled_cut`. A partial pass saves no settled reference.
+
+In fresh R, start in the same project directory and use the saved locations
+to reopen the exact original store with the same reviewed console. The
+project file contains only paths. The cut is verified in the original store
+without provider credentials or a bundle ID.
+
+```{r, eval=FALSE}
+library(rubricLLM)
+location <- readRDS("settled-batch-location.rds")
+backend <- rubricllm_backend(location$executable)
+saved <- read_scoring_run(location$run_dir)
+audit <- scoring_batch_provenance(saved, backend = backend)
 summary(audit)
 audit$results
+usage <- scoring_batch_usage(saved, backend = backend)
 ```
+
+Interrupting collection ends the local wait. The provider job can keep
+running. Native Batch provider cancellation is unavailable through rubricLLM.
+Another collection pass reads the original accepted job. Explicit retry for
+verified eligible failures is a study-release requirement and remains
+unavailable on these native Batch paths.
+[JudgmentLLM #134](https://github.com/shmercer/judgmentllm/issues/134)
+
+The existing [installed synthetic checks](../docs/documentation-release.md#settled-direct-rubric-batch-pin)
+demonstrate partial collection followed by verified settlement and
+credential-free reopening in fresh R for Responses and Messages.
 
 The summary works from the audit already in memory. It shows committed
 result counts by status and complete score ranges by trait and score kind.
@@ -425,8 +497,6 @@ counter shows the coverage, including any explicitly reported zeros.
 Provider charges retain their reported amount, currency and source.
 Estimated cost is unavailable in this workflow.
 
-Use `scoring_batch_usage("messages-batch")` when you need the per-attempt
-table directly from the saved reference.
 Supply an explicit bundle ID to read a historical cut. Historical
 score-only Haiku uses its original receipt workflow and explicit ID.
 
