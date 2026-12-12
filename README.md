@@ -335,8 +335,15 @@ reopen the original store and use the bundle ID returned by collection.
 [Historical Haiku
 workflow](vignettes/batch-workflows.Rmd#submit-and-collect-one-haiku-job)
 
-Configure the reviewed `named_batch_audit_backend` console with
-`options(rubricllm.backend = audit_console)`. Use
+With the reviewed `settled_direct_batch_backend`, collect an ordinary
+proof-bound Responses or Messages rubric Batch with
+`collect_scoring_batch(saved, save_reference = TRUE)`. After settlement,
+reopen the exact scores with `scoring_batch_provenance(saved)$results`
+and physical usage with `scoring_batch_usage(saved)` in a fresh R
+session without credentials. Keep the original store in place.
+
+For explicit historical selection, configure the compatible audit
+console with `options(rubricllm.backend = audit_console)` and use
 `scoring_batch_provenance(saved, bundle_id)` to verify an existing
 OpenAI Batch v2, Anthropic Messages Batch v3 or Gemini Developer Batch
 v4 cut in its original store. The named offline command uses the exact

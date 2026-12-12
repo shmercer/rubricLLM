@@ -9,12 +9,14 @@ from pathlib import Path
 from zipfile import ZipFile
 
 
-def check(scripts, wheel, home, checkout, verify_scoped_wheel):
-    pin = verify_scoped_wheel(scripts, wheel, "ordinary_openai_batch_backend")
+def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, settled=False):
+    role = "settled_direct_batch_backend" if settled else "ordinary_openai_batch_backend"
+    pin = verify_scoped_wheel(scripts, wheel, role)
     git = ["git", "--no-replace-objects", "-C", checkout]
-    tree = subprocess.check_output([*git, "rev-parse", "HEAD^{tree}"], text=True).strip()
+    ref = pin["commit"] if settled else "HEAD"
+    tree = subprocess.check_output([*git, "rev-parse", f"{ref}^{{tree}}"], text=True).strip()
     if tree != pin["tree"]:
-        raise SystemExit("The Responses Batch fixture tree does not match merged JudgmentLLM #212.")
+        raise SystemExit("The Responses Batch fixture tree does not match the reviewed pin.")
 
     def source(path):
         return subprocess.check_output([*git, "show", f"{tree}:{path}"])
@@ -44,6 +46,9 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel):
         ("changed-output", "gpt-6.1-terra", "scores_first"),
         ("unresolved", "gpt-6.1-terra", "scores_first"),
     ):
+        if settled and case in {"changed-output", "unresolved"}:
+            continue
+        save_reference = settled and case == "terra"
         root = home / case
         root.mkdir(mode=0o700)
         service = service_factory(root / "service.sqlite")
@@ -121,7 +126,7 @@ else:
             phase("mismatch")
             assert service.events() == first and commands() == ["batch submit"]
             print("Mismatched same-store receipt blocked before credentialed dispatch.", flush=True)
-        phase("collect")
+        phase("collect", *(["settled"] if save_reference else []))
         if case == "unresolved":
             assert service.events() == first and commands() == ["batch submit"]
         else:
@@ -133,7 +138,10 @@ else:
                 console, "results", "provenance", "--run", prepared["run_id"],
                 "--store", root / "store", "--json",
             ]))
-            phase("audit", publication["data"]["manifest"]["bundle_id"])
+            bundle_id = publication["data"]["manifest"]["bundle_id"]
+            phase("audit", bundle_id)
+            if save_reference:
+                phase("settled-audit", bundle_id)
             assert service.events() == events and commands() == ["batch submit", "batch collect", "batch collect"]
         assert [path for method, path in service.events() if method == "POST"] == ["/v1/files", "/v1/batches"]
         for path in (root / "store").rglob("*"):

@@ -207,6 +207,17 @@
     "wheel_sha256": "94931abda08dcc418b035223165836944e13238be857639e267da652cb7474ee",
     "package_payload_sha256": "1a8fb61ba6d1337c0b4f6762b7c7a80d156d0fd55c9ce06256b837cefc8ab3e6"
   },
+  "settled_direct_batch_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Linux ordinary direct Responses and Messages rubric Batch, verified settled v2/v3 audit reference",
+    "commit": "80ce18eb0b4deb0f572505c7619157d8748740b1",
+    "tree": "020a4586257b79c4dd2cf1dc362630aae873c7b9",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "4e20479500994592345daff7c7fc1fa4165ff0ffee9defe6504ae569972e818b",
+    "package_payload_sha256": "86b402935dcdc39c0680a01749ef87a1d65fb6d51de5c30d67ba270e420d6e6b"
+  },
   "schemas": {
     "control_envelope": 1,
     "scoring_receipt": 1,

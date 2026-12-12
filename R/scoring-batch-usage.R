@@ -13,7 +13,8 @@
 #'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 cut with
 #'   [scoring_batch_provenance()] and the
 #'   scoped audit wheel. It requires the original store and receipt. Use one
-#'   cut per run for accounting.
+#'   cut per run for accounting. Omit `bundle_id` to use the saved settled
+#'   reference, or pass an explicit ID to select a historical cut.
 #'   Detached files can be inspected with [read_rubric_audit()].
 #'
 #'   `member_state` is `"pending"` for a member of an accepted job whose

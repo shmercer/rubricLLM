@@ -9,15 +9,19 @@ from pathlib import Path
 from zipfile import ZipFile
 
 
-def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, both_models=False, audit_only=False):
+def check(scripts, wheel, home, checkout, verify_scoped_wheel, *,
+          both_models=False, audit_only=False, settled=False):
     role = "ordinary_anthropic_batch_backend" if both_models else "ordinary_sonnet_batch_backend"
+    if settled:
+        role = "settled_direct_batch_backend"
     pin = verify_scoped_wheel(scripts, wheel, role)
     git = ["git", "--no-replace-objects", "-C", checkout]
+    ref = pin["commit"] if settled else "HEAD"
 
     def source(path):
-        return subprocess.check_output([*git, "show", f"HEAD:{path}"])
+        return subprocess.check_output([*git, "show", f"{ref}:{path}"])
 
-    tree = subprocess.check_output([*git, "rev-parse", "HEAD^{tree}"], text=True).strip()
+    tree = subprocess.check_output([*git, "rev-parse", f"{ref}^{{tree}}"], text=True).strip()
     if tree != pin["tree"]:
         raise SystemExit("The Messages Batch fixture tree does not match the reviewed pin.")
     with ZipFile(wheel) as archive:
@@ -44,6 +48,8 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, both_models=Fa
         target.write_bytes(source(path))
 
     console = Path(sys.executable).with_name("judgmentllm")
+    identity = json.loads(subprocess.check_output([console, "installed-identity", "--json"]))
+    assert identity["data"]["package_payload_sha256"] == pin["package_payload_sha256"]
     service_factory = runpy.run_path(str(home / fixture))["Service"]
     def store_hashes(root):
         return {
@@ -51,8 +57,10 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, both_models=Fa
             for file in (root / "store").rglob("*") if file.is_file()
         }
 
-    cases = {"haiku": ""} if both_models else {}
+    cases = {"haiku": ""} if both_models or settled else {}
     cases.update({"grouped": "after_ordinary_create_binding", "independent": "", "unknown": "lost_ack"})
+    if settled:
+        cases = {case: cases[case] for case in ("haiku", "grouped")}
     if audit_only:
         cases = {"haiku" if both_models else "independent": ""}
     for case, fault in cases.items():
@@ -116,14 +124,14 @@ else:
 """, encoding="utf-8")
         wrong.chmod(0o700)
 
-        def phase(name):
+        def phase(name, *args):
             subprocess.run([
                 "Rscript", "--vanilla", scripts / "check-ordinary-sonnet-batch.R",
-                wrapper, home / study, root, name, wrong,
+                wrapper, home / study, root, name, wrong, *args,
             ], stdin=subprocess.DEVNULL, check=True, timeout=180)
             assert not (root / "forbidden-io").exists()
 
-        phase("prepare-audit" if audit_only else "prepare")
+        phase("prepare-audit" if audit_only or settled else "prepare")
         assert service.events() == []
         service.set("message_override", (root / "assessment.json").read_text(encoding="utf-8"))
         phase("submit")
@@ -167,7 +175,13 @@ else:
             else:
                 print("Haiku: injected wrong proof flag refused before SDK, credential lookup and reads.",
                       flush=True)
-        phase("collect")
+        phase("collect", *(["settled"] if settled else []))
+        if settled:
+            events = service.events()
+            commands = (root / "credentialed-commands").read_bytes()
+            phase("settled-audit", (root / "explicit-after.txt").read_text().strip())
+            assert service.events() == events
+            assert (root / "credentialed-commands").read_bytes() == commands
         saved = json.loads((root / "store/run-handle.json").read_bytes())["batch"]
         if case == "unknown":
             assert saved.get("create_receipt") is None

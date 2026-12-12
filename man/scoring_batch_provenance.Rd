@@ -12,7 +12,9 @@ Batch handle, or the directory accepted by \code{\link[=read_scoring_run]{read_s
 and preparation receipt must be available.}
 
 \item{bundle_id}{The exact \code{bundle_id} from a published OpenAI Batch v2,
-Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.}
+Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
+Omit it to reopen the settled cut saved by
+\code{collect_scoring_batch(save_reference = TRUE)}.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
@@ -20,7 +22,8 @@ an explicit path or backend descriptor for the reviewed
 Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
 \code{ordinary_anthropic_batch_backend} console used for submission and
 collection. Use \code{ordinary_openai_batch_backend}
-for ordinary strict native Luna and Terra Responses Batch.}
+for ordinary strict native Luna and Terra Responses Batch. Reopening a
+saved settled reference requires the reviewed \code{settled_direct_batch_backend}.}
 }
 \value{
 The manifest, records and normalized results described in
@@ -48,8 +51,11 @@ the run seal, the published artifacts, and the retained HTTP diagnostics.
 R checks the saved model against the sealed preparation before selecting
 the compatible audit console, including for cuts without result rows.
 For historical Haiku, pass the bundle ID returned by
-\code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. For ordinary Responses and direct Messages, publish a
-cut explicitly with the same verified console. The reader matches the
+\code{\link[=collect_scoring_batch]{collect_scoring_batch()}}. For ordinary Responses and direct Messages,
+the saved reference selects the registered settled cut and its exact
+audit digest. Reopening verifies these against the original store
+without credentials or publication. Explicit IDs select historical
+cuts independently of the saved reference. The reader matches the
 saved create receipt to the verified audit. An accepted direct Haiku
 cut also requires the original receipt, job identity and offline create
 proof saved in the R handle.
