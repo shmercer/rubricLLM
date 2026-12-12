@@ -104,6 +104,31 @@ the format. The file is plaintext. Keep it outside repositories and shared
 or synchronized directories and limit its permissions to your account.
 rubricLLM leaves startup-file management to you.
 
+### When RStudio and standalone R report different key presence
+
+At startup, R normally looks for `.Renviron` in its starting directory first.
+If it finds one in your RStudio Project, that file takes precedence over
+the home `.Renviron`, so R skips the home file.
+Standalone R started outside the project may therefore see different
+settings. See [Posit's guide to .Renviron](https://docs.posit.co/ide/user/ide/guide/environments/r/managing-r.html#renviron)
+and [R's startup documentation](https://stat.ethz.ch/R-manual/R-devel/library/base/html/Startup.html).
+
+If the reports differ, use the protected credential source already approved
+for that project. Keep secrets out of tracked or shared project files.
+Restart R in the same project and rerun the setup check there. This example
+for OpenAI displays only the variable name and whether it is present.
+
+```{r project-credential-presence, eval=FALSE}
+setup <- rubricLLM::check_setup(provider = "openai", quiet = TRUE)
+setup$credentials$presence
+```
+
+`FALSE` means the variable is absent or blank in that R session. The console
+status is a separate part of the setup report. Authentication remains
+unverified.
+
+### Other credential setup options
+
 For a single session, use `Sys.setenv(OPENAI_API_KEY = key)` after obtaining
 `key` privately. If you manage environment setup in a personal `.Rprofile`,
 use `Sys.setenv()` there to supply values from an appropriate source.

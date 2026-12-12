@@ -76,6 +76,9 @@ def observe_gated(child, root, case, preparing=b"Scoring preparing sources", wai
     expected = 2 if case.startswith("bulk") else 1
     started = monotonic()
     deadline = started + 15
+    # Bound starts have separate waits for forwarding and the first bulk result.
+    # Each starts at its prerequisite, so a late startup cannot consume it.
+    bound_phase_seconds = 5
     forwarding = root / "forwarding.jsonl"
     first_execution = None
 
@@ -114,11 +117,18 @@ def observe_gated(child, root, case, preparing=b"Scoring preparing sources", wai
                 first_execution = monotonic() - started
             if not (root / "release-1").exists():
                 if expected == 2 or wait_for_send:
-                    while not forwarding.exists() or len(forwarding.read_bytes().splitlines()) < expected:
-                        if monotonic() >= deadline or child.poll() is not None:
+                    if wait_for_send:
+                        deadline = monotonic() + bound_phase_seconds
+                    while True:
+                        remaining = deadline - monotonic()
+                        if remaining <= 0 or child.poll() is not None:
                             fail("waiting for fixture forwarding", "deadline expired")
-                        sleep(0.01)
+                        if forwarding.exists() and len(forwarding.read_bytes().splitlines()) >= expected:
+                            break
+                        sleep(min(0.01, remaining))
                 (root / "release-1").touch()
+                if wait_for_send and expected == 2:
+                    deadline = monotonic() + bound_phase_seconds
     assert preparing in lines
     if expected == 2:
         assert b"logical tasks completed 12" in lines
