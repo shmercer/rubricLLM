@@ -396,30 +396,47 @@ once per physical member. [Installed check](../docs/documentation-release.md#ord
 ## Reopen a saved settled cut
 
 For one ordinary proof-bound OpenAI Responses or Anthropic Messages rubric
-Batch job, select the reviewed `settled_direct_batch_backend` console.
-Keep the original run directory (`run_dir`) and its inputs in place.
+Batch job, use the console installed from the reviewed
+`settled_direct_batch_backend` wheel (JudgmentLLM #219). Check the wheel's
+SHA-256 in the package's `compatibility.json` as described in
+[Backend Setup](backend-setup.html). Several builds share the same version.
+Use the console from the verified wheel for collection and reopening.
+
+Start in your study project directory. Replace the two paths below with
+the run directory you passed to `prepare_scoring_batch()` for this job and
+the executable in your reviewed JudgmentLLM installation. Keep the original
+store and inputs in place. Save the two resolved paths in a project file
+for this job. Use a distinct filename for each job and the same filename
+in both sessions.
+
 `read_scoring_run()` reopens the saved R handle. `scoring_status()` reads the
 latest committed local snapshot without credentials or provider polling.
 Check `accepted_jobs` and `unresolved_operations`. The local run can say
 `"submitted"` after preparation, with zero accepted jobs.
 
 ```{r, eval=FALSE}
+library(rubricLLM)
+run_dir <- "path/to/your-original-run-directory"
+backend <- rubricllm_backend("path/to/your-reviewed/judgmentllm")
 saved <- read_scoring_run(run_dir)
-local_status <- scoring_status(saved)
+saveRDS(list(run_dir = saved$store, executable = backend$executable),
+        "settled-batch-location.rds")
+local_status <- scoring_status(saved, backend = backend)
 local_status$data$batch[c("accepted_jobs", "unresolved_operations",
                          "missing_members", "conflicts")]
 ```
 
-Collection uses the original provider credential to read the original
-accepted job. It can recover an acknowledgment that JudgmentLLM committed
-before R stopped. After an interruption, timeout, or uncertain submission,
-inspect the original store and use that same store for collection. If
-acceptance is still unresolved, preserve the store for diagnosis. Do not
-submit again.
+Configure the original provider credential in this R session as shown in
+[Backend Setup](backend-setup.html#set-up-credentials-in-r) before collecting.
+Collection reads the original accepted job. It can recover an acknowledgment
+that JudgmentLLM committed before R stopped. After an interruption, timeout,
+or uncertain submission, inspect the original store and use that same store
+for collection. If acceptance is still unresolved, preserve the store for
+diagnosis. Do not submit again.
 
 ```{r, eval=FALSE}
 collected <- collect_scoring_batch(
-  saved, wait_seconds = 60, poll_interval_seconds = 30,
+  saved, backend = backend, wait_seconds = 60, poll_interval_seconds = 30,
   deadline_seconds = 15, progress = FALSE, save_reference = TRUE
 )
 collected$status
@@ -443,20 +460,28 @@ evidence and collect again on the original store as needed. With
 `save_reference = TRUE`, read the settled audit after a successful return
 with `data$settled_cut`. A partial pass saves no settled reference.
 
-In fresh R, load rubricLLM, select the same reviewed console and use the
-original run directory again. These reads verify the saved cut locally
+In fresh R, start in the same project directory and use the saved locations
+to reopen the exact original store with the same reviewed console. The
+project file contains only paths. The cut is verified in the original store
 without provider credentials or a bundle ID.
 
 ```{r, eval=FALSE}
-audit <- scoring_batch_provenance(run_dir)
+library(rubricLLM)
+location <- readRDS("settled-batch-location.rds")
+backend <- rubricllm_backend(location$executable)
+saved <- read_scoring_run(location$run_dir)
+audit <- scoring_batch_provenance(saved, backend = backend)
 summary(audit)
 audit$results
-usage <- scoring_batch_usage(run_dir)
+usage <- scoring_batch_usage(saved, backend = backend)
 ```
 
 Interrupting collection ends the local wait. The provider job can keep
-running. Native Batch provider cancellation and explicit retry are unavailable
-through rubricLLM. Another collection pass reads the original accepted job.
+running. Native Batch provider cancellation is unavailable through rubricLLM.
+Another collection pass reads the original accepted job. Explicit retry for
+verified eligible failures is a study-release requirement and remains
+unavailable on these native Batch paths.
+[JudgmentLLM #134](https://github.com/shmercer/judgmentllm/issues/134)
 
 The existing [installed synthetic checks](../docs/documentation-release.md#settled-direct-rubric-batch-pin)
 demonstrate partial collection followed by verified settlement and
