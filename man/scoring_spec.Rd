@@ -33,7 +33,9 @@ read_scoring_spec(path)
 open strings. JudgmentLLM validates the requested route and controls.}
 
 \item{input}{A response CSV/JSONL path, or a named list with \code{path} and
-optional \code{format} (\code{"csv"} or \code{"jsonl"}) and \code{allow_empty_text} (logical).}
+optional \code{format} (\code{"csv"} or \code{"jsonl"}) and \code{allow_empty_text} (logical).
+For supported native Batch routes, pass a \code{\link[=rubric_responses]{rubric_responses()}} object
+directly. Use that constructor to map the ID and text columns of a data frame.}
 
 \item{rubric}{A \code{\link[=rubric_spec]{rubric_spec()}} object or a JudgmentLLM rubric YAML/JSON path.}
 
@@ -81,6 +83,10 @@ scores become JudgmentLLM category strings. Rationales require strings.
 JSON syntax diagnostics omit source excerpts. Relative paths from an
 imported spec resolve against the source file's directory in R backend
 operations. JSON export keeps the path strings for use in that directory.
+With \code{rubric_responses} input, validation, planning and preview use a
+temporary JSONL snapshot. \code{\link[=prepare_scoring_batch]{prepare_scoring_batch()}} keeps the snapshot in
+the new run directory. Only the ID and text columns enter either snapshot.
+For JSON export or to opt in to empty response text, use file input.
 }
 \examples{
 spec <- scoring_spec("openai", "responses", "gpt-6-luna",

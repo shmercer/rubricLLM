@@ -4,6 +4,8 @@
 #'   open strings. JudgmentLLM validates the requested route and controls.
 #' @param input A response CSV/JSONL path, or a named list with `path` and
 #'   optional `format` (`"csv"` or `"jsonl"`) and `allow_empty_text` (logical).
+#'   For supported native Batch routes, pass a [rubric_responses()] object
+#'   directly. Use that constructor to map the ID and text columns of a data frame.
 #' @param rubric A [rubric_spec()] object or a JudgmentLLM rubric YAML/JSON path.
 #' @param schema_version `3` for generative scoring, `4` for Decisions, or
 #'   `2` for the synthetic native Batch fixture.
@@ -32,6 +34,10 @@
 #'   JSON syntax diagnostics omit source excerpts. Relative paths from an
 #'   imported spec resolve against the source file's directory in R backend
 #'   operations. JSON export keeps the path strings for use in that directory.
+#'   With `rubric_responses` input, validation, planning and preview use a
+#'   temporary JSONL snapshot. [prepare_scoring_batch()] keeps the snapshot in
+#'   the new run directory. Only the ID and text columns enter either snapshot.
+#'   For JSON export or to opt in to empty response text, use file input.
 #' @seealso [generation_spec()], [scoring_coverage()]
 #' @examples
 #' spec <- scoring_spec("openai", "responses", "gpt-6-luna",
@@ -57,7 +63,11 @@ scoring_spec <- function(provider, endpoint, model, input, rubric, schema_versio
 #' @rdname scoring_spec
 #' @export
 scoring_json <- function(spec) {
-  rubric_encode_json(scoring_wire(spec))
+  wire <- scoring_wire(spec)
+  if (inherits(wire$input, "rubric_responses")) {
+    scoring_invalid("input", "requires a response file for scoring_json()")
+  }
+  rubric_encode_json(wire)
 }
 
 #' @rdname scoring_spec
@@ -192,15 +202,11 @@ scoring_wire <- function(spec, rebase = FALSE) {
   rubric <- if (inherits(rubric, "rubric_spec")) {
     rubric_to_wire(validate_rubric_object(rubric))
   } else scoring_value(rubric, "path", "rubric")
-  input <- spec[["input"]]
-  input <- if (is.character(input)) scoring_value(input, "path", "input") else {
-    scoring_fields(input, "input", list(path = "path", format = c("?", "csv", "jsonl"),
-                                        allow_empty_text = "bool"), required = "path")
-  }
+  route <- scoring_fields(spec[c("provider", "endpoint", "model")], "",
+                          list(provider = "id", endpoint = "id", model = "id"))
+  input <- scoring_input(spec[["input"]], route, execution$mode)
   wire <- c(list(schema_version = as.integer(version), task_kind = "rubric",
-                 input = input, rubric = rubric),
-            scoring_fields(spec[c("provider", "endpoint", "model")], "",
-                           list(provider = "id", endpoint = "id", model = "id")))
+                 input = input, rubric = rubric), route)
 
   if ("exemplars" %in% names(spec)) {
     examples <- spec[["exemplars"]]

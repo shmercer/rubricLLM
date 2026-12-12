@@ -97,6 +97,8 @@ operate locally without credentials, provider requests, or durable runs.
 Relative response, rubric, exemplar, template, and output paths refer to
 the working directory or, for \code{\link[=read_scoring_spec]{read_scoring_spec()}}, the source file's
 directory. The temporary configuration is removed after the call. The
+temporary JSONL snapshot of a \code{\link[=rubric_responses]{rubric_responses()}} input is removed with it.
+The original R data and source files are untouched. The
 preview result can contain the original response and exemplar text.
 Use care when printing or saving it.
 
