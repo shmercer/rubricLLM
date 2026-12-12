@@ -2,6 +2,11 @@
 
 ## Scoring and recovery
 
+* Pass `rubric_responses()` directly to `scoring_spec()` for native Batch
+  validation, planning, preview and preparation where the route supports them.
+  Preparation saves an ordered ID-and-text JSONL snapshot inside the original
+  run directory. CSV and JSONL file inputs remain available (#89, #17).
+
 * Opt in to a saved settled result with
   `collect_scoring_batch(save_reference = TRUE)` using JudgmentLLM #219
   for ordinary proof-bound Responses or Messages rubric Batch.

@@ -31,6 +31,36 @@ batch_test_response <- function(args, accepted = 0L, unresolved = 0L,
   list(status = exit, stdout = rubric_encode_json(envelope), stderr = "")
 }
 
+test_that("native Batch prepares durable response input in a new store only", {
+  store <- file.path(withr::local_tempdir(), "store")
+  spec <- batch_test_spec()
+  spec$input <- rubric_responses(data.frame(ID = c("002", "001"),
+    text = c("  Caf\u00e9\r\nsecond line  ", "second response"), local = 2:1))
+  calls <- 0L
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, ...) {
+      expect_identical(args[1:2], c("batch", "prepare"))
+      calls <<- calls + 1L
+      batch_test_response(args)
+    }
+  )
+  prepared <- prepare_scoring_batch(spec, store)
+  input <- jsonlite::read_json(file.path(prepared$store, "scoring.json"))$input
+  expect_identical(input, list(path = file.path(prepared$store, "responses.jsonl"), format = "jsonl"))
+  expect_identical(read_scoring_run(store)$run_id, prepared$run_id)
+  lines <- readLines(input$path, encoding = "UTF-8")
+  expect_identical(lapply(lines, jsonlite::parse_json),
+                   list(list(item_id = "002", text = spec$input$text[[1L]]),
+                        list(item_id = "001", text = spec$input$text[[2L]])))
+  edited <- spec
+  edited$input$text[[1L]] <- "replacement"
+  expect_error(prepare_scoring_batch(edited, store), "new run directory")
+  expect_identical(readLines(input$path, encoding = "UTF-8"), lines)
+  expect_identical(read_scoring_run(store), prepared)
+  expect_identical(calls, 1L)
+})
+
 test_that("collection forwards wait controls and keeps the original receipt", {
   store <- file.path(withr::local_tempdir(), "store")
   controls <- NULL

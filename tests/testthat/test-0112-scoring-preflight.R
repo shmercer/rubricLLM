@@ -20,6 +20,61 @@ generative_preview <- function() {
          contract = list(task_kind = "rubric", traits = list(list(trait_id = "02")))))
 }
 
+test_that("native Batch preflight stages only the ordered response records and cleans up", {
+  responses <- rubric_responses(data.frame(
+    essay = c("007", "\u96ea", "7"),
+    answer = c("  Caf\u00e9\r\nsecond line\n ", "\t\"quoted\"  ", "last"),
+    local = I(list("local only", 2L, NULL))
+  ), id = "essay", text = "answer")
+  spec <- scoring_spec("openai", "responses", "gpt-6-luna", responses, "rubric.json",
+    execution = execution_spec("batch_native"), prompt = prompt_spec(structured_output = "text"))
+  paths <- character()
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
+      config <- args[[match("--config", args) + 1L]]
+      input <- jsonlite::read_json(config)$input
+      paths <<- c(paths, input$path)
+      expected_path <- file.path(dirname(config), "responses.jsonl")
+      expect_identical(names(input), c("path", "format"))
+      expect_identical(input$format, "jsonl")
+      expect_identical(
+        normalizePath(input$path, winslash = "/", mustWork = TRUE),
+        normalizePath(expected_path, winslash = "/", mustWork = TRUE)
+      )
+      rows <- lapply(readLines(input$path, encoding = "UTF-8"), jsonlite::parse_json)
+      expect_identical(rows, unname(Map(function(id, text) list(item_id = id, text = text),
+                                        responses$ID, responses$text)))
+      if (identical(args[[1L]], "plan")) {
+        return(preflight_process(preflight_envelope("plan", list(logical_tasks = 3L, requests = 3L))))
+      }
+      expect_true("--item-id=007" %in% args)
+      preflight_process(preflight_envelope("templates preview", generative_preview()))
+    }
+  )
+  original <- spec
+  expect_identical(plan_scoring(spec)$data$logical_tasks, 3L)
+  expect_false(file.exists(paths[[1L]]))
+  expect_identical(preview_scoring(spec, "007")$data$text, generative_preview()$text)
+  expect_false(file.exists(paths[[2L]]))
+  expect_identical(spec, original)
+  expect_error(scoring_json(spec), "requires a response file")
+  live <- spec
+  live$execution <- execution_spec("live")
+  expect_error(plan_scoring(live), "only on supported native Batch routes")
+  modified <- spec
+  modified$input$ID[2L] <- "007"
+  expect_error(plan_scoring(modified), "must be unique")
+  modified$input <- responses[FALSE, ]
+  expect_error(plan_scoring(modified), "at least one response")
+  modified$input <- responses
+  modified$input$text[2L] <- ""
+  expect_error(plan_scoring(modified), "allow_empty_text")
+  modified$input <- as.data.frame(responses)
+  expect_error(plan_scoring(modified), "mapped with rubric_responses")
+  expect_length(paths, 2L)
+})
+
 test_that("prepared preview requires explicit selectors and a capable reviewed console", {
   spec <- scoring_spec("gemini", "decisions", "gemini-decision-1", "items.jsonl", "rubric.json", 4L)
   console <- "fixture-console"

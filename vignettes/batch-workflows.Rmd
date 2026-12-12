@@ -332,11 +332,23 @@ sampling. Prepare locally. With `OPENAI_API_KEY` configured in R, submit
 once. The configured credential and that explicit call are sufficient for
 ordinary submission, including in a script.
 
+For responses already in R, use `rubric_responses()` to map the character ID
+and text columns. Planning and preview use a temporary snapshot. Preparation
+saves `responses.jsonl` in the new run directory with the exact IDs and text
+in their original order. Keep that snapshot with the store for recovery.
+Additional columns such as `local_group` stay in R. You can also pass a
+CSV or JSONL path as `input`.
+
 ```{r, eval=FALSE}
 options(rubricllm.backend = "/path/to/verified-responses-venv/bin/judgmentllm")
+responses <- rubric_responses(data.frame(
+  essay_id = c("002", "001"),
+  answer = c("Our park should add benches.", "A wider path would help visitors."),
+  local_group = c("group A", "group B")
+), id = "essay_id", text = "answer")
 spec <- scoring_spec(
   "openai", "responses", "gpt-6-luna",
-  input = "responses.csv", rubric = rubric, exemplars = exemplars,
+  input = responses, rubric = rubric, exemplars = exemplars,
   generation = generation_spec(max_output_tokens = 8192L, effort = "medium"),
   execution = execution_spec("batch_native", grouping = "grouped",
                              explanations = TRUE, cache_policy = "off"),
@@ -344,6 +356,7 @@ spec <- scoring_spec(
                        native_mechanism = "openai.responses.text.format",
                        output_order = "explanations_first")
 )
+print_scoring_preflight(plan_scoring(spec))
 prepared <- prepare_scoring_batch(spec, "luna-batch")
 submitted <- submit_scoring_batch(prepared)
 ```

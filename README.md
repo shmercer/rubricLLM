@@ -312,6 +312,13 @@ while waiting. Use `progress = FALSE` to suppress messages or
 workflows guide](vignettes/batch-workflows.Rmd) for a synthetic example
 and the pinned route matrix.
 
+For existing R data, pass
+`input = rubric_responses(data, id = "student_id", text = "answer")` to
+`scoring_spec()`. Plan and preview use a disposable local snapshot.
+Preparation saves the original IDs and text inside the new run
+directory. Keep that directory for recovery. Additional columns stay in
+R. CSV and JSONL paths still work.
+
 For ordinary GPT-6 Luna and GPT-6.1 Terra with strict native Responses
 Batch, use the verified `ordinary_openai_batch_backend` console and the
 configured `OPENAI_API_KEY`. Submit once, then collect from the original

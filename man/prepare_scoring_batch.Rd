@@ -73,6 +73,10 @@ with \code{\link[=read_scoring_run]{read_scoring_run()}} to see the recovered ha
 can report its local seal as \code{run_status = "submitted"} even when
 \code{batch$summary$accepted_jobs} is zero. Keep the store and original
 inputs. Submit is the step that can send data and incur charges.
+With \code{\link[=rubric_responses]{rubric_responses()}} input, preparation writes \code{responses.jsonl}
+inside the new run directory and references it from \code{scoring.json}.
+Keep this file with the store for recovery. It contains the response IDs
+and text in their original order. Additional columns stay in R.
 
 The reviewed backends support preparation and submit for the synthetic
 mock, OpenAI generative Batch and ordinary Haiku and Sonnet Messages routes.

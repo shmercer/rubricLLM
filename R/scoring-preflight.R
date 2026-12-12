@@ -57,6 +57,8 @@
 #'   Relative response, rubric, exemplar, template, and output paths refer to
 #'   the working directory or, for [read_scoring_spec()], the source file's
 #'   directory. The temporary configuration is removed after the call. The
+#'   temporary JSONL snapshot of a [rubric_responses()] input is removed with it.
+#'   The original R data and source files are untouched. The
 #'   preview result can contain the original response and exemplar text.
 #'   Use care when printing or saving it.
 #'
@@ -178,7 +180,10 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     stop("Could not write the temporary scoring configuration.", call. = FALSE)
   }
   tryCatch(
-    writeLines(enc2utf8(rubric_encode_json(wire)), config, useBytes = TRUE),
+    {
+      wire <- stage_scoring_input(wire, directory)
+      writeLines(enc2utf8(rubric_encode_json(wire)), config, useBytes = TRUE)
+    },
     warning = write_failed, error = write_failed
   )
   env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
@@ -221,7 +226,9 @@ scoring_rebase_paths <- function(wire, base) {
   for (key in c("input", "rubric", "exemplars", "output_path")) {
     if (is.character(wire[[key]])) wire[[key]] <- rebase(wire[[key]])
   }
-  if (is.list(wire$input)) wire$input$path <- rebase(wire$input$path)
+  if (is.list(wire$input) && !inherits(wire$input, "rubric_responses")) {
+    wire$input$path <- rebase(wire$input$path)
+  }
   if (!is.null(wire$prompt$file)) wire$prompt$file <- rebase(wire$prompt$file)
   wire
 }

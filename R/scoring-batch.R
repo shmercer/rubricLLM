@@ -40,6 +40,10 @@
 #'   can report its local seal as `run_status = "submitted"` even when
 #'   `batch$summary$accepted_jobs` is zero. Keep the store and original
 #'   inputs. Submit is the step that can send data and incur charges.
+#'   With [rubric_responses()] input, preparation writes `responses.jsonl`
+#'   inside the new run directory and references it from `scoring.json`.
+#'   Keep this file with the store for recovery. It contains the response IDs
+#'   and text in their original order. Additional columns stay in R.
 #'
 #'   The reviewed backends support preparation and submit for the synthetic
 #'   mock, OpenAI generative Batch and ordinary Haiku and Sonnet Messages routes.

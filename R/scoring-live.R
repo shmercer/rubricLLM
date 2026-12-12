@@ -171,7 +171,6 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
 }
 
 stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE) {
-  config <- rubric_encode_json(wire)
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
     stop("Supply a new run directory with an existing parent.", call. = FALSE)
@@ -187,7 +186,8 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FAL
     run["batch"] <- list(NULL)
   }
   if (bound) run["preparation_identity"] <- list(NULL)
-  write_live_document(config, file.path(store, "scoring.json"), run)
+  wire <- stage_scoring_input(wire, store, run)
+  write_live_document(rubric_encode_json(wire), file.path(store, "scoring.json"), run)
   write_live_handle(run, file.path(store, "run-handle.json"))
   run
 }
