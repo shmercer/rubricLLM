@@ -35,8 +35,13 @@ test_that("native Batch preflight stages only the ordered response records and c
       config <- args[[match("--config", args) + 1L]]
       input <- jsonlite::read_json(config)$input
       paths <<- c(paths, input$path)
-      expect_identical(input, list(path = file.path(dirname(config), "responses.jsonl"),
-                                   format = "jsonl"))
+      expected_path <- file.path(dirname(config), "responses.jsonl")
+      expect_identical(names(input), c("path", "format"))
+      expect_identical(input$format, "jsonl")
+      expect_identical(
+        normalizePath(input$path, winslash = "/", mustWork = TRUE),
+        normalizePath(expected_path, winslash = "/", mustWork = TRUE)
+      )
       rows <- lapply(readLines(input$path, encoding = "UTF-8"), jsonlite::parse_json)
       expect_identical(rows, unname(Map(function(id, text) list(item_id = id, text = text),
                                         responses$ID, responses$text)))
