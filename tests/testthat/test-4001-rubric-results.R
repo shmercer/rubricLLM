@@ -461,6 +461,106 @@ test_that("named OpenAI Batch inspection binds the exact receipt and cut", {
   expect_error(scoring_batch_provenance(store, id, console), class = "rubricllm_backend_command_error")
 })
 
+test_that("named Anthropic audits bind the sealed model before backend selection", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
+  path <- file.path(store, "manifest.json")
+  id <- strrep("a", 64L)
+  proof <- strrep("b", 64L)
+  job <- list(shard_id = "shard", submission_id = strrep("c", 64L), remote_id = "job")
+  receipt <- list(schema_version = 1L, instance_id = job$submission_id,
+    intent_sha256 = strrep("d", 64L), outcome = "accepted", remote_id = job$remote_id,
+    fence = NULL, created_at = "2030-01-01T00:00:00Z", expires_at = "2030-01-02T00:00:00Z")
+  save_preparation <- function(manifest) {
+    writeLines(rubric_encode_json(manifest), path)
+    digest::digest(path, algo = "sha256", file = TRUE)
+  }
+  calls <- character()
+  local_mocked_bindings(
+    scoring_saved_handle = function(...) saved,
+    scoring_run_backend = function(...) {
+      calls <<- c(calls, "discovery")
+      list(executable = "fixture", version = pin$version)
+    },
+    run_backend_process = function(executable, args, env, ...) {
+      expect_identical(args, c("installed-identity", "--json"))
+      expect_false(any(c("ANTHROPIC_API_KEY", "OPENAI_API_KEY") %in% names(env)))
+      list(status = 0L, stdout = rubric_encode_json(list(
+        schema_version = 1L, command = "installed-identity", status = "ok",
+        run_id = NULL, run_status = NULL, artifacts = setNames(list(), character()),
+        data = list(installed_identity_version = 1L, package_version = pin$version,
+          package_payload_sha256 = pin$package_payload_sha256,
+          named_batch_audit_verification = list(schema_version = 1L, audit_schema_versions = list(3L))),
+        error = NULL
+      )))
+    },
+    batch_call = function(action, run, backend, extra, ...) {
+      calls <<- c(calls, action)
+      if (action == "provenance") {
+        cut_path <- file.path(store, "batch", "audits", paste0(id, ".json"))
+        return(list(status = "ok", run_id = run$run_id, artifacts = list(export = cut_path),
+          data = list(manifest = audit$manifest, manifest_path = cut_path)))
+      }
+      expect_identical(action, "create-proof")
+      expect_identical(extra, c("--manifest-sha256", seal, "--expected-create-proof-sha256", proof))
+      list(status = "ok", run_id = run$run_id, data = list(
+        proof_version = 1L, source_manifest_sha256 = seal, state = "accepted",
+        acceptance = list(schema_version = 1L, run_id = run$run_id, source_manifest_sha256 = seal,
+          shard_id = job$shard_id, submission_id = job$submission_id, create_receipt = receipt),
+        create_proof_sha256 = proof))
+    },
+    read_audit_bundle = function(...) audit
+  )
+
+  for (scope in c("preparation", "direct", "historical", "sonnet")) {
+    model <- if (scope == "sonnet") "claude-sonnet-5-5" else "claude-haiku-5-5"
+    accepted <- scope != "preparation"
+    preparation <- list(schema_version = 14L, run_id = "001", task_kind = "rubric",
+      generation = list(provider = "anthropic", endpoint = "messages", model = model,
+                        settings = list(max_output_tokens = 2048L)),
+      batch_context = list(endpoint = "messages", model = model),
+      execution = list(mode = "batch_native", cache_policy = "off", explanations = FALSE,
+                       grouping = if (scope %in% c("preparation", "direct")) "grouped" else "independent"),
+      batch_shard_count = 1L, batch_member_count = 1L)
+    seal <- save_preparation(preparation)
+    saved <- list(store = store, mode = "batch_native", provider = "anthropic",
+      endpoint = "messages", model = model, run_id = "001",
+      batch = list(manifest = path, manifest_sha256 = seal,
+        accepted_jobs = if (accepted) list(job) else list(),
+        create_receipt = if (accepted) receipt,
+        create_proof_sha256 = if (scope == "direct") proof))
+    audit <- list(manifest = list(kind = "native_batch_audit", schema_version = 3L,
+      run_id = "001", bundle_id = id, cut = list(source_manifest_sha256 = seal,
+        result_high_water_mark = 0L, member_receipt_count = 0L)),
+      jobs = list(list(schema_version = 1L, preparation = list(run_id = "001", shard_id = job$shard_id),
+        submission_id = if (accepted) job$submission_id, remote_id = if (accepted) job$remote_id)),
+      operations = if (accepted) list(list(intent = list(kind = "create", instance_id = job$submission_id,
+        run_id = "001", shard_id = job$shard_id, manifest_sha256 = seal), receipt = receipt)) else list(),
+      results = data.frame(provider = character(), endpoint = character(), model = character(),
+        mode = character(), attempt_id = character(), request_uid = character()),
+      members = list(list(preparation = list(member_key = "member", shard_id = job$shard_id,
+        request_uid = "request", attempt_id = "attempt", parent_receipt_sha256 = NULL), result_ids = list())))
+    pin <- read_backend_pin(switch(scope, historical = "named_batch_audit_backend",
+      sonnet = "ordinary_sonnet_batch_backend", "ordinary_anthropic_batch_backend"))
+    calls <- character()
+    expect_identical(scoring_batch_provenance(store, id)$verification, "verified")
+    expect_identical(scoring_batch_usage(store, id)$member_state,
+                     if (accepted) "pending" else "no_accepted_job")
+    expect_identical(calls, rep(c("discovery", "provenance", if (scope == "direct") "create-proof"), 2L))
+    if (scope == "preparation") {
+      invalid <- "rubricllm_backend_protocol_error"
+      calls <- character()
+      saved$model <- "claude-sonnet-5-5"
+      expect_error(scoring_batch_provenance(store, id), class = invalid)
+      expect_error(scoring_batch_usage(store, id), class = invalid)
+      saved$model <- model
+      preparation$batch_context$model <- "different-synthetic-model"
+      saved$batch$manifest_sha256 <- save_preparation(preparation)
+      expect_error(scoring_batch_provenance(store, id), class = invalid)
+      expect_identical(calls, character())
+    }
+  }
+})
+
 test_that("Decisions question links and unavailable physical usage stay intact", {
   root <- withr::local_tempdir()
   manifest <- copy_audit_fixture("decisions", root)

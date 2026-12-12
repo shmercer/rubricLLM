@@ -174,6 +174,17 @@
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
     "wheel_sha256": "52218159f5837687ca03f91882c56457d1cd5f289277432e3cd95dbce936d258"
   },
+  "ordinary_anthropic_batch_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Linux ordinary direct Haiku 5.5 and Sonnet 5.5 Messages Batch, original create proof and named v3 audit",
+    "commit": "dd445560030a24ece005873789a60b130691491e",
+    "tree": "1dc063fe3e6e8dc3c0653e13b0ab7e936af8756d",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "52384654a204e84109dfc9b245f582073b2b5a83b3d448de268dcd36a7c6a2f9",
+    "package_payload_sha256": "e948ad94d7abad26ce1ee99fccd71ac0538cf714a5530620c26b68a20ccefcca"
+  },
   "ordinary_sonnet_batch_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

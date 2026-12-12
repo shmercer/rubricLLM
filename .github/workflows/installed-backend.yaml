@@ -217,7 +217,7 @@ jobs:
         id: pin
         run: |
           set -euo pipefail
-          for pin in ordinary_haiku_batch_backend ordinary_sonnet_batch_backend ordinary_openai_batch_backend named_batch_audit_backend; do
+          for pin in ordinary_haiku_batch_backend ordinary_anthropic_batch_backend ordinary_openai_batch_backend named_batch_audit_backend; do
             commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
             printf '%s=%s\n' "$pin" "$commit" >> "$GITHUB_OUTPUT"
           done
@@ -236,8 +236,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: shmercer/judgmentllm
-          ref: ${{ steps.pin.outputs.ordinary_sonnet_batch_backend }}
-          path: ordinary_sonnet_batch_backend
+          ref: ${{ steps.pin.outputs.ordinary_anthropic_batch_backend }}
+          path: ordinary_anthropic_batch_backend
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -256,7 +256,7 @@ jobs:
         run: |
           set -euo pipefail
           uv python install --no-bin "$UV_PYTHON"
-          for pin in ordinary_haiku_batch_backend ordinary_sonnet_batch_backend ordinary_openai_batch_backend named_batch_audit_backend; do
+          for pin in ordinary_haiku_batch_backend ordinary_anthropic_batch_backend ordinary_openai_batch_backend named_batch_audit_backend; do
             build="$RUNNER_TEMP/$pin"
             commit=$(jq -er --arg pin "$pin" '.[$pin].commit' inst/compatibility.json)
             wheel_name=$(jq -er --arg pin "$pin" '.[$pin].wheel' inst/compatibility.json)
@@ -303,13 +303,13 @@ jobs:
           wheel="$haiku/wheel/$(jq -er '.ordinary_haiku_batch_backend.wheel' inst/compatibility.json)"
           R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
             "$wheel" "$haiku/venv" --ordinary-haiku-batch "$GITHUB_WORKSPACE/ordinary_haiku_batch_backend"
-      - name: Check the public Sonnet Batch lifecycle offline
+      - name: Check the public Haiku and Sonnet direct Batch lifecycle offline
         run: |
           set -euo pipefail
-          sonnet="$RUNNER_TEMP/ordinary_sonnet_batch_backend"
-          wheel="$sonnet/wheel/$(jq -er '.ordinary_sonnet_batch_backend.wheel' inst/compatibility.json)"
+          messages="$RUNNER_TEMP/ordinary_anthropic_batch_backend"
+          wheel="$messages/wheel/$(jq -er '.ordinary_anthropic_batch_backend.wheel' inst/compatibility.json)"
           R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
-            "$wheel" "$sonnet/venv" --ordinary-sonnet-batch "$GITHUB_WORKSPACE/ordinary_sonnet_batch_backend"
+            "$wheel" "$messages/venv" --ordinary-anthropic-batch "$GITHUB_WORKSPACE/ordinary_anthropic_batch_backend"
       - name: Check the public ordinary OpenAI Responses Batch lifecycle offline
         run: |
           set -euo pipefail

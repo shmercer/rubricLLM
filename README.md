@@ -321,26 +321,19 @@ published v2 bundle ID to the audit and usage readers. [Ordinary
 Responses
 workflow](vignettes/batch-workflows.Rmd#submit-and-collect-an-ordinary-responses-job)
 
-For one independent score-only Haiku 5.5 request, use the reviewed
-`ordinary_haiku_batch_backend` wheel for preparation, submission,
-fresh-session collection and receipt recovery. Use native schema, cache
-off, omitted reasoning and an explicit output cap of at most 2,048
-tokens. With the original Anthropic credential configured, collect from
-the original run store. A fresh session can recover a committed
-acknowledgment from verified v3 evidence. Pass
-`attr(collected, "bundle_id")` to the audit and usage readers below. The
-[Haiku
-workflow](vignettes/batch-workflows.Rmd#submit-and-collect-one-haiku-job)
-shows the exact supported setup and collection steps.
-
-For direct Claude Sonnet 5.5 Messages Batch, use the verified
-`ordinary_sonnet_batch_backend` console throughout preparation,
-submission, fresh-session collection and named audit verification. The
-workflow supports independent and grouped native-schema scoring with
-cache off. Before using the original credential, R checks the saved
-receipt and exact job IDs against the backend’s offline create proof.
-Publish the v3 bundle you want to read. [Sonnet
+For Claude Haiku 5.5 and Sonnet 5.5 Messages Batch, use the same
+verified `ordinary_anthropic_batch_backend` console (JudgmentLLM \#214).
+Choose independent or grouped native-schema scoring with cache off.
+Haiku supports its applicable Batch reasoning settings and all three
+explanation orders. Direct collection checks the original create proof
+before using the Anthropic key. Publish the v3 bundle you want to read.
+[Direct Messages
 workflow](vignettes/batch-workflows.Rmd#submit-and-collect-a-sonnet-job)
+
+For the historical one-member independent score-only Haiku workflow,
+reopen the original store and use the bundle ID returned by collection.
+[Historical Haiku
+workflow](vignettes/batch-workflows.Rmd#submit-and-collect-one-haiku-job)
 
 Configure the reviewed `named_batch_audit_backend` console with
 `options(rubricllm.backend = audit_console)`. Use

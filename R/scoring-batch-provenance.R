@@ -7,9 +7,10 @@
 #'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
 #'   an explicit path or backend descriptor for the reviewed
-#'   `named_batch_audit_backend` wheel in `compatibility.json`. For ordinary
-#'   Sonnet 5.5 receipts, use the same `ordinary_sonnet_batch_backend` console
-#'   used for submission and collection. Use `ordinary_openai_batch_backend`
+#'   `named_batch_audit_backend` wheel in `compatibility.json`. For direct
+#'   Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
+#'   `ordinary_anthropic_batch_backend` console used for submission and
+#'   collection. Use `ordinary_openai_batch_backend`
 #'   for ordinary strict native Luna and Terra Responses Batch.
 #' @return The manifest, records and normalized results described in
 #'   [read_rubric_audit()], with `verification = "verified"` and the backend
@@ -28,10 +29,14 @@
 #'   registered cut without publishing a new one. OpenAI v2 cuts require
 #'   snapshot attestation. For Anthropic v3, JudgmentLLM checks the cut against
 #'   the run seal, the published artifacts, and the retained HTTP diagnostics.
-#'   For ordinary Haiku, pass the bundle ID returned by
-#'   [collect_scoring_batch()]. For ordinary Responses and Sonnet, publish a
+#'   R checks the saved model against the sealed preparation before selecting
+#'   the compatible audit console, including for cuts without result rows.
+#'   For historical Haiku, pass the bundle ID returned by
+#'   [collect_scoring_batch()]. For ordinary Responses and direct Messages, publish a
 #'   cut explicitly with the same verified console. The reader matches the
-#'   saved create receipt to the verified audit.
+#'   saved create receipt to the verified audit. An accepted direct Haiku
+#'   cut also requires the original receipt, job identity and offline create
+#'   proof saved in the R handle.
 #'   Use [read_rubric_audit()] to inspect detached bundles or older OpenAI v2
 #'   bundles as `"not_verified"`.
 #'   A failed verification raises an error. To publish the current cut, use
@@ -56,14 +61,21 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
   }
-  backend <- scoring_run_backend(run, backend)
-  sonnet <- batch_ordinary_sonnet(run)
+  preparation <- if (run$provider == "anthropic") read_anthropic_batch_preparation(run)
+  model <- preparation[["generation"]][["model"]]
+  sonnet <- identical(model, "claude-sonnet-5-5")
+  haiku <- identical(model, "claude-haiku-5-5")
+  direct_haiku <- haiku &&
+    identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE, manifest = preparation), FALSE)
   openai <- batch_ordinary_openai(run)
   roles <- if (openai) "ordinary_openai_batch_backend" else if (sonnet) {
-    c("ordinary_sonnet_batch_backend", if (!length(run$batch$accepted_jobs)) "named_batch_audit_backend")
+    c(anthropic_direct_batch_roles(model), if (!length(run$batch$accepted_jobs)) "named_batch_audit_backend")
+  } else if (haiku) {
+    c(anthropic_direct_batch_roles(model), if (!direct_haiku) "named_batch_audit_backend")
   } else if (batch_direct_responses(run)) {
     c("named_batch_audit_backend", "ordinary_openai_batch_backend")
   } else "named_batch_audit_backend"
+  backend <- scoring_run_backend(run, backend)
   check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
   response <- verify_batch_audit(run, backend, bundle_id)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
@@ -81,8 +93,19 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
     if (openai) check_openai_audit_receipt(run, jobs, audit$operations, invalid) else
       check_anthropic_audit_receipt(run, jobs, audit$operations, invalid)
   }
-  if ((sonnet || openai) && ((length(jobs) && is.null(run$batch$create_receipt)) ||
-                            !all(audit$results$model %in% run$model))) invalid()
+  if ((sonnet || openai || direct_haiku) &&
+      ((length(jobs) && is.null(run$batch$create_receipt)) ||
+       !all(audit$results$model %in% (model %||% run$model)))) invalid()
+  if (direct_haiku) {
+    accepted <- length(jobs) || any(vapply(audit$operations, function(operation) {
+      identical(operation$intent$kind, "create") && identical(operation$receipt$outcome, "accepted")
+    }, logical(1)))
+    if (accepted) {
+      if (length(jobs) != 1L || !identical(original_jobs, jobs) ||
+          !result_sha256(run$batch$create_proof_sha256)) invalid()
+      batch_create_proof(run, backend, anthropic_create_receipt)
+    }
+  }
   audit$verification <- "verified"
   audit$provenance <- response
   audit

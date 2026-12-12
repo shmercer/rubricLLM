@@ -52,12 +52,12 @@ jobs, or \code{"partial"} when the CLI reports unresolved or unsuccessful
 work. \code{batch$summary} carries the CLI counts, and \code{batch$accepted_jobs}
 lists the original accepted shard, submission and remote job IDs.
 R verifies those IDs through the offline create proof for ordinary
-Sonnet and strict native Luna and Terra Responses Batch, and through
-the public provenance export for the other submission routes.
-These ordinary routes and Haiku keep \code{batch$create_receipt} with the
-original acknowledgment. The ordinary Responses handle also saves
-\code{batch$create_proof_sha256}.
-Haiku additionally records \code{batch$accepted_bundle_id}. Reopen the handle in a fresh R
+direct Haiku and Sonnet and strict native Luna and Terra Responses Batch,
+and through the public provenance export for the other submission routes.
+Ordinary native Anthropic and Responses Batch keep \code{batch$create_receipt}
+with the original acknowledgment. Direct Haiku and ordinary Responses
+also save \code{batch$create_proof_sha256}. Historical Haiku receipts record
+\code{batch$accepted_bundle_id}. Reopen the handle in a fresh R
 session with \code{\link[=read_scoring_run]{read_scoring_run()}} and inspect current local counts with
 \code{\link[=scoring_status]{scoring_status()}}.
 }
@@ -76,15 +76,16 @@ inputs. Submit is the step that can send data and incur charges.
 
 The reviewed backends support preparation and submit for the synthetic
 mock, OpenAI generative Batch and ordinary Haiku and Sonnet Messages routes.
-Use the \code{ordinary_haiku_batch_backend} wheel in \code{compatibility.json} with
-one response and one criterion, independent score-only native schema,
-cache off, omitted reasoning, and a positive explicit output cap of
-at most 2,048 tokens. Use the \code{ordinary_sonnet_batch_backend} wheel for
-direct Claude Sonnet 5.5 rubric scoring with native schema and cache off.
-Sonnet supports independent and grouped scoring in one shard of up to
-128 members and 100,000 request bytes, with an explicit cap of at most
-8,192 tokens per member. JudgmentLLM verifies the original sealed requests.
-Both routes use a workspace-scoped Anthropic key.
+Use the \code{ordinary_anthropic_batch_backend} wheel in \code{compatibility.json}
+for Claude Haiku 5.5 and Sonnet 5.5 with native schema and cache off.
+Grouped and independent scoring support one shard of up to 128 members
+and 100,000 request bytes, with an explicit cap of at most 8,192 tokens
+per member. Haiku accepts optional \code{low}, \code{medium}, \code{high}, \code{xhigh} or
+\code{max} effort and \code{adaptive} mode. All three explanation orders are supported.
+JudgmentLLM verifies the original sealed requests. Configure a
+workspace-scoped Anthropic key. The original single-member independent
+score-only Haiku case with omitted reasoning and a cap of at most 2,048
+tokens also supports the reviewed \code{ordinary_haiku_batch_backend} wheel.
 For ordinary \code{gpt-6-luna} and \code{gpt-6.1-terra} Responses Batch, use
 the \code{ordinary_openai_batch_backend} wheel from \code{compatibility.json}.
 Use strict native JSON Schema, cache off, an explicit output cap and

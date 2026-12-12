@@ -10,43 +10,68 @@ batch_ordinary_sonnet <- function(run) {
 
 batch_ordinary_anthropic <- function(run) batch_ordinary_haiku(run) || batch_ordinary_sonnet(run)
 
-check_anthropic_batch_scope <- function(run) {
+# The current Messages wheel covers both models. Keep the reviewed Sonnet-only
+# wheel compatible with Sonnet stores and existing installations.
+anthropic_direct_batch_roles <- function(model) {
+  c("ordinary_anthropic_batch_backend",
+    if (identical(model, "claude-sonnet-5-5")) "ordinary_sonnet_batch_backend")
+}
+
+read_anthropic_batch_preparation <- function(run) {
   path <- run$batch$manifest
   invalid <- function() batch_protocol_error("Batch manifest", run)
-  if (!isTRUE(file.size(path) <= scoring_handle_max_bytes)) invalid()
-  manifest <- tryCatch(jsonlite::read_json(path), error = function(e) invalid())
+  info <- fs::file_info(path, follow = FALSE, fail = FALSE)
+  if (!isTRUE(info$type == "file") ||
+      !identical(tryCatch(normalizePath(path, winslash = "/", mustWork = TRUE),
+                          error = function(e) NULL), path)) invalid()
+  bytes <- tryCatch(readBin(path, "raw", n = scoring_handle_max_bytes + 1L),
+                    error = function(e) invalid())
+  if (length(bytes) > scoring_handle_max_bytes ||
+      !identical(digest::digest(bytes, algo = "sha256", serialize = FALSE),
+                 run$batch$manifest_sha256)) invalid()
+  manifest <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) invalid())
+  if (!live_object(manifest) || !identical(manifest[["schema_version"]], 14L) ||
+      !identical(manifest[["run_id"]], run$run_id)) invalid()
+  generation <- manifest[["generation"]]
+  context <- manifest[["batch_context"]]
+  execution <- manifest[["execution"]]
+  if (!live_object(generation) || !live_object(context) || !live_object(execution) ||
+      !identical(generation[["provider"]], "anthropic") ||
+      !identical(generation[["provider"]], run$provider) ||
+      !identical(generation[["endpoint"]], run$endpoint) ||
+      !identical(generation[["endpoint"]], context[["endpoint"]]) ||
+      !identical(generation[["model"]], run$model) ||
+      !identical(generation[["model"]], context[["model"]]) ||
+      !identical(execution[["mode"]], run$mode)) invalid()
+  manifest
+}
+
+# Returns TRUE for historical score-only Haiku and FALSE for direct scope.
+# Audit readers can also inspect named cuts outside ordinary dispatch scope.
+check_anthropic_batch_scope <- function(run, allow_audit_only = FALSE,
+                                        manifest = read_anthropic_batch_preparation(run)) {
   execution <- manifest[["execution"]]
   generation <- manifest[["generation"]]
   settings <- generation[["settings"]]
   cap <- settings[["max_output_tokens"]]
-  if (!identical(manifest[["schema_version"]], 14L) ||
-      !identical(manifest[["run_id"]], run$run_id) ||
-      !identical(manifest[["task_kind"]], "rubric") ||
-      !identical(generation[["provider"]], run$provider) ||
-      !identical(generation[["endpoint"]], run$endpoint) ||
-      !identical(generation[["model"]], run$model) ||
-      !identical(execution[["mode"]], run$mode) ||
+  if (!identical(manifest[["task_kind"]], "rubric") ||
       !identical(manifest[["batch_shard_count"]], 1L) ||
       !identical(execution[["cache_policy"]], "off") ||
       !result_count(cap) || cap < 1L) {
+    if (allow_audit_only) return(NULL)
     batch_unsupported("Ordinary Anthropic Batch requires one cache-off V14 rubric shard with an explicit output cap.", run)
   }
-  if (batch_ordinary_sonnet(run)) {
-    members <- manifest[["batch_member_count"]]
-    if (!result_count(members) || members < 1L || members > 128L || cap > 8192L) {
-      batch_unsupported("Sonnet Batch allows up to 128 members and an explicit cap up to 8,192 tokens.", run)
-    }
-  } else if (length(manifest[["traits"]]) != 1L ||
-      !identical(manifest[["batch_member_count"]], 1L) ||
-      !identical(execution[["grouping"]], "independent") ||
-      !identical(execution[["explanations"]], FALSE) ||
-      !is.null(settings[["reasoning"]]) || cap > 2048L) {
-    batch_unsupported(paste("Haiku Batch requires one response and one independent score-only criterion with",
-                            "cache off, omitted reasoning and an explicit cap up to 2,048 tokens."), run)
+  members <- manifest[["batch_member_count"]]
+  if (!result_count(members) || members < 1L || members > 128L || cap > 8192L) {
+    if (allow_audit_only) return(NULL)
+    batch_unsupported("Ordinary Anthropic Batch allows up to 128 members and an explicit cap up to 8,192 tokens.", run)
   }
   # JudgmentLLM verifies the original native schema and prepared request before dispatch.
+  identical(generation[["model"]], "claude-haiku-5-5") && identical(members, 1L) &&
+    identical(execution[["grouping"]], "independent") &&
+    identical(execution[["explanations"]], FALSE) &&
+    is.null(settings[["reasoning"]]) && cap <= 2048L
 }
-
 anthropic_create_receipt <- function(receipt) {
   fields <- c("schema_version", "instance_id", "intent_sha256", "outcome",
               "remote_id", "fence", "created_at", "expires_at")
@@ -157,8 +182,4 @@ recover_haiku_batch_acknowledgment <- function(run, backend, api_key, bounds) {
   if (batch$jobs != 1L || batch$accepted_jobs != 1L ||
       batch$unresolved_operations != 0L || batch$conflicts != 0L) unavailable()
   bind_haiku_batch_jobs(run, backend, recovered = status)
-}
-
-sonnet_batch_create_proof <- function(run, backend) {
-  batch_create_proof(run, backend, anthropic_create_receipt)
 }
