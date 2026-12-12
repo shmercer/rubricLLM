@@ -591,9 +591,10 @@ reports the run's current status and the manifest describes the historical cut.
 required for a named reopen. A command failure leaves the error visible.
 
 For [#16](https://github.com/shmercer/rubricLLM/issues/16),
-`scoring_batch_usage(run, bundle_id, backend = NULL)` uses the same named verification
-for OpenAI Batch v2 rubric runs. The data frame keys the cut with the source
-manifest SHA-256, run ID and bundle ID. It reports the member receipt's usage
+`scoring_batch_usage(run, bundle_id = NULL, backend = NULL)` uses the same
+verified audit reader. Omit `bundle_id` for the original store's saved settled
+reference, or supply it to select a named historical cut. The data frame keys
+the cut with the source manifest SHA-256, run ID and bundle ID. It reports the member receipt's usage
 once per prepared attempt, with committed result IDs and their count. It
 retains pending members and provider errors, checks member, shard, submission
 and observation links, and leaves missing token counts and unreported costs

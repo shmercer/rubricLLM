@@ -4,7 +4,7 @@
 \alias{scoring_batch_usage}
 \title{Report verified provider Batch member usage offline}
 \usage{
-scoring_batch_usage(run, bundle_id, backend = NULL)
+scoring_batch_usage(run, bundle_id = NULL, backend = NULL)
 }
 \arguments{
 \item{run}{The original OpenAI, Anthropic Messages or Gemini Developer native
@@ -31,7 +31,8 @@ audit order. \code{source_manifest_sha256}, \code{run_id} and \code{bundle_id} i
 the saved cut. The member, request, attempt, shard, submission and
 observation IDs link to the audit records. \code{n_results} and the
 \code{result_ids} list column describe the committed logical results at
-that cut. Token counts are numeric and unavailable values are \code{NA}.
+that cut. Grouped trait results share a single usage row. Token counts
+preserve reported zeros and use \code{NA} for unavailable values.
 Reported cost retains the decimal string, currency and source when
 supplied. Unavailable cost fields are \code{NA_character_}.
 }
@@ -39,12 +40,14 @@ supplied. Unavailable cost fields are \code{NA_character_}.
 Report verified provider Batch member usage offline
 }
 \details{
-This function reopens and verifies the named OpenAI Batch v2,
-Anthropic Messages Batch v3 or Gemini Developer Batch v4 cut with
-\code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and the
-scoped audit wheel. It requires the original store and receipt. Use one
-cut per run for accounting. Omit \code{bundle_id} to use the saved settled
-reference, or pass an explicit ID to select a historical cut.
+Omit \code{bundle_id} to reopen the exact settled reference saved by
+\code{collect_scoring_batch(save_reference = TRUE)}. A missing or
+unverifiable settled reference raises an error. Supply an explicit ID
+to select a historical OpenAI Batch v2, Anthropic Messages Batch v3
+or Gemini Developer Batch v4 cut, including a partial cut.
+\code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} verifies the cut with the reviewed console
+in the original store using the original receipt. Reopening is local
+and requires no provider credentials. Use one cut per run for accounting.
 Detached files can be inspected with \code{\link[=read_rubric_audit]{read_rubric_audit()}}.
 
 \code{member_state} is \code{"pending"} for a member of an accepted job whose

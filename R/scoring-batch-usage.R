@@ -6,15 +6,18 @@
 #'   the saved cut. The member, request, attempt, shard, submission and
 #'   observation IDs link to the audit records. `n_results` and the
 #'   `result_ids` list column describe the committed logical results at
-#'   that cut. Token counts are numeric and unavailable values are `NA`.
+#'   that cut. Grouped trait results share a single usage row. Token counts
+#'   preserve reported zeros and use `NA` for unavailable values.
 #'   Reported cost retains the decimal string, currency and source when
 #'   supplied. Unavailable cost fields are `NA_character_`.
-#' @details This function reopens and verifies the named OpenAI Batch v2,
-#'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 cut with
-#'   [scoring_batch_provenance()] and the
-#'   scoped audit wheel. It requires the original store and receipt. Use one
-#'   cut per run for accounting. Omit `bundle_id` to use the saved settled
-#'   reference, or pass an explicit ID to select a historical cut.
+#' @details Omit `bundle_id` to reopen the exact settled reference saved by
+#'   `collect_scoring_batch(save_reference = TRUE)`. A missing or
+#'   unverifiable settled reference raises an error. Supply an explicit ID
+#'   to select a historical OpenAI Batch v2, Anthropic Messages Batch v3
+#'   or Gemini Developer Batch v4 cut, including a partial cut.
+#'   [scoring_batch_provenance()] verifies the cut with the reviewed console
+#'   in the original store using the original receipt. Reopening is local
+#'   and requires no provider credentials. Use one cut per run for accounting.
 #'   Detached files can be inspected with [read_rubric_audit()].
 #'
 #'   `member_state` is `"pending"` for a member of an accepted job whose
@@ -35,8 +38,13 @@
 #'   for usage totals and coverage.
 #' @seealso [scoring_batch_provenance()], [scoring_usage()]
 #' @export
-scoring_batch_usage <- function(run, bundle_id, backend = NULL) {
-  batch_usage_rows(scoring_batch_provenance(run, bundle_id, backend))
+scoring_batch_usage <- function(run, bundle_id = NULL, backend = NULL) {
+  audit <- if (missing(bundle_id)) {
+    scoring_batch_provenance(run, backend = backend)
+  } else {
+    scoring_batch_provenance(run, bundle_id = bundle_id, backend = backend)
+  }
+  batch_usage_rows(audit)
 }
 
 batch_usage_counters <- c("input_tokens", "output_tokens", "total_tokens", "cache_read_tokens",

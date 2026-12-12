@@ -470,11 +470,17 @@ library(rubricLLM)
 location <- readRDS("settled-batch-location.rds")
 backend <- rubricllm_backend(location$executable)
 saved <- read_scoring_run(location$run_dir)
+usage <- scoring_batch_usage(saved, backend = backend)
 audit <- scoring_batch_provenance(saved, backend = backend)
 summary(audit)
 audit$results
-usage <- scoring_batch_usage(saved, backend = backend)
 ```
+
+The usage table has one row per physical attempt, with `n_results` and
+`result_ids` linking any grouped trait scores. Reported zero counts remain
+zero, and unavailable counts and charges are `NA`. If the saved reference
+is missing or cannot be verified, the read fails. To read a specific
+historical cut, pass its ID as `bundle_id`.
 
 Interrupting collection ends the local wait. The provider job can keep
 running. Native Batch provider cancellation is unavailable through rubricLLM.

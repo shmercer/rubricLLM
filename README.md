@@ -346,10 +346,12 @@ With the reviewed `settled_direct_batch_backend`, collect an ordinary
 proof-bound Responses or Messages rubric Batch with
 `collect_scoring_batch(saved, save_reference = TRUE)`. In fresh R
 without credentials, reopen the cut with
-`audit <- scoring_batch_provenance(saved)`. Use `summary(audit)` for
-logical outcomes, score ranges and physical usage, and `audit$results`
-for the exact result rows. Keep the original store in place. [Saved
-settled cut
+`audit <- scoring_batch_provenance(saved)`. Use
+`scoring_batch_usage(saved)` for one row per physical attempt, even when
+a grouped request produced several trait scores. Use `summary(audit)`
+for logical outcomes, score ranges and usage coverage, and
+`audit$results` for the exact result rows. Keep the original store in
+place. [Saved settled cut
 workflow](vignettes/batch-workflows.Rmd#reopen-a-saved-settled-cut)
 
 For explicit historical selection, configure the compatible audit
@@ -358,10 +360,9 @@ console with `options(rubricllm.backend = audit_console)` and use
 OpenAI Batch v2, Anthropic Messages Batch v3 or Gemini Developer Batch
 v4 cut in its original store. The named offline command uses the exact
 saved cut, including unresolved members and their missing evidence. Use
-`scoring_batch_usage(saved, bundle_id)` for a table that reports usage
-once per member attempt, even when each member produces several trait
-scores. `read_rubric_audit()` can inspect detached Batch files with
-`verification = "not_verified"`. See the [saved audit
+`scoring_batch_usage(saved, bundle_id = bundle_id)` for usage at that
+historical cut. `read_rubric_audit()` can inspect detached Batch files
+with `verification = "not_verified"`. See the [saved audit
 workflow](vignettes/batch-workflows.Rmd#inspect-a-saved-batch-audit) for
 the audit wheel and original receipt requirements.
 

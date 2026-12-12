@@ -24,7 +24,8 @@
 * Opt in to a saved settled result with
   `collect_scoring_batch(save_reference = TRUE)` using JudgmentLLM #219
   for ordinary proof-bound Responses or Messages rubric Batch.
-  Reopen results or usage without a bundle ID. Explicit bundle IDs still
+  Reopen results with `scoring_batch_provenance(run)` or get one usage row per
+  physical attempt with `scoring_batch_usage(run)`. Explicit bundle IDs
   select historical cuts (#13, #16, #89).
 
 * Use the verified JudgmentLLM #214 console for grouped and independent
