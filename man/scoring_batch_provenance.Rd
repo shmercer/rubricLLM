@@ -28,7 +28,8 @@ saved settled reference requires the reviewed \code{settled_direct_batch_backend
 \value{
 The manifest, records and normalized results described in
 \code{\link[=read_rubric_audit]{read_rubric_audit()}}, with \code{verification = "verified"} and the backend
-control envelope in \code{provenance}.
+control envelope in \code{provenance}, as a \code{rubric_batch_audit} list.
+Use \link[=summary.rubric_batch_audit]{summary()} for an in-memory overview.
 }
 \description{
 Verify and read a saved provider Batch audit

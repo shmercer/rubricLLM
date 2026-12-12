@@ -44,6 +44,7 @@ check_saved_batch_reference <- function(root, store, later_id, rows, input, outp
   }
   before <- hashes()
   audit <- scoring_batch_provenance(store)
+  overview <- summary(audit)
   usage <- scoring_batch_usage(run)
   cut <- audit$provenance$data$settled_cut
   stopifnot(identical(saved[names(cut)], cut), identical(audit$manifest$bundle_id, saved$bundle_id),
@@ -51,7 +52,11 @@ check_saved_batch_reference <- function(root, store, later_id, rows, input, outp
             all(vapply(audit$results$probabilities, is.null, logical(1))),
             nrow(usage) == 1L, usage$n_results == rows, usage$bundle_id == saved$bundle_id,
             usage$input_tokens == input, usage$output_tokens == output,
-            is.na(usage$reported_cost_amount), identical(hashes(), before))
+            is.na(usage$reported_cost_amount), identical(hashes(), before),
+            identical(overview$bundle_id, saved$bundle_id), sum(overview$outcomes) == rows,
+            overview$n_observed_attempts == 1L,
+            identical(overview$tokens$total, unname(as.numeric(usage[1L, overview$tokens$counter]))),
+            nrow(overview$reported_charges) == 0L, is.na(overview$estimated_cost))
 
   substitutions <- function() {
     bytes <- readBin(path, "raw", n = file.size(path))
@@ -79,5 +84,6 @@ check_saved_batch_reference <- function(root, store, later_id, rows, input, outp
   }
   substitutions()
   stopifnot(identical(hashes(), before))
+  cat(run$model, "fresh R summarized", rows, "settled scores and one physical attempt.\n")
   cat(run$model, "fresh R verified settled scores and usage and refused cut substitution.\n")
 }

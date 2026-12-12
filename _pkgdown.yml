@@ -56,3 +56,4 @@ reference:
   - scoring_usage
   - scoring_batch_usage
   - scoring_batch_provenance
+  - summary.rubric_batch_audit

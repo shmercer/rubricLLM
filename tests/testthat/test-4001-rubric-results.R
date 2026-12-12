@@ -308,6 +308,81 @@ test_that("Batch usage stays on one physical member receipt for two traits", {
   expect_error(read_rubric_audit(manifest, run_dir = root), "members.jsonl.*SHA-256")
 })
 
+test_that("Batch summaries count grouped results and physical evidence independently", {
+  root <- withr::local_tempdir()
+  audit <- read_rubric_audit(copy_audit_fixture("batch", root), root)
+  class(audit) <- "rubric_batch_audit"
+  expect_error(summary(audit), "Expected a verified audit")
+  # Start at the verified reader's in-memory boundary with the grouped fixture.
+  audit$verification <- "verified"
+  audit$manifest$bundle_id <- strrep("b", 64L)
+  local_mocked_bindings(scoring_batch_provenance = function(...) stop("Unexpected audit read"))
+
+  overview <- summary(audit)
+  expect_identical(overview$run_id, "007")
+  expect_identical(overview$bundle_id, audit$manifest$bundle_id)
+  expect_identical(overview$source_manifest_sha256, audit$manifest$cut$source_manifest_sha256)
+  expect_equal(sum(overview$outcomes), 2L)
+  expect_identical(overview$scores$trait_id, c("evidence", "clarity"))
+  expect_identical(overview$scores$min_score, audit$results$primary_score)
+  expect_identical(audit$results$item_id, c("001", "001"))
+  expect_equal(overview$n_observed_attempts, 1L)
+  expect_identical(overview$tokens$total, c(7, 3, rep(NA_real_, 4L)))
+  expect_equal(nrow(overview$reported_charges), 0L)
+  expect_equal(overview$n_observed_attempts_without_reported_charge, 1L)
+  expect_identical(overview$estimated_cost, NA_real_)
+
+  member <- audit$members[[1L]]
+  member$evidence$usage$output_tokens <- 0
+  member$evidence$usage$cache_read_tokens <- 0
+  charge <- list(amount = "0.0000", currency = "USD", source = "synthetic.reported_cost")
+  member$evidence$usage$reported_cost <- charge
+  audit$members[[1L]] <- member
+  add_attempt <- function(id, reported_charge, kind = "response") {
+    extra <- member
+    extra$preparation$member_key <- id
+    extra$preparation$attempt_id <- id
+    extra$preparation$parent_receipt_sha256 <- strrep("a", 64L)
+    extra$result_ids <- list()
+    extra$evidence$member_key <- id
+    extra$evidence$kind <- kind
+    extra$evidence$identity$attempt_id <- extra$evidence$usage$attempt_id <- id
+    extra$evidence$identity$observation_id <- extra$evidence$usage$observation_id <- id
+    extra$evidence$usage["reported_cost"] <- list(reported_charge)
+    extra
+  }
+  audit$members[[2L]] <- add_attempt("retry-1", utils::modifyList(charge, list(currency = "CAD")))
+  audit$members[[3L]] <- add_attempt("retry-2", NULL, "provider_error")
+  audit$members[[3L]]$evidence$usage["cache_read_tokens"] <- list(NULL)
+  audit$manifest$cut$member_receipt_count <- 3L
+
+  overview <- summary(audit)
+  expect_equal(sum(overview$outcomes), 2L)
+  expect_equal(overview$n_observed_attempts, 3L)
+  expect_identical(overview$tokens$n_attempts_reporting, c(3, 3, 0, 2, 0, 0))
+  expect_identical(overview$tokens$total, c(21, 0, rep(NA_real_, 4L)))
+  expect_identical(overview$reported_charges$reported_cost_amount, rep("0.0000", 2L))
+  expect_identical(overview$reported_charges$reported_cost_currency, c("USD", "CAD"))
+  expect_identical(overview$reported_charges$reported_cost_source, rep("synthetic.reported_cost", 2L))
+  expect_identical(overview$reported_charges$n_attempts, c(1L, 1L))
+  expect_equal(overview$n_observed_attempts_without_reported_charge, 1L)
+  expect_output(print(overview), "3 of 3 prepared member attempts with receipts")
+  expect_output(print(overview), "output_tokens +3 +0")
+  expect_output(print(overview), "cache_read_tokens +2 +unavailable")
+
+  pending <- add_attempt("retry-3", NULL)
+  pending["evidence"] <- list(NULL)
+  audit$members[[4L]] <- pending
+  overview <- summary(audit)
+  expect_equal(overview$members[["pending"]], 1L)
+  expect_identical(overview$tokens$n_attempts_reporting, c(3, 3, 0, 2, 0, 0))
+  expect_true(all(is.na(overview$tokens$total)))
+  expect_equal(overview$n_observed_attempts_without_reported_charge, 1L)
+
+  audit$members[[4L]]$preparation$attempt_id <- member$preparation$attempt_id
+  expect_error(summary(audit), "duplicate member or shard identity")
+})
+
 test_that("detached OpenAI Batch v2 retains unresolved and control evidence", {
   root <- withr::local_tempdir()
   path <- copy_audit_fixture("openai-batch", root)
@@ -406,6 +481,13 @@ test_that("named OpenAI Batch inspection binds the exact receipt and cut", {
   expect_identical(audit$verification, "verified")
   expect_identical(audit$manifest$cut, manifest$cut)
   expect_identical(audit$manifest$bundle_id, id)
+  before_summary <- calls
+  overview <- summary(audit)
+  expect_identical(calls, before_summary)
+  expect_equal(sum(overview$outcomes), 0L)
+  expect_equal(overview$members[["no_accepted_job"]], 2L)
+  expect_equal(overview$n_observed_attempts, 0L)
+  expect_true(all(is.na(overview$tokens$total)))
 
   usage <- scoring_batch_usage(original, id, rubricllm_backend(console))
   expect_identical(scoring_batch_usage(original, id), usage)

@@ -31,10 +31,18 @@
 #'   submissions. Token totals and costs are reported only when present.
 #'   Cache and reasoning counters can be included in the reported parent
 #'   counts. Keep missing counters visible when aggregating.
+#'   Use [summary()][summary.rubric_batch_audit] on an audit already in memory
+#'   for usage totals and coverage.
 #' @seealso [scoring_batch_provenance()], [scoring_usage()]
 #' @export
 scoring_batch_usage <- function(run, bundle_id, backend = NULL) {
-  audit <- scoring_batch_provenance(run, bundle_id, backend)
+  batch_usage_rows(scoring_batch_provenance(run, bundle_id, backend))
+}
+
+batch_usage_counters <- c("input_tokens", "output_tokens", "total_tokens", "cache_read_tokens",
+                          "cache_write_tokens", "reasoning_tokens")
+
+batch_usage_rows <- function(audit) {
   manifest <- audit$manifest
   invalid <- function(detail) {
     stop("Invalid verified Batch usage evidence: ", detail, ".", call. = FALSE)
@@ -94,9 +102,7 @@ scoring_batch_usage <- function(run, bundle_id, backend = NULL) {
       invalid(paste("usage", field))
     }
   }
-  tokens <- c("input_tokens", "output_tokens", "total_tokens", "cache_read_tokens",
-              "cache_write_tokens", "reasoning_tokens")
-  counts <- stats::setNames(lapply(tokens, function(field) {
+  counts <- stats::setNames(lapply(batch_usage_counters, function(field) {
     vapply(usage, function(record) {
       if (is.null(record)) return(NA_real_)
       if (!field %in% names(record)) invalid(field)
@@ -105,7 +111,7 @@ scoring_batch_usage <- function(run, bundle_id, backend = NULL) {
       if (!result_count(value)) invalid(field)
       value
     }, numeric(1))
-  }), tokens)
+  }), batch_usage_counters)
   cost <- lapply(usage, `[[`, "reported_cost")
   result_ids <- lapply(audit$members, function(member) {
     vapply(member[["result_ids"]], function(id) {
