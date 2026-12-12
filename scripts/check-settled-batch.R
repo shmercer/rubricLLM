@@ -10,7 +10,9 @@ check_partial_batch_reference <- function(root, store, outcome) {
   on.exit(do.call(Sys.setenv, as.list(old[!is.na(old)])))
   Sys.unsetenv(keys)
   for (reader in list(scoring_batch_provenance, scoring_batch_usage)) {
-    stopifnot(inherits(tryCatch(reader(store), error = identity), "rubricllm_result_reference_error"))
+    failure <- tryCatch(reader(store), error = identity)
+    stopifnot(inherits(failure, "rubricllm_result_reference_error"),
+              grepl("No saved settled Batch reference", conditionMessage(failure), fixed = TRUE))
   }
   run <- read_scoring_run(store)
   reply <- processx::run(rubricllm_backend()$executable, c(
@@ -48,6 +50,7 @@ check_saved_batch_reference <- function(root, store, later_id, rows, input, outp
   usage <- scoring_batch_usage(run)
   cut <- audit$provenance$data$settled_cut
   stopifnot(identical(saved[names(cut)], cut), identical(audit$manifest$bundle_id, saved$bundle_id),
+            identical(usage, scoring_batch_usage(store, bundle_id = saved$bundle_id)),
             nrow(audit$results) == rows, all(audit$results$model == run$model),
             all(vapply(audit$results$probabilities, is.null, logical(1))),
             nrow(usage) == 1L, usage$n_results == rows, usage$bundle_id == saved$bundle_id,

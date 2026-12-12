@@ -356,6 +356,10 @@ test_that("Batch summaries count grouped results and physical evidence independe
   audit$members[[3L]]$evidence$usage["cache_read_tokens"] <- list(NULL)
   audit$manifest$cut$member_receipt_count <- 3L
 
+  usage <- batch_usage_rows(audit)
+  expect_identical(usage$cache_read_tokens, c(0, 0, NA_real_))
+  expect_identical(usage$reported_cost_amount, c("0.0000", "0.0000", NA_character_))
+
   overview <- summary(audit)
   expect_equal(sum(overview$outcomes), 2L)
   expect_equal(overview$n_observed_attempts, 3L)
