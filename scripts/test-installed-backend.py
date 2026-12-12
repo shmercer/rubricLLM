@@ -13,11 +13,13 @@ import unittest
 from importlib.machinery import ModuleSpec
 from importlib.metadata import PathDistribution
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent
 verify_console = runpy.run_path(SCRIPTS / "check-scoring-contract.py")["verify_console"]
 verify_startup = runpy.run_path(SCRIPTS / "check-console-startup.py")["verify_startup"]
+observe_gated = runpy.run_path(SCRIPTS / "check-scoring-progress.py")["observe_gated"]
 
 
 class ConsoleLauncherTest(unittest.TestCase):
@@ -140,6 +142,73 @@ class ConsoleStartupTest(unittest.TestCase):
                 self.assertIn(message, result.stderr)
                 self.assertEqual(result.stdout, "")
                 self.assertFalse((probe / "launches").exists())
+
+
+class GatedProgressObserverTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.now = 0
+        self.forward_at = 15.25
+        self.result_at = 16
+        self.events = [
+            (13.95, b"Scoring opening the original preparation\nScoring executing\n"),
+            (self.result_at, b"Scoring executing. Local counts (logical tasks completed 12).\n"),
+        ]
+        self.child = SimpleNamespace(poll=lambda: None, stderr=SimpleNamespace(fileno=lambda: 0))
+        self.enterContext(patch.dict(observe_gated.__globals__, {
+            "monotonic": lambda: self.now,
+            "sleep": self.advance,
+            "select": SimpleNamespace(select=self.select),
+            "os": SimpleNamespace(read=self.read),
+        }))
+
+    def advance(self, delay):
+        self.now += delay
+        if self.forward_at is not None and self.now >= self.forward_at:
+            self.assertFalse((self.root / "release-1").exists())
+            self.assertFalse((self.root / "release-2").exists())
+            (self.root / "forwarding.jsonl").write_bytes(b'{"request":1}\n{"request":2}\n')
+            self.forward_at = None
+
+    def select(self, readers, _writers, _errors, timeout):
+        if self.events and self.events[0][0] <= self.now + timeout:
+            self.advance(self.events[0][0] - self.now)
+            return readers, [], []
+        self.advance(timeout)
+        return [], [], []
+
+    def read(self, _fd, _size):
+        timestamp, line = self.events.pop(0)
+        if timestamp == self.result_at:
+            self.assertTrue((self.root / "release-1").exists())
+            self.assertFalse((self.root / "release-2").exists())
+        return line
+
+    def observe(self):
+        return observe_gated(self.child, self.root, "bulk-gated",
+                             preparing=b"Scoring opening the original preparation", wait_for_send=True)
+
+    def test_slow_startup_still_waits_for_both_forwards_and_first_result(self):
+        self.assertIn(b"logical tasks completed 12", self.observe())
+        self.assertEqual(self.now, self.result_at)
+        self.assertTrue((self.root / "release-2").exists())
+
+    def test_missing_forward_keeps_both_gates_closed(self):
+        self.forward_at = None
+        (self.root / "forwarding.jsonl").write_bytes(b'{"request":1}\n')
+        with self.assertRaisesRegex(AssertionError, "waiting for fixture forwarding.*forwards 1/2"):
+            self.observe()
+        self.assertAlmostEqual(self.now, 18.95)
+        self.assertFalse((self.root / "release-1").exists())
+        self.assertFalse((self.root / "release-2").exists())
+
+    def test_missing_first_result_keeps_second_gate_closed(self):
+        self.events.pop()
+        with self.assertRaisesRegex(AssertionError, "waiting for execution progress.*forwards 2/2"):
+            self.observe()
+        self.assertAlmostEqual(self.now, 20.25, delta=0.011)
+        self.assertTrue((self.root / "release-1").exists())
+        self.assertFalse((self.root / "release-2").exists())
 
 
 if __name__ == "__main__":
