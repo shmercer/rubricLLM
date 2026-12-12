@@ -1,5 +1,12 @@
 # rubricLLM 0.0.0.9000
 
+## Authoring
+
+* The Prompt Templates and Previews guide shows how to save an edited preset
+  in a project registry, reopen it in a fresh R session, and inspect the
+  installed backend's rendered prompt and schema using synthetic writing
+  (#27, #28).
+
 ## Setup
 
 * Use `check_setup()` for an offline report on the selected JudgmentLLM

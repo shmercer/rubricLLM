@@ -151,11 +151,12 @@ requests, and read the exact study acceptance requirements.
 Create a draft with `prompt_template()` and revise a copy with
 `edit_prompt_template()`. Use `prompt_template_registry()` to manage
 named drafts and `save_prompt_templates()` to keep them in a project
-file. With the reviewed backend installed, use `list_prompt_presets()`
-to inspect the installed listing and `get_prompt_preset()` to copy a
-preset for editing. The guide covers simple substitutions, sandboxed
-advanced templates, and separate Decisions question and output controls.
-[Prompt Templates and
+file. With the reviewed backend installed, use `get_prompt_preset()` to
+copy a preset for editing. The guide walks through saving the edited
+copy, reopening it in a new R session with `load_prompt_templates()`,
+and previewing its rendering with alternate synthetic writing. It also
+covers sandboxed advanced templates and Decisions question and output
+controls. [Prompt Templates and
 Previews](vignettes/prompt-templates-and-previews.Rmd)
 
 ## Prepare scoring controls offline

@@ -35,12 +35,6 @@ draft <- edit_prompt_template(draft, function(source) {
 drafts <- prompt_template_registry()
 drafts <- register_prompt_template(drafts, "writing", draft)
 list_prompt_templates(drafts)
-
-registry_path <- tempfile(fileext = ".json")
-save_prompt_templates(drafts, registry_path)
-restored <- load_prompt_templates(registry_path)
-stopifnot(identical(get_prompt_template(restored, "writing"), draft))
-unlink(registry_path)
 ```
 
 Use a path in your project to keep the registry across sessions. Register and
@@ -58,54 +52,101 @@ identifies the edited source, including line endings and any byte order mark.
 The backend records its own commitments for the configured run and rendered
 request. Keep a separate path for each version used in a run.
 
-## Copy a preset and preview a generative prompt
+## Reopen a project draft and preview it
 
-Use the reviewed installation from [Backend Setup](backend-setup.html).
+Use the general reviewed wheel (the `backend` entry in `compatibility.json`)
+from [Backend Setup](backend-setup.html). Put its console on your `PATH` or
+pass its full path to `rubricllm_backend()` in both sessions. Start in a
+project directory with no `prompt-templates.json` or `writing-prompt.txt`.
+Use the same working directory in both R sessions.
 `list_prompt_presets()` returns the installed console listing. It includes
 the console's comparative-judgment entry, which is inapplicable to rubric
 scoring. `get_prompt_preset()` returns a draft copy for editing. For direct
 preset selection use `prompt_spec(preset = ...)` with the corresponding
 explanation setting.
 
-This example copies a preset, writes its edited source to a temporary file and
-previews a bundled synthetic response with the pinned JudgmentLLM installation.
+### First session
 
-```{r, eval = FALSE}
-cat(list_prompt_presets())
-copied <- get_prompt_preset("rubric_scores_only")
-custom <- edit_prompt_template(copied, function(source) paste0("Assess the writing.\n\n", source))
-path <- tempfile(fileext = ".txt")
-input <- tempfile(fileext = ".csv")
-responses <- rubric_responses(read.csv(
-  system.file("extdata", "example-responses.csv", package = "rubricLLM", mustWork = TRUE),
-  colClasses = "character", fileEncoding = "UTF-8"
-))
-write.csv(data.frame(item_id = responses$ID, text = responses$text),
-          input, row.names = FALSE, fileEncoding = "UTF-8")
-rubric <- read_rubric(
-  system.file("extdata", "example-rubric.md", package = "rubricLLM", mustWork = TRUE)
+Copy the score-only preset, add an instruction, and save the edited copy
+in a named project registry. Keep the preset's protected placeholders intact.
+
+```{r save-project-template, eval = FALSE}
+library(rubricLLM)
+backend <- rubricllm_backend()
+cat(list_prompt_presets(backend))
+preset <- get_prompt_preset("rubric_scores_only", backend = backend)
+custom <- edit_prompt_template(preset, function(source) {
+  paste0("Assess how the writer supports the café garden proposal.\n\n", source)
+})
+drafts <- register_prompt_template(prompt_template_registry(), "garden-writing", custom)
+save_prompt_templates(drafts, "prompt-templates.json")
+```
+
+### New session
+
+Restart R in the same project directory without restoring a workspace. Reopen
+the named entry and export its exact source for JudgmentLLM. The registry
+checks the stored source commitment on load. Pass the saved mode to
+`prompt_spec()` and use this generative draft with a generative configuration.
+The export defaults to preserving existing files. Use a new export path for
+each revision you want to keep.
+
+```{r preview-project-template, eval = FALSE}
+library(rubricLLM)
+backend <- rubricllm_backend()
+drafts <- load_prompt_templates("prompt-templates.json")
+custom <- get_prompt_template(drafts, "garden-writing")
+stopifnot(identical(custom$kind, "generative"))
+path <- write_prompt_template(custom, "writing-prompt.txt")
+
+writing <- data.frame(
+  item_id = c("001", "002"),
+  text = c(
+    "The courtyard should have a garden. I think it would be nice.",
+    "The café courtyard needs a garden.\nAfter lunch, the shaded beds were still damp."
+  )
 )
-write_prompt_template(custom, path)
+input <- tempfile(fileext = ".csv")
+write.csv(writing, input, row.names = FALSE, fileEncoding = "UTF-8")
+rubric <- rubric_spec("garden", "Garden proposal", traits = list(
+  rubric_trait("organization", "Organization", "Assess how the ideas are arranged.", list(
+    rubric_level("Developing", "Ideas are disconnected.", numeric_value = 0),
+    rubric_level("Clear", "The reasoning follows a clear sequence.", numeric_value = 2)
+  )),
+  rubric_trait("evidence", "Evidence", "Assess support for the proposal.", list(
+    rubric_level("Developing", "The proposal lacks a specific observation.", numeric_value = 0),
+    rubric_level("Supported", "A specific observation supports the proposal.", numeric_value = 3)
+  ))
+))
 spec <- scoring_spec(
   "openai", "responses", "gpt-6-luna", input, rubric,
   generation = generation_spec(effort = "none"),
-  execution = execution_spec(grouping = "independent", explanations = FALSE),
+  execution = execution_spec(mode = "live", grouping = "independent", explanations = FALSE),
   exemplars = list(rubric_exemplar(
-    "reference", "I saw that the shaded soil stayed damp after the rest dried.",
-    scores = c(organization = "Developing", evidence = "2")
+    "reference", "The planter beside the café caught rain from the roof.",
+    scores = c(organization = "Developing", evidence = "Supported")
   )),
-  prompt = prompt_spec(file = path, structured_output = "text")
+  prompt = prompt_spec(file = path, advanced = identical(custom$mode, "advanced"),
+                       structured_output = "text")
 )
-report <- validate_scoring(spec)
+report <- validate_scoring(spec, backend = backend, exhaustive_rendering = TRUE)
 print_scoring_preflight(report)
 if (report$data$valid) {
-  preview <- preview_scoring(spec, item_id = "001", trait = "evidence")$data
-  cat(preview$text)
-  preview$output_schema
-  preview$output_commitment$selection$mechanism
+  preview <- preview_scoring(spec, item_id = "002", trait = "evidence",
+                             backend = backend)$data
+  cat(preview$text, "\n", sep = "")
+  str(preview$output_schema)
+  print(preview$output_commitment$selection$mechanism)
 }
-unlink(path)
 ```
+
+The preview for `"002"` should contain your added instruction, the evidence
+rubric, the reference exemplar, the generated output instructions, and the
+second response. You can change the item ID to `"001"` to inspect the other
+response with the same draft. The live-mode configuration here supports
+local rendered preview, including the output schema commitment.
+`prepared = TRUE` is unavailable for this route and mode on the reviewed
+wheel. The commands above run offline.
 
 Keep IDs as character strings, including leading zeros. In a grouped
 configuration, a member trait ID selects the entire original group. For an
@@ -198,7 +239,6 @@ decisions <- scoring_spec(
 preview <- preview_scoring(decisions, "001", "evidence")$data
 cat(preview$shared_input)
 preview$questions
-unlink(input)
 ```
 
 The backend's `text` is a combined display. Each entry in `questions` carries
