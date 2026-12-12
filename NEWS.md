@@ -13,6 +13,10 @@
   console and its installed build identity, with optional local provider
   key presence and quiet scripted use (#89, #17).
 
+* The Backend Setup guide explains why key presence can differ between an
+  RStudio Project and standalone R, and how to recheck it after restarting
+  R in the project (#35, #21).
+
 ## Scoring and recovery
 
 * The Native Batch guide shows how to inspect and collect the original job
