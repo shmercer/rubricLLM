@@ -24,7 +24,8 @@
 #'     or `not_checked` if the version check did not pass.}
 #'     \item{`credentials`}{`present`, `missing`, `not_applicable` or
 #'     `not_checked`. Includes the `provider` and named logical `presence`
-#'     flags for its API-key variables.}
+#'     flags for its API-key variables. `authentication` and `route_access`
+#'     are both `"unknown"`, including when no provider is selected.}
 #'   }
 #' @details Build verification compares reported package metadata with
 #'   the compatibility records. Wheel integrity and workflow-specific
@@ -110,7 +111,7 @@ setup_build_status <- function(backend, details) {
   if (is.null(identity)) {
     return(list(
       status = "unavailable",
-      message = paste("This console could not supply a usable build identity.",
+      message = paste("This console could not supply a usable installed build identity.",
                       "See the Backend Setup guide for reviewed builds.")
     ))
   }
@@ -121,10 +122,10 @@ setup_build_status <- function(backend, details) {
   result <- if (length(roles)) {
     list(status = "verified",
          message = paste("The installed package fingerprint matches a reviewed JudgmentLLM build.",
-                         "See the workflow guide for supported actions."))
+                         "See your workflow guide for supported actions."))
   } else {
     list(status = "unrecognized",
-         message = paste("The installed package did not match a recorded build fingerprint.",
+         message = paste("The installed package fingerprint matches no reviewed JudgmentLLM build.",
                          "See the Backend Setup guide for reviewed builds."))
   }
   if (details) {
@@ -136,20 +137,19 @@ setup_build_status <- function(backend, details) {
 
 setup_credential_status <- function(provider) {
   result <- list(status = "not_checked", message = NULL, provider = provider,
-                 presence = stats::setNames(logical(), character()))
+                 presence = stats::setNames(logical(), character()),
+                 authentication = "unknown", route_access = "unknown")
   if (is.null(provider)) return(result)
-  variables <- backend_key_variables[[provider]]
-  if (!length(variables)) {
+  unknown <- "Provider authentication and route access are unknown."
+  if (identical(provider, "ollama")) {
     result$status <- "not_applicable"
-    result$message <- paste("There is no API-key variable for", provider)
+    result$message <- paste("Ollama has no API-key variable.", unknown)
     return(result)
   }
+  variables <- backend_key_variables[[provider]]
   result$presence <- stats::setNames(backend_key_presence(variables), variables)
-  present <- any(result$presence)
-  result$status <- if (present) "present" else "missing"
-  description <- if (present) "Nonblank API-key variable found for" else {
-    "No nonblank API-key variable found for"
-  }
-  result$message <- paste0(description, " ", provider, ". This checks variable presence only.")
+  result$status <- if (any(result$presence)) "present" else "missing"
+  flags <- paste(variables, ifelse(result$presence, "is nonblank", "is unset or blank"))
+  result$message <- paste0(paste(flags, collapse = ", "), ". ", unknown)
   result
 }

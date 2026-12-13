@@ -37,7 +37,8 @@ package payload, \code{unrecognized} if a reported payload has no match,
 or \code{not_checked} if the version check did not pass.}
 \item{\code{credentials}}{\code{present}, \code{missing}, \code{not_applicable} or
 \code{not_checked}. Includes the \code{provider} and named logical \code{presence}
-flags for its API-key variables.}
+flags for its API-key variables. \code{authentication} and \code{route_access}
+are both \code{"unknown"}, including when no provider is selected.}
 }
 }
 \description{
