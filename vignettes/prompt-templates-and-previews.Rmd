@@ -1,26 +1,37 @@
 ---
 title: "Prompt Templates and Previews"
-output: rmarkdown::html_vignette
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    toc_depth: 2
 vignette: >
   %\VignetteIndexEntry{Prompt Templates and Previews}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-Use a prompt template to change the instructions and surrounding layout for
-a rubric assessment. You can author, edit and store drafts in R without Python.
-JudgmentLLM checks and renders a draft against the assessment and the requested
-route when you validate or preview it.
+A prompt template lets you add assessment instructions and arrange the rubric,
+reference examples and response. You'll edit a draft, save it with your
+project and read the prompt for a synthetic garden proposal. Drafting and
+saving use R alone. The previews use an installed
+JudgmentLLM console and run locally without an API key.
 
 ## Create, edit and save a draft
 
-In a simple generative template, use one of `{{ rubric }}`, `{{ trait }}` or
-`{{ criterion }}` for the criteria, `{{ response }}` for the writing, and
-`{{ output_instructions }}` for the generated instructions. Include
-`{{ exemplars }}` if you supply reference examples. Keep each protected block
-whole, include it exactly once and preserve the configured order of exemplars.
+The words in double braces are placeholders. JudgmentLLM fills them in when
+it renders the prompt.
 
-```{r}
+| Placeholder | What it adds |
+| --- | --- |
+| `{{ rubric }}` | The scoring criteria. Use `{{ trait }}` or `{{ criterion }}` in its place where appropriate. |
+| `{{ exemplars }}` | The reference examples in their configured order. Include this when you supply examples. |
+| `{{ output_instructions }}` | The instructions for returning the assessment. |
+| `{{ response }}` | The writing to assess. |
+
+Keep each required placeholder intact and include it once. Add your own
+instructions around these blocks.
+
+```{r draft-template}
 library(rubricLLM)
 
 draft <- prompt_template(paste(
@@ -37,38 +48,33 @@ drafts <- register_prompt_template(drafts, "writing", draft)
 list_prompt_templates(drafts)
 ```
 
-Use a path in your project to keep the registry across sessions. Register and
-remove return revised registries. Pass `overwrite = TRUE` to replace an entry
-or a file explicitly. In an interactive session, call
-`edit_prompt_template(draft)` to open a temporary copy with R's configured
-editor. Use an editor that waits until you close the file and save the file to
-accept changes.
+A registry is a collection of named drafts. Registering or removing a draft
+returns the updated registry, so assign the result back to your R object.
+Save the registry to keep it between sessions. Use `overwrite = TRUE` when you
+intend to replace an existing entry or file.
 
-Use `read_prompt_template(path, kind, mode)` and `write_prompt_template()` for
-ordinary UTF-8 text files, including Markdown or Jinja source. Specify the kind
-and mode when importing plain text. A registry JSON file also retains these
-fields, entry order and a SHA-256 commitment to each source. The R commitment
-identifies the edited source, including line endings and any byte order mark.
-The backend records its own commitments for the configured run and rendered
-request. Keep a separate path for each version used in a run.
+In an interactive session, `edit_prompt_template(draft)` opens a temporary copy
+in R's configured editor. Use an editor that waits for you to close the file.
+Save your changes before closing it. To work with a plain UTF-8 file, including
+Markdown or Jinja source, use `write_prompt_template()` and
+`read_prompt_template()`. When reading plain text, supply the template's
+`kind` and `mode`. Keep a separate path for each version used in a run.
 
 ## Reopen a project draft and preview it
 
-Use the general reviewed wheel (the `backend` entry in `compatibility.json`)
-from [Backend Setup](backend-setup.html). Put its console on your `PATH` or
-pass its full path to `rubricllm_backend()` in both sessions. Start in a
-project directory with no `prompt-templates.json` or `writing-prompt.txt`.
-Use the same working directory in both R sessions.
-`list_prompt_presets()` returns the installed console listing. It includes
-the console's comparative-judgment entry, which is inapplicable to rubric
-scoring. `get_prompt_preset()` returns a draft copy for editing. For direct
-preset selection use `prompt_spec(preset = ...)` with the corresponding
-explanation setting.
+For both sessions below, install the
+[reviewed general console](https://github.com/shmercer/rubricLLM/blob/main/docs/backend-contract.md#reviewed-consoles-for-the-prompt-guide).
+Use [Backend Setup](backend-setup.html) to select that installation in R.
+Start in a project directory with both filenames free. You'll create
+`prompt-templates.json` and `writing-prompt.txt`.
 
 ### First session
 
-Copy the score-only preset, add an instruction, and save the edited copy
-in a named project registry. Keep the preset's protected placeholders intact.
+List the installed presets and copy `rubric_scores_only` into a draft. Add an
+instruction and save the draft under its own name. Editing the copy leaves
+the installed preset intact. The listing also includes a comparative judgment
+preset for comparing two responses. To use a rubric preset directly, pass its
+name to `prompt_spec(preset = ...)` and choose the matching explanation setting.
 
 ```{r save-project-template, eval = FALSE}
 library(rubricLLM)
@@ -84,30 +90,35 @@ save_prompt_templates(drafts, "prompt-templates.json")
 
 ### New session
 
-Restart R in the same project directory without restoring a workspace. Reopen
-the named entry and export its exact source for JudgmentLLM. The registry
-checks the stored source commitment on load. Pass the saved mode to
-`prompt_spec()` and use this generative draft with a generative configuration.
-The export defaults to preserving existing files. Use a new export path for
-each revision you want to keep.
+Restart R in the same directory without restoring the workspace. Read the
+saved registry, retrieve your draft by name and export the prompt text.
+`load_prompt_templates()` checks that the saved source still matches what was
+registered. Use a fresh filename for each revision you want to keep.
 
-```{r preview-project-template, eval = FALSE}
+```{r reopen-project-template, eval = FALSE}
 library(rubricLLM)
 backend <- rubricllm_backend()
 drafts <- load_prompt_templates("prompt-templates.json")
 custom <- get_prompt_template(drafts, "garden-writing")
 stopifnot(identical(custom$kind, "generative"))
 path <- write_prompt_template(custom, "writing-prompt.txt")
+```
 
-writing <- data.frame(
-  item_id = c("001", "002"),
+Create two synthetic responses and a two-trait rubric. Keep response IDs as
+character strings so the leading zeros are preserved. The
+[Getting Started](getting-started.html) guide shows how to read a rubric and
+responses from files.
+
+```{r garden-materials, eval = FALSE}
+library(rubricLLM)
+
+writing <- rubric_responses(data.frame(
+  ID = c("001", "002"),
   text = c(
     "The courtyard should have a garden. I think it would be nice.",
     "The café courtyard needs a garden.\nAfter lunch, the shaded beds were still damp."
   )
-)
-input <- tempfile(fileext = ".csv")
-write.csv(writing, input, row.names = FALSE, fileEncoding = "UTF-8")
+))
 rubric <- rubric_spec("garden", "Garden proposal", traits = list(
   rubric_trait("organization", "Organization", "Assess how the ideas are arranged.", list(
     rubric_level("Developing", "Ideas are disconnected.", numeric_value = 0),
@@ -118,6 +129,19 @@ rubric <- rubric_spec("garden", "Garden proposal", traits = list(
     rubric_level("Supported", "A specific observation supports the proposal.", numeric_value = 3)
   ))
 ))
+```
+
+This **illustrative live/text configuration** requests scores without
+explanations, one trait per request, and explicitly sets reasoning effort
+to `"none"`. Validation and preview stay offline even with `mode = "live"`.
+The live route takes responses from a file. Write a temporary CSV with
+`item_id` and `text` columns for this example.
+
+```{r preview-project-template, eval = FALSE}
+input <- tempfile(fileext = ".csv")
+write.csv(data.frame(item_id = writing$ID, text = writing$text), input,
+          row.names = FALSE, fileEncoding = "UTF-8")
+
 spec <- scoring_spec(
   "openai", "responses", "gpt-6-luna", input, rubric,
   generation = generation_spec(effort = "none"),
@@ -135,43 +159,45 @@ if (report$data$valid) {
   preview <- preview_scoring(spec, item_id = "002", trait = "evidence",
                              backend = backend)$data
   cat(preview$text, "\n", sep = "")
-  str(preview$output_schema)
-  print(preview$output_commitment$selection$mechanism)
 }
 ```
 
-The preview for `"002"` should contain your added instruction, the evidence
-rubric, the reference exemplar, the generated output instructions, and the
-second response. You can change the item ID to `"001"` to inspect the other
-response with the same draft. The live-mode configuration here supports
-local rendered preview, including the output schema commitment.
-`prepared = TRUE` is unavailable for this route and mode on the reviewed
-wheel. The commands above run offline.
+Look for your added instruction, the evidence rubric, the scored reference
+example, the output instructions and response `"002"`. Change the ID to
+`"001"` to read the other prompt. When an item has separate requests for
+different traits, name the trait you want. A trait in a grouped request
+selects the whole group. To see how many assessments and requests your
+configuration would create, pass the result of `plan_scoring()` to
+`print_scoring_preflight()`.
 
-Keep IDs as character strings, including leading zeros. In a grouped
-configuration, a member trait ID selects the entire original group. For an
-item with multiple generative requests, supply a trait. If you omit the trait
-for Decisions, the pinned console selects the item's first planned request.
-Pass the `plan_scoring()` result to `print_scoring_preflight()` to see
-logical tasks, physical requests and available backend estimates.
-
-The generative `text` includes the backend-rendered rubric, selected exemplars,
-response and output instructions. `output_commitment` includes the schema's
-original JSON text and SHA-256, presentation revision, selected output mechanism
-and any route policy metadata the console supplies. R checks that the schema
-matches its commitment before returning the console's output.
+This live example shows the rendered prompt and also makes the expected output
+format available as `preview$output_schema`. Prepared request preview is
+unavailable for this route and mode on the reviewed console. The study uses
+native structured output on generative routes and leaves generation controls
+at provider defaults where specified. The explicit effort and output limits
+in this guide belong to the individual examples. See
+[Model Compatibility](model-compatibility.html) and
+[Generation and Provider Controls](generation-and-provider-controls.html).
 
 ### Gemini Developer native Batch
 
-Use the console from the hash-verified `prepared_preview_backend` wheel for
-V3 Gemini Developer native Batch. Set `mode = "batch_native"` and pass the item
-ID and, if needed, a trait. The following uses the synthetic input and rubric
-from the earlier example.
-[Wheel and verification procedure](../docs/documentation-release.md#prepared-preview-pin)
+To read the local Gemini Batch prompt, install the
+[reviewed preview console](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#prepared-preview-pin)
+in its own environment. Start a fresh R session with that console on your
+`PATH`. If you use an R option or
+`RUBRICLLM_BACKEND` to select a console, point it to this installation
+using [Backend Setup](backend-setup.html). Run the garden materials block
+above first to load rubricLLM and create `writing` and `rubric`. The example
+below then uses `rubricllm_backend()` to select the console.
 
-```{r, eval = FALSE}
+This example uses **native structured output** and an **explicit 128-token
+output limit**. Native Batch accepts the R response object directly. It uses
+the built-in scoring template.
+
+```{r gemini-batch-rendered, eval = FALSE}
+console <- rubricllm_backend()
 gemini_batch <- scoring_spec(
-  "gemini", "models.generate_content", "gemini-3.8-flash", input, rubric,
+  "gemini", "models.generate_content", "gemini-3.8-flash", writing, rubric,
   generation = generation_spec(max_output_tokens = 128L),
   execution = execution_spec(mode = "batch_native", grouping = "independent",
                              explanations = FALSE),
@@ -182,20 +208,19 @@ view <- preview_scoring(gemini_batch, "001", "evidence", backend = console)$data
 if (identical(view$availability, "exact")) cat(view$text)
 ```
 
-Version 1 returns `gemini_batch_preview_version`, `availability` and `text`.
-`"exact"` describes the local Batch prompt. `"withheld"` returns the redaction
-marker `[withheld]`. Schema and transport details are outside this view.
-`prepared = TRUE` is unsupported for this route.
-[JudgmentLLM CLI contract](https://github.com/shmercer/judgmentllm/blob/6565fcb68140da16508becb24691a26999a83929/docs/cli-spec.md#offline-prepared-request-preview)
+`"exact"` means the local Batch prompt is available to read. `"withheld"`
+means the console has hidden the text. Prepared request preview is unavailable
+for this Gemini Batch route. See the
+[rendered preview contract](https://github.com/shmercer/rubricLLM/blob/main/docs/backend-contract.md#scoped-rendered-preview-for-direct-gemini-developer-native-batch).
 
 ## Advanced templates
 
-Choose `mode = "advanced"` when authoring and pass `advanced = TRUE` with
-the exported file path in `prompt_spec()`. JudgmentLLM applies its sandbox,
-syntax allowlist and limits. This draft uses the documented ordered trait
-and exemplar blocks from the sandbox context.
+Use advanced mode if the template needs a loop over traits or reference
+examples. This draft places each trait and exemplar block in its configured
+order. When using the draft for scoring, export it and pass its file path
+with `advanced = TRUE` in `prompt_spec()`.
 
-```{r}
+```{r advanced-template}
 advanced <- prompt_template(paste(
   "{% for entry in traits %}{{ entry['block'] }}{% endfor %}",
   "{% for entry in exemplar_items %}{{ entry['block'] }}{% endfor %}",
@@ -205,77 +230,83 @@ advanced <- prompt_template(paste(
 validate_prompt_template(advanced)
 ```
 
-`validate_prompt_template()` checks the R object and its source commitment.
-Use the installed scoring validator and preview to check the template against
-your scoring configuration. `prompt_spec(limits = ...)` supplies optional
-backend renderer bounds. See the pinned JudgmentLLM syntax and safeguards.
+`validate_prompt_template()` checks the draft stored in R. To check that the
+template works with your actual scoring configuration, run
+`validate_scoring()` and preview a response. See
 [JudgmentLLM prompt guidance](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-guidance.md)
+for the supported syntax and renderer limits.
 
 ## Decisions question templates
 
-Choose `kind = "decisions"` to record the draft's intended use in the registry.
-In a V4 scoring specification, `prompt_spec(file = ...)` supplies a question
-template for each trait. The question receives its rubric, selected exemplars,
-and output instructions. The backend sends the writing once as shared input,
-so omit `{{ response }}` from the question. Set
-`exemplar_ids_by_trait` to an ordered selection for every trait if exemplars
-are supplied, including `character()` for an empty selection. Set
-`output_instructions` separately to replace the backend's default instructions
-with literal text, which is inserted through `{{ output_instructions }}`.
-Decisions uses the route's typed score output.
+Decisions gives the scorer the writing once and asks one or more rubric
+questions about it. Use `kind = "decisions"` to label a draft for that purpose.
+Supply the question file with `prompt_spec(file = ...)` in a V4 scoring
+specification. Each question receives its rubric, selected exemplars and
+output instructions. Omit `{{ response }}` from the question because the writing
+is shared. Decisions returns scores in the route's typed format.
 
-The reviewed backend can report invalid Decisions question source as a generic
-preview error. Check that the file uses the Decisions variables and that
-`advanced = TRUE` is set for advanced syntax.
+When supplying exemplars, set `exemplar_ids_by_trait` with the IDs in the
+desired order for each trait. Use `character()` for a trait with no examples.
+To replace the default output instructions, supply literal
+`output_instructions` for the matching placeholder. If preview reports a
+generic error for a custom question, check the placeholders and set
+`advanced = TRUE` for advanced syntax. See the
+[Decisions lifecycle](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/decisions-lifecycle.md)
+for the question context.
 
-With the same synthetic `input` and `rubric` as above, preview a grouped
-Decisions request and inspect its components separately.
+To see the two questions together, use the general console and run the
+garden materials block before the example below. Decisions takes a response
+file, so write the responses to CSV for this preview. This mock example uses
+the built-in question template and leaves generation settings at their
+defaults.
 
-```{r, eval = FALSE}
+```{r grouped-decisions-rendered, eval = FALSE}
+backend <- rubricllm_backend()
+input <- tempfile(fileext = ".csv")
+write.csv(data.frame(item_id = writing$ID, text = writing$text), input,
+          row.names = FALSE, fileEncoding = "UTF-8")
 decisions <- scoring_spec(
   "mock", "synthetic", "offline-preview", input, rubric, schema_version = 4L,
   execution = execution_spec(request_grouping = list(mode = "auto", max_questions_per_request = 2L))
 )
-preview <- preview_scoring(decisions, "001", "evidence")$data
+preview <- preview_scoring(decisions, "001", "evidence", backend = backend)$data
 cat(preview$shared_input)
 preview$questions
 ```
 
-The backend's `text` is a combined display. Each entry in `questions` carries
-the backend question key, task and trait IDs, and rendered instructions.
-Category mappings are available in Decisions provenance after a run.
-[JudgmentLLM Decisions lifecycle](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/decisions-lifecycle.md)
+`shared_input` shows the writing and `questions` shows the traits and their
+instructions in request order. The rendered Decisions preview selects the
+first planned request for the response if you omit the trait.
 
 ## Inspect explicit-cache diagnostics
 
-For a configuration with `cache_policy = "explicit"`, call
-`preview_scoring(spec)$data` without an item or trait. The installed console
-reports redacted marker locations, prefix hashes, token estimates where
-available, and pricing guidance. It excludes the prompt, response and exemplar
-IDs. `validate_scoring(spec)$data$cache_advisory` and
-`plan_scoring(spec)$data$cache_advisory` also provide marker diagnostics.
-For local token estimates in any of these calls, set `TIKTOKEN_CACHE_DIR` in R
-to the directory with the verified encoding file and use the pinned backend
-tokenizer extra. JudgmentLLM reads the encoding locally and reports `NULL`
-when estimates are unavailable. Provider eligibility and cache activity require
-separate evidence.
-[JudgmentLLM prompt caching](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-caching.md)
+If your scoring specification uses `cache_policy = "explicit"`, call
+`preview_scoring()` with that specification and omit the item and trait.
+The report shows where the reusable parts of the prompt end and can include
+local token estimates. It keeps the writing and reference examples out of
+the report. The `cache_advisory` field from validation or planning also
+contains marker diagnostics. To set up local token estimates, follow the
+[tokenizer and caching guide](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/prompt-caching.md).
+Actual cache eligibility and use require evidence from the provider.
 
-Handle rendered previews as assessment data because they may contain original
-writing and exemplar text.
+Handle previews as assessment data because they may contain original writing
+and exemplar text.
 
 ## Exact prepared Decisions requests
 
-For V4 direct rubric scoring on OpenAI Decisions, Gemini Decisions, and
-TypeSafe Jev, use `prepared = TRUE` with the installed console from the
-separate `prepared_preview_backend` pin. Check the wheel hash before installation.
-The same version string is used by other JudgmentLLM wheels. This preview works
-offline for supported live and managed bulk-live configurations. JudgmentLLM
-prepares the configuration in a temporary store and removes it when finished.
-[Wheel and verification procedure](../docs/documentation-release.md#prepared-preview-pin)
+Use `prepared = TRUE` to inspect the locally prepared request for supported
+V4 OpenAI Decisions, Gemini Decisions and TypeSafe Jev configurations in
+live or managed bulk-live mode. For this Gemini Decisions example, start R
+with the same [reviewed preview console](#gemini-developer-native-batch)
+available for discovery. Run the garden materials block first, then run
+the example below. It uses the default generation
+settings and writes the R responses to a temporary CSV for Decisions.
 
-```{r, eval = FALSE}
-# Build from the synthetic input and rubric used earlier in this guide.
+```{r prepared-decisions, eval = FALSE}
+console <- rubricllm_backend()
+input <- tempfile(fileext = ".csv")
+write.csv(data.frame(item_id = writing$ID, text = writing$text), input,
+          row.names = FALSE, fileEncoding = "UTF-8")
 decisions <- scoring_spec(
   "gemini", "decisions", "gemini-decision-1", input, rubric, schema_version = 4L,
   capture = "full",
@@ -285,52 +316,37 @@ decisions <- scoring_spec(
 report <- preview_scoring(decisions, "001", backend = console, prepared = TRUE)$data
 if (identical(report$availability, "exact")) {
   request <- report$requests[[1L]]
-  request$decisions$questions[[1L]]$scale_mapping
-  request$body$questions
+  print(request$decisions$questions[[1L]]$scale_mapping)
+  str(request$body$questions)
 }
 ```
 
-Omit `trait` to inspect all initial partitions for the item, in preparation
-order. A member trait selects its whole partition. Use the ordered question
-commitments to match task and trait IDs to native question keys and obtain
-category codes. OpenAI uses a named question array; Gemini and Jev use keyed
-objects. Read the shared input under `body$input` for OpenAI and Gemini or
-`body$state` for Jev. Question instructions include the protected rubric
-content, selected exemplars and configured output instructions.
-
-`payload_text` contains the exact UTF-8 body for comparison with the payload
-commitment. The decoded `body` exposes actual native question structure and
-settings, including cache options where the backend includes them. Cache
-activation, usage and provider-side settings require provider evidence.
-Inspect the requested configuration with `scoring_json()` and the available
-route and grouping diagnostics with `plan_scoring()`. The preview budget may
-require narrowing the selection to one partition.
-
-`minimal_capture` and `withheld` return no requests or route identities.
-The backend screens for recognizable credential formats and private paths.
-Inspect successful previews as sensitive assessment data.
-[JudgmentLLM #149](https://github.com/shmercer/judgmentllm/pull/149)
+The scale mapping shows which numeric codes correspond to the question's
+rubric levels. The body shows the question instructions as prepared for the
+route. Without a trait, the preview returns all initial requests for the
+response in order. A member trait selects its entire request. If the preview
+reaches its size limit, try selecting one request by trait. Redaction or
+minimal capture can withhold request content. See the
+[prepared Decisions contract](https://github.com/shmercer/rubricLLM/blob/main/docs/backend-contract.md#scoped-exact-prepared-preview-for-direct-decisions-scoring)
+for the available fields.
 
 ## Exact prepared Responses Batch requests
 
-For the Luna first-run example, use the `rubric`, `responses` and
-`backend` objects from
+For Luna, run the blocks that create `rubric`, `responses` and `backend` in
 [Getting Started](getting-started.html#use-one-reviewed-backend-for-the-offline-walkthrough).
-The verified #180 console supports exact Luna preview in grouped and
-independent mode when passed explicitly. For the separate Terra preview
-workflow, use the hash-verified `terra_batch_preview_backend` wheel.
-Use native Responses JSON Schema, cache off, no requested service tier,
-and a built-in or simple template. Supply the response ID. A trait selects
-the whole request containing that trait. Omit the trait to see all initial
-requests for that response in preparation order.
-[Terra wheel and verification procedure](../docs/documentation-release.md#terra-batch-preview-pin)
+Those blocks use a different rubric and sample responses from the garden
+example. The reviewed console supports both grouped and independent Luna
+previews. For Terra, see the
+[separate reviewed console](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#terra-batch-preview-pin).
 
-```{r, eval = FALSE}
-input <- tempfile(fileext = ".csv")
-write.csv(data.frame(item_id = responses$ID, text = responses$text), input,
-          row.names = FALSE, fileEncoding = "UTF-8")
+This Luna example asks for **native structured output** with explanations
+first. It explicitly requests medium reasoning effort and an 8,192-token
+output limit. It uses the built-in prompt, turns caching off and leaves the
+service tier unset. Pass the R responses directly to the Batch specification.
+
+```{r prepared-responses-batch, eval = FALSE}
 luna <- scoring_spec(
-  "openai", "responses", "gpt-6-luna", input, rubric,
+  "openai", "responses", "gpt-6-luna", responses, rubric,
   prompt = prompt_spec(structured_output = "native",
                        native_mechanism = "openai.responses.text.format",
                        output_order = "explanations_first"),
@@ -348,18 +364,11 @@ if (identical(report$availability, "exact")) {
 }
 ```
 
-Encode `prompt_text` and `payload_text` directly as UTF-8 to compare their
-hashes and byte lengths. The Batch member supplies a shard ID, the
-`custom_id` as `member_key`, a zero-based position, and the hash and byte
-length of the complete JSONL row including its final LF. For an offline
-artifact comparison, prepare the same configuration and sources locally
-with run ID `preview`.
-[Prepared request preview v1](https://github.com/shmercer/judgmentllm/blob/fb6b08b3eb909b065339c7a8612dae09f5407979/docs/data-contracts.md#prepared-request-preview-v1)
-
-The CLI applies a whole-plan limit of 64 physical requests and 768 logical
-tasks, and a 1 MiB combined source limit. These apply even when one trait is
-selected. The backend screens the bounded assessment inputs, including
-unselected responses. An unavailable preview returns empty requests and null
-route metadata. The exact view describes local initial compilation. Provider
-acceptance, output order, cache activity and serving require provider evidence.
-[Offline prepared-request preview contract](https://github.com/shmercer/judgmentllm/blob/fb6b08b3eb909b065339c7a8612dae09f5407979/docs/cli-spec.md#offline-prepared-request-preview)
+Check the prompt and the expected structure of the answer. The Batch member
+identifies the entry for this request in the locally prepared Batch. As with
+prepared Decisions previews, omitting the trait shows all initial requests
+for the response. The exact view describes local preparation. Provider
+acceptance, output order in returned answers and cache use require provider
+evidence. See the
+[prepared Responses Batch contract](https://github.com/shmercer/rubricLLM/blob/main/docs/backend-contract.md#scoped-exact-prepared-preview-for-responses-native-batch)
+for limits and artifact comparison.

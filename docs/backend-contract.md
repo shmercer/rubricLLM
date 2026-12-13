@@ -873,6 +873,31 @@ installed offline checks, and missing public interfaces.
 
 ## Offline prompt template authoring (R1-09)
 
+### Reviewed consoles for the prompt guide
+
+Use the general `backend` entry in
+[`inst/compatibility.json`](../inst/compatibility.json) for preset editing,
+the OpenAI live/text example and the mock Decisions example. Use the separate
+[`prepared_preview_backend` pin](documentation-release.md#prepared-preview-pin)
+for rendered Gemini Developer native Batch and exact prepared Decisions.
+Exact prepared Responses Batch uses the
+[#180 Luna console](documentation-release.md#direct-openai-responses-batch-pin)
+or the [Terra console](documentation-release.md#terra-batch-preview-pin).
+The guide's examples use JudgmentLLM 0.1.0a3. Verify the wheel against the
+specific SHA-256 in the compatibility record and install that exact file
+with the locked dependencies in a dedicated environment. Use the
+[installed backend procedure](documentation-release.md#installed-backend-integration)
+for the general pin, including the locked OpenAI extra for Responses
+preflight. Select the installed console in each R session as described in
+[Backend Setup](../vignettes/backend-setup.Rmd).
+
+### Draft persistence and installed presets
+
+The registry JSON records the template kind, mode, entry order and a SHA-256
+commitment to each source. The R commitment covers the exact source bytes,
+including line endings and any byte order mark. JudgmentLLM records separate
+commitments for the configured run and rendered request.
+
 `list_prompt_presets()` returns the exact `templates list` stdout for display.
 The pinned console emits a tab-separated name and description on each line.
 `get_prompt_preset()` uses `templates init --preset NAME --output PATH` in a
@@ -908,13 +933,17 @@ schema. R checks that the selected trait belongs to the returned request.
 The commitment preserves the already-resolved output mechanism and applicable
 reasoning, service, capability and projection metadata supplied by the backend.
 Its neutral schema and any native projection serve different purposes.
+The commitment includes the original schema JSON text, presentation revision
+and SHA-256. The output mechanism in the live/text guide example is available
+at `preview$output_commitment$selection$mechanism`.
 
 The V4 version 1 preview supplies `text`, `shared_input`, `exemplar_ids`,
 and ordered `questions` with `key`, `task_id`, `trait_id` and `instructions`.
 The wrapper checks the selected trait against these question records. A trait
 identifies an original request in both versions, including every question in
 a group. Use `plan_scoring()` for request counts and plan-level information.
-The CLI takes one item ID and an optional member trait ID.
+The CLI takes one item ID and an optional member trait ID. For V4 rendered
+preview, omitting the trait selects the first planned request for the item.
 [Pinned CLI preview](https://github.com/shmercer/judgmentllm/blob/2e1073becde390151d30232e93cce74d58a67822/docs/cli-spec.md#implemented-milestone-1-template-commands)
 
 For the explicit-cache candidate, the installed `--help` describes the
@@ -966,6 +995,14 @@ key order and explicit labels against the ordered commitments. Gemini
 criteria can contain both a label and its description. R preserves those
 strings verbatim and uses the separate scale mapping for the category codes.
 It returns the original `payload_text` alongside the decoded `body`.
+Use the ordered question commitments to match task and trait IDs to native
+question keys. OpenAI uses a named question array. Gemini and Jev use keyed
+objects. Read the shared input under `body$input` for OpenAI and Gemini or
+`body$state` for Jev. The body includes route settings and cache options
+where the backend supplies them. Use `scoring_json()` to inspect the requested
+configuration and `plan_scoring()` for the route and grouping diagnostics.
+The backend compiles the preview in a temporary store and removes it
+afterward. A preview budget can require selecting one partition by trait.
 For `minimal_capture` and `withheld`, the backend returns
 empty requests and null preparation and route metadata. Prepared command
 errors expose package guidance and bounded categories without backend text.
@@ -991,8 +1028,18 @@ structured output, cache off, no requested tier and a built-in or simple
 template. R validates the version-1 envelope, request and member shape, UTF-8
 prompt and body commitments, the body prompt and strict native schema marker.
 It preserves the exact strings and decodes the body for inspection. The
-member's row commitment includes the final LF. Unavailable views use the
-same empty-request envelope as Decisions.
+member includes a shard ID, the `custom_id` as `member_key`, a zero-based
+position, and the byte length and SHA-256 of the full JSONL row including its
+final LF. Encode `prompt_text` and `payload_text` directly as UTF-8 to check the
+byte lengths and hashes. To compare with a separate local preparation, use
+the same configuration and sources and run ID `preview`.
+
+The CLI limits the whole plan to 64 physical requests, 768 logical tasks,
+and 1 MiB of combined source, even when one trait is selected. It screens
+the bounded assessment inputs, including unselected responses, for
+recognizable credential formats and private paths. Unavailable views use
+the same empty-request envelope as Decisions.
+[Offline prepared-request preview contract](https://github.com/shmercer/judgmentllm/blob/fb6b08b3eb909b065339c7a8612dae09f5407979/docs/cli-spec.md#offline-prepared-request-preview)
 [JudgmentLLM #173](https://github.com/shmercer/judgmentllm/pull/173),
 [JudgmentLLM #176](https://github.com/shmercer/judgmentllm/pull/176)
 
