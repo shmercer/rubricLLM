@@ -10,57 +10,55 @@ vignette: >
 ## Assemble a two-condition direct rubric study offline
 
 Start with the intended assessments so an absent result still has a place in
-the analysis. This example uses the essay ID, ordered trait IDs and grouped
-condition names from the pinned JudgmentLLM #39 fixture. Both conditions score
-the same 12 traits for one essay. Each condition has its own run and one
-grouped request. The run and request IDs, scores, explanations and usage below
-are invented for this guide. The example uses only R and includes no essay text
-or rubric descriptors.
+the analysis. This example uses two invented essay IDs and three trait IDs
+from the pinned JudgmentLLM #39 fixture. Each condition has its own run and
+plans one grouped request per essay. The results and usage are invented and
+the example runs entirely in R.
 [Pinned #39 fixture](https://github.com/shmercer/judgmentllm/tree/80c89603884483b10935047c26aec6d685d1c01c/examples/study-native)
 
 ```{r intended-assessments}
 library(rubricLLM)
 
-traits <- c(
-  "introductory_sentence", "thesis_statement", "transitional_sentence",
-  "counterargument", "rebuttal", "pro_arguments", "support", "summary_sentence",
-  "rephrasing_of_the_thesis_statement", "closing_sentence", "paragraph_breaks",
-  "linking_words"
-)
+traits <- c("support", "paragraph_breaks", "linking_words")
 runs <- data.frame(run_id = c("demo-scores", "demo-explanations"),
-                   condition = c("grouped_scores", "grouped_explanations"),
-                   request_uid = c("demo-request-1", "demo-request-2"))
-intended <- expand.grid(trait_id = traits, run_id = runs$run_id,
-                        item_id = "essay_demo_001", stringsAsFactors = FALSE)
-intended$condition <- runs$condition[match(intended$run_id, runs$run_id)]
+                   condition = c("grouped_scores", "grouped_explanations"))
+requests <- expand.grid(run_id = runs$run_id, item_id = c("essay-garden", "essay-kite"),
+                        stringsAsFactors = FALSE)
+requests$condition <- runs$condition[match(requests$run_id, runs$run_id)]
+requests$request_uid <- paste0("demo-request-", seq_len(nrow(requests)))
+intended <- merge(requests[c("run_id", "item_id", "condition")],
+                  data.frame(trait_id = traits), by = NULL)
 intended$slot <- seq_len(nrow(intended))
 ```
 
 Create a temporary R-compatible result export for each run. The bundled
-partial export supplies the CSV header. The toy scores use the three ordered
-character labels `"0"`, `"1"`, `"2"` with separate numeric codes `0`, `1`, `2`.
-One scores-only attempt is invalid, and one explanation slot has no exported
-row. The reports have no probability distributions.
+partial export supplies the CSV header. One scores-only slot is invalid and
+another has no exported row. One explanations request errored, so all three
+of its traits have recorded errors. The toy scores use the ordered labels
+`"0"`, `"1"`, `"2"` and numeric codes 0, 1, 2.
 
 ```{r synthetic-results}
 header <- names(read.csv(system.file("extdata", "rubric-results-partial-r.csv",
                                     package = "rubricLLM", mustWork = TRUE),
                          nrows = 0L))
-recorded <- subset(intended, condition != "grouped_explanations" |
-                     trait_id != "linking_words")
-invalid <- with(recorded, condition == "grouped_scores" & trait_id == "paragraph_breaks")
-code <- ifelse(invalid, NA_integer_, (recorded$slot - 1L) %% 3L)
+recorded <- merge(intended, requests, by = c("run_id", "item_id", "condition"))
+recorded <- subset(recorded, !(condition == "grouped_scores" &
+                     item_id == "essay-kite" & trait_id == "linking_words"))
+invalid <- with(recorded, condition == "grouped_scores" &
+                  item_id == "essay-garden" & trait_id == "paragraph_breaks")
+errored <- with(recorded, condition == "grouped_explanations" & item_id == "essay-kite")
+code <- ifelse(invalid | errored, NA_integer_, (recorded$slot - 1L) %% 3L)
 fixture <- data.frame(
-  recorded[c("run_id", "item_id", "trait_id")],
+  recorded[c("run_id", "item_id", "trait_id", "request_uid")],
   schema_version = 1L, task_kind = "rubric", response_id = recorded$item_id,
   task_id = paste0("demo-task-", recorded$slot), attempt_id = "demo-attempt-1",
-  request_uid = runs$request_uid[match(recorded$run_id, runs$run_id)],
-  status = ifelse(invalid, "invalid", "complete"),
-  error_kind = ifelse(invalid, "missing_output", NA_character_),
+  status = ifelse(invalid, "invalid", ifelse(errored, "errored", "complete")),
+  error_kind = ifelse(invalid, "missing_output",
+                      ifelse(errored, "transport_error", NA_character_)),
   category_label = as.character(code), numeric_category_value = code,
-  primary_score_kind = ifelse(invalid, NA_character_, "category_code"),
+  primary_score_kind = ifelse(is.na(code), NA_character_, "category_code"),
   primary_score = code,
-  explanation = ifelse(recorded$condition == "grouped_explanations",
+  explanation = ifelse(!is.na(code) & recorded$condition == "grouped_explanations",
                        "This sentence is an illustrative explanation.", NA_character_),
   resolved_levels_json = jsonlite::toJSON(
     data.frame(label = as.character(0:2), numeric_value = 0:2)
@@ -76,11 +74,14 @@ score_tables <- lapply(runs$run_id, function(id) {
 })
 ```
 
+## Check planned and admitted coverage before analysis
+
 Join to the intended slots using `run_id`, `item_id` and `trait_id` together.
-The run ID keeps the two results for each trait distinct. Here each slot has
-at most one attempt, so the sole complete attempt is selected automatically.
-For runs with retries, save the attempt history and use your recorded selection
-rule before assembling the score table.
+Here each slot has at most one attempt, so the sole complete attempt is
+selected automatically. Use your recorded attempt selection rule when
+reconciling repeated attempts. This example admits the selected complete
+rows that have the category label used in the analysis. Check the field
+your analysis needs when you use a different score.
 [Results and Reproducibility](results-and-reproducibility.html)
 
 ```{r assemble-study}
@@ -88,54 +89,76 @@ keys <- c("run_id", "item_id", "trait_id")
 fields <- c(keys, "task_id", "attempt_id", "request_uid", "status", "error_kind",
             "selected_attempt", "category_label", "numeric_category_value", "explanation")
 observed <- do.call(rbind, lapply(score_tables, function(x) x[fields]))
-stopifnot(!anyDuplicated(intended[keys]), !anyDuplicated(observed[keys]))
+stopifnot(!anyDuplicated(intended[keys]), !anyDuplicated(observed[keys]),
+          nrow(merge(observed[keys], intended[keys], by = keys)) == nrow(observed))
 study <- merge(intended, observed, by = keys, all.x = TRUE)
 study <- study[order(study$slot), ]
-study$scored <- with(study, selected_attempt %in% TRUE & status %in% "complete" &
-                       !is.na(category_label))
+study$planned <- 1L
+study$has_result <- !is.na(study$status)
+study$admitted <- with(study, selected_attempt %in% TRUE & status %in% "complete" &
+                         !is.na(category_label))
 
-attempt_counts <- do.call(rbind, lapply(score_tables, attr, "attempt_counts"))
-c(intended = nrow(study), scored = sum(study$scored), missing_scores = sum(!study$scored),
-  absent_rows = sum(is.na(study$status)), failed_attempts = sum(attempt_counts$n_failed))
+by_essay <- aggregate(cbind(planned, has_result, admitted) ~ condition + item_id,
+                     data = study, FUN = sum)
+by_trait <- aggregate(cbind(planned, has_result, admitted) ~ condition + trait_id,
+                      data = study, FUN = sum)
+by_essay
+by_trait
 ```
 
-The assembled table has 24 intended slots and 22 selected scores. Both missing
-scores stay `NA`. The failure count is one because only the invalid attempt
-has a recorded outcome.
+Both planned essays have admitted scores in the scores-only condition, but
+only four of its six planned trait scores are admitted. Inspect the gaps
+at the same run, essay and trait keys before using the scores.
+
+```{r inspect-gaps}
+gaps <- study[!study$admitted, c(keys, "status", "error_kind")]
+gaps
+```
+
+The transport error is a recorded failure. The invalid row records a missing
+output. Where status is `NA`, the saved result has no row and the outcome
+is unresolved from this export. Leave those scores missing. An imported
+failed-attempt count includes both errors and invalid results and excludes
+slots with no row. Use the original run and its supported recovery controls
+to investigate gaps. Coverage and result status alone cannot establish retry
+eligibility.
 
 ## Count usage at the request level
 
-Keep a separate usage table keyed by physical request. Here each run has one
-request and no retries. In a saved audit, use the physical submission or Batch
-member attempt evidence. Retain retry attempts as separate physical observations.
-Keep unavailable usage and cost missing when aggregating.
+Keep a separate usage table keyed by physical request. Here each essay has
+one grouped request per condition. In a saved audit, use the physical
+submission or Batch member attempt evidence. Retain retry attempts as
+separate physical observations. Keep unavailable usage and cost missing
+when aggregating.
 
 ```{r physical-usage}
 request_keys <- c("run_id", "request_uid")
-usage <- runs[request_keys]
-usage$input_tokens <- c(100L, 120L)
-usage$output_tokens <- c(18L, NA_integer_)
+usage <- requests[request_keys]
+usage$input_tokens <- c(100L, 120L, 105L, NA_integer_)
+usage$output_tokens <- c(18L, 24L, 15L, NA_integer_)
 stopifnot(!anyDuplicated(usage[request_keys]))
 c(physical_requests = nrow(usage), input_tokens = sum(usage$input_tokens),
   output_tokens = sum(usage$output_tokens))
 ```
 
-This gives two physical requests and 220 illustrative input tokens. Total
-output tokens are unknown because one counter is unavailable. Archive the
-intended slots, run and condition mapping, exact attempt choices, rubric and
-ordered level map, original result and audit exports, and analysis code for
-your own study. Preserve prompt and response commitments subject to the
-run's capture policy.
+This gives four planned physical requests. Total token counts are unknown
+because the errored request has no usage counters. Archive the intended
+slots, run and condition mapping, exact attempt choices, rubric and ordered
+level map, original result and audit exports, and analysis code for your own
+study. Preserve prompt and response commitments subject to the run's capture
+policy.
 
 ```{r verify-example, include=FALSE}
+scores_only <- subset(by_essay, condition == "grouped_scores")
 stopifnot(
-  nrow(study) == 24L, length(unique(study$run_id)) == 2L,
-  identical(study$trait_id, rep(traits, 2L)),
-  sum(study$scored) == 22L, all(is.na(study$category_label[!study$scored])),
-  sum(is.na(study$status)) == 1L, sum(attempt_counts$n_failed) == 1L,
+  nrow(study) == 12L, sum(study$has_result) == 11L, sum(study$admitted) == 7L,
+  nrow(scores_only) == 2L, all(scores_only$planned == 3L),
+  all(scores_only$admitted == 2L),
+  sum(gaps$status %in% "errored") == 3L, sum(gaps$status %in% "invalid") == 1L,
+  sum(is.na(gaps$status)) == 1L, all(is.na(study$category_label[!study$admitted])),
   is.character(study$category_label), is.numeric(study$numeric_category_value),
-  nrow(usage) == 2L, nrow(merge(unique(observed[request_keys]), usage)) == 2L,
-  sum(usage$input_tokens) == 220L, is.na(sum(usage$output_tokens))
+  nrow(usage) == 4L, nrow(merge(unique(observed[request_keys]), usage)) == 4L,
+  is.na(sum(usage$input_tokens)), is.na(sum(usage$output_tokens))
 )
 ```
 

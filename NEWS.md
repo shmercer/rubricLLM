@@ -152,6 +152,9 @@
 
 ## Documentation
 
+* The Study Workflow guide shows how to check planned and admitted essay and
+  trait scores before analyzing direct rubric results (#19).
+
 * Document one reviewed backend for the offline Luna preview and mock Batch
   walkthrough, with fresh-session status and the remaining R-only study stops
   (#89).
