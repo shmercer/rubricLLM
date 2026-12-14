@@ -156,6 +156,10 @@
 
 ## Documentation
 
+* The Study Workflow guide uses `scoring_batch_coverage()` to reopen a
+  saved ordinary direct OpenAI Responses Batch and review planned scores,
+  explanations, and reported usage and charges (#16, #19).
+
 * Start the Study Workflow guide with authored essays, a rubric and optional
   scored exemplars, then check score coverage and reopen verified usage (#19).
 
