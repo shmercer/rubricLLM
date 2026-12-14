@@ -55,3 +55,49 @@ test_that("the Batch usage summary preserves reported zero and partial coverage"
   expect_identical(overview$tokens[names(batch_audit_summary(audit, usage)$tokens)],
                    batch_audit_summary(audit, usage)$tokens)
 })
+
+test_that("historical Haiku coverage fails before opening a backend", {
+  run <- list(mode = "batch_native", provider = "anthropic", endpoint = "messages",
+              model = "claude-haiku-5-5", batch = list(create_receipt = list()))
+  historical <- TRUE
+  testthat::local_mocked_bindings(
+    scoring_saved_handle = identity,
+    check_anthropic_batch_scope = function(run, allow_audit_only) historical,
+    scoring_run_backend = function(...) stop("Unexpected backend command"),
+    .package = "rubricLLM"
+  )
+  expect_error(scoring_batch_coverage(run), "create binding",
+               class = "rubricllm_scoring_batch_unsupported")
+  historical <- FALSE
+  expect_error(scoring_batch_coverage(run), "create binding",
+               class = "rubricllm_scoring_batch_unsupported")
+})
+
+test_that("only Responses coverage accepts the earlier schedule console", {
+  run <- list(mode = "batch_native", provider = "openai", endpoint = "responses",
+              model = "gpt-6-luna")
+  backend <- list(version = "0.1.0a3")
+  pin <- read_backend_pin("openai_rubric_batch_schedule_backend")
+  testthat::local_mocked_bindings(
+    probe_backend_identity = function(backend) {
+      identity <- list(installed_identity_version = 1L, package_version = pin$version,
+                       package_payload_sha256 = pin$package_payload_sha256,
+                       named_batch_audit_verification =
+                         list(schema_version = 1L, audit_schema_versions = list(2L, 3L)))
+      response <- list(schema_version = 1L, command = "installed-identity", status = "ok",
+                       run_id = NULL, run_status = NULL, artifacts = structure(list(), names = character()),
+                       data = identity, error = NULL)
+      list(status = 0L, stdout = rubric_encode_json(response))
+    },
+    .package = "rubricLLM"
+  )
+  expect_no_error(check_named_batch_audit_backend(
+    backend, batch_audit_schema(run), run, rubric_batch_schedule_backend_roles(run)
+  ))
+  run$provider <- "anthropic"
+  run$endpoint <- "messages"
+  run$model <- "claude-sonnet-5-5"
+  expect_error(check_named_batch_audit_backend(
+    backend, batch_audit_schema(run), run, rubric_batch_schedule_backend_roles(run)
+  ), "package payload fingerprint", class = "rubricllm_scoring_batch_unsupported")
+})

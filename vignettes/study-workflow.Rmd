@@ -126,13 +126,14 @@ are tracked separately.
 
 ## Check which scores came back
 
-For an ordinary direct OpenAI Responses rubric Batch, reopen your own
-original run directory in a fresh R session. Use a run collected to
+For an ordinary direct OpenAI Responses or Anthropic Messages rubric Batch
+(Haiku 5.5 or Sonnet 5.5), reopen your own original run directory in a fresh R
+session. Use a run collected to
 settlement with `collect_scoring_batch(save_reference = TRUE)` and the
 reviewed JudgmentLLM console for `scoring_batch_coverage()`. The reader
 verifies the saved result reference locally without provider credentials.
 [Saving the settled reference](batch-workflows.html#reopen-a-saved-settled-cut) ·
-[Reviewed coverage backend (JudgmentLLM #237)](https://github.com/shmercer/judgmentLLM/pull/237)
+[Reviewed coverage backend (JudgmentLLM #239)](https://github.com/shmercer/judgmentLLM/pull/239)
 
 ```{r saved-openai-coverage, eval=FALSE}
 library(rubricLLM)

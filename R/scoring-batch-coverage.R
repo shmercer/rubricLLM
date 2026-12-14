@@ -1,13 +1,14 @@
-#' Compare planned and admitted scores for a saved OpenAI Batch cut
+#' Compare planned and admitted scores for a saved rubric Batch cut
 #'
-#' @param run The original accepted OpenAI Responses Batch handle or its
-#'   directory as accepted by [read_scoring_run()].
-#' @param bundle_id The exact ID of a published OpenAI Batch v2 audit cut.
+#' @param run The original accepted OpenAI Responses or Anthropic Messages
+#'   Batch handle, or its directory as accepted by [read_scoring_run()].
+#' @param bundle_id The exact ID of a published OpenAI v2 or Anthropic v3 audit cut.
 #'   Omit to reopen the reference from
 #'   `collect_scoring_batch(save_reference = TRUE)`.
 #' @param backend A verified JudgmentLLM console from the
 #'   `rubric_batch_schedule_backend` build in `compatibility.json`. With
-#'   `NULL`, use [rubricllm_backend()] to discover that console.
+#'   `NULL`, use [rubricllm_backend()] to discover that console. The earlier
+#'   `openai_rubric_batch_schedule_backend` build still supports OpenAI.
 #' @return A `rubric_batch_coverage` list with:
 #'   * `cut`: run, preparation, audit and schedule identities, result
 #'     high-water mark, and selection (`"saved_settled"` or `"named"`).
@@ -24,7 +25,11 @@
 #'     `usage_summary` uses [summary()][summary.rubric_batch_audit], with
 #'     a `known_total` for each token counter alongside the reporting
 #'     attempt count and the full total when available.
-#' @details Supports accepted ordinary direct OpenAI Responses rubric Batch.
+#' @details Supports ordinary direct OpenAI Responses and Anthropic Messages
+#'   rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage requires the
+#'   original accepted receipt and a verifiable committed create binding.
+#'   Historical Haiku runs using the earlier study binding support audit
+#'   inspection through [scoring_batch_provenance()].
 #'   The original plan includes every essay and trait even when a named cut has
 #'   zero results. Only complete results with a primary score are admitted.
 #'   Explanation availability counts nonblank explanations on admitted rows
@@ -51,8 +56,19 @@
 #' @export
 scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
   run <- scoring_saved_handle(run)
-  if (!batch_direct_responses(run) || is.null(run$batch$create_receipt)) {
-    batch_unsupported("Coverage requires the original accepted ordinary OpenAI Responses Batch receipt.",
+  openai <- batch_direct_responses(run)
+  anthropic <- identical(run$mode, "batch_native") && batch_ordinary_anthropic(run)
+  if (!(openai || anthropic) || is.null(run$batch$create_receipt)) {
+    batch_unsupported(
+      "Coverage requires the original accepted ordinary OpenAI Responses or Anthropic Messages Batch receipt.",
+      run
+    )
+  }
+  if (anthropic &&
+      (!identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE), FALSE) ||
+       (batch_ordinary_haiku(run) && !result_sha256(run$batch$create_proof_sha256)))) {
+    batch_unsupported(paste("Coverage requires a verifiable ordinary Anthropic Batch create binding.",
+                            "Use scoring_batch_provenance() with a named cut to inspect a historical audit."),
                       run)
   }
   scratch <- normalizePath(tempdir(), winslash = "/", mustWork = TRUE)
@@ -60,13 +76,14 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
     stop("Use an R temporary directory outside the original Batch store.", call. = FALSE)
   }
   backend <- scoring_run_backend(run, backend)
-  check_named_batch_audit_backend(backend, 2L, run, rubric_batch_schedule_backend_role)
+  schema <- batch_audit_schema(run)
+  check_named_batch_audit_backend(backend, schema, run, rubric_batch_schedule_backend_roles(run))
   settled <- if (missing(bundle_id)) read_batch_result_reference(run)
   if (!is.null(settled)) bundle_id <- settled$bundle_id
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
   }
-  schedule <- verified_rubric_batch_schedule(run, backend, bundle_id, settled, scratch)
+  schedule <- verified_rubric_batch_schedule(run, backend, bundle_id, settled, scratch, schema)
   audit <- schedule$audit
   usage <- batch_usage_rows(audit)
   assessments <- rubric_batch_assessments(schedule$rows, audit, usage, run)
@@ -85,9 +102,12 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
   ), class = "rubric_batch_coverage")
 }
 
-rubric_batch_schedule_backend_role <- "rubric_batch_schedule_backend"
+rubric_batch_schedule_backend_roles <- function(run) {
+  c("rubric_batch_schedule_backend",
+    if (batch_direct_responses(run)) "openai_rubric_batch_schedule_backend")
+}
 
-verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scratch) {
+verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scratch, schema) {
   command <- "batch rubric-schedule"
   invalid <- function() batch_protocol_error(command, run)
   path <- batch_audit_manifest_path(run, bundle_id)
@@ -97,17 +117,19 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
     batch_result_reference_error("The named Batch audit manifest is unavailable in the original store.",
                                  run)
   }
-  # Pass the digest of these same manifest bytes to the read-only verifier.
-  bytes <- read_audit_manifest_bytes(path)
-  audit_sha256 <- digest::digest(bytes, algo = "sha256", serialize = FALSE)
-  manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
-  if (!identical(manifest[["bundle_id"]], bundle_id) ||
-      !identical(manifest[["run_id"]], run$run_id) ||
-      !identical(manifest[["schema_version"]], 2L)) invalid()
-  if (!is.null(settled)) {
-    if (!identical(audit_sha256, settled$audit_manifest_sha256)) invalid()
-    # Echo the full saved reference, including the store and original create proof.
-    verify_batch_audit(run, backend, bundle_id, settled)
+  if (is.null(settled)) {
+    # The named-cut verifier binds the exact manifest bytes read here.
+    bytes <- read_audit_manifest_bytes(path)
+    audit_sha256 <- digest::digest(bytes, algo = "sha256", serialize = FALSE)
+    manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
+    if (!identical(manifest[["bundle_id"]], bundle_id) ||
+        !identical(manifest[["run_id"]], run$run_id) ||
+        !identical(manifest[["schema_version"]], schema)) invalid()
+  } else {
+    # The schedule descriptor does not echo the full saved store and create proof.
+    verified <- verify_batch_audit(run, backend, bundle_id, settled)
+    manifest <- verified$data$manifest
+    audit_sha256 <- settled$audit_manifest_sha256
   }
 
   destination <- tempfile("rubricllm-schedule-", tmpdir = scratch)
@@ -148,7 +170,11 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
     destination, max_bytes = .Machine$integer.max - 2
   )
   audit <- read_audit_bundle(manifest, path)
-  check_batch_audit_receipt(audit, run, backend, openai = TRUE, invalid = invalid)
+  check_batch_audit_receipt(
+    audit, run, backend, openai = batch_direct_responses(run),
+    direct_haiku = batch_ordinary_haiku(run), sonnet = batch_ordinary_sonnet(run),
+    invalid = invalid, verified_settled_cut = settled
+  )
   list(rows = records, audit = audit, cut = list(
     run_id = run$run_id, source_manifest_sha256 = run$batch$manifest_sha256,
     bundle_id = bundle_id, audit_manifest_sha256 = audit_sha256,
