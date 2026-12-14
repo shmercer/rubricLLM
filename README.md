@@ -142,9 +142,9 @@ fields the report needs when opening a larger grouped audit.
 
 Use <span class="pkgdown-hide">[Study
 Workflow](vignettes/study-workflow.Rmd) or open the guide in R with
-</span>`vignette("study-workflow", package = "rubricLLM")` to assemble
-two grouped conditions offline, count missing scores and physical
-requests, and read the exact study acceptance requirements.
+</span>`vignette("study-workflow", package = "rubricLLM")` to prepare
+essays, a rubric, and optional scored exemplars, then check score
+coverage offline and learn how to reopen verified usage.
 
 ## Author prompt templates
 
