@@ -132,6 +132,8 @@ session. Use a run collected to
 settlement with `collect_scoring_batch(save_reference = TRUE)` and the
 reviewed JudgmentLLM console for `scoring_batch_coverage()`. The reader
 verifies the saved result reference locally without provider credentials.
+You can use this same reviewed console to submit and collect the supported
+ordinary Batch run.
 [Saving the settled reference](batch-workflows.html#reopen-a-saved-settled-cut) ·
 [Reviewed coverage backend (JudgmentLLM #239)](https://github.com/shmercer/judgmentLLM/pull/239)
 

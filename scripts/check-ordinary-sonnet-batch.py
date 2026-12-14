@@ -10,13 +10,15 @@ from zipfile import ZipFile
 
 
 def check(scripts, wheel, home, checkout, verify_scoped_wheel, *,
-          both_models=False, audit_only=False, settled=False):
+          both_models=False, audit_only=False, settled=False, coverage=False):
     role = "ordinary_anthropic_batch_backend" if both_models else "ordinary_sonnet_batch_backend"
     if settled:
         role = "settled_direct_batch_backend"
+    if coverage:
+        role = "rubric_batch_schedule_backend"
     pin = verify_scoped_wheel(scripts, wheel, role)
     git = ["git", "--no-replace-objects", "-C", checkout]
-    ref = pin["commit"] if settled else "HEAD"
+    ref = pin["commit"] if settled or coverage else "HEAD"
 
     def source(path):
         return subprocess.check_output([*git, "show", f"{ref}:{path}"])
@@ -189,7 +191,8 @@ else:
         if settled:
             events = service.events()
             commands = (root / "credentialed-commands").read_bytes()
-            phase("settled-audit", (root / "explicit-after.txt").read_text().strip())
+            phase("settled-audit", (root / "explicit-after.txt").read_text().strip(),
+                  *(["coverage"] if coverage else []))
             assert service.events() == events
             assert (root / "credentialed-commands").read_bytes() == commands
         saved = json.loads((root / "store/run-handle.json").read_bytes())["batch"]

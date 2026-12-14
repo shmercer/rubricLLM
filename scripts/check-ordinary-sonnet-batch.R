@@ -25,6 +25,27 @@ options(rubricllm.backend = backend$executable)
 
 if (phase == "settled-audit") {
   check_saved_batch_reference(root, store, args[[6L]], rows = length(traits), input = 7, output = 3)
+  if (length(args) >= 7L && identical(args[[7L]], "coverage")) {
+    run <- read_scoring_run(store)
+    saved <- jsonlite::read_json(batch_fixture_reference(store))
+    coverage <- scoring_batch_coverage(store)
+    named <- scoring_batch_coverage(store, readLines(file.path(root, "partial-cut.txt")))
+    stopifnot(coverage$cut$selection == "saved_settled", named$cut$selection == "named",
+              identical(coverage$cut$run_id, run$run_id),
+              identical(coverage$cut$bundle_id, saved$bundle_id),
+              identical(coverage$cut$source_manifest_sha256, run$batch$manifest_sha256),
+              coverage$overall$planned_scores == length(traits),
+              coverage$overall$admitted_scores == length(traits),
+              coverage$overall$requested_explanations == length(traits),
+              coverage$overall$available_explanations == length(traits),
+              nrow(coverage$usage) == 1L, coverage$usage$input_tokens == 7,
+              coverage$usage$output_tokens == 3, is.na(coverage$usage$total_tokens),
+              identical(named$cut$run_id, run$run_id),
+              identical(named$cut$bundle_id, readLines(file.path(root, "partial-cut.txt"))),
+              identical(named$cut$source_manifest_sha256, run$batch$manifest_sha256),
+              named$overall$planned_scores == length(traits))
+    cat(model, "fresh R reopened coverage from saved and named cuts.\n")
+  }
   quit(save = "no")
 }
 

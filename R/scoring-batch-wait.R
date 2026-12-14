@@ -9,6 +9,7 @@
 #'   and `batch_wait_backend` for the general waiter. For POSIX progress, use
 #'   `batch_progress_backend` for the general progress-enabled workflow.
 #'   Use `ordinary_anthropic_batch_backend` for Haiku and Sonnet Messages.
+#'   `rubric_batch_schedule_backend` also supports these ordinary direct routes.
 #'   Reopen historical score-only Haiku stores with their original reviewed
 #'   console. Ordinary native Luna, Terra, Haiku and Sonnet use
 #'   [rubricllm_backend()] discovery when `backend` is `NULL`. Proof-bound
@@ -48,8 +49,8 @@
 #'   whose `batch collect --help` lists `--progress-jsonl`.
 #' @param save_reference Logical. Set to `TRUE` to save the verified settled
 #'   cut for an ordinary proof-bound Responses or Messages rubric Batch.
-#'   Requires the reviewed `settled_direct_batch_backend` in
-#'   `compatibility.json`.
+#'   Requires the reviewed `settled_direct_batch_backend` or
+#'   `rubric_batch_schedule_backend` in `compatibility.json`.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   when collection can continue on the same store. The `run` attribute

@@ -48,6 +48,8 @@ rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage requires the
 original accepted receipt and a verifiable committed create binding.
 Historical Haiku runs using the earlier study binding support audit
 inspection through \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}}.
+The reviewed schedule backend can also prepare, submit and collect the
+supported ordinary direct Batch run and save its settled reference.
 The original plan includes every essay and trait even when a named cut has
 zero results. Only complete results with a primary score are admitted.
 Explanation availability counts nonblank explanations on admitted rows

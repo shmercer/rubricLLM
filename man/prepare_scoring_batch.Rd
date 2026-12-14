@@ -81,7 +81,8 @@ and text in their original order. Additional columns stay in R.
 The reviewed backends support preparation and submit for the synthetic
 mock, OpenAI generative Batch and ordinary Haiku and Sonnet Messages routes.
 Use the \code{ordinary_anthropic_batch_backend} wheel in \code{compatibility.json}
-for Claude Haiku 5.5 and Sonnet 5.5 with native schema and cache off.
+or \code{rubric_batch_schedule_backend} for Claude Haiku 5.5 and Sonnet 5.5
+with native schema and cache off.
 Grouped and independent scoring support one shard of up to 128 members
 and 100,000 request bytes, with an explicit cap of at most 8,192 tokens
 per member. Haiku accepts optional \code{low}, \code{medium}, \code{high}, \code{xhigh} or
@@ -91,7 +92,8 @@ workspace-scoped Anthropic key. The original single-member independent
 score-only Haiku case with omitted reasoning and a cap of at most 2,048
 tokens also supports the reviewed \code{ordinary_haiku_batch_backend} wheel.
 For ordinary \code{gpt-6-luna} and \code{gpt-6.1-terra} Responses Batch, use
-the \code{ordinary_openai_batch_backend} wheel from \code{compatibility.json}.
+the \code{ordinary_openai_batch_backend} or \code{rubric_batch_schedule_backend}
+wheel from \code{compatibility.json}.
 Use strict native JSON Schema, cache off, an explicit output cap and
 omitted sampling controls. JudgmentLLM validates the original shard.
 Submission allows at most 30 seconds and 1,024 I/O steps. If either

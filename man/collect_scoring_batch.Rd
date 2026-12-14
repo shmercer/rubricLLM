@@ -31,6 +31,7 @@ wheel in \code{compatibility.json} for the sealed GPT-6 Luna study workflow
 and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
 \code{batch_progress_backend} for the general progress-enabled workflow.
 Use \code{ordinary_anthropic_batch_backend} for Haiku and Sonnet Messages.
+\code{rubric_batch_schedule_backend} also supports these ordinary direct routes.
 Reopen historical score-only Haiku stores with their original reviewed
 console. Ordinary native Luna, Terra, Haiku and Sonnet use
 \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery when \code{backend} is \code{NULL}. Proof-bound
@@ -80,8 +81,8 @@ whose \verb{batch collect --help} lists \code{--progress-jsonl}.}
 
 \item{save_reference}{Logical. Set to \code{TRUE} to save the verified settled
 cut for an ordinary proof-bound Responses or Messages rubric Batch.
-Requires the reviewed \code{settled_direct_batch_backend} in
-\code{compatibility.json}.}
+Requires the reviewed \code{settled_direct_batch_backend} or
+\code{rubric_batch_schedule_backend} in \code{compatibility.json}.}
 }
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
