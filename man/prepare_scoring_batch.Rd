@@ -100,11 +100,18 @@ Submission allows at most 30 seconds and 1,024 I/O steps. If either
 bound is exceeded, correct it and submit from the same prepared store.
 Configure \code{OPENAI_API_KEY} in the R session and call submit once.
 For Gemini Developer \code{gemini-3.5-flash-lite} and \code{gemini-3.8-flash},
-use the \code{ordinary_gemini_batch_backend} wheel and native JSON Schema,
-cache off, no explicit thinking and \code{output_order = "together"}.
-Native preparation with that exact wheel seals V16 execution intent
-offline. Other supported Gemini preparations retain the earlier offline
-route and cannot be submitted by this configured V16 workflow. Submit uses the configured
+use the \code{ordinary_gemini_batch_backend} wheel and native JSON Schema
+with cache off and omitted sampling controls. Leave \code{effort} unset for
+provider-default thinking, or set \code{generation_spec(effort = ...)} to
+\code{"low"}, \code{"medium"} or \code{"high"}. Flash-Lite also accepts \code{"minimal"}.
+Explicit defaults (\code{"minimal"} for Flash-Lite and \code{"medium"} for Flash)
+are distinct from omission. With explanations enabled, use
+\code{"together"}, \code{"scores_first"} or \code{"explanations_first"}. This controls
+the rendered instructions and schema order.
+Native preparation with the reviewed wheel seals V16 execution intent
+offline. The earlier \code{ordinary_gemini_batch_legacy_backend} wheel still
+supports its original omitted-thinking, together-order execution.
+Earlier offline-only preparations remain local. Submit uses the configured
 \code{GOOGLE_API_KEY} or \code{GEMINI_API_KEY} source (or an explicit \code{api_key})
 and can create one job of at most 16 members. Use the same source and
 value for collection. A missing or malformed key is reported before
@@ -112,9 +119,10 @@ claiming the prepared run; configure it and submit the same store. An
 existing claim is never removed merely because no wire call was observed.
 Once a submission is claimed, an uncertain operation is never resent. The
 original store and sources must remain available.
-The result File is limited to 64 KiB. Explicit thinking and separate
-explanation orders are offline-only; remote cancellation, scientific
-retry and multi-job execution are not supported for this route.
+The aggregate result File is limited to 64 KiB. Remote cancellation,
+scientific retry and multi-job execution are unavailable for this route.
+Provider order adherence, performance at study scale and actual costs
+remain unverified.
 Other Anthropic Messages scope supports local preparation and status. Unsupported
 routes or operations raise \code{rubricllm_scoring_batch_unsupported}.
 JudgmentLLM validates the exact model and requested features.

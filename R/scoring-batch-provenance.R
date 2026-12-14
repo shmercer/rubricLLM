@@ -10,8 +10,9 @@
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
 #'   an explicit path or backend descriptor for the reviewed
 #'   `named_batch_audit_backend` wheel in `compatibility.json` for historical
-#'   Gemini V4 cuts. Configured Gemini V16 cuts require the exact
-#'   `ordinary_gemini_batch_backend` wheel. For direct
+#'   Gemini V4 cuts. Configured Gemini V16 cuts use the
+#'   `ordinary_gemini_batch_backend` wheel or the earlier configured-route
+#'   `ordinary_gemini_batch_legacy_backend` wheel for its original scope. For direct
 #'   Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
 #'   `ordinary_anthropic_batch_backend` console used for submission and
 #'   collection. Use `ordinary_openai_batch_backend`
@@ -100,8 +101,8 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   } else if (batch_direct_responses(run)) {
     c("named_batch_audit_backend", "ordinary_openai_batch_backend")
   } else if (batch_gemini_route(run)) {
-    if (batch_gemini_configured(run)) "ordinary_gemini_batch_backend" else
-      c("named_batch_audit_backend", "ordinary_gemini_batch_backend")
+    if (batch_gemini_configured(run)) ordinary_gemini_batch_roles else
+      c("named_batch_audit_backend", ordinary_gemini_batch_roles)
   } else "named_batch_audit_backend"
   if ((openai || sonnet || direct_haiku) && !is.null(run$batch$create_receipt)) {
     roles <- c(roles, rubric_batch_schedule_backend_roles(run))
@@ -112,12 +113,12 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   # The local reader checks the consumed bytes against the named response.
   audit <- read_audit_bundle(response$data$manifest, batch_path(response$data$manifest_path))
-  # A configured carrier in a verified cut also requires the new verifier,
-  # even if an R-owned route marker was removed from the original store.
+  # A configured carrier requires a configured-route verifier even if an
+  # R-owned route marker was removed from the original store.
   if (batch_gemini_route(run) && any(vapply(audit$controls, function(row) {
     identical(row$record$carrier, "configured_credential")
   }, logical(1)))) {
-    check_named_batch_audit_backend(backend, 4L, run, "ordinary_gemini_batch_backend")
+    check_named_batch_audit_backend(backend, 4L, run, ordinary_gemini_batch_roles)
   }
   check_batch_audit_receipt(audit, run, backend, openai, direct_haiku, sonnet, model, invalid,
                             verified_settled_cut = settled_cut)

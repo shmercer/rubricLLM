@@ -244,6 +244,17 @@
     "name": "judgmentllm",
     "version": "0.1.0a3",
     "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Configured Gemini Developer native rubric Batch V16 with study thinking and explanation orders, and named V4 audit",
+    "commit": "375bc9bd58656b1fa9dc1c6483a2d1cdce0548dc",
+    "tree": "95bb640c40645c052ad2e5fddd01cb4b21a024ee",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "f280518b672f3f7a757ef778255aa3e1028d1d314874c68b4f6f7df61342ee66",
+    "package_payload_sha256": "9d24a7451240d52bb76144450de89fac58e1323cc9c2613be0a307bc793394d0"
+  },
+  "ordinary_gemini_batch_legacy_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
     "scope": "Configured Gemini Developer native rubric Batch V16 and named V4 audit",
     "commit": "4721f7fa66a84308546ccc6cb7918c714c1ce2a1",
     "tree": "5947c59626cafdfc2354310a6859054b22f58561",

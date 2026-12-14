@@ -48,8 +48,12 @@ nonnegative and top-p is in \verb{[0, 1]}. Use \code{0L} for JSON integer zero a
 \item{max_output_tokens}{Optional positive whole-number output cap.}
 
 \item{effort, mode}{For \code{generation_spec()}, the optional reasoning effort
-and mode. \code{"none"} is an explicit effort. For \code{execution_spec()}, \code{mode}
-is \code{"live"}, \code{"bulk_live"} or, for V2 mock and V3, \code{"batch_native"}.}
+and mode. \code{"none"} is an explicit effort where supported. \code{NULL} leaves
+effort unset. For Gemini Developer native Batch on the reviewed build,
+Flash-Lite accepts \code{"minimal"}, \code{"low"}, \code{"medium"} and \code{"high"}.
+Flash accepts \code{"low"}, \code{"medium"} and \code{"high"}. Leave \code{mode} unset for
+these Gemini settings. For \code{execution_spec()}, \code{mode} is \code{"live"},
+\code{"bulk_live"} or, for V2 mock and V3, \code{"batch_native"}.}
 
 \item{grouping, groups, max_traits_per_request}{V3 grouping (\code{"independent"},
 \code{"grouped"}, or \code{"auto"}), optional ordered list of character vectors of

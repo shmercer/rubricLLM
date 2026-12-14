@@ -381,6 +381,37 @@ The verified Batch configuration omits tier, account scope, reasoning,
 temperature and top-p.
 [Accepted Batch specification](https://github.com/shmercer/judgmentllm/blob/6565fcb68140da16508becb24691a26999a83929/docs/native-batch.md#explicit-native-rubric-output)
 
+### Installed Gemini Developer Batch study controls
+
+Use the `ordinary_gemini_batch_backend` build of merged JudgmentLLM #246
+with the installed R package. The [provider controls guide](../vignettes/generation-and-provider-controls.Rmd#gemini-developer-native-batch)
+gives the typed thinking levels and explanation orders. Preparation and
+collection use the same PATH-discovered console. Keep the original run
+directory and input sources, and keep the bundle ID returned by collection
+for credential-free access to that V4 cut.
+
+On Linux, run the installed acceptance using the verified #246 wheel and
+its Python environment, the #244 configured console, and the historical
+`named_batch_audit_backend` console. The last arguments are the candidate's
+installed R library and, if separate, the R dependency library.
+
+```sh
+/path/to/j246-venv/bin/python -IB scripts/check-ordinary-gemini-batch.py \
+  /path/to/j246-source /path/to/j246-wheel/judgmentllm-0.1.0a3-py3-none-any.whl \
+  /path/to/j244-venv/bin/judgmentllm /path/to/historical-venv/bin/judgmentllm \
+  /path/to/r-library /path/to/r-dependencies
+```
+
+The synthetic service checks the exact bytes uploaded from the prepared
+native JSON Schema requests. Public R verifies the scores, explanations,
+member usage and the original named cut in fresh sessions. The test also
+covers #244 prepared and collected runs with their original receipts.
+The route stays within one V16 job, 16 members, 16 MiB of input and a
+64 KiB aggregate result File. Live provider adherence to the requested
+field order, throughput and costs at study scale remain unverified.
+Multi-job execution, scientific retry and remote cancellation are unavailable.
+[JudgmentLLM #246 contract](https://github.com/shmercer/judgmentllm/blob/375bc9bd58656b1fa9dc1c6483a2d1cdce0548dc/docs/native-batch.md#configured-credential-execution)
+
 ### Offline saved Gemini Developer Batch usage
 
 The [saved audit check](documentation-release.md#named-batch-audit-pin) uses
