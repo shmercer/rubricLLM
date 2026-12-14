@@ -23,6 +23,10 @@
 
 ## Scoring and recovery
 
+* The reviewed rubric Batch schedule backend can also submit and collect
+  supported ordinary direct Batch runs, including a saved settled reference,
+  so the same installed console supports coverage throughout (#16, #19).
+
 * The Native Batch guide shows how to check local evidence after an
   interrupted or partial wait, continue collecting the original job, and
   reopen verified scores and usage (#13, #19).

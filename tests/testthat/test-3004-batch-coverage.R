@@ -101,3 +101,29 @@ test_that("only Responses coverage accepts the earlier schedule console", {
     backend, batch_audit_schema(run), run, rubric_batch_schedule_backend_roles(run)
   ), "package payload fingerprint", class = "rubricllm_scoring_batch_unsupported")
 })
+
+test_that("the exact schedule build is accepted for the direct lifecycle", {
+  pin <- read_backend_pin("rubric_batch_schedule_backend")
+  backend <- list(version = pin$version)
+  run <- list()
+  payload <- pin$package_payload_sha256
+  testthat::local_mocked_bindings(
+    probe_backend_identity = function(backend) {
+      response <- list(schema_version = 1L, command = "installed-identity", status = "ok",
+                       run_id = NULL, run_status = NULL, artifacts = structure(list(), names = character()),
+                       data = list(installed_identity_version = 1L, package_version = pin$version,
+                         package_payload_sha256 = payload,
+                         named_batch_audit_verification = list(schema_version = 1L,
+                                                               audit_schema_versions = list(2L, 3L))),
+                       error = NULL)
+      list(status = 0L, stdout = rubric_encode_json(response))
+    }, .package = "rubricLLM"
+  )
+  for (role in c("ordinary_anthropic_batch_backend", "ordinary_openai_batch_backend",
+                 "settled_direct_batch_backend")) {
+    expect_no_error(check_named_batch_audit_backend(backend, 3L, run, role))
+  }
+  payload <- strrep("a", 64L)
+  expect_error(check_named_batch_audit_backend(backend, 3L, run, "ordinary_anthropic_batch_backend"),
+               "package payload fingerprint", class = "rubricllm_scoring_batch_unsupported")
+})

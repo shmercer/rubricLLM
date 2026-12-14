@@ -192,6 +192,11 @@ check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
   if (any(roles %in% ordinary_roles) && !is.null(read_backend_pin(batch_settled_backend_role))) {
     roles <- c(roles, batch_settled_backend_role)
   }
+  # The exact schedule build also contains the reviewed direct lifecycle and
+  # settled-reference contracts. This permits one console for the whole run.
+  if (any(roles %in% c(ordinary_roles, batch_settled_backend_role))) {
+    roles <- c(roles, "rubric_batch_schedule_backend")
+  }
   pins <- lapply(roles, read_backend_pin)
   unsupported <- function(detail) {
     batch_unsupported(paste0(detail, " Select the JudgmentLLM console from the reviewed ",
