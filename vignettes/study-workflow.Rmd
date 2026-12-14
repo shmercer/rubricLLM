@@ -11,9 +11,9 @@ vignette: >
 ---
 
 Use this guide to prepare a rubric study, check which scores came back, and
-build a table for analysis. The runnable sections use two invented essays and
-scores made up for teaching. They work in a fresh R session with rubricLLM
-installed, without JudgmentLLM, credentials, or a network connection.
+build a table for analysis. The authoring examples use two invented essays
+and run with rubricLLM alone. The optional planning and saved-run examples
+use a compatible local JudgmentLLM console.
 
 ## Start with your essays and rubric
 
@@ -126,88 +126,65 @@ are tracked separately.
 
 ## Check which scores came back
 
-After creating the essays and rubric above, run the teaching example with
-two ordinary R tables of made-up scores, one for each condition.
+For an ordinary direct OpenAI Responses rubric Batch, reopen your own
+original run directory in a fresh R session. Use a run collected to
+settlement with `collect_scoring_batch(save_reference = TRUE)` and the
+reviewed JudgmentLLM console for `scoring_batch_coverage()`. The reader
+verifies the saved result reference locally without provider credentials.
+[Saving the settled reference](batch-workflows.html#reopen-a-saved-settled-cut) ·
+[Reviewed coverage backend (JudgmentLLM #237)](https://github.com/shmercer/judgmentLLM/pull/237)
 
-```{r teaching-scores}
-teaching_scores <- function(...) {
-  transform(data.frame(...),
-            selected_attempt = status == "complete",
-            primary_score_kind = ifelse(status == "complete", "category_code", NA_character_),
-            category_label = as.character(primary_score),
-            numeric_category_value = primary_score)
-}
-scores_only <- teaching_scores(
-  item_id = c("001", "001", "001", "002", "002"),
-  trait_id = c("evidence", "organization", "clarity", "evidence", "organization"),
-  status = c("complete", "invalid", "complete", "complete", "complete"),
-  error_kind = c(NA, "missing_output", NA, NA, NA),
-  primary_score = c(2, NA, 2, 1, 1),
-  explanation = NA_character_
-)
-with_explanations <- teaching_scores(
-  item_id = rep(c("001", "002"), each = 3),
-  trait_id = rep(c("evidence", "organization", "clarity"), 2),
-  status = rep(c("complete", "errored"), each = 3),
-  error_kind = rep(c(NA, "transport_error"), each = 3),
-  primary_score = c(2, 1, 2, NA, NA, NA),
-  explanation = c("The essay gives an observation.", "The claim comes first.",
-                  "The wording is clear.", NA, NA, NA)
-)
+```{r saved-openai-coverage, eval=FALSE}
+library(rubricLLM)
+backend <- rubricllm_backend("path/to/your/reviewed/judgmentllm")
+run <- read_scoring_run("path/to/your/original-run-directory")
+coverage <- scoring_batch_coverage(run, backend = backend)
+
+coverage$overall
+coverage$by_essay
+coverage$by_trait
 ```
 
-Start the check from the essays and rubric traits so that even an essay
-with no result still contributes its planned scores. This is a check against
-the design you wrote down. The public verified-plan workflow is tracked in
-[#16](https://github.com/shmercer/rubricLLM/issues/16).
+The original plan supplies the denominator, including essays with zero
+result rows. Compare planned, admitted, and missing scores. Compare
+requested, available, and missing explanations separately. Assessments
+where you did not request an explanation count under
+`explanations_not_requested`. Use `coverage$by_model` for counts by the
+requested model. Open each supported study condition's run separately and
+record its condition label in your analysis. For a previously published
+cut, the function also accepts its exact `bundle_id`. An older cut can
+show gaps after the original run settles.
 
-```{r planned-and-admitted}
-planned <- expand.grid(
-  item_id = essays$ID,
-  trait_id = unique(summary(rubric)$trait_id),
-  condition = c("scores only", "with explanations"),
-  stringsAsFactors = FALSE
-)
+### Review tokens and charges
 
-observed <- rbind(
-  transform(scores_only, condition = rep("scores only", nrow(scores_only))),
-  transform(with_explanations, condition = rep("with explanations", nrow(with_explanations)))
-)
-keys <- c("item_id", "trait_id", "condition")
-stopifnot(!anyDuplicated(observed[keys]))
-if (nrow(merge(planned[keys], observed[keys], by = keys)) != nrow(observed)) {
-  stop("Some observed essay, trait, and condition combinations are outside the plan. Check the IDs and condition labels.")
-}
-study <- merge(planned, observed, by = keys, all.x = TRUE)
-study$planned <- 1L
-study$admitted <- with(study, selected_attempt %in% TRUE & status %in% "complete" &
-                         !is.na(primary_score))
-
-aggregate(cbind(planned, admitted) ~ condition + item_id, data = study, FUN = sum)
-study[!study$admitted, c(keys, "status", "error_kind")]
+```{r saved-openai-usage, eval=FALSE}
+usage <- coverage$usage_summary
+c(planned_requests = coverage$planned_requests,
+  attempts_with_receipts = usage$n_observed_attempts)
+usage$tokens
+usage$reported_charges
+usage$n_observed_attempts_without_reported_charge
 ```
 
-Both essays have a score in the scores-only run, but only four of its six
-planned scores are admitted. In the other run, the three errors for essay
-`"002"` share one failed request. The invalid row has a recorded result
-without a usable score. A missing status means the result table has no row
-for that slot. If a condition has zero result rows, all six of its planned
-scores remain in the table as gaps. Keep missing scores visible and
-investigate gaps in the original run. If analyzing explanations, check for
-explanation text separately and use only conditions where explanations
-were requested.
+Grouped traits share one set of usage counters per physical attempt. Read
+each counter's `known_total` alongside `n_attempts_reporting`. The full
+`total` is unavailable if any prepared member lacks that counter. A
+reported zero stays zero. Report charges with their currency, source, and
+attempt count when available. An empty charge table means the cut has no
+reported charges. This usage reader supplies no cost estimate. Keep
+planning estimates separate and use one cut per run when reporting usage.
 
-## Choose the score for analysis
+### Choose the score for analysis
 
-This example admits complete, selected attempts with a primary numeric
-score. Keep the essay, trait, and condition together when matching human
-ratings or comparing conditions.
+Use the exact results from the same cut. This table keeps complete rows
+with a primary numeric score. Keep the run and study condition with the
+essay and trait IDs when matching human ratings or comparing conditions.
 
-```{r analysis-table}
-analysis <- study[study$admitted, c(
-  keys, "primary_score", "primary_score_kind", "category_label", "numeric_category_value"
-)]
-analysis
+```{r saved-openai-analysis, eval=FALSE}
+analysis <- subset(coverage$results, status == "complete" & !is.na(primary_score),
+                   select = c(item_id, trait_id, primary_score, primary_score_kind,
+                              category_label, numeric_category_value))
+head(analysis)
 ```
 
 The category label and its rubric code describe the selected level. For
@@ -219,42 +196,12 @@ selected level's code and from the modal level's code. Use
 reported native values, such as a provider's expected index on its own
 scale. [Score fields and probability tables](results-and-reproducibility.html#choose-an-attempt-and-a-score-field)
 
-### Try a condition with no result rows
+## Inspect results and usage on other routes
 
-To try this variation, empty the second teaching table and rerun the
-planned-and-admitted code block. The condition with explanations will show
-three planned scores and zero admitted scores for each essay. Rerun the
-teaching inputs before returning to the baseline example.
-
-```{r empty-teaching-input, eval=FALSE}
-with_explanations <- with_explanations[0, ]
-```
-
-### Use your own result exports
-
-When you have normalized rubric result exports from your study, use their
-paths in place of those below and rerun the coverage check with your planned
-essays, traits, and conditions. Keep the original run identity in the join
-when a condition includes multiple runs. `as_score_table()` selects a
-task's sole complete attempt. Where you have multiple complete attempts,
-use the choice recorded in your analysis plan.
-[Results and Reproducibility](results-and-reproducibility.html)
-
-```{r import-own-scores, eval=FALSE}
-scores_only <- as_score_table(read_rubric_results("scores-only.csv"))
-with_explanations <- as_score_table(read_rubric_results("scores-with-explanations.csv"))
-```
-
-## Review tokens and charges
-
-For ordinary direct OpenAI Responses Batch, `scoring_batch_coverage()`
-reopens one verified cut and shows which planned scores and requested
-explanations are available alongside that cut's physical usage.
-
-Run the block for your supported workflow after loading rubricLLM and
-selecting the compatible JudgmentLLM console as `backend`. Use the original
-run directory with its verified saved result reference. These reads work
-locally without provider credentials.
+For other routes, use the results and usage readers documented for your
+workflow. Keep the study plan for tracking intended assessments. Run the
+applicable block after loading rubricLLM and selecting the compatible
+JudgmentLLM console as `backend`.
 
 For a supported Decisions run, reopen the verified results and read the
 usage table. The summary shows token totals where available and how many
@@ -277,49 +224,10 @@ head(usage[c("input_tokens", "output_tokens", "reported_cost_amount",
              "reported_cost_currency", "reported_cost_source")])
 ```
 
-Grouped traits share usage from one physical attempt. Report planned
-requests separately from recorded attempts. A retry can add an attempt,
-and an audit can include submissions that were never invoked. For each
-counter, report the known subtotal and how many attempts supplied it.
-When coverage is incomplete, the full-run total is unavailable. Keep a
-reported zero as zero and unavailable values missing. Report charges with
-their currency, source, and coverage. Keep planning estimates separate
-from reported charges.
-
 The mock Batch walkthrough demonstrates collection. It completes without
 producing the provider audit this usage reader requires.
 [Saved results and audit options](results-and-reproducibility.html#keep-the-evidence-needed-to-reproduce-the-analysis) ·
 [Native Batch Workflows](batch-workflows.html)
-
-```{r verify-example, include=FALSE}
-counts_by_essay <- aggregate(admitted ~ condition + item_id, study, sum)
-gaps <- study[!study$admitted, ]
-stopifnot(
-  !anyDuplicated(planned[keys]), !anyDuplicated(observed[keys]),
-  nrow(study) == 12L, sum(!is.na(study$status)) == 11L, nrow(analysis) == 7L,
-  identical(counts_by_essay$admitted[counts_by_essay$condition == "scores only"], c(2L, 2L)),
-  sum(gaps$status %in% "errored") == 3L, sum(gaps$status %in% "invalid") == 1L,
-  sum(is.na(gaps$status)) == 1L, all(is.na(gaps$primary_score)),
-  all(is.na(study$explanation[study$condition == "scores only"])),
-  sum(!is.na(study$explanation[study$condition == "with explanations"])) == 3L,
-  is.character(analysis$category_label), is.numeric(analysis$numeric_category_value)
-)
-```
-
-```{r empty-teaching-condition, ref.label="empty-teaching-input", include=FALSE}
-```
-
-```{r check-empty-condition, ref.label="planned-and-admitted", include=FALSE}
-```
-
-```{r verify-empty-condition, include=FALSE}
-empty_condition <- study[study$condition == "with explanations", ]
-stopifnot(
-  nrow(with_explanations) == 0L, nrow(study) == 12L, nrow(empty_condition) == 6L,
-  all(is.na(empty_condition$status)), all(is.na(empty_condition$primary_score)),
-  !any(empty_condition$admitted), sum(study$admitted) == 4L
-)
-```
 
 ## Advanced controls and study records
 
