@@ -9,7 +9,9 @@
 #'   `collect_scoring_batch(save_reference = TRUE)`.
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
 #'   an explicit path or backend descriptor for the reviewed
-#'   `named_batch_audit_backend` wheel in `compatibility.json`. For direct
+#'   `named_batch_audit_backend` wheel in `compatibility.json` for historical
+#'   Gemini V4 cuts. Configured Gemini V16 cuts require the exact
+#'   `ordinary_gemini_batch_backend` wheel. For direct
 #'   Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
 #'   `ordinary_anthropic_batch_backend` console used for submission and
 #'   collection. Use `ordinary_openai_batch_backend`
@@ -52,6 +54,9 @@
 #'   A failed verification raises an error. To publish the current cut, use
 #'   the same console with `results provenance --run ID --store STORE --json`
 #'   and use `data$manifest$bundle_id` from the JSON response to reopen it.
+#'   Gemini collection publishes and verifies its current named cut and
+#'   returns the ID as the `bundle_id` attribute; use an explicit ID to
+#'   reopen it without credentials. V4 is not a registered settled cut.
 #' @export
 scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   original <- run
@@ -94,6 +99,9 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
     c(anthropic_direct_batch_roles(model), if (!direct_haiku) "named_batch_audit_backend")
   } else if (batch_direct_responses(run)) {
     c("named_batch_audit_backend", "ordinary_openai_batch_backend")
+  } else if (batch_gemini_route(run)) {
+    if (batch_gemini_configured(run)) "ordinary_gemini_batch_backend" else
+      c("named_batch_audit_backend", "ordinary_gemini_batch_backend")
   } else "named_batch_audit_backend"
   if ((openai || sonnet || direct_haiku) && !is.null(run$batch$create_receipt)) {
     roles <- c(roles, rubric_batch_schedule_backend_roles(run))
@@ -104,6 +112,13 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   # The local reader checks the consumed bytes against the named response.
   audit <- read_audit_bundle(response$data$manifest, batch_path(response$data$manifest_path))
+  # A configured carrier in a verified cut also requires the new verifier,
+  # even if an R-owned route marker was removed from the original store.
+  if (batch_gemini_route(run) && any(vapply(audit$controls, function(row) {
+    identical(row$record$carrier, "configured_credential")
+  }, logical(1)))) {
+    check_named_batch_audit_backend(backend, 4L, run, "ordinary_gemini_batch_backend")
+  }
   check_batch_audit_receipt(audit, run, backend, openai, direct_haiku, sonnet, model, invalid,
                             verified_settled_cut = settled_cut)
   audit$verification <- "verified"
@@ -126,8 +141,8 @@ check_batch_audit_receipt <- function(audit, run, backend, openai, direct_haiku 
     if (openai) check_openai_audit_receipt(run, jobs, audit$operations, invalid) else
       check_anthropic_audit_receipt(run, jobs, audit$operations, invalid)
   }
-  if ((sonnet || openai || direct_haiku) &&
-      ((length(jobs) && is.null(run$batch$create_receipt)) ||
+  if ((sonnet || openai || direct_haiku || batch_gemini_route(run)) &&
+      (((sonnet || openai || direct_haiku) && length(jobs) && is.null(run$batch$create_receipt)) ||
        !all(audit$results$model %in% (model %||% run$model)))) invalid()
   if (direct_haiku) {
     accepted <- length(jobs) || any(vapply(audit$operations, function(operation) {

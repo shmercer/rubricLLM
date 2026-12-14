@@ -10,6 +10,7 @@
 #'   `batch_progress_backend` for the general progress-enabled workflow.
 #'   Use `ordinary_anthropic_batch_backend` for Haiku and Sonnet Messages.
 #'   `rubric_batch_schedule_backend` also supports these ordinary direct routes.
+#'   For configured Gemini Developer use `ordinary_gemini_batch_backend`.
 #'   Reopen historical score-only Haiku stores with their original reviewed
 #'   console. Ordinary native Luna, Terra, Haiku and Sonnet use
 #'   [rubricllm_backend()] discovery when `backend` is `NULL`. Proof-bound
@@ -22,7 +23,7 @@
 #' @param poll_interval_seconds Optional positive finite interval between
 #'   polls in seconds. `NULL` uses the backend's cadence. For an extended
 #'   wait, the backend uses at least 30 seconds between passes.
-#' @param api_key Optional OpenAI or Anthropic key for the original job, sent only in
+#' @param api_key Optional OpenAI, Anthropic or Gemini Developer key for the original job, sent only in
 #'   the child environment.
 #' @param mock_fixture Optional original synthetic fixture for
 #'   `mock/synthetic`.
@@ -59,13 +60,20 @@
 #'   stopped before verifying the proof under backend ownership.
 #'   Inspect `data$batch` and use the same store for a later collection. For historical Haiku,
 #'   `attr(result, "bundle_id")` identifies the verified v3 audit cut for
-#'   [scoring_batch_provenance()] and [scoring_batch_usage()].
+#'   [scoring_batch_provenance()] and [scoring_batch_usage()]. For Gemini,
+#'   `attr(result, "bundle_id")` identifies the verified named v4 audit
+#'   published at this collection cut, including a partial cut. This is not
+#'   a registered settled reference. Pass that ID to those readers.
 #'   With `save_reference = TRUE`, successful settled collection returns
 #'   `data$settled_cut` and saves it as `rubricllm-batch-result-reference.json`
 #'   in the original store. A partial outcome does not save a reference.
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
-#'   and Sonnet Messages routes. Use the same Anthropic key that submitted the
+#'   and Sonnet Messages routes, and configured Gemini Developer V16. Gemini
+#'   requires the same credential source and value used for submission. Its
+#'   backend checks the original named create receipt before any remote read;
+#'   an uncertain create is not resent. Reopen with [read_scoring_run()] and
+#'   collect from the original store. Use the same Anthropic key that submitted the
 #'   original job. Historical Haiku can recover an already committed acknowledgment from
 #'   verified v3 provenance and uses a bounded status refresh when needed.
 #'   For ordinary native Responses and direct Haiku and Sonnet, R verifies the original create
@@ -93,7 +101,10 @@
 #'   Progress appears as R messages. Counts describe local Batch evidence.
 #'   The backend may emit a heartbeat if collection is still running, up to
 #'   one intermediate update per 10 seconds. `poll_interval_seconds` controls
-#'   backend polling only. There is no separate reporting interval or provider
+#'   backend polling only. This stream describes collection and local
+#'   counts; it does not stream preparation or submission progress
+#'   and does not promise provider-side percentage or usage estimates.
+#'   There is no separate reporting interval or provider
 #'   completion estimate. Windows uses the ordinary quiet collection path.
 #'
 #'   Backend command errors carry the original run and validated response.
@@ -185,6 +196,31 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
       }
     }
   }
+  gemini <- batch_gemini_route(run)
+  if (gemini) {
+    backend <- scoring_run_backend(run, backend)
+    check_gemini_batch_run(run, backend)
+    if (!dir.exists(batch_submit_claim(run))) {
+      stop(errorCondition("Collection requires the original submission claim.",
+                          class = "rubricllm_run_identity_error", run = run))
+    }
+    # Check a saved job against the backend's verified original audit before
+    # any credentialed read. An interrupted create may have no R job yet;
+    # the backend then recovers only its retained named receipt.
+    if (length(run$batch$accepted_jobs)) {
+      jobs <- batch_accepted_jobs(run, backend)
+      if (!identical(jobs, run$batch$accepted_jobs)) {
+        stop(errorCondition("The saved Gemini job does not match its original verified receipt.",
+                            class = "rubricllm_run_identity_error", run = run))
+      }
+    }
+    config <- file.path(run$store, "scoring.json")
+    if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
+      stop(errorCondition("Collection requires the original scoring.json.",
+                          class = "rubricllm_run_storage_error", run = run))
+    }
+    study_args <- c("--config", config, "--gemini-developer-seal", manifest_sha256)
+  }
   proof_required <- openai || (anthropic && !legacy_haiku)
   proof_args <- character()
   if (proof_required) {
@@ -227,6 +263,19 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
       run <- save_batch_handle(run, response, "submitted")
     }
   }
+  if (gemini && identical(response$data$batch$accepted_jobs, 1L)) {
+    prior <- run$batch$accepted_jobs
+    run$batch$summary <- response$data$batch
+    jobs <- batch_accepted_jobs(run, backend)
+    if (!is.null(prior) && length(prior) && !identical(prior, jobs)) invalid()
+    run$batch$accepted_jobs <- jobs
+    run <- save_batch_handle(run, response, "submitted")
+    published <- batch_call("provenance", run, backend)
+    if (published$status == "error") batch_command_error(published, run)
+    bundle_id <- batch_audit_manifest(published, run)$bundle_id
+    scoring_batch_provenance(run, bundle_id, backend)
+    attr(response, "bundle_id") <- bundle_id
+  }
   if (legacy_haiku) {
     if (!identical(response$data$batch$accepted_jobs, 1L)) invalid()
     attr(response, "bundle_id") <- haiku_batch_audit(run, backend)$bundle_id
@@ -266,9 +315,11 @@ batch_wait_backend <- function(run, backend, args, progress) {
   flags <- c("--wait", "--wait-seconds", "--poll-interval-seconds",
              intersect(c("--deadline-seconds", "--max-polls", "--max-io-steps", "--max-result-rows",
                          "--expected-create-proof-sha256", "--publish-settled-cut"), args),
-             if (sealed) c("--config", "--openai-study-seal"))
+             if (sealed) c("--config", "--openai-study-seal"),
+             if ("--gemini-developer-seal" %in% args) c("--config", "--gemini-developer-seal"))
   required <- function() {
-    pin <- if ("--publish-settled-cut" %in% flags) batch_settled_backend_role else if (
+    pin <- if ("--gemini-developer-seal" %in% flags) "ordinary_gemini_batch_backend" else if (
+      "--publish-settled-cut" %in% flags) batch_settled_backend_role else if (
       batch_ordinary_openai(run)) "ordinary_openai_batch_backend" else if (
       batch_ordinary_sonnet(run) || "--expected-create-proof-sha256" %in% flags
     ) "ordinary_anthropic_batch_backend" else if (

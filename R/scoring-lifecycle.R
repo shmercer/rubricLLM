@@ -222,7 +222,7 @@ scoring_saved_handle <- function(run) {
         (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, saved$source_manifest_sha256)))) ||
       (!is.null(run$batch) && !identical(run$batch$manifest_sha256, saved$batch$manifest_sha256)) ||
       ((batch_ordinary_sonnet(saved) || batch_ordinary_openai(saved) ||
-        (batch_ordinary_haiku(saved) &&
+        batch_gemini_route(saved) || (batch_ordinary_haiku(saved) &&
          (!is.null(run$batch$create_proof_sha256) || !is.null(saved$batch$create_proof_sha256)))) &&
        ((!is.null(run$batch$create_receipt) &&
          !identical(run$batch$create_receipt, saved$batch$create_receipt)) ||

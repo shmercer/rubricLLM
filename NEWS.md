@@ -1,5 +1,13 @@
 # rubricLLM 0.0.0.9000
 
+* Support the one-job configured Gemini Developer V16 Batch lifecycle with
+  verified named V4 audit results and physical usage through public R.
+  Collection retains the backend original-receipt and credential binding;
+  named cuts do not claim the OpenAI/Anthropic settled-reference contract.
+  Existing offline Gemini preparation and historical V4 audit verification
+  remain available on their original reviewed backends. Missing configured
+  Gemini credentials are diagnosed before claiming a prepared submission.
+
 ## Authoring
 
 * The Prompt Templates and Previews guide shows how to save an edited preset
