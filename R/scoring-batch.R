@@ -380,6 +380,11 @@ batch_response <- function(process, command, run, refresh = FALSE) {
   if (command == "batch create-proof") {
     if (!is.null(response$run_status) || length(response$artifacts) ||
         (outcome != "completed" && length(response$data))) invalid()
+  } else if (command == "batch rubric-schedule") {
+    if (!is.null(response$run_status) ||
+        (outcome != "completed" && (length(response$artifacts) || length(response$data)))) {
+      invalid()
+    }
   } else if (is.null(response$run_status)) {
     if (outcome %in% c("completed", "partial") ||
         length(response$artifacts) || length(response$data)) invalid()

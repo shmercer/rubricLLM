@@ -59,6 +59,12 @@ read_rubric_audit <- function(path, run_dir = NULL, max_companion_bytes = 16L * 
     stop("`usage_only` must be TRUE or FALSE.", call. = FALSE)
   }
   path <- assessment_text(path, "path", 1L)
+  bytes <- read_audit_manifest_bytes(path)
+  manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
+  read_audit_bundle(manifest, path, run_dir, max_companion_bytes, usage_only)
+}
+
+read_audit_manifest_bytes <- function(path) {
   manifest_path <- audit_resolved_path(path, "Audit manifest")
   size <- audit_regular_file_size(manifest_path, "Audit manifest")
   if (size > scoring_handle_max_bytes) {
@@ -66,8 +72,7 @@ read_rubric_audit <- function(path, run_dir = NULL, max_companion_bytes = 16L * 
   }
   bytes <- read_audit_bytes(manifest_path, size)
   if (length(bytes) != size) stop("Audit manifest size changed while reading.", call. = FALSE)
-  manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
-  read_audit_bundle(manifest, path, run_dir, max_companion_bytes, usage_only)
+  bytes
 }
 
 read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_bytes = NULL,

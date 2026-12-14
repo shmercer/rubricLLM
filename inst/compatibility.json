@@ -218,6 +218,17 @@
     "wheel_sha256": "4e20479500994592345daff7c7fc1fa4165ff0ffee9defe6504ae569972e818b",
     "package_payload_sha256": "86b402935dcdc39c0680a01749ef87a1d65fb6d51de5c30d67ba270e420d6e6b"
   },
+  "rubric_batch_schedule_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Ordinary direct OpenAI Responses rubric Batch schedule and named or saved settled v2 audit verification",
+    "commit": "48ea348e7ca0b0a1449fd2a84cfe5ce9f7057a9e",
+    "tree": "fb90790fdcfdb6a64f5328e80191965dc7aad768",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "a12d6296531a95026fa7268d5464e283a1ed275c03455fcea61a43f1d0e27723",
+    "package_payload_sha256": "39a7717b6475fbe83365585a711b33c4716e8d0029a4898d588515cd506c01d7"
+  },
   "schemas": {
     "control_envelope": 1,
     "scoring_receipt": 1,

@@ -34,13 +34,20 @@ summary.rubric_batch_audit <- function(object, ...) {
   if (!identical(object$verification, "verified")) {
     stop("Expected a verified audit from scoring_batch_provenance().", call. = FALSE)
   }
-  usage <- batch_usage_rows(object)
+  batch_audit_summary(object, batch_usage_rows(object))
+}
+
+batch_audit_summary <- function(object, usage, known_tokens = FALSE) {
   counters <- usage[batch_usage_counters]
+  n_reporting <- unname(colSums(!is.na(counters)))
+  known <- unname(vapply(counters, sum, numeric(1), na.rm = TRUE))
+  known[n_reporting == 0L] <- NA_real_
   tokens <- data.frame(
     counter = names(counters),
-    n_attempts_reporting = unname(colSums(!is.na(counters))),
-    total = unname(vapply(counters, function(x) if (length(x)) sum(x) else NA_real_, numeric(1)))
+    n_attempts_reporting = n_reporting,
+    total = ifelse(n_reporting == nrow(usage), known, NA_real_)
   )
+  if (known_tokens) tokens$known_total <- known
 
   observed <- !is.na(usage$observation_id)
   reported <- !is.na(usage$reported_cost_amount)
@@ -80,9 +87,10 @@ print.summary_rubric_batch_audit <- function(x, ...) {
   cat("\n", x$n_observed_attempts, " of ", sum(x$members),
       " prepared member attempts with receipts\n", sep = "")
   if (length(x$members)) print(x$members)
-  tokens <- stats::setNames(x$tokens, c("Counter", "Attempts reporting", "Total"))
+  tokens <- stats::setNames(x$tokens, c("Counter", "Attempts reporting", "Total",
+                                       if ("known_total" %in% names(x$tokens)) "Known subtotal"))
   tokens$Total <- ifelse(is.na(tokens$Total), "unavailable", format(tokens$Total, trim = TRUE))
-  print(tokens, row.names = FALSE)
+  print(tokens, row.names = FALSE, na.print = "unavailable")
   cat("\nReported provider charges\n")
   if (nrow(x$reported_charges)) {
     charges <- stats::setNames(x$reported_charges, c("Amount", "Currency", "Source", "Attempts"))

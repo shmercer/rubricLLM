@@ -247,6 +247,10 @@ with_explanations <- as_score_table(read_rubric_results("scores-with-explanation
 
 ## Review tokens and charges
 
+For ordinary direct OpenAI Responses Batch, `scoring_batch_coverage()`
+reopens one verified cut and shows which planned scores and requested
+explanations are available alongside that cut's physical usage.
+
 Run the block for your supported workflow after loading rubricLLM and
 selecting the compatible JudgmentLLM console as `backend`. Use the original
 run directory with its verified saved result reference. These reads work
