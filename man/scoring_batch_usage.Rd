@@ -18,7 +18,9 @@ Omit it to reopen the settled cut saved by
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
-\code{named_batch_audit_backend} wheel in \code{compatibility.json}. For direct
+\code{named_batch_audit_backend} wheel in \code{compatibility.json} for historical
+Gemini V4 cuts. Configured Gemini V16 cuts require the exact
+\code{ordinary_gemini_batch_backend} wheel. For direct
 Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
 \code{ordinary_anthropic_batch_backend} console used for submission and
 collection. Use \code{ordinary_openai_batch_backend}

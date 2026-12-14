@@ -32,6 +32,7 @@ and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
 \code{batch_progress_backend} for the general progress-enabled workflow.
 Use \code{ordinary_anthropic_batch_backend} for Haiku and Sonnet Messages.
 \code{rubric_batch_schedule_backend} also supports these ordinary direct routes.
+For configured Gemini Developer use \code{ordinary_gemini_batch_backend}.
 Reopen historical score-only Haiku stores with their original reviewed
 console. Ordinary native Luna, Terra, Haiku and Sonnet use
 \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery when \code{backend} is \code{NULL}. Proof-bound
@@ -47,7 +48,7 @@ before this collection wait.}
 polls in seconds. \code{NULL} uses the backend's cadence. For an extended
 wait, the backend uses at least 30 seconds between passes.}
 
-\item{api_key}{Optional OpenAI or Anthropic key for the original job, sent only in
+\item{api_key}{Optional OpenAI, Anthropic or Gemini Developer key for the original job, sent only in
 the child environment.}
 
 \item{mock_fixture}{Optional original synthetic fixture for
@@ -93,7 +94,10 @@ partial outcome can lack this attribute if collection
 stopped before verifying the proof under backend ownership.
 Inspect \code{data$batch} and use the same store for a later collection. For historical Haiku,
 \code{attr(result, "bundle_id")} identifies the verified v3 audit cut for
-\code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.
+\code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}. For Gemini,
+\code{attr(result, "bundle_id")} identifies the verified named v4 audit
+published at this collection cut, including a partial cut. This is not
+a registered settled reference. Pass that ID to those readers.
 With \code{save_reference = TRUE}, successful settled collection returns
 \code{data$settled_cut} and saves it as \code{rubricllm-batch-result-reference.json}
 in the original store. A partial outcome does not save a reference.
@@ -104,7 +108,11 @@ Wait for and collect accepted native Batch jobs
 \details{
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses, Chat Completions and ordinary Haiku
-and Sonnet Messages routes. Use the same Anthropic key that submitted the
+and Sonnet Messages routes, and configured Gemini Developer V16. Gemini
+requires the same credential source and value used for submission. Its
+backend checks the original named create receipt before any remote read;
+an uncertain create is not resent. Reopen with \code{\link[=read_scoring_run]{read_scoring_run()}} and
+collect from the original store. Use the same Anthropic key that submitted the
 original job. Historical Haiku can recover an already committed acknowledgment from
 verified v3 provenance and uses a bounded status refresh when needed.
 For ordinary native Responses and direct Haiku and Sonnet, R verifies the original create
@@ -132,7 +140,10 @@ An earlier backend approval expiry still ends collection.
 Progress appears as R messages. Counts describe local Batch evidence.
 The backend may emit a heartbeat if collection is still running, up to
 one intermediate update per 10 seconds. \code{poll_interval_seconds} controls
-backend polling only. There is no separate reporting interval or provider
+backend polling only. This stream describes collection and local
+counts; it does not stream preparation or submission progress
+and does not promise provider-side percentage or usage estimates.
+There is no separate reporting interval or provider
 completion estimate. Windows uses the ordinary quiet collection path.
 
 Backend command errors carry the original run and validated response.

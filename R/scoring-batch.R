@@ -66,8 +66,23 @@
 #'   Submission allows at most 30 seconds and 1,024 I/O steps. If either
 #'   bound is exceeded, correct it and submit from the same prepared store.
 #'   Configure `OPENAI_API_KEY` in the R session and call submit once.
-#'   Other Anthropic Messages scope and Gemini Developer support local
-#'   preparation and status in this R workflow. Unsupported
+#'   For Gemini Developer `gemini-3.5-flash-lite` and `gemini-3.8-flash`,
+#'   use the `ordinary_gemini_batch_backend` wheel and native JSON Schema,
+#'   cache off, no explicit thinking and `output_order = "together"`.
+#'   Native preparation with that exact wheel seals V16 execution intent
+#'   offline. Other supported Gemini preparations retain the earlier offline
+#'   route and cannot be submitted by this configured V16 workflow. Submit uses the configured
+#'   `GOOGLE_API_KEY` or `GEMINI_API_KEY` source (or an explicit `api_key`)
+#'   and can create one job of at most 16 members. Use the same source and
+#'   value for collection. A missing or malformed key is reported before
+#'   claiming the prepared run; configure it and submit the same store. An
+#'   existing claim is never removed merely because no wire call was observed.
+#'   Once a submission is claimed, an uncertain operation is never resent. The
+#'   original store and sources must remain available.
+#'   The result File is limited to 64 KiB. Explicit thinking and separate
+#'   explanation orders are offline-only; remote cancellation, scientific
+#'   retry and multi-job execution are not supported for this route.
+#'   Other Anthropic Messages scope supports local preparation and status. Unsupported
 #'   routes or operations raise `rubricllm_scoring_batch_unsupported`.
 #'   JudgmentLLM validates the exact model and requested features.
 #'
@@ -97,10 +112,17 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   fixture <- live_fixture_args(wire, mock_fixture)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
+  gemini <- batch_gemini_prepare_remote(wire, backend)
+  if (gemini) check_named_batch_audit_backend(backend, 4L, NULL, "ordinary_gemini_batch_backend")
   run_id <- new_scoring_run_id()
   run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id)
+  if (gemini && !dir.create(batch_gemini_marker(run), mode = "0700", showWarnings = FALSE)) {
+    stop(errorCondition("Could not record the Gemini preparation route.",
+                        class = "rubricllm_run_storage_error", run = run))
+  }
   response <- batch_call("prepare", run, backend,
-                         c("--config", file.path(run$store, "scoring.json"), fixture))
+                         c("--config", file.path(run$store, "scoring.json"), fixture,
+                           if (gemini) "--enable-remote"))
   if (response$status == "error") {
     if (is.null(response$run_id)) run <- save_batch_handle(run, response, "prepared")
     batch_command_error(response, run)
@@ -123,6 +145,8 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   fixture <- live_fixture_args(run, mock_fixture)
   backend <- scoring_run_backend(run, backend)
   anthropic <- batch_ordinary_anthropic(run)
+  gemini <- batch_gemini_route(run)
+  if (gemini) check_gemini_batch_run(run, backend)
   if (batch_ordinary_sonnet(run)) {
     check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model))
   }
@@ -158,6 +182,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   }
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
+  if (gemini) check_gemini_configured_credential(run, backend, env)
   # The directory is an atomic, permanent claim on this R receipt. It
   # survives process loss and excludes concurrent R submitters.
   if (!dir.create(batch_submit_claim(run), mode = "0700", showWarnings = FALSE)) {
@@ -171,7 +196,8 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   run$outcome <- "unknown"
   run$exit_status <- NULL
   run$batch[c("summary", "accepted_jobs")] <- list(NULL, NULL)
-  response <- batch_call("submit", run, backend, c("--config", config, bounds, fixture),
+  response <- batch_call("submit", run, backend, c("--config", config, bounds, fixture,
+                           if (gemini) c("--gemini-developer-seal", run$batch$manifest_sha256)),
                          api_key = api_key, env = env, timeout = timeout)
   batch <- response$data[["batch"]]
   if (response$status == "ok" &&
@@ -236,7 +262,8 @@ batch_route <- function(run) {
 
 batch_execution_route <- function(run) {
   identical(run$mode, "batch_native") && batch_route(run) &&
-    (run$provider %in% c("mock", "openai") || batch_ordinary_anthropic(run))
+    (run$provider %in% c("mock", "openai") || batch_ordinary_anthropic(run) ||
+       batch_gemini_route(run))
 }
 
 batch_unsupported <- function(message, run = NULL) {
@@ -581,6 +608,10 @@ batch_accepted_jobs <- function(run, backend) {
   if (response$status == "error") batch_command_error(response, run)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   manifest <- batch_audit_manifest(response, run)
+  if (batch_gemini_route(run)) {
+    verified <- verify_batch_audit(run, backend, manifest$bundle_id)
+    manifest <- batch_audit_manifest(verified, run, manifest$bundle_id)
+  }
   rows <- batch_audit_records(manifest, "jobs.jsonl", run, invalid)
   jobs <- batch_audit_job_ids(rows, run, invalid)
   if (length(rows) != run$batch$summary$jobs ||
