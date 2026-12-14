@@ -101,8 +101,8 @@ grouped audit.
 
 Use <span class="pkgdown-hide">[Study Workflow](vignettes/study-workflow.Rmd)
 or open the guide in R with </span>`vignette("study-workflow", package = "rubricLLM")`
-to assemble two grouped conditions offline, count missing scores and physical
-requests, and read the exact study acceptance requirements.
+to prepare essays, a rubric, and optional scored exemplars, then check
+score coverage offline and learn how to reopen verified usage.
 
 ```{r check-offline-example, include=FALSE}
 stopifnot(

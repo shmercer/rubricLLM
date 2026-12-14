@@ -1,209 +1,326 @@
 ---
 title: "Study Workflow"
-output: rmarkdown::html_vignette
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    mathjax: null
 vignette: >
   %\VignetteIndexEntry{Study Workflow}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-## Assemble a two-condition direct rubric study offline
+Use this guide to prepare a rubric study, check which scores came back, and
+build a table for analysis. The runnable sections use two invented essays and
+scores made up for teaching. They work in a fresh R session with rubricLLM
+installed, without JudgmentLLM, credentials, or a network connection.
 
-Start with the intended assessments so an absent result still has a place in
-the analysis. This example uses two invented essay IDs and three trait IDs
-from the pinned JudgmentLLM #39 fixture. Each condition has its own run and
-plans one grouped request per essay. The results and usage are invented and
-the example runs entirely in R.
-[Pinned #39 fixture](https://github.com/shmercer/judgmentllm/tree/80c89603884483b10935047c26aec6d685d1c01c/examples/study-native)
+## Start with your essays and rubric
 
-```{r intended-assessments}
+Keep one row per essay, with a stable character ID and its full text. Replace
+this data frame with your own essays. For a CSV, read the ID column as
+character so that IDs such as `"001"` keep their leading zeros.
+
+```{r essays}
 library(rubricLLM)
 
-traits <- c("support", "paragraph_breaks", "linking_words")
-runs <- data.frame(run_id = c("demo-scores", "demo-explanations"),
-                   condition = c("grouped_scores", "grouped_explanations"))
-requests <- expand.grid(run_id = runs$run_id, item_id = c("essay-garden", "essay-kite"),
-                        stringsAsFactors = FALSE)
-requests$condition <- runs$condition[match(requests$run_id, runs$run_id)]
-requests$request_uid <- paste0("demo-request-", seq_len(nrow(requests)))
-intended <- merge(requests[c("run_id", "item_id", "condition")],
-                  data.frame(trait_id = traits), by = NULL)
-intended$slot <- seq_len(nrow(intended))
+essays <- rubric_responses(data.frame(
+  essay_id = c("001", "002"),
+  essay = c("The shaded part of the schoolyard dried more slowly. A puddle was still there at lunch.",
+            "More plants grew along the fence. The ground there stayed damp.")
+), id = "essay_id", text = "essay")
+essays$ID
 ```
 
-Create a temporary R-compatible result export for each run. The bundled
-partial export supplies the CSV header. One scores-only slot is invalid and
-another has no exported row. One explanations request errored, so all three
-of its traits have recorded errors. The toy scores use the ordered labels
-`"0"`, `"1"`, `"2"` and numeric codes 0, 1, 2.
+Give each trait an ID, scoring instructions, and an ordered scale. Here each
+trait uses 0 for absent, 1 for emerging, and 2 for clear. Use
+`read_rubric("my-rubric.md")` if you already have a rubric in the package's
+Markdown format. [Creating and Editing Rubrics](creating-and-editing-rubrics.html)
 
-```{r synthetic-results}
-header <- names(read.csv(system.file("extdata", "rubric-results-partial-r.csv",
-                                    package = "rubricLLM", mustWork = TRUE),
-                         nrows = 0L))
-recorded <- merge(intended, requests, by = c("run_id", "item_id", "condition"))
-recorded <- subset(recorded, !(condition == "grouped_scores" &
-                     item_id == "essay-kite" & trait_id == "linking_words"))
-invalid <- with(recorded, condition == "grouped_scores" &
-                  item_id == "essay-garden" & trait_id == "paragraph_breaks")
-errored <- with(recorded, condition == "grouped_explanations" & item_id == "essay-kite")
-code <- ifelse(invalid | errored, NA_integer_, (recorded$slot - 1L) %% 3L)
-fixture <- data.frame(
-  recorded[c("run_id", "item_id", "trait_id", "request_uid")],
-  schema_version = 1L, task_kind = "rubric", response_id = recorded$item_id,
-  task_id = paste0("demo-task-", recorded$slot), attempt_id = "demo-attempt-1",
-  status = ifelse(invalid, "invalid", ifelse(errored, "errored", "complete")),
-  error_kind = ifelse(invalid, "missing_output",
-                      ifelse(errored, "transport_error", NA_character_)),
-  category_label = as.character(code), numeric_category_value = code,
-  primary_score_kind = ifelse(is.na(code), NA_character_, "category_code"),
-  primary_score = code,
-  explanation = ifelse(!is.na(code) & recorded$condition == "grouped_explanations",
-                       "This sentence is an illustrative explanation.", NA_character_),
-  resolved_levels_json = jsonlite::toJSON(
-    data.frame(label = as.character(0:2), numeric_value = 0:2)
-  ) |> as.character()
+```{r rubric}
+scale <- list(
+  rubric_level("0", "The response shows no evidence of the trait.", 0),
+  rubric_level("1", "The response shows the trait in part.", 1),
+  rubric_level("2", "The response shows the trait clearly.", 2)
 )
-fixture[setdiff(header, names(fixture))] <- NA
-
-score_tables <- lapply(runs$run_id, function(id) {
-  path <- tempfile(fileext = ".csv")
-  on.exit(unlink(path))
-  write.csv(fixture[fixture$run_id == id, header], path, row.names = FALSE)
-  as_score_table(read_rubric_results(path))
-})
+rubric <- rubric_spec("explanation", "Explaining an observation", list(
+  rubric_trait("evidence", "Evidence", "Use a specific observation to support the claim.", scale),
+  rubric_trait("organization", "Organization", "Put the claim and its support in a logical order.", scale),
+  rubric_trait("clarity", "Clarity", "Use wording that makes the explanation easy to follow.", scale)
+))
 ```
 
-## Check planned and admitted coverage before analysis
+If you have a human-scored example, give it a different ID from every scored
+essay and use the category labels from the rubric. Omit exemplars when you
+have none. [Reference Examples and Exemplars](reference-examples-and-exemplars.html)
 
-Join to the intended slots using `run_id`, `item_id` and `trait_id` together.
-Here each slot has at most one attempt, so the sole complete attempt is
-selected automatically. Use your recorded attempt selection rule when
-reconciling repeated attempts. This example admits the selected complete
-rows that have the category label used in the analysis. Check the field
-your analysis needs when you use a different score.
+```{r exemplars}
+reference <- rubric_exemplar(
+  "example-01",
+  "Water evaporated more slowly in the shade. The shaded puddle was still visible at noon.",
+  scores = c(evidence = "2", organization = "2", clarity = "2")
+)
+exemplars <- rubric_exemplars(list(reference), rubric, responses = essays)
+```
+
+## Plan, preview, and run your study
+
+Decide which essays, traits, and conditions you want to compare before you
+score. In this example, both conditions assess all three traits. One asks
+for scores only and the other also asks for explanations. Each condition
+groups the traits into one planned request per essay, for four planned
+requests and twelve planned scores across the study. Save the intended
+essays and traits alongside the configuration for each condition.
+
+Select a reviewed JudgmentLLM installation for your route and mode.
+[Backend Setup](backend-setup.html) · [Model Compatibility](model-compatibility.html)
+
+The optional block uses the reviewed console in
+[Getting Started](getting-started.html#use-one-reviewed-backend-for-the-offline-walkthrough)
+to plan the scores-only condition for an OpenAI Responses Batch. It runs
+locally with that console. Check the validation, planned counts, available
+estimates, and the instructions sent with one essay before submitting a run.
+
+```{r inspect-plan, eval=FALSE}
+backend <- rubricllm_backend()
+spec <- scoring_spec(
+  "openai", "responses", "gpt-6-luna", input = essays, rubric = rubric,
+  exemplars = exemplars,
+  execution = execution_spec("batch_native", grouping = "grouped",
+                             explanations = FALSE, cache_policy = "off"),
+  prompt = prompt_spec(structured_output = "native",
+                       native_mechanism = "openai.responses.text.format")
+)
+print_scoring_preflight(validate_scoring(spec, backend = backend))
+print_scoring_preflight(plan_scoring(spec, backend = backend))
+preview <- preview_scoring(spec, item_id = "001", backend = backend, prepared = TRUE)
+cat(preview$data$requests[[1]]$prompt_text)
+```
+
+Previews can contain essay and exemplar text. Inspect them in your private
+workspace. [Prompt Templates and Previews](prompt-templates-and-previews.html)
+
+- For **live** or **managed bulk-live**, follow the route-specific workflow
+  for `score_responses()`. Managed bulk-live schedules live requests.
+  [Live and Bulk Scoring](live-and-bulk-scoring.html)
+- For **native Batch**, prepare with `prepare_scoring_batch()`, submit
+  explicitly with `submit_scoring_batch()`, and collect from the original
+  run with `collect_scoring_batch()` where the installed route supports
+  these steps. Before submission, confirm that you may send the essay text
+  to the provider and incur charges. The Batch guide includes a genuine
+  offline mock that prepares, submits and collects using an installed
+  backend. [Native Batch Workflows](batch-workflows.html) ·
+  [Submission (#12)](https://github.com/shmercer/rubricLLM/issues/12) ·
+  [Collection (#13)](https://github.com/shmercer/rubricLLM/issues/13)
+
+Keep the original run directory. In a fresh session, load rubricLLM, use
+`read_scoring_run()` on that directory, and use `scoring_status()` with the
+compatible backend to inspect progress. For a supported pending Batch job,
+continue collection from the original handle. Reopening and collecting follow
+the original work. Retry requires a supported recovery step and verified
+eligibility, which cannot be inferred from a missing score or a status in a
+result table. Multi-job Batch adoption and the general safe-retry workflow
+are tracked separately.
+[Multi-job Batch (#115)](https://github.com/shmercer/rubricLLM/issues/115) ·
+[Safe retry (JudgmentLLM #134)](https://github.com/shmercer/judgmentLLM/issues/134)
+
+## Check which scores came back
+
+After creating the essays and rubric above, run the teaching example with
+two ordinary R tables of made-up scores, one for each condition.
+
+```{r teaching-scores}
+teaching_scores <- function(...) {
+  transform(data.frame(...),
+            selected_attempt = status == "complete",
+            primary_score_kind = ifelse(status == "complete", "category_code", NA_character_),
+            category_label = as.character(primary_score),
+            numeric_category_value = primary_score)
+}
+scores_only <- teaching_scores(
+  item_id = c("001", "001", "001", "002", "002"),
+  trait_id = c("evidence", "organization", "clarity", "evidence", "organization"),
+  status = c("complete", "invalid", "complete", "complete", "complete"),
+  error_kind = c(NA, "missing_output", NA, NA, NA),
+  primary_score = c(2, NA, 2, 1, 1),
+  explanation = NA_character_
+)
+with_explanations <- teaching_scores(
+  item_id = rep(c("001", "002"), each = 3),
+  trait_id = rep(c("evidence", "organization", "clarity"), 2),
+  status = rep(c("complete", "errored"), each = 3),
+  error_kind = rep(c(NA, "transport_error"), each = 3),
+  primary_score = c(2, 1, 2, NA, NA, NA),
+  explanation = c("The essay gives an observation.", "The claim comes first.",
+                  "The wording is clear.", NA, NA, NA)
+)
+```
+
+Start the check from the essays and rubric traits so that even an essay
+with no result still contributes its planned scores. This is a check against
+the design you wrote down. The public verified-plan workflow is tracked in
+[#16](https://github.com/shmercer/rubricLLM/issues/16).
+
+```{r planned-and-admitted}
+planned <- expand.grid(
+  item_id = essays$ID,
+  trait_id = unique(summary(rubric)$trait_id),
+  condition = c("scores only", "with explanations"),
+  stringsAsFactors = FALSE
+)
+
+observed <- rbind(
+  transform(scores_only, condition = rep("scores only", nrow(scores_only))),
+  transform(with_explanations, condition = rep("with explanations", nrow(with_explanations)))
+)
+keys <- c("item_id", "trait_id", "condition")
+stopifnot(!anyDuplicated(observed[keys]))
+study <- merge(planned, observed, by = keys, all.x = TRUE)
+study$planned <- 1L
+study$admitted <- with(study, selected_attempt %in% TRUE & status %in% "complete" &
+                         !is.na(primary_score))
+
+aggregate(cbind(planned, admitted) ~ condition + item_id, data = study, FUN = sum)
+study[!study$admitted, c(keys, "status", "error_kind")]
+```
+
+Both essays have a score in the scores-only run, but only four of its six
+planned scores are admitted. In the other run, the three errors for essay
+`"002"` share one failed request. The invalid row has a recorded result
+without a usable score. A missing status means the result table has no row
+for that slot. If a condition has zero result rows, all six of its planned
+scores remain in the table as gaps. Keep missing scores visible and
+investigate gaps in the original run. If analyzing explanations, check for
+explanation text separately and use only conditions where explanations
+were requested.
+
+## Choose the score for analysis
+
+This example admits complete, selected attempts with a primary numeric
+score. Keep the essay, trait, and condition together when matching human
+ratings or comparing conditions.
+
+```{r analysis-table}
+analysis <- study[study$admitted, c(
+  keys, "primary_score", "primary_score_kind", "category_label", "numeric_category_value"
+)]
+analysis
+```
+
+The category label and its rubric code describe the selected level. For
+Decisions results with a complete reported distribution, the modal category
+is the level with the highest probability. The expected score weights the
+**rubric's numeric codes** by those probabilities. It can differ from the
+selected level's code and from the modal level's code. Use
+`primary_score_kind` to interpret `primary_score`. Preserve separately
+reported native values, such as a provider's expected index on its own
+scale. [Score fields and probability tables](results-and-reproducibility.html#choose-an-attempt-and-a-score-field)
+
+### Try a condition with no result rows
+
+To try this variation, empty the second teaching table and rerun the
+planned-and-admitted code block. The condition with explanations will show
+three planned scores and zero admitted scores for each essay. Rerun the
+teaching inputs before returning to the baseline example.
+
+```{r empty-teaching-input, eval=FALSE}
+with_explanations <- with_explanations[0, ]
+```
+
+### Use your own result exports
+
+When you have normalized rubric result exports from your study, use their
+paths in place of those below and rerun the coverage check with your planned
+essays, traits, and conditions. Keep the original run identity in the join
+when a condition includes multiple runs. `as_score_table()` selects a
+task's sole complete attempt. Where you have multiple complete attempts,
+use the choice recorded in your analysis plan.
 [Results and Reproducibility](results-and-reproducibility.html)
 
-```{r assemble-study}
-keys <- c("run_id", "item_id", "trait_id")
-fields <- c(keys, "task_id", "attempt_id", "request_uid", "status", "error_kind",
-            "selected_attempt", "category_label", "numeric_category_value", "explanation")
-observed <- do.call(rbind, lapply(score_tables, function(x) x[fields]))
-stopifnot(!anyDuplicated(intended[keys]), !anyDuplicated(observed[keys]),
-          nrow(merge(observed[keys], intended[keys], by = keys)) == nrow(observed))
-study <- merge(intended, observed, by = keys, all.x = TRUE)
-study <- study[order(study$slot), ]
-study$planned <- 1L
-study$has_result <- !is.na(study$status)
-study$admitted <- with(study, selected_attempt %in% TRUE & status %in% "complete" &
-                         !is.na(category_label))
-
-by_essay <- aggregate(cbind(planned, has_result, admitted) ~ condition + item_id,
-                     data = study, FUN = sum)
-by_trait <- aggregate(cbind(planned, has_result, admitted) ~ condition + trait_id,
-                      data = study, FUN = sum)
-by_essay
-by_trait
+```{r import-own-scores, eval=FALSE}
+scores_only <- as_score_table(read_rubric_results("scores-only.csv"))
+with_explanations <- as_score_table(read_rubric_results("scores-with-explanations.csv"))
 ```
 
-Both planned essays have admitted scores in the scores-only condition, but
-only four of its six planned trait scores are admitted. Inspect the gaps
-at the same run, essay and trait keys before using the scores.
+## Review tokens and charges
 
-```{r inspect-gaps}
-gaps <- study[!study$admitted, c(keys, "status", "error_kind")]
-gaps
+Run the block for your supported workflow after loading rubricLLM and
+selecting the compatible JudgmentLLM console as `backend`. Use the original
+run directory with its verified saved result reference. These reads work
+locally without provider credentials.
+
+For a supported Decisions run, reopen the verified results and read the
+usage table. The summary shows token totals where available and how many
+submissions reported each counter.
+
+```{r saved-decisions-usage, eval=FALSE}
+run <- read_scoring_run("my-decisions-run")
+cut <- scoring_results(run, backend = backend)
+usage <- scoring_usage(cut)
+summary(cut)$tokens
 ```
 
-The transport error is a recorded failure. The invalid row records a missing
-output. Where status is `NA`, the saved result has no row and the outcome
-is unresolved from this export. Leave those scores missing. An imported
-failed-attempt count includes both errors and invalid results and excludes
-slots with no row. Use the original run and its supported recovery controls
-to investigate gaps. Coverage and result status alone cannot establish retry
-eligibility.
+For a supported provider Batch run with a saved settled reference, the
+Batch reader opens its physical member usage.
 
-## Count usage at the request level
-
-Keep a separate usage table keyed by physical request. Here each essay has
-one grouped request per condition. In a saved audit, use the physical
-submission or Batch member attempt evidence. Retain retry attempts as
-separate physical observations. Keep unavailable usage and cost missing
-when aggregating.
-
-```{r physical-usage}
-request_keys <- c("run_id", "request_uid")
-usage <- requests[request_keys]
-usage$input_tokens <- c(100L, 120L, 105L, NA_integer_)
-usage$output_tokens <- c(18L, 24L, 15L, NA_integer_)
-stopifnot(!anyDuplicated(usage[request_keys]))
-c(physical_requests = nrow(usage), input_tokens = sum(usage$input_tokens),
-  output_tokens = sum(usage$output_tokens))
+```{r saved-batch-usage, eval=FALSE}
+run <- read_scoring_run("my-batch-run")
+usage <- scoring_batch_usage(run, backend = backend)
+head(usage[c("input_tokens", "output_tokens", "reported_cost_amount",
+             "reported_cost_currency", "reported_cost_source")])
 ```
 
-This gives four planned physical requests. Total token counts are unknown
-because the errored request has no usage counters. Archive the intended
-slots, run and condition mapping, exact attempt choices, rubric and ordered
-level map, original result and audit exports, and analysis code for your own
-study. Preserve prompt and response commitments subject to the run's capture
-policy.
+Grouped traits share usage from one physical attempt. Report planned
+requests separately from recorded attempts. A retry can add an attempt,
+and an audit can include submissions that were never invoked. For each
+counter, report the known subtotal and how many attempts supplied it.
+When coverage is incomplete, the full-run total is unavailable. Keep a
+reported zero as zero and unavailable values missing. Report charges with
+their currency, source, and coverage. Keep planning estimates separate
+from reported charges.
+
+The mock Batch walkthrough demonstrates collection. It completes without
+producing the provider audit this usage reader requires.
+[Saved results and audit options](results-and-reproducibility.html#keep-the-evidence-needed-to-reproduce-the-analysis) ·
+[Native Batch Workflows](batch-workflows.html)
 
 ```{r verify-example, include=FALSE}
-scores_only <- subset(by_essay, condition == "grouped_scores")
+counts_by_essay <- aggregate(admitted ~ condition + item_id, study, sum)
+gaps <- study[!study$admitted, ]
 stopifnot(
-  nrow(study) == 12L, sum(study$has_result) == 11L, sum(study$admitted) == 7L,
-  nrow(scores_only) == 2L, all(scores_only$planned == 3L),
-  all(scores_only$admitted == 2L),
+  !anyDuplicated(planned[keys]), !anyDuplicated(observed[keys]),
+  nrow(merge(planned[keys], observed[keys], by = keys)) == nrow(observed),
+  nrow(study) == 12L, sum(!is.na(study$status)) == 11L, nrow(analysis) == 7L,
+  identical(counts_by_essay$admitted[counts_by_essay$condition == "scores only"], c(2L, 2L)),
   sum(gaps$status %in% "errored") == 3L, sum(gaps$status %in% "invalid") == 1L,
-  sum(is.na(gaps$status)) == 1L, all(is.na(study$category_label[!study$admitted])),
-  is.character(study$category_label), is.numeric(study$numeric_category_value),
-  nrow(usage) == 4L, nrow(merge(unique(observed[request_keys]), usage)) == 4L,
-  is.na(sum(usage$input_tokens)), is.na(sum(usage$output_tokens))
+  sum(is.na(gaps$status)) == 1L, all(is.na(gaps$primary_score)),
+  all(is.na(study$explanation[study$condition == "scores only"])),
+  sum(!is.na(study$explanation[study$condition == "with explanations"])) == 3L,
+  is.character(analysis$category_label), is.numeric(analysis$numeric_category_value)
 )
 ```
 
-## Exact study acceptance
+```{r empty-teaching-condition, ref.label="empty-teaching-input", include=FALSE}
+```
 
-The approved generative design requires **provider-native asynchronous Batch**
-(`batch_native`) with **native structured outputs** for all six model and
-endpoint combinations below. Each combination has four conditions. Group all
-12 traits in one request for scores only and in one request for scores with
-one-sentence explanations. Also run independent single-trait requests for
-scores only and for scores with one-sentence explanations. That makes
-1 + 1 + 12 + 12 requests and 48 intended trait scores per essay per model
-before repetitions. Score-only requests omit explanation instructions and
-fields. Verify omission of optional reasoning effort, temperature and top-p
-in the actual study payloads.
+```{r check-empty-condition, ref.label="planned-and-admitted", include=FALSE}
+```
 
-| Generative endpoint | Intended model IDs | Native output mechanism |
-| --- | --- | --- |
-| OpenAI Responses | `gpt-6-luna`, `gpt-6.1-terra` | `text.format` |
-| Anthropic Messages | `claude-haiku-5-5`, `claude-sonnet-5-5` | `output_config.format` |
-| Gemini Developer GenerateContent | `gemini-3.5-flash-lite`, `gemini-3.8-flash` | GenerateContent JSON Schema |
+```{r verify-empty-condition, include=FALSE}
+empty_condition <- study[study$condition == "with explanations", ]
+stopifnot(
+  nrow(with_explanations) == 0L, nrow(study) == 12L, nrow(empty_condition) == 6L,
+  all(is.na(empty_condition$status)), all(is.na(empty_condition$primary_score)),
+  !any(empty_condition$admitted), sum(study$admitted) == 4L
+)
+```
 
-Native Decisions uses live scoring, including managed `bulk_live` where
-supported. Qualify independent single-question and grouped multi-question
-scoring for each route, then confirm the final experimental grouping. Keep
-the original rubric descriptions and level order in the native questions.
-Preserve reported selected categories and any complete distributions, with
-separate modal categories and expected scores. Unavailable probabilities and
-explanations stay missing.
+## Advanced controls and study records
 
-| Native Decisions route | Intended model ID |
-| --- | --- |
-| OpenAI Decisions | `gpt-6-luna` |
-| Gemini Developer Decisions | `gemini-decision-1` |
-| TypeSafe JEV System One | `jev-1.14.0` |
-
-The offline example verifies assembly only. Exact-study acceptance (#17)
-requires the original rubric and prompt and schema commitments, installed R
-and JudgmentLLM lifecycle checks, a bounded synthetic pilot, and evidence for
-each exact model, route, mode and condition. Assess cache eligibility and
-economics for each combination and document the evidence for any OFF
-disposition. Record the R artifact, backend source and wheel SHA-256, SDK and
-export versions, and research and audit outputs. A required condition stays
-open until it is qualified or the study owner approves a design change.
-Student data collection requires the maintainer's written Gate B approval (#18).
-[R study integration](https://github.com/shmercer/rubricLLM/blob/main/docs/study-integration.md) ·
-[Exact study specification](https://github.com/shmercer/judgmentllm/blob/a4cef7bfd240debb5460bfe4df8a485ac556fe0d/docs/study-qualification.md) ·
-[Model Compatibility](model-compatibility.html)
+Change one planned factor at a time where your comparison calls for it.
+Check support before varying grouping, output format, reasoning,
+sampling, or caching. Keep the scored inputs, rubric and ordered code map,
+exemplars, configuration, original saved runs, result choices, and analysis
+code under your study's privacy and retention rules.
+[Generation and Provider Controls](generation-and-provider-controls.html) ·
+[Exact study handoff](https://github.com/shmercer/judgmentllm/issues/222)

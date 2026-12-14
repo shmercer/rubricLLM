@@ -152,6 +152,9 @@
 
 ## Documentation
 
+* Start the Study Workflow guide with authored essays, a rubric and optional
+  scored exemplars, then check score coverage and reopen verified usage (#19).
+
 * The Study Workflow guide shows how to check planned and admitted essay and
   trait scores before analyzing direct rubric results (#19).
 
