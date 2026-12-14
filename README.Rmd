@@ -287,6 +287,14 @@ the original create proof before using the key, including after a committed
 acknowledgment was lost. Pass an explicitly published v2 bundle ID to the
 audit and usage readers. [Ordinary Responses workflow](vignettes/batch-workflows.Rmd#submit-and-collect-an-ordinary-responses-job)
 
+For a full-capture ordinary native Responses run that spans several jobs,
+use the verified `ordinary_openai_multi_job_backend` wheel. Submit starts
+the first wave. Collect accepted work and call `resume_scoring_batch()`
+explicitly from the original store to advance eligible work. Collection
+returns a named bundle ID for partial results. A complete collection with
+`save_reference = TRUE` saves the final named cut for offline reopening.
+[Multi-job Responses workflow](vignettes/batch-workflows.Rmd#collect-original-responses-waves)
+
 For Claude Haiku 5.5 and Sonnet 5.5 Messages Batch, use the same verified
 `ordinary_anthropic_batch_backend` console (JudgmentLLM #214). Choose
 independent or grouped native-schema scoring with cache off. Haiku supports

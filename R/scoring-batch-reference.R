@@ -42,10 +42,18 @@ read_batch_result_reference <- function(run) {
     if (length(bytes) != info$size) invalid()
     jsonlite::parse_json(rawToChar(bytes))
   }, error = function(e) invalid(), warning = function(w) invalid())
-  batch_settled_cut(cut, run, invalid)
+  if (!batch_openai_waves(run)) return(batch_settled_cut(cut, run, invalid))
+  hashes <- c("source_manifest_sha256", "bundle_id", "audit_manifest_sha256")
+  fields <- c("schema_version", "run_id", "provider", "model", hashes)
+  if (!result_has_fields(cut, fields) || !identical(cut$schema_version, 2L) ||
+      !identical(cut$run_id, run$run_id) || !identical(cut$provider, run$provider) ||
+      !identical(cut$model, run$model) ||
+      !identical(cut$source_manifest_sha256, run$batch$manifest_sha256) ||
+      !all(vapply(cut[hashes], result_sha256, logical(1)))) invalid()
+  cut[fields]
 }
 
-save_batch_result_reference <- function(run, cut) {
+save_batch_result_reference <- function(run, cut, keep_existing = FALSE) {
   path <- batch_result_reference_path(run)
   if (is.na(fs::file_info(path, follow = FALSE, fail = FALSE)$type)) {
     staged <- tempfile(".rubricllm-batch-reference-", tmpdir = run$store)
@@ -57,7 +65,9 @@ save_batch_result_reference <- function(run, cut) {
       batch_result_reference_error("Could not save the settled Batch reference.", run)
     }
   }
-  if (!identical(read_batch_result_reference(run), cut)) {
+  saved <- read_batch_result_reference(run)
+  if (!keep_existing && !identical(saved, cut)) {
     batch_result_reference_error("A different settled Batch reference is already saved.", run)
   }
+  invisible(saved)
 }

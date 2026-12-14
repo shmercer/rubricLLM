@@ -1,0 +1,194 @@
+openai_wave_backend_role <- "ordinary_openai_multi_job_backend"
+
+batch_openai_waves <- function(run) !is.null(run$batch[["original_shards"]])
+
+openai_wave_shards <- function(shards) {
+  is.list(shards) && is.null(names(shards)) && length(shards) %in% 2:32 &&
+    all(vapply(shards, function(id) result_string(id) && nzchar(id), logical(1))) &&
+    !anyDuplicated(unlist(shards, use.names = FALSE))
+}
+
+openai_wave_jobs <- function(response, run) {
+  data <- response$data
+  jobs <- data[["original_jobs"]]
+  invalid <- function() batch_protocol_error(response$command, run, attr(response, "exit_status"))
+  fields <- c("schema_version", "ordinal", "shard_id", "state", "acceptance")
+  if (!batch_direct_responses(run) || !is.list(jobs) || !is.null(names(jobs)) ||
+      !identical(length(jobs), data$batch$jobs) ||
+      !identical(data$source_manifest_sha256, run$batch$manifest_sha256) ||
+      !all(vapply(jobs, function(job) {
+        result_has_fields(job, fields) && identical(job$schema_version, 1L) &&
+          is.integer(job$ordinal) && result_count(job$ordinal) &&
+          credential_choice(job$state, c("ready", "capacity_waiting", "upload_accepted",
+                                         "acceptance_uncertain", "accepted")) &&
+          ((job$state == "accepted") == !is.null(job$acceptance))
+      }, logical(1)))) invalid()
+
+  shards <- lapply(jobs, `[[`, "shard_id")
+  if (!openai_wave_shards(shards) ||
+      !identical(vapply(jobs, `[[`, 0L, "ordinal"), seq_along(jobs) - 1L) ||
+      (batch_openai_waves(run) && !identical(shards, run$batch$original_shards))) invalid()
+
+  accepted <- Filter(function(job) job$state == "accepted", jobs)
+  identities <- lapply(accepted, function(job) {
+    receipt <- job$acceptance
+    if (!live_object(receipt) || !identical(receipt$schema_version, 1L) ||
+        !identical(receipt$run_id, run$run_id) ||
+        !identical(receipt$source_manifest_sha256, data$source_manifest_sha256) ||
+        !identical(receipt$shard_id, job$shard_id) || !openai_create_receipt(receipt$create_receipt) ||
+        !identical(receipt$submission_id, receipt$create_receipt$instance_id)) invalid()
+    list(shard_id = job$shard_id, submission_id = receipt$submission_id,
+         remote_id = receipt$create_receipt$remote_id)
+  })
+  # A durable receipt can be visible before it has been projected in the count.
+  if (!batch_job_identities(identities) || length(identities) < data$batch$accepted_jobs) invalid()
+  list(shards = shards, accepted = identities)
+}
+
+# Keep the saved preparation immutable. The owned console is the authority for
+# progress and receipts, so overlapping or interrupted calls cannot roll it back.
+openai_wave_run_view <- function(run, response, success) {
+  run$batch$summary <- response$data$batch
+  run$batch$accepted_jobs <- openai_wave_jobs(response, run)$accepted
+  run$batch$original_jobs <- response$data$original_jobs
+  run[c("outcome", "run_status", "exit_status", "category", "retryable")] <- list(
+    if (response$status == "partial") "partial" else success,
+    response$run_status, attr(response, "exit_status"), response$error$category, response$error$retryable
+  )
+  scoring_run(run)
+}
+
+#' Resume bounded original OpenAI Responses Batch work
+#'
+#' @inheritParams prepare_scoring_batch
+#' @param api_key Optional original OpenAI key, passed only in the child environment.
+#' @param deadline_seconds Positive deadline for the backend pass, up to 30 seconds.
+#' @param max_io_steps Positive whole-number limit for the pass, up to 1,024.
+#' @return The JudgmentLLM response envelope, with an updated run view in
+#'   the `run` attribute. Exit 3 carries the current partial state.
+#' @details Use the `ordinary_openai_multi_job_backend` wheel in
+#'   `compatibility.json` and the same key as submit. Resume uses the original
+#'   store. It can reconcile retained receipts and admit at most one eligible
+#'   original job in seal order. An uncertain operation holds capacity.
+#'   First call [submit_scoring_batch()] on the prepared run. Use
+#'   [scoring_status()] for local status and [collect_scoring_batch()] for
+#'   read-only collection from the provider. Resume makes one bounded call.
+#' @seealso [collect_scoring_batch()]
+#' @export
+resume_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 60,
+                                 deadline_seconds = 30, max_io_steps = 1024L) {
+  run <- scoring_saved_handle(run)
+  if (!batch_openai_waves(run)) batch_unsupported("Resume requires an ordinary multi-job Responses Batch run.", run)
+  if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
+  bounds <- batch_submit_bounds(timeout, deadline_seconds, max_io_steps)
+  if (deadline_seconds > 30 || max_io_steps > 1024L) {
+    batch_unsupported("Ordinary Responses resume allows at most 30 seconds and 1,024 I/O steps.", run)
+  }
+  backend <- scoring_run_backend(run, backend)
+  scoring_batch_status(run, backend, checked = TRUE)
+  response <- batch_call("resume", run, backend, bounds, api_key = api_key, timeout = timeout)
+  if (response$status == "error") batch_command_error(response, run)
+  attr(response, "run") <- openai_wave_run_view(run, response, "resumed")
+  response
+}
+
+check_openai_wave_audit <- function(audit, run, jobs, invalid) {
+  shards <- lapply(audit$jobs, function(job) job$preparation$shard_id)
+  ordinals <- lapply(audit$jobs, function(job) job$preparation$ordinal)
+  if (!identical(shards, run$batch$original_shards) ||
+      !identical(ordinals, as.list(seq_along(shards) - 1L)) ||
+      !all(audit$results$model %in% run$model) ||
+      !all(audit$results$manifest_sha256 %in% run$batch$manifest_sha256)) invalid()
+  creates <- Filter(function(op) identical(op$intent$kind, "create") &&
+                      identical(op$receipt$outcome, "accepted"), audit$operations)
+  submissions <- vapply(creates, function(op) {
+    if (!openai_create_receipt(op$receipt)) invalid()
+    op$receipt$instance_id
+  }, character(1))
+  if (anyDuplicated(submissions)) invalid()
+  for (job in jobs) {
+    index <- match(job$submission_id, submissions)
+    if (is.na(index)) invalid()
+    create <- creates[[index]]
+    intent <- create$intent
+    if (!identical(create$receipt$remote_id, job$remote_id) ||
+        !identical(intent$instance_id, job$submission_id) ||
+        !identical(intent$run_id, run$run_id) ||
+        !identical(intent$shard_id, job$shard_id) ||
+        !identical(intent$manifest_sha256, run$batch$manifest_sha256)) invalid()
+  }
+}
+
+openai_wave_reference <- function(run, audit) {
+  manifest <- audit$manifest
+  path <- batch_audit_manifest_path(run, manifest$bundle_id)
+  bytes <- read_audit_manifest_bytes(path)
+  ordered <- function(value) {
+    if (!is.list(value)) return(value)
+    if (!is.null(names(value))) value <- value[order(names(value), method = "radix")]
+    lapply(value, ordered)
+  }
+  recorded <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
+  if (!identical(ordered(recorded), ordered(manifest))) {
+    batch_result_reference_error("The named Batch audit manifest changed during verification.", run)
+  }
+  list(schema_version = 2L, run_id = run$run_id, provider = run$provider, model = run$model,
+       source_manifest_sha256 = run$batch$manifest_sha256, bundle_id = manifest$bundle_id,
+       audit_manifest_sha256 = digest::digest(bytes, algo = "sha256", serialize = FALSE))
+}
+
+read_openai_wave_audit <- function(run, backend, bundle_id, reference = NULL) {
+  reply <- verify_batch_audit(run, backend, bundle_id)
+  invalid <- function() batch_protocol_error("results provenance", run, attr(reply, "exit_status"))
+  audit <- read_audit_bundle(reply$data$manifest, batch_path(reply$data$manifest_path))
+  check_batch_audit_receipt(audit, run, backend, openai = FALSE, invalid = invalid)
+  check_openai_wave_audit(audit, run, batch_audit_job_ids(audit$jobs, run, invalid), invalid)
+  if (!is.null(reference)) {
+    check_openai_wave_complete(run, audit)
+    if (!identical(reference, openai_wave_reference(run, audit))) {
+      batch_result_reference_error("The named Batch cut differs from the saved reference.", run)
+    }
+  }
+  audit$verification <- "verified"
+  audit$provenance <- reply
+  audit$original_multi_job <- TRUE
+  structure(audit, class = "rubric_batch_audit")
+}
+
+check_openai_wave_complete <- function(run, audit) {
+  usage <- batch_usage_rows(audit)
+  if (!nrow(usage) || anyNA(usage$observation_id) ||
+      any(!is.na(usage$parent_receipt_sha256)) ||
+      any(vapply(audit$jobs, function(job) is.null(job$submission_id), logical(1)))) {
+    batch_result_reference_error("A saved named Batch reference requires evidence for all original members.", run)
+  }
+}
+
+collect_openai_waves <- function(run, backend, api_key, args, timeout, progress, save_reference) {
+  if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
+  backend <- scoring_run_backend(run, backend)
+  scoring_batch_status(run, backend, checked = TRUE)
+  response <- batch_call("collect", run, backend, args, api_key = api_key,
+                         timeout = timeout, progress = progress)
+  if (response$status == "error") batch_command_error(response, run)
+  attr(response, "run") <- openai_wave_run_view(run, response, "collected")
+  # The CLI owns named publication and verifies the cut independently of the
+  # remote control response, which may have raced with another invocation.
+  published <- batch_call("provenance", run, backend)
+  if (published$status == "error") batch_command_error(published, run)
+  bundle_id <- batch_audit_manifest(published, run)$bundle_id
+  audit <- read_openai_wave_audit(run, backend, bundle_id)
+  attr(response, "bundle_id") <- bundle_id
+  batch <- response$data$batch
+  if (save_reference && response$status == "ok" && batch$accepted_jobs == batch$jobs &&
+      batch$missing_members == 0L && batch$unresolved_operations == 0L && batch$conflicts == 0L) {
+    check_openai_wave_complete(run, audit)
+    candidate <- openai_wave_reference(run, audit)
+    reference <- save_batch_result_reference(run, candidate, keep_existing = TRUE)
+    if (!identical(candidate, reference)) {
+      read_openai_wave_audit(run, backend, reference$bundle_id, reference)
+    }
+    attr(response, "result_reference") <- reference
+  }
+  response
+}

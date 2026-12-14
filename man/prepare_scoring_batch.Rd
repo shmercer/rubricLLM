@@ -52,11 +52,13 @@ jobs, or \code{"partial"} when the CLI reports unresolved or unsuccessful
 work. \code{batch$summary} carries the CLI counts, and \code{batch$accepted_jobs}
 lists the original accepted shard, submission and remote job IDs.
 R verifies those IDs through the offline create proof for ordinary
-direct Haiku and Sonnet and strict native Luna and Terra Responses Batch,
-and through the public provenance export for the other submission routes.
-Ordinary native Anthropic and Responses Batch keep \code{batch$create_receipt}
-with the original acknowledgment. Direct Haiku and ordinary Responses
-also save \code{batch$create_proof_sha256}. Historical Haiku receipts record
+direct Haiku and Sonnet and ordinary single-job Luna and Terra Responses
+Batch. Multi-job Responses reads the original acceptances from the
+backend's wave response. Other routes use the public provenance export.
+Ordinary native Anthropic and single-job Responses Batch keep
+\code{batch$create_receipt} with the original acknowledgment. Direct Haiku and
+ordinary single-job Responses also save \code{batch$create_proof_sha256}.
+Historical Haiku receipts record
 \code{batch$accepted_bundle_id}. Reopen the handle in a fresh R
 session with \code{\link[=read_scoring_run]{read_scoring_run()}} and inspect current local counts with
 \code{\link[=scoring_status]{scoring_status()}}.
@@ -138,9 +140,18 @@ For ordinary Responses, Haiku and Sonnet, \code{\link[=collect_scoring_batch]{co
 recover a verified acknowledgment that JudgmentLLM committed before R stopped.
 The command never waits for scoring results.
 
-Backend errors after staging include the run handle. R saves the create
-acknowledgment before verifying accepted job identity on the ordinary
-Responses and Messages routes. Batch status is a credential-free local snapshot.
+Backend errors after staging include the run handle.
+
+For ordinary multi-job Responses, use the pinned
+\code{ordinary_openai_multi_job_backend} wheel. Preparation seals the jobs in
+order. Submit starts one wave. The returned handle includes
+\code{batch$original_jobs} and the verified receipts available at that point.
+The original R store retains the preparation and submit claim. After
+reopening, get current job states and receipts from \code{\link[=scoring_status]{scoring_status()}}.
+\code{\link[=resume_scoring_batch]{resume_scoring_batch()}} explicitly advances eligible work.
+For ordinary single-job Responses and Messages, R saves the create
+acknowledgment before verifying the accepted job identity. Batch status
+is a credential-free local snapshot.
 }
 \seealso{
 \code{\link[=scoring_status]{scoring_status()}}, \code{\link[=scoring_spec]{scoring_spec()}}

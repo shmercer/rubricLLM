@@ -47,6 +47,9 @@
 #'   retain their reported amounts, currency, source and coverage. The
 #'   verified usage source supplies no cost estimate. Use one cut per run
 #'   when reporting usage. Missing scores provide no retry eligibility evidence.
+#'   The task-level schedule requires a single-job create proof. For
+#'   ordinary multi-job Responses, use [scoring_batch_provenance()] and
+#'   `summary()` to inspect committed scores and physical-member coverage.
 #' @examples
 #' \dontrun{
 #' coverage <- scoring_batch_coverage("my-batch-run")
@@ -58,6 +61,10 @@
 #' @export
 scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
   run <- scoring_saved_handle(run)
+  if (batch_openai_waves(run)) {
+    batch_unsupported(paste("The backend's task-level rubric schedule requires a single-job create proof.",
+                            "Use scoring_batch_provenance() and summary() for multi-job results and member coverage."), run)
+  }
   openai <- batch_direct_responses(run)
   anthropic <- identical(run$mode, "batch_native") && batch_ordinary_anthropic(run)
   if (!(openai || anthropic) || is.null(run$batch$create_receipt)) {

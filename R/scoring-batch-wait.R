@@ -51,7 +51,9 @@
 #' @param save_reference Logical. Set to `TRUE` to save the verified settled
 #'   cut for an ordinary proof-bound Responses or Messages rubric Batch.
 #'   Requires the reviewed `settled_direct_batch_backend` or
-#'   `rubric_batch_schedule_backend` in `compatibility.json`.
+#'   `rubric_batch_schedule_backend` in `compatibility.json`. On the pinned
+#'   ordinary multi-job Responses route, this saves a named v2 audit when
+#'   every original member has retained evidence.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   when collection can continue on the same store. The `run` attribute
@@ -67,17 +69,24 @@
 #'   With `save_reference = TRUE`, successful settled collection returns
 #'   `data$settled_cut` and saves it as `rubricllm-batch-result-reference.json`
 #'   in the original store. A partial outcome does not save a reference.
+#'   For ordinary multi-job Responses, collection returns a verified named
+#'   v2 bundle ID in `attr(result, "bundle_id")`, including on partial cuts.
+#'   The final saved named reference is in `attr(result, "result_reference")`.
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
-#'   and Sonnet Messages routes, and configured Gemini Developer V16. Gemini
+#'   and Sonnet Messages routes, and configured Gemini Developer V16.
+#'   The multi-job Responses collector reads jobs with verified receipts.
+#'   To progress to the next eligible original job, call [resume_scoring_batch()]
+#'   explicitly after collection has retained the earlier job's sources.
+#'   Gemini
 #'   requires the same credential source and value used for submission. Its
 #'   backend checks the original named create receipt before any remote read;
 #'   an uncertain create is not resent. Reopen with [read_scoring_run()] and
 #'   collect from the original store. Use the same Anthropic key that submitted the
 #'   original job. Historical Haiku can recover an already committed acknowledgment from
 #'   verified v3 provenance and uses a bounded status refresh when needed.
-#'   For ordinary native Responses and direct Haiku and Sonnet, R verifies the original create
-#'   receipt and exact job IDs with the offline create proof before a
+#'   For ordinary single-job Responses and direct Haiku and Sonnet, R verifies
+#'   the original create receipt and exact job IDs with the offline create proof before a
 #'   credentialed read. Use the original OpenAI key for Responses. This also works
 #'   when the receipt was committed before the interruption and has yet to
 #'   appear in local status. JudgmentLLM checks the same proof in the owned
@@ -89,7 +98,7 @@
 #'   usage, use the saved settled reference or publish a v3 audit explicitly
 #'   and supply its bundle ID to
 #'   [scoring_batch_provenance()] or [scoring_batch_usage()].
-#'   Ordinary Responses uses the same workflow with a v2 audit. Keep the
+#'   Single-job Responses uses the same workflow with a v2 audit. Keep the
 #'   original store in place. Repeat opt-in collection can reuse the same
 #'   registered cut. An existing reference must agree with that cut.
 #'   JudgmentLLM verifies the original scope and retains durable evidence.
@@ -148,6 +157,19 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   manifest_sha256 <- batch_manifest_digest(run$batch$manifest, run)
   if (!identical(manifest_sha256, run$batch$manifest_sha256)) {
     batch_protocol_error("Batch manifest", run)
+  }
+  if (batch_openai_waves(run)) {
+    if (!is.null(openai_study_seal)) {
+      batch_unsupported("Ordinary multi-job Responses uses the original configured key.", run)
+    }
+    if ((deadline_seconds %||% 30) > 30 || (max_io_steps %||% 1024L) > 1024L ||
+        (max_result_rows %||% 128L) > 128L) {
+      batch_unsupported("Ordinary multi-job Responses allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass.", run)
+    }
+    return(collect_openai_waves(
+      run, backend, api_key, c("--wait", duration, interval, bounds),
+      (wait_seconds %||% deadline_seconds %||% 30) + 30, progress, save_reference
+    ))
   }
   openai <- batch_ordinary_openai(run)
   if (openai && !is.null(openai_study_seal)) {

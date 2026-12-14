@@ -207,6 +207,17 @@
     "wheel_sha256": "94931abda08dcc418b035223165836944e13238be857639e267da652cb7474ee",
     "package_payload_sha256": "1a8fb61ba6d1337c0b4f6762b7c7a80d156d0fd55c9ce06256b837cefc8ab3e6"
   },
+  "ordinary_openai_multi_job_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Bounded ordinary OpenAI Responses original multi-job controls and named v2 cuts",
+    "commit": "b3cbfeb1aa9d9833f7acfe7ccf79ed4872740619",
+    "tree": "6af44f8272b7d35e019cccef4750d0d0417d1556",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "4b61157c453618834391bd42c4a6cdc8c95bbe1d23f53eba7f39308e96d0e70d",
+    "package_payload_sha256": "a50bd7a1447992f02e42c3d500ecdbafb2c61d2c72388fbe6ca069031f5d8a73"
+  },
   "settled_direct_batch_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

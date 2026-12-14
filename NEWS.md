@@ -1,5 +1,10 @@
 # rubricLLM 0.0.0.9000
 
+* Adopt JudgmentLLM #247 for bounded original multi-job OpenAI Responses
+  Batch. Submit one wave, collect accepted work, and explicitly resume
+  eligible jobs from the original store. Reopen a named partial cut or a
+  saved final cut for verified scores and once-per-attempt usage.
+
 * Use the reviewed JudgmentLLM #246 build for configured Gemini Developer
   Batch thinking levels and all three direct explanation orders. The typed R
   controls preserve omitted thinking and explicit defaults. The earlier

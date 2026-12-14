@@ -395,6 +395,65 @@ and independent Terra with scores first, both with two scored exemplars.
 It verifies one upload and create per original store and accounts for usage
 once per physical member. [Installed check](../docs/documentation-release.md#ordinary-openai-responses-batch-pin)
 
+## Collect original Responses waves
+
+Use the reviewed `ordinary_openai_multi_job_backend` wheel (JudgmentLLM
+#247) from `compatibility.json`. Use full capture, strict native Responses
+output, cache off, an explicit output-token cap and omitted sampling.
+Preparation partitions the original messages automatically. #247 bounds
+each job to 32 requests, 131,072 encoded input bytes and 425,984 padded
+estimated input tokens, with at most 32 original jobs. The estimates and
+bounds describe local admission. Actual OpenAI account capacity is unknown.
+
+With a configured key for the original OpenAI account, prepare and explicitly
+submit. Keep the original store and inputs. Use the saved directory for all
+subsequent steps, including in a fresh R session.
+
+```{r, eval=FALSE}
+store <- "responses-batch"
+prepared <- prepare_scoring_batch(spec, store)
+submitted <- submit_scoring_batch(prepared)
+status <- scoring_status(store)
+vapply(status$data$original_jobs, `[[`, character(1), "state")
+
+first <- collect_scoring_batch(store)
+partial_id <- attr(first, "bundle_id")
+partial <- scoring_batch_provenance(store, partial_id)
+summary(partial)
+
+# After the earlier job's sources are exhausted, advance one eligible job.
+advanced <- resume_scoring_batch(store)
+latest <- collect_scoring_batch(store, save_reference = TRUE)
+```
+
+Continue bounded collection if a job still has result sources to read. Use
+explicit resume for each subsequent eligible wave. `capacity_waiting` marks
+a later sealed job. `acceptance_uncertain` holds the original slot and supplies
+no authority to send again. An accepted upload can be used by resume for its
+original create once the backend verifies the create is unsent. A retained
+create receipt can appear in local status ahead of projection. Submit and
+resume report the backend's bounded status. Collection uses the existing
+progress option on POSIX.
+
+Once final collection saves a reference, reopen it without provider credentials.
+The partial bundle still selects its original cut.
+
+```{r, eval=FALSE}
+final <- scoring_batch_provenance(store)
+final$results[c("item_id", "trait_id", "primary_score")]
+usage <- scoring_batch_usage(store)
+summary(final)
+summary(scoring_batch_provenance(store, partial_id))
+```
+
+A grouped response contributes one physical usage record, regardless of trait
+count. The audit summary shows receipt coverage and observed token subtotals
+alongside complete totals. The current backend exposes task-level coverage
+through `scoring_batch_coverage()` for single-job runs. The multi-job workflow
+uses named audits for score rows and member coverage. Automatic wave
+progression, multi-job retry, real account limits and provider performance
+remain separate work. Installed synthetic checks use reduced fixture limits.
+
 ## Reopen a saved settled cut
 
 For one ordinary proof-bound OpenAI Responses or Anthropic Messages rubric

@@ -14,7 +14,8 @@
 #'   `collect_scoring_batch(save_reference = TRUE)`. A missing or
 #'   unverifiable settled reference raises an error. Supply an explicit ID
 #'   to select a historical OpenAI Batch v2, Anthropic Messages Batch v3
-#'   or Gemini Developer Batch v4 cut, including a partial cut.
+#'   or Gemini Developer Batch v4 cut, including a partial cut. For ordinary
+#'   multi-job Responses, omit the ID to use the saved final named cut.
 #'   [scoring_batch_provenance()] verifies the cut with the reviewed console
 #'   in the original store using the original receipt. Reopening is local
 #'   and requires no provider credentials. Use one cut per run for accounting.

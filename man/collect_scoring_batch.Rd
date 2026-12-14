@@ -83,7 +83,9 @@ whose \verb{batch collect --help} lists \code{--progress-jsonl}.}
 \item{save_reference}{Logical. Set to \code{TRUE} to save the verified settled
 cut for an ordinary proof-bound Responses or Messages rubric Batch.
 Requires the reviewed \code{settled_direct_batch_backend} or
-\code{rubric_batch_schedule_backend} in \code{compatibility.json}.}
+\code{rubric_batch_schedule_backend} in \code{compatibility.json}. On the pinned
+ordinary multi-job Responses route, this saves a named v2 audit when
+every original member has retained evidence.}
 }
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
@@ -101,6 +103,9 @@ a registered settled reference. Pass that ID to those readers.
 With \code{save_reference = TRUE}, successful settled collection returns
 \code{data$settled_cut} and saves it as \code{rubricllm-batch-result-reference.json}
 in the original store. A partial outcome does not save a reference.
+For ordinary multi-job Responses, collection returns a verified named
+v2 bundle ID in \code{attr(result, "bundle_id")}, including on partial cuts.
+The final saved named reference is in \code{attr(result, "result_reference")}.
 }
 \description{
 Wait for and collect accepted native Batch jobs
@@ -108,15 +113,19 @@ Wait for and collect accepted native Batch jobs
 \details{
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses, Chat Completions and ordinary Haiku
-and Sonnet Messages routes, and configured Gemini Developer V16. Gemini
+and Sonnet Messages routes, and configured Gemini Developer V16.
+The multi-job Responses collector reads jobs with verified receipts.
+To progress to the next eligible original job, call \code{\link[=resume_scoring_batch]{resume_scoring_batch()}}
+explicitly after collection has retained the earlier job's sources.
+Gemini
 requires the same credential source and value used for submission. Its
 backend checks the original named create receipt before any remote read;
 an uncertain create is not resent. Reopen with \code{\link[=read_scoring_run]{read_scoring_run()}} and
 collect from the original store. Use the same Anthropic key that submitted the
 original job. Historical Haiku can recover an already committed acknowledgment from
 verified v3 provenance and uses a bounded status refresh when needed.
-For ordinary native Responses and direct Haiku and Sonnet, R verifies the original create
-receipt and exact job IDs with the offline create proof before a
+For ordinary single-job Responses and direct Haiku and Sonnet, R verifies
+the original create receipt and exact job IDs with the offline create proof before a
 credentialed read. Use the original OpenAI key for Responses. This also works
 when the receipt was committed before the interruption and has yet to
 appear in local status. JudgmentLLM checks the same proof in the owned
@@ -128,7 +137,7 @@ An unresolved create without a verified acknowledgment raises
 usage, use the saved settled reference or publish a v3 audit explicitly
 and supply its bundle ID to
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} or \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.
-Ordinary Responses uses the same workflow with a v2 audit. Keep the
+Single-job Responses uses the same workflow with a v2 audit. Keep the
 original store in place. Repeat opt-in collection can reuse the same
 registered cut. An existing reference must agree with that cut.
 JudgmentLLM verifies the original scope and retains durable evidence.

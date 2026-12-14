@@ -65,6 +65,9 @@ A reported zero stays zero and unavailable evidence is \code{NA}. Charges
 retain their reported amounts, currency, source and coverage. The
 verified usage source supplies no cost estimate. Use one cut per run
 when reporting usage. Missing scores provide no retry eligibility evidence.
+The task-level schedule requires a single-job create proof. For
+ordinary multi-job Responses, use \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and
+\code{summary()} to inspect committed scores and physical-member coverage.
 }
 \examples{
 \dontrun{

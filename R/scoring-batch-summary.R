@@ -14,7 +14,9 @@
 #'   * `tokens` gives the number of attempts reporting each counter and its
 #'     total. A total is `NA` if any prepared member lacks the counter, or
 #'     if the cut is empty. Cache and reasoning counters can overlap other
-#'     counters.
+#'     counters. For ordinary multi-job Responses, `known_total` also
+#'     gives the subtotal from attempts reporting that counter. An empty
+#'     set of reports gives an unavailable subtotal.
 #'   * `reported_charges` counts attempts by exact reported decimal amount,
 #'     currency and source. `n_observed_attempts_without_reported_charge`
 #'     counts observed attempts without a reported amount. `estimated_cost`
@@ -34,7 +36,8 @@ summary.rubric_batch_audit <- function(object, ...) {
   if (!identical(object$verification, "verified")) {
     stop("Expected a verified audit from scoring_batch_provenance().", call. = FALSE)
   }
-  batch_audit_summary(object, batch_usage_rows(object))
+  batch_audit_summary(object, batch_usage_rows(object),
+                      known_tokens = identical(object$original_multi_job, TRUE))
 }
 
 batch_audit_summary <- function(object, usage, known_tokens = FALSE) {
