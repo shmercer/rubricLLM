@@ -14,7 +14,8 @@ and preparation receipt must be available.}
 \item{bundle_id}{The exact \code{bundle_id} from a published OpenAI Batch v2,
 Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 Omit it to reopen the settled cut saved by
-\code{collect_scoring_batch(save_reference = TRUE)}.}
+\code{collect_scoring_batch(save_reference = TRUE)}. For ordinary multi-job
+Responses, omission selects the saved final named v2 cut.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
@@ -62,7 +63,11 @@ For historical Haiku, pass the bundle ID returned by
 the saved reference selects the registered settled cut and its exact
 audit digest. Reopening verifies these against the original store
 without credentials or publication. Explicit IDs select historical
-cuts independently of the saved reference. The reader matches the
+cuts independently of the saved reference. For ordinary multi-job
+Responses, use the \code{ordinary_openai_multi_job_backend} wheel and the
+bundle ID returned by collection to reopen a partial cut. The named cut
+verifies the original jobs and their retained acceptance evidence.
+The single-job reader matches the
 saved create receipt to the verified audit. An accepted direct Haiku
 cut also requires the original receipt, job identity and offline create
 proof saved in the R handle.

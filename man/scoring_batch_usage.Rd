@@ -14,7 +14,8 @@ and preparation receipt must be available.}
 \item{bundle_id}{The exact \code{bundle_id} from a published OpenAI Batch v2,
 Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 Omit it to reopen the settled cut saved by
-\code{collect_scoring_batch(save_reference = TRUE)}.}
+\code{collect_scoring_batch(save_reference = TRUE)}. For ordinary multi-job
+Responses, omission selects the saved final named v2 cut.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
@@ -50,7 +51,8 @@ Omit \code{bundle_id} to reopen the exact settled reference saved by
 \code{collect_scoring_batch(save_reference = TRUE)}. A missing or
 unverifiable settled reference raises an error. Supply an explicit ID
 to select a historical OpenAI Batch v2, Anthropic Messages Batch v3
-or Gemini Developer Batch v4 cut, including a partial cut.
+or Gemini Developer Batch v4 cut, including a partial cut. For ordinary
+multi-job Responses, omit the ID to use the saved final named cut.
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} verifies the cut with the reviewed console
 in the original store using the original receipt. Reopening is local
 and requires no provider credentials. Use one cut per run for accounting.

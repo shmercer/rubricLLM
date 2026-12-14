@@ -6,7 +6,8 @@
 #' @param bundle_id The exact `bundle_id` from a published OpenAI Batch v2,
 #'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 #'   Omit it to reopen the settled cut saved by
-#'   `collect_scoring_batch(save_reference = TRUE)`.
+#'   `collect_scoring_batch(save_reference = TRUE)`. For ordinary multi-job
+#'   Responses, omission selects the saved final named v2 cut.
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
 #'   an explicit path or backend descriptor for the reviewed
 #'   `named_batch_audit_backend` wheel in `compatibility.json` for historical
@@ -46,7 +47,11 @@
 #'   the saved reference selects the registered settled cut and its exact
 #'   audit digest. Reopening verifies these against the original store
 #'   without credentials or publication. Explicit IDs select historical
-#'   cuts independently of the saved reference. The reader matches the
+#'   cuts independently of the saved reference. For ordinary multi-job
+#'   Responses, use the `ordinary_openai_multi_job_backend` wheel and the
+#'   bundle ID returned by collection to reopen a partial cut. The named cut
+#'   verifies the original jobs and their retained acceptance evidence.
+#'   The single-job reader matches the
 #'   saved create receipt to the verified audit. An accepted direct Haiku
 #'   cut also requires the original receipt, job identity and offline create
 #'   proof saved in the R handle.
@@ -68,9 +73,10 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
       run
     )
   }
-  if (is.null(run$run_id) || is.null(run$batch$accepted_jobs) ||
-      (inherits(original, "rubricllm_run") &&
-       !identical(original$batch$accepted_jobs, run$batch$accepted_jobs))) {
+  waves <- batch_openai_waves(run)
+  if (is.null(run$run_id) || (!waves &&
+      (is.null(run$batch$accepted_jobs) || (inherits(original, "rubricllm_run") &&
+       !identical(original$batch$accepted_jobs, run$batch$accepted_jobs))))) {
     stop(errorCondition("Saved audit verification requires the original Batch receipt and its job identities.",
                         class = "rubricllm_run_identity_error", run = run))
   }
@@ -86,13 +92,13 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   direct_haiku <- haiku &&
     identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE, manifest = preparation), FALSE)
   openai <- batch_ordinary_openai(run)
-  if (!is.null(settled_cut) &&
+  if (!waves && !is.null(settled_cut) &&
       (!(openai || sonnet || direct_haiku) || length(run$batch$accepted_jobs) != 1L ||
        is.null(run$batch$create_receipt))) {
     batch_result_reference_error("A saved settled Batch reference requires the original direct Batch receipt.",
                                  run)
   }
-  roles <- if (!is.null(settled_cut)) batch_settled_backend_role else if (openai) {
+  roles <- if (waves) openai_wave_backend_role else if (!is.null(settled_cut)) batch_settled_backend_role else if (openai) {
     "ordinary_openai_batch_backend"
   } else if (sonnet) {
     c(anthropic_direct_batch_roles(model), if (!length(run$batch$accepted_jobs)) "named_batch_audit_backend")
@@ -109,6 +115,7 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   }
   backend <- scoring_run_backend(run, backend)
   check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
+  if (waves) return(read_openai_wave_audit(run, backend, bundle_id, settled_cut))
   response <- verify_batch_audit(run, backend, bundle_id, settled_cut)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   # The local reader checks the consumed bytes against the named response.
@@ -131,7 +138,7 @@ check_batch_audit_receipt <- function(audit, run, backend, openai, direct_haiku 
                                      sonnet = FALSE, model = run$model, invalid,
                                      verified_settled_cut = NULL) {
   jobs <- batch_audit_job_ids(audit$jobs, run, invalid)
-  original_jobs <- run$batch$accepted_jobs
+  original_jobs <- run$batch$accepted_jobs %||% list()
   positions <- match(vapply(original_jobs, `[[`, "", "submission_id"),
                      vapply(jobs, `[[`, "", "submission_id"))
   if (anyNA(positions) || !identical(original_jobs, jobs[positions]) ||
@@ -213,7 +220,11 @@ check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
   if (any(roles %in% c(ordinary_roles, batch_settled_backend_role))) {
     roles <- c(roles, "rubric_batch_schedule_backend")
   }
-  pins <- lapply(roles, read_backend_pin)
+  if (any(roles %in% c("ordinary_openai_batch_backend", "openai_rubric_batch_schedule_backend")) ||
+      (!is.null(run) && batch_direct_responses(run) && batch_settled_backend_role %in% roles)) {
+    roles <- c(roles, openai_wave_backend_role)
+  }
+  pins <- lapply(unique(roles), read_backend_pin)
   unsupported <- function(detail) {
     batch_unsupported(paste0(detail, " Select the JudgmentLLM console from the reviewed ",
                              paste0("`", roles, "` ", collapse = "or "),
