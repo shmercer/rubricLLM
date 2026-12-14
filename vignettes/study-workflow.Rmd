@@ -244,17 +244,18 @@ code under your study's privacy and retention rules.
 
 ### Gemini Developer native Batch
 
-For the two supported study models, use the reviewed `ordinary_gemini_batch_backend`
-wheel from `compatibility.json`. Configure native Gemini JSON Schema, cache off,
-no explicit thinking and `output_order = "together"`. Preview with
-`preview_scoring()`, then call `prepare_scoring_batch()`; it seals execution
-intent locally. Earlier supported Gemini text and other offline preparations
-remain available with their earlier backend; they do not enable this configured
-execution route. A single `submit_scoring_batch()` call uses the configured
-Developer key, and can create a job. If no key is configured, submission stops
+For `gemini-3.5-flash-lite` and `gemini-3.8-flash`, use the reviewed
+`ordinary_gemini_batch_backend` wheel from `compatibility.json`. Put that
+console on PATH so R discovers it for the full workflow. Use native Gemini
+JSON Schema, cache off and omitted sampling controls. Preview with
+`preview_scoring()` and call `prepare_scoring_batch()` to seal V16 execution
+intent offline. The earlier configured wheel still supports omitted thinking
+with together-order output. Historical offline preparations remain local.
+`submit_scoring_batch()` uses the configured Developer key to create a job.
+If no key is configured, submission stops
 before claiming the run, so the same prepared store can be used after setup.
-An existing claim is not cleared based on the absence of observed wire calls. Keep the original store, input sources,
-credential source and value. In a new R session, reopen with `read_scoring_run()`
+Keep the original store, input sources, credential source and value. In a new
+R session, reopen with `read_scoring_run()`
 and call `collect_scoring_batch()`. Collection checks the backend's original
 named create receipt and never creates a replacement job. A lost or uncertain
 create is not automatically resent.
@@ -264,14 +265,12 @@ accepted job can be verified. Pass that ID to `scoring_batch_provenance()`
 and `scoring_batch_usage()` to reopen the same verified V4 cut without a
 credential. The audit contains scientific results and one physical usage row
 per member attempt. A partial cut can contain pending members; it is not a
-registered settled reference. The route admits one job with at most 16 members
-and a 64 KiB aggregate result File. Explicit thinking, separate explanation
-orders, multi-job execution, scientific retry and remote cancellation remain
-outside this route. Collection progress is a bounded local progress stream, not
-provider percentages; preparation and submission do not stream here.
-See the [configured Gemini execution contract](https://github.com/shmercer/judgmentllm/blob/4721f7fa66a84308546ccc6cb7918c714c1ce2a1/docs/native-batch.md#configured-credential-execution),
-[settled-cut contract](https://github.com/shmercer/judgmentllm/blob/4721f7fa66a84308546ccc6cb7918c714c1ce2a1/docs/cli-spec.md#settled-direct-rubric-batch-audit),
-[Batch progress work](https://github.com/shmercer/judgmentllm/issues/103),
-[Gemini lifecycle and multi-job work](https://github.com/shmercer/judgmentllm/issues/114), and
-[safe retry work](https://github.com/shmercer/judgmentllm/issues/134) for the
-remaining boundaries.
+registered settled reference. The route admits one job, at most 16 members,
+16 MiB of input and a 64 KiB aggregate result File. Multi-job
+execution, scientific retry and remote cancellation remain unavailable.
+Collection progress reports local work within bounded passes. Provider order
+adherence, Batch performance at study scale and billed costs remain unverified.
+See the [typed Gemini controls](generation-and-provider-controls.html#gemini-developer-native-batch),
+[configured Gemini execution contract](https://github.com/shmercer/judgmentllm/blob/375bc9bd58656b1fa9dc1c6483a2d1cdce0548dc/docs/native-batch.md#configured-credential-execution),
+[Gemini lifecycle and multi-job work](https://github.com/shmercer/judgmentllm/issues/114) and
+[safe retry work](https://github.com/shmercer/judgmentllm/issues/134).

@@ -39,6 +39,45 @@ scheduled request before scoring. The installed backend returns issues for
 the requested route, mode and grouping. This setting belongs to validation.
 `scoring_json()` continues to record the scoring configuration.
 
+## Gemini Developer native Batch
+
+The reviewed `ordinary_gemini_batch_backend` build supports the
+`models.generate_content` endpoint with native JSON Schema on the two study models.
+
+| Model | `generation_spec(effort = ...)` values | Documented provider default |
+| --- | --- | --- |
+| `gemini-3.5-flash-lite` | `"minimal"`, `"low"`, `"medium"`, `"high"` | `"minimal"` |
+| `gemini-3.8-flash` | `"low"`, `"medium"`, `"high"` | `"medium"` |
+
+Omit `effort` to leave the provider field absent. Request a default explicitly
+to record it in the seal and send the corresponding thinking level. Leave
+`mode`, temperature, top-p, tier and account scope unset. Thinking budgets,
+thought summaries and explicit caching are outside this route.
+
+```{r}
+gemini <- scoring_spec(
+  "gemini", "models.generate_content", "gemini-3.8-flash",
+  input = "responses.jsonl", rubric = "rubric.json",
+  generation = generation_spec(max_output_tokens = 4096L, effort = "medium"),
+  prompt = prompt_spec(
+    structured_output = "native",
+    native_mechanism = "gemini.generate_content.response_json_schema",
+    output_order = "explanations_first"
+  ),
+  execution = execution_spec(
+    mode = "batch_native", grouping = "grouped",
+    cache_policy = "off", explanations = TRUE
+  )
+)
+```
+
+With explanations on, `"together"` puts each explanation in its score object.
+`"scores_first"` and `"explanations_first"` request separate arrays in the
+specified order in both the prompt and native schema. Results associate
+explanations with scores by trait ID. With explanations off, use `"together"`.
+Provider adherence to the requested order remains unverified.
+[Gemini native Batch contract](https://github.com/shmercer/judgmentllm/blob/375bc9bd58656b1fa9dc1c6483a2d1cdce0548dc/docs/native-batch.md#explicit-native-rubric-output)
+
 ## Credential variables by route
 
 | Provider | Backend credential source |
@@ -68,6 +107,11 @@ and read credentials for each invocation. OpenAI native Batch submission
 accepts a per-call key. `scoring_status()` reads the local Batch store without
 credentials. The CLI's `batch status --refresh` can contact the provider for an
 accepted job and uses the original account and scope. Backend recovery stays
-bound to the original receipt. The reviewed wheel supports plain local
-`batch status` for Gemini Developer V16. It excludes the keyring module
-required for sealed remote operations.
+bound to the original receipt. Configured Gemini Developer V16 submission
+and collection use the original Developer key source and value. The
+`ordinary_gemini_batch_backend` wheel supports the study controls above.
+The earlier `ordinary_gemini_batch_legacy_backend` wheel supports omitted
+thinking with together-order output. R checks that compatibility before
+claiming a submission. The separate sealed keyring CLI route requires its
+keyring module. Preparation, local status and named audit verification are
+credential-free on their reviewed builds.

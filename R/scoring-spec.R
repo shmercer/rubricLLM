@@ -88,8 +88,12 @@ read_scoring_spec <- function(path) {
 #'   `0` for JSON floating-point zero. `NULL` leaves the control unset.
 #' @param max_output_tokens Optional positive whole-number output cap.
 #' @param effort,mode For `generation_spec()`, the optional reasoning effort
-#'   and mode. `"none"` is an explicit effort. For `execution_spec()`, `mode`
-#'   is `"live"`, `"bulk_live"` or, for V2 mock and V3, `"batch_native"`.
+#'   and mode. `"none"` is an explicit effort where supported. `NULL` leaves
+#'   effort unset. For Gemini Developer native Batch on the reviewed build,
+#'   Flash-Lite accepts `"minimal"`, `"low"`, `"medium"` and `"high"`.
+#'   Flash accepts `"low"`, `"medium"` and `"high"`. Leave `mode` unset for
+#'   these Gemini settings. For `execution_spec()`, `mode` is `"live"`,
+#'   `"bulk_live"` or, for V2 mock and V3, `"batch_native"`.
 #' @param grouping,groups,max_traits_per_request V3 grouping (`"independent"`,
 #'   `"grouped"`, or `"auto"`), optional ordered list of character vectors of
 #'   trait IDs, and optional positive whole-number trait limit. Fixed groups

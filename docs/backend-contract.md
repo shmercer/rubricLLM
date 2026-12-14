@@ -507,10 +507,10 @@ and remote job IDs. When acceptance was committed before interruption, the
 proof can recover it before projection. R passes the proof digest as
 `--expected-create-proof-sha256` on every collection pass and checks the
 echo from the owned job session before attaching the receipt. A v3 bundle
-published with that same console can be reopened by explicit bundle ID. Gemini V16 sealed remote admission depends on a
-keyring module excluded from the pinned wheel. The pin also lacks the
-study's approved native structured-output contract. These are tracked in
-[JudgmentLLM #114](https://github.com/shmercer/judgmentllm/issues/114).
+published with that same console can be reopened by explicit bundle ID.
+Configured Gemini Developer V16 has its own reviewed native JSON Schema
+wheel and uses the configured Developer key. The separate sealed keyring
+CLI route requires its keyring module. [Configured Gemini Batch](#saved-gemini-developer-batch-audit-inspection)
 
 #### Ordinary direct OpenAI Responses Batch
 
@@ -637,15 +637,23 @@ with `verification = "not_verified"`. This workflow covers offline inspection.
 
 #### Saved Gemini Developer Batch audit inspection
 
-The same `named_batch_audit_backend` wheel publishes and verifies native
-`gemini/models.generate_content` Batch v4 audits using `results provenance`.
-Pass the original store's R receipt and the published v4 bundle ID to
-`scoring_batch_provenance()` or `scoring_batch_usage()`. The backend verifies
+For configured Gemini Developer V16, use `ordinary_gemini_batch_backend`
+(#246). The earlier `ordinary_gemini_batch_legacy_backend` (#244) serves
+its omitted-thinking, together-order workflow and saved cuts. Before
+claiming a submission, R verifies the frozen specification against the
+original V16 manifest. An explicit thinking setting or separate explanation
+order requires #246. Collection checks the original accepted-job receipt and
+returns the V4 bundle ID. [Configured Gemini contract](https://github.com/shmercer/judgmentllm/blob/375bc9bd58656b1fa9dc1c6483a2d1cdce0548dc/docs/native-batch.md#configured-credential-execution)
+
+Historical Gemini Developer V4 audits use `named_batch_audit_backend`.
+To reopen either kind of cut without credentials, pass the original store's
+R receipt and published V4 bundle ID to `scoring_batch_provenance()` or
+`scoring_batch_usage()` with the appropriate console. The backend verifies
 the registered source and member observations at that cut. R checks the cut
 against the preparation digest and recorded accepted jobs, then reads the
 schema 1 logical results and reports usage once per member attempt. Use
-`read_rubric_audit()` for detached v4 inspection with `verification = "not_verified"`.
-[Pinned Gemini audit contract](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/native-batch.md#gemini-developer-batch-synthetic-lifecycle)
+`read_rubric_audit()` for detached V4 inspection with `verification = "not_verified"`.
+[Historical Gemini audit contract](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/native-batch.md#gemini-developer-batch-synthetic-lifecycle)
 
 Process discovery and execution are [#4](https://github.com/shmercer/rubricLLM/issues/4).
 Typed configuration, feature discovery and drift detection are

@@ -1,5 +1,12 @@
 # rubricLLM 0.0.0.9000
 
+* Use the reviewed JudgmentLLM #246 build for configured Gemini Developer
+  Batch thinking levels and all three direct explanation orders. The typed R
+  controls preserve omitted thinking and explicit defaults. The earlier
+  configured Batch and historical audit builds remain available for their
+  original scope. An older configured wheel selected for explicit thinking or
+  a separate explanation order now fails before claiming the prepared run.
+
 * Support the one-job configured Gemini Developer V16 Batch lifecycle with
   verified named V4 audit results and physical usage through public R.
   Collection retains the backend original-receipt and credential binding;

@@ -67,11 +67,18 @@
 #'   bound is exceeded, correct it and submit from the same prepared store.
 #'   Configure `OPENAI_API_KEY` in the R session and call submit once.
 #'   For Gemini Developer `gemini-3.5-flash-lite` and `gemini-3.8-flash`,
-#'   use the `ordinary_gemini_batch_backend` wheel and native JSON Schema,
-#'   cache off, no explicit thinking and `output_order = "together"`.
-#'   Native preparation with that exact wheel seals V16 execution intent
-#'   offline. Other supported Gemini preparations retain the earlier offline
-#'   route and cannot be submitted by this configured V16 workflow. Submit uses the configured
+#'   use the `ordinary_gemini_batch_backend` wheel and native JSON Schema
+#'   with cache off and omitted sampling controls. Leave `effort` unset for
+#'   provider-default thinking, or set `generation_spec(effort = ...)` to
+#'   `"low"`, `"medium"` or `"high"`. Flash-Lite also accepts `"minimal"`.
+#'   Explicit defaults (`"minimal"` for Flash-Lite and `"medium"` for Flash)
+#'   are distinct from omission. With explanations enabled, use
+#'   `"together"`, `"scores_first"` or `"explanations_first"`. This controls
+#'   the rendered instructions and schema order.
+#'   Native preparation with the reviewed wheel seals V16 execution intent
+#'   offline. The earlier `ordinary_gemini_batch_legacy_backend` wheel still
+#'   supports its original omitted-thinking, together-order execution.
+#'   Earlier offline-only preparations remain local. Submit uses the configured
 #'   `GOOGLE_API_KEY` or `GEMINI_API_KEY` source (or an explicit `api_key`)
 #'   and can create one job of at most 16 members. Use the same source and
 #'   value for collection. A missing or malformed key is reported before
@@ -79,9 +86,10 @@
 #'   existing claim is never removed merely because no wire call was observed.
 #'   Once a submission is claimed, an uncertain operation is never resent. The
 #'   original store and sources must remain available.
-#'   The result File is limited to 64 KiB. Explicit thinking and separate
-#'   explanation orders are offline-only; remote cancellation, scientific
-#'   retry and multi-job execution are not supported for this route.
+#'   The aggregate result File is limited to 64 KiB. Remote cancellation,
+#'   scientific retry and multi-job execution are unavailable for this route.
+#'   Provider order adherence, performance at study scale and actual costs
+#'   remain unverified.
 #'   Other Anthropic Messages scope supports local preparation and status. Unsupported
 #'   routes or operations raise `rubricllm_scoring_batch_unsupported`.
 #'   JudgmentLLM validates the exact model and requested features.
@@ -113,7 +121,7 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
   gemini <- batch_gemini_prepare_remote(wire, backend)
-  if (gemini) check_named_batch_audit_backend(backend, 4L, NULL, "ordinary_gemini_batch_backend")
+  if (gemini) check_named_batch_audit_backend(backend, 4L, NULL, ordinary_gemini_batch_roles)
   run_id <- new_scoring_run_id()
   run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id)
   if (gemini && !dir.create(batch_gemini_marker(run), mode = "0700", showWarnings = FALSE)) {
@@ -146,7 +154,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   backend <- scoring_run_backend(run, backend)
   anthropic <- batch_ordinary_anthropic(run)
   gemini <- batch_gemini_route(run)
-  if (gemini) check_gemini_batch_run(run, backend)
+  if (gemini) check_gemini_batch_run(run, backend, submitting = TRUE)
   if (batch_ordinary_sonnet(run)) {
     check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model))
   }
