@@ -22,6 +22,10 @@ Vignettes (add as milestones land; knitr/rmarkdown; short executable offline por
 10. `results-and-reproducibility.Rmd`: selected/expected/modal score, probability tables, long/wide formats, repetitions, explicit attempt selection, audit/usage exports, pinning, and downstream human-score comparison and limitations.
 11. `study-workflow.Rmd`: practical end-to-end synthetic cross-provider rubric study; describe real calls as optional, retain provenance and show reproducible analysis. Optional design article on rubric measurement/validation after first release.
 
+The [exact direct-scoring handoff](study-handoff/README.md) exercises local
+study preparation and independent saved-cut analysis using the reviewed
+JudgmentLLM build and archived study materials.
+
 For human-score agreement in a reproducible R script, use the long
 `as_score_table()` view and retain explicit `attempt_ids` choices for tasks with
 multiple complete attempts. Form pairs only from rows with `selected_attempt`
