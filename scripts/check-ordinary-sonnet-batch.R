@@ -218,6 +218,46 @@ if (phase == "audit-binding") {
   cat(model, "opened the bound audit and usage and rejected altered identity without credentials.\n")
   quit(save = "no")
 }
+if (phase %in% c("pending-wait", "interrupt-wait")) {
+  before <- scoring_status(run)
+  stopifnot(length(run$batch$accepted_jobs) == 1L, before$data$batch$accepted_jobs == 1L,
+            before$data$batch$missing_members == 1L)
+  interrupted <- phase == "interrupt-wait"
+  progress <- character()
+  outcome <- tryCatch(
+    withCallingHandlers(
+      collect_scoring_batch(run, wait_seconds = if (interrupted) 25 else 12,
+                            poll_interval_seconds = 35, deadline_seconds = 15,
+                            progress = TRUE, save_reference = TRUE,
+                            api_key = "synthetic-anthropic-carrier-alpha-key"),
+      message = function(event) {
+        line <- conditionMessage(event)
+        progress <<- c(progress, line)
+        if (interrupted && grepl("^Batch: Collection pending", line)) {
+          stopifnot(tools::pskill(Sys.getpid(), tools::SIGINT))
+        }
+        invokeRestart("muffleMessage")
+      }
+    ),
+    rubricllm_scoring_interrupted = identity
+  )
+  stopifnot(sum(grepl("^Batch: Collection pending", progress)) == 1L)
+  if (interrupted) {
+    stopifnot(inherits(outcome, "rubricllm_scoring_interrupted"),
+              identical(outcome$command, "batch collect"), identical(outcome$run, run))
+  } else {
+    stopifnot(identical(outcome$status, "partial"), identical(attr(outcome, "exit_status"), 3L),
+              identical(attr(outcome, "run"), run), outcome$data$batch$missing_members == 1L,
+              is.null(outcome$data$settled_cut),
+              any(grepl("^Batch: Collection wait deadline reached", progress)))
+  }
+  after <- scoring_status(run)
+  stopifnot(after$data$batch$accepted_jobs == 1L, after$data$batch$missing_members == 1L,
+            identical(read_scoring_run(store), run), !file.exists(batch_fixture_reference(store)))
+  fails_as(scoring_batch_provenance(run), "rubricllm_result_reference_error")
+  cat(model, phase, "preserved the receipt and produced no settled reference.\n")
+  quit(save = "no")
+}
 Sys.setenv(ANTHROPIC_API_KEY = "synthetic-anthropic-carrier-alpha-key",
            OPENAI_API_KEY = "synthetic-sonnet-unrelated")
 if (phase == "submit") {
