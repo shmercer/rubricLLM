@@ -55,6 +55,7 @@ reference:
   - as_score_table
   - read_rubric_audit
   - scoring_usage
+  - scoring_batch_coverage
   - scoring_batch_usage
   - scoring_batch_provenance
   - summary.rubric_batch_audit

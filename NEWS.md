@@ -31,6 +31,10 @@
   to see logical outcomes, score ranges, physical usage coverage and
   reported provider charges offline (#89).
 
+* Use `scoring_batch_coverage()` on an ordinary direct OpenAI Responses
+  Batch cut to compare planned and admitted scores and explanations and
+  see physical usage from the same cut (#16, #19).
+
 * Pass `rubric_responses()` directly to `scoring_spec()` for native Batch
   validation, planning, preview and preparation where the route supports them.
   Preparation saves an ordered ID-and-text JSONL snapshot inside the original

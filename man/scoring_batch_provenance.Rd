@@ -23,7 +23,9 @@ Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
 \code{ordinary_anthropic_batch_backend} console used for submission and
 collection. Use \code{ordinary_openai_batch_backend}
 for ordinary strict native Luna and Terra Responses Batch. Reopening a
-saved settled reference requires the reviewed \code{settled_direct_batch_backend}.}
+saved settled reference requires the reviewed \code{settled_direct_batch_backend}.
+For accepted ordinary Responses runs, the \code{rubric_batch_schedule_backend}
+also verifies named and saved settled audits.}
 }
 \value{
 The manifest, records and normalized results described in

@@ -15,6 +15,8 @@
 #'   collection. Use `ordinary_openai_batch_backend`
 #'   for ordinary strict native Luna and Terra Responses Batch. Reopening a
 #'   saved settled reference requires the reviewed `settled_direct_batch_backend`.
+#'   For accepted ordinary Responses runs, the `rubric_batch_schedule_backend`
+#'   also verifies named and saved settled audits.
 #' @return The manifest, records and normalized results described in
 #'   [read_rubric_audit()], with `verification = "verified"` and the backend
 #'   control envelope in `provenance`, as a `rubric_batch_audit` list.
@@ -92,12 +94,23 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   } else if (batch_direct_responses(run)) {
     c("named_batch_audit_backend", "ordinary_openai_batch_backend")
   } else "named_batch_audit_backend"
+  if (openai && !is.null(run$batch$create_receipt)) {
+    roles <- c(roles, rubric_batch_schedule_backend_role)
+  }
   backend <- scoring_run_backend(run, backend)
   check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
   response <- verify_batch_audit(run, backend, bundle_id, settled_cut)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   # The local reader checks the consumed bytes against the named response.
   audit <- read_audit_bundle(response$data$manifest, batch_path(response$data$manifest_path))
+  check_batch_audit_receipt(audit, run, backend, openai, direct_haiku, sonnet, model, invalid)
+  audit$verification <- "verified"
+  audit$provenance <- response
+  structure(audit, class = "rubric_batch_audit")
+}
+
+check_batch_audit_receipt <- function(audit, run, backend, openai, direct_haiku = FALSE,
+                                     sonnet = FALSE, model = run$model, invalid) {
   jobs <- batch_audit_job_ids(audit$jobs, run, invalid)
   original_jobs <- run$batch$accepted_jobs
   positions <- match(vapply(original_jobs, `[[`, "", "submission_id"),
@@ -123,9 +136,6 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
       batch_create_proof(run, backend, anthropic_create_receipt)
     }
   }
-  audit$verification <- "verified"
-  audit$provenance <- response
-  structure(audit, class = "rubric_batch_audit")
 }
 
 # The public reader and Anthropic recovery check their selected backend before
@@ -148,6 +158,10 @@ batch_audit_schema <- function(run) {
   switch(run$provider, mock = 1L, openai = 2L, anthropic = 3L, gemini = 4L)
 }
 
+batch_audit_manifest_path <- function(run, bundle_id) {
+  file.path(dirname(run$batch$manifest), "batch", "audits", paste0(bundle_id, ".json"))
+}
+
 batch_audit_manifest <- function(response, run, bundle_id = NULL) {
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   report <- response$data
@@ -156,7 +170,7 @@ batch_audit_manifest <- function(response, run, bundle_id = NULL) {
   if (!live_object(manifest)) invalid()
   bundle_id <- bundle_id %||% manifest[["bundle_id"]]
   if (!result_sha256(bundle_id)) invalid()
-  path <- file.path(dirname(run$batch$manifest), "batch", "audits", paste0(bundle_id, ".json"))
+  path <- batch_audit_manifest_path(run, bundle_id)
   if (!identical(response$run_id, run$run_id) ||
       !identical(manifest[["kind"]], "native_batch_audit") ||
       !identical(manifest[["schema_version"]], version) ||

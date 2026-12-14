@@ -1,0 +1,57 @@
+test_that("coverage joins reordered cut rows to the original plan by identity", {
+  run <- list(model = "gpt-6-luna", batch = list(manifest_sha256 = strrep("c", 64L)))
+  plan <- lapply(seq_len(4L), function(i) {
+    essay <- if (i < 3L) "001" else "002"
+    list(task_id = paste0("task", i), item_id = essay,
+         trait_id = c("02", "01")[[1L + (i - 1L) %% 2L]],
+         request_uid = paste0("request", essay), shard_id = "shard",
+         member_key = strrep(substr(essay, 3L, 3L), 64L), score_requested = TRUE,
+         explanation_requested = i != 3L)
+  })
+  usage <- data.frame(member_key = vapply(plan[c(1L, 3L)], `[[`, "", "member_key"),
+                      request_uid = c("request001", "request002"), shard_id = "shard",
+                      attempt_id = c("attempt1", "attempt2"), parent_receipt_sha256 = NA_character_)
+  results <- data.frame(task_id = c("task4", "task2", "task3"), item_id = c("002", "001", "002"),
+                        trait_id = c("01", "01", "02"), request_uid = usage$request_uid[c(2, 1, 2)],
+                        attempt_id = usage$attempt_id[c(2, 1, 2)], status = c("invalid", "complete", "complete"),
+                        primary_score = c(NA, 0, 7), explanation = c("Audit text", " \t", "Unrequested"),
+                        manifest_sha256 = run$batch$manifest_sha256)
+  audit <- list(results = results)
+  rows <- rubric_batch_assessments(plan, audit, usage, run)
+  expect_identical(rows$result_status, c(NA, "complete", "complete", "invalid"))
+  expect_identical(rows$score_admitted, c(FALSE, TRUE, TRUE, FALSE))
+  expect_false(any(rows$explanation_available))
+  essays <- rubric_batch_counts_by(rows, "item_id")
+  expect_identical(essays$item_id, c("001", "002"))
+  expect_identical(essays$requested_explanations, c(2L, 1L))
+  expect_identical(essays$missing_explanations, c(2L, 1L))
+  expect_identical(essays$results_absent, c(1L, 0L))
+
+  audit$results <- results[c(1L, 2L, 2L), ]
+  expect_error(rubric_batch_assessments(plan, audit, usage, run),
+               class = "rubricllm_backend_protocol_error")
+  audit$results <- results
+  audit$results$request_uid[[1L]] <- usage$request_uid[[1L]]
+  expect_error(rubric_batch_assessments(plan, audit, usage, run),
+               class = "rubricllm_backend_protocol_error")
+})
+
+test_that("the Batch usage summary preserves reported zero and partial coverage", {
+  usage <- as.data.frame(stats::setNames(rep(list(c(0, NA_real_)), length(batch_usage_counters)),
+                                        batch_usage_counters))
+  usage$observation_id <- c("obs1", "obs2")
+  usage$member_state <- c("response", "response")
+  usage$reported_cost_amount <- c("0.00", NA)
+  usage$reported_cost_currency <- c("USD", NA)
+  usage$reported_cost_source <- c("provider", NA)
+  audit <- list(manifest = list(), results = rubric_result_frame(list()))
+  overview <- batch_audit_summary(audit, usage, known_tokens = TRUE)
+  expect_identical(overview$tokens$known_total, rep(0, length(batch_usage_counters)))
+  expect_true(all(is.na(overview$tokens$total)))
+  expect_true(all(overview$tokens$n_attempts_reporting == 1))
+  expect_identical(overview$reported_charges$reported_cost_amount, "0.00")
+  expect_equal(overview$n_observed_attempts_without_reported_charge, 1)
+  expect_true(is.na(overview$estimated_cost))
+  expect_identical(overview$tokens[names(batch_audit_summary(audit, usage)$tokens)],
+                   batch_audit_summary(audit, usage)$tokens)
+})

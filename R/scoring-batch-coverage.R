@@ -1,0 +1,249 @@
+#' Compare planned and admitted scores for a saved OpenAI Batch cut
+#'
+#' @param run The original accepted OpenAI Responses Batch handle or its
+#'   directory as accepted by [read_scoring_run()].
+#' @param bundle_id The exact ID of a published OpenAI Batch v2 audit cut.
+#'   Omit to reopen the reference from
+#'   `collect_scoring_batch(save_reference = TRUE)`.
+#' @param backend A verified JudgmentLLM console from the
+#'   `rubric_batch_schedule_backend` build in `compatibility.json`. With
+#'   `NULL`, use [rubricllm_backend()] to discover that console.
+#' @return A `rubric_batch_coverage` list with:
+#'   * `cut`: run, preparation, audit and schedule identities, result
+#'     high-water mark, and selection (`"saved_settled"` or `"named"`).
+#'   * `overall`, `by_essay`, `by_trait` and `by_model`: counts of
+#'     planned, admitted and missing scores, requested, available and
+#'     missing explanations, assessments without an explanation request,
+#'     and assessments with or without result rows.
+#'   * `assessments`: one row per original plan entry, with request flags,
+#'     result status and evidence availability. A missing status means
+#'     no row at this cut. `results` contains the exact normalized audit
+#'     rows, including failures.
+#'   * `planned_requests`: number of original physical requests.
+#'     `usage` contains the physical rows from [scoring_batch_usage()].
+#'     `usage_summary` uses [summary()][summary.rubric_batch_audit], with
+#'     a `known_total` for each token counter alongside the reporting
+#'     attempt count and the full total when available.
+#' @details Supports accepted ordinary direct OpenAI Responses rubric Batch.
+#'   The original plan includes every essay and trait even when a named cut has
+#'   zero results. Only complete results with a primary score are admitted.
+#'   Explanation availability counts nonblank explanations on admitted rows
+#'   where explanations were requested. Missing explanations are counted
+#'   against the requested explanations. Model comes from the original plan.
+#'   Researcher-defined conditions are absent from this backend contract.
+#'
+#'   Omit `bundle_id` to verify the saved settled reference. An explicit ID
+#'   reopens that named cut, whose counts may remain partial after the run
+#'   settles. The reader requires the original store and receipt and runs
+#'   offline. Grouped assessments share one physical usage row per attempt.
+#'   A reported zero stays zero and unavailable evidence is `NA`. Charges
+#'   retain their reported amounts, currency, source and coverage. The
+#'   verified usage source supplies no cost estimate. Use one cut per run
+#'   when reporting usage. Missing scores provide no retry eligibility evidence.
+#' @examples
+#' \dontrun{
+#' coverage <- scoring_batch_coverage("my-batch-run")
+#' coverage$by_essay
+#' coverage$usage_summary$tokens
+#' }
+#' @seealso [scoring_batch_provenance()], [scoring_batch_usage()],
+#'   `vignette("study-workflow")`
+#' @export
+scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
+  run <- scoring_saved_handle(run)
+  if (!batch_direct_responses(run) || is.null(run$batch$create_receipt)) {
+    batch_unsupported("Coverage requires the original accepted ordinary OpenAI Responses Batch receipt.",
+                      run)
+  }
+  scratch <- normalizePath(tempdir(), winslash = "/", mustWork = TRUE)
+  if (identical(scratch, run$store) || fs::path_has_parent(scratch, run$store)) {
+    stop("Use an R temporary directory outside the original Batch store.", call. = FALSE)
+  }
+  backend <- scoring_run_backend(run, backend)
+  check_named_batch_audit_backend(backend, 2L, run, rubric_batch_schedule_backend_role)
+  settled <- if (missing(bundle_id)) read_batch_result_reference(run)
+  if (!is.null(settled)) bundle_id <- settled$bundle_id
+  if (!result_sha256(bundle_id)) {
+    stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
+  }
+  schedule <- verified_rubric_batch_schedule(run, backend, bundle_id, settled, scratch)
+  audit <- schedule$audit
+  usage <- batch_usage_rows(audit)
+  assessments <- rubric_batch_assessments(schedule$rows, audit, usage, run)
+
+  structure(list(
+    cut = schedule$cut,
+    overall = rubric_batch_counts(assessments, rep(1L, nrow(assessments)), 1L),
+    by_essay = rubric_batch_counts_by(assessments, "item_id"),
+    by_trait = rubric_batch_counts_by(assessments, "trait_id"),
+    by_model = rubric_batch_counts_by(assessments, "requested_model"),
+    assessments = assessments,
+    results = audit$results,
+    planned_requests = length(unique(assessments$request_uid)),
+    usage = usage,
+    usage_summary = batch_audit_summary(audit, usage, known_tokens = TRUE)
+  ), class = "rubric_batch_coverage")
+}
+
+rubric_batch_schedule_backend_role <- "rubric_batch_schedule_backend"
+
+verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scratch) {
+  command <- "batch rubric-schedule"
+  invalid <- function() batch_protocol_error(command, run)
+  path <- batch_audit_manifest_path(run, bundle_id)
+  resolved <- tryCatch(normalizePath(path, winslash = "/", mustWork = TRUE),
+                       error = function(e) NULL)
+  if (!identical(resolved, path)) {
+    batch_result_reference_error("The named Batch audit manifest is unavailable in the original store.",
+                                 run)
+  }
+  # Pass the digest of these same manifest bytes to the read-only verifier.
+  bytes <- read_audit_manifest_bytes(path)
+  audit_sha256 <- digest::digest(bytes, algo = "sha256", serialize = FALSE)
+  manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
+  if (!identical(manifest[["bundle_id"]], bundle_id) ||
+      !identical(manifest[["run_id"]], run$run_id) ||
+      !identical(manifest[["schema_version"]], 2L)) invalid()
+  if (!is.null(settled)) {
+    if (!identical(audit_sha256, settled$audit_manifest_sha256)) invalid()
+    # Echo the full saved reference, including the store and original create proof.
+    verify_batch_audit(run, backend, bundle_id, settled)
+  }
+
+  destination <- tempfile("rubricllm-schedule-", tmpdir = scratch)
+  if (!dir.create(destination, mode = "0700")) invalid()
+  on.exit(unlink(destination, recursive = TRUE))
+  destination <- normalizePath(destination, winslash = "/", mustWork = TRUE)
+  reply <- batch_call("rubric-schedule", run, backend, c(
+    "--source-manifest-sha256", run$batch$manifest_sha256,
+    "--bundle-id", bundle_id, "--audit-manifest-sha256", audit_sha256,
+    "--destination", destination, if (!is.null(settled)) "--require-settled"
+  ))
+  if (reply$status == "error") batch_command_error(reply, run)
+  data <- reply$data
+  fields <- c("rubric_schedule_version", "row_schema",
+              "requested_model", "row_count", "file", "audit")
+  cut <- data[["audit"]]
+  if (!identical(reply$run_id, run$run_id) || !result_has_fields(data, fields) ||
+      !identical(data$rubric_schedule_version, 1L) ||
+      !identical(data$row_schema, "batch-rubric-task-v1") ||
+      !identical(data$requested_model, run$model) || !result_count(data$row_count) ||
+      !result_has_fields(cut, c("schema_version", "bundle_id", "manifest_sha256", "cut")) ||
+      !identical(cut$schema_version, 1L) || !identical(cut$bundle_id, bundle_id) ||
+      !identical(cut$manifest_sha256, audit_sha256) ||
+      !result_has_fields(cut$cut, names(manifest$cut)) ||
+      !identical(cut$cut[["source_manifest_sha256"]], run$batch$manifest_sha256) ||
+      !identical(cut$cut[names(manifest$cut)], manifest$cut) ||
+      !result_has_fields(reply$artifacts, c("rubric_schedule", "audit_manifest")) ||
+      !identical(batch_path(reply$artifacts$audit_manifest), path)) invalid()
+
+  file <- data$file
+  relative <- file[["relative_path"]]
+  if (!result_string(relative) ||
+      !identical(batch_path(reply$artifacts$rubric_schedule), file.path(destination, relative))) {
+    invalid()
+  }
+  records <- read_audit_records(
+    list(schema_version = 1L, name = "Rubric Batch schedule", rows = data$row_count, artifact = file),
+    destination, max_bytes = .Machine$integer.max - 2
+  )
+  audit <- read_audit_bundle(manifest, path)
+  check_batch_audit_receipt(audit, run, backend, openai = TRUE, invalid = invalid)
+  list(rows = records, audit = audit, cut = list(
+    run_id = run$run_id, source_manifest_sha256 = run$batch$manifest_sha256,
+    bundle_id = bundle_id, audit_manifest_sha256 = audit_sha256,
+    schedule_sha256 = file$sha256, result_high_water_mark = cut$cut$result_high_water_mark,
+    selection = if (is.null(settled)) "named" else "saved_settled"
+  ))
+}
+
+rubric_batch_assessments <- function(records, audit, usage, run) {
+  invalid <- function() batch_protocol_error("batch rubric-schedule identities", run)
+  ids <- c("task_id", "item_id", "trait_id", "request_uid", "shard_id", "member_key")
+  flags <- c("score_requested", "explanation_requested")
+  valid <- function(row) {
+    result_has_fields(row, c(ids, flags)) &&
+      all(vapply(row[ids], result_string, logical(1))) &&
+      result_sha256(row$member_key) && identical(row$score_requested, TRUE) &&
+      live_flag(row$explanation_requested)
+  }
+  if (!all(vapply(records, valid, logical(1)))) invalid()
+  assessments <- as.data.frame(stats::setNames(lapply(ids, function(field) {
+    assessment_text(vapply(records, `[[`, "", field), field, kind = "id")
+  }), ids))
+  for (flag in flags) assessments[[flag]] <- vapply(records, `[[`, logical(1), flag)
+  assessments$requested_model <- rep(run$model, nrow(assessments))
+
+  member <- match(assessments$member_key, usage$member_key)
+  member_fields <- c("request_uid", "shard_id")
+  if (anyNA(member) || !all(vapply(member_fields, function(field) {
+        identical(assessments[[field]], usage[[field]][member])
+      }, logical(1))) ||
+      !setequal(assessments$member_key, usage$member_key) ||
+      any(!is.na(usage$parent_receipt_sha256)) || anyDuplicated(usage$request_uid) ||
+      anyDuplicated(assessments$task_id) || anyDuplicated(assessments[c("item_id", "trait_id")])) {
+    invalid()
+  }
+
+  results <- audit$results
+  task <- match(results$task_id, assessments$task_id)
+  result_fields <- c("item_id", "trait_id", "request_uid")
+  if (anyNA(task) || anyDuplicated(task) ||
+      !all(results$manifest_sha256 %in% run$batch$manifest_sha256) ||
+      !identical(results$attempt_id, usage$attempt_id[member[task]]) ||
+      !all(vapply(result_fields, function(field) {
+        identical(results[[field]], assessments[[field]][task])
+      }, logical(1)))) invalid()
+
+  position <- match(assessments$task_id, results$task_id)
+  assessments$result_status <- results$status[position]
+  assessments$score_admitted <- assessments$result_status %in% "complete" &
+    !is.na(results$primary_score[position])
+  explanation <- trimws(results$explanation[position], whitespace = assessment_whitespace)
+  assessments$explanation_available <- assessments$explanation_requested &
+    assessments$score_admitted & !is.na(explanation) & nzchar(explanation)
+  assessments
+}
+
+rubric_batch_counts_by <- function(rows, field) {
+  values <- unique(rows[[field]])
+  cbind(rows[match(values, rows[[field]]), field, drop = FALSE],
+        rubric_batch_counts(rows, match(rows[[field]], values), length(values)),
+        row.names = NULL)
+}
+
+rubric_batch_counts <- function(rows, groups, n) {
+  count <- function(flag) tabulate(groups[flag], n)
+  scores <- count(rows$score_requested)
+  admitted <- count(rows$score_admitted)
+  explanations <- count(rows$explanation_requested)
+  available <- count(rows$explanation_available)
+  data.frame(
+    planned_scores = scores, admitted_scores = admitted, missing_scores = scores - admitted,
+    requested_explanations = explanations, available_explanations = available,
+    missing_explanations = explanations - available, explanations_not_requested = scores - explanations,
+    results_present = count(!is.na(rows$result_status)),
+    results_absent = count(is.na(rows$result_status))
+  )
+}
+
+#' @export
+print.rubric_batch_coverage <- function(x, ...) {
+  cat("Rubric Batch coverage for run ", encodeString(x$cut$run_id, quote = '"'), "\n",
+      "Bundle ID ", x$cut$bundle_id,
+      if (identical(x$cut$selection, "saved_settled")) " (saved settled cut)" else " (named cut)",
+      "\n\n", sep = "")
+  with(x$overall, {
+    cat(admitted_scores, " of ", planned_scores, " planned scores admitted\n",
+        available_explanations, " of ", requested_explanations, " requested explanations available\n",
+        sep = "")
+  })
+  usage <- x$usage_summary
+  cat(x$planned_requests, " planned physical requests, ",
+      usage$n_observed_attempts, " attempts with receipts\n", sep = "")
+  tokens <- usage$tokens
+  print(tokens[tokens$counter == "total_tokens", ], row.names = FALSE, na.print = "unavailable")
+  cat(usage$n_observed_attempts - usage$n_observed_attempts_without_reported_charge,
+      " of ", usage$n_observed_attempts, " observed attempts with a reported charge\n", sep = "")
+  invisible(x)
+}
