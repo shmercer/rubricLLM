@@ -412,7 +412,10 @@ in both sessions.
 `read_scoring_run()` reopens the saved R handle. `scoring_status()` reads the
 latest committed local snapshot without credentials or provider polling.
 Check `accepted_jobs` and `unresolved_operations`. The local run can say
-`"submitted"` after preparation, with zero accepted jobs.
+`"submitted"` after preparation, with zero accepted jobs. One accepted job
+means the original job has an acknowledgment. Use `collect_scoring_batch()`
+with the original credential to check for new provider results. A
+provider-only status refresh is unavailable in R.
 
 ```{r, eval=FALSE}
 library(rubricLLM)
@@ -444,21 +447,40 @@ collected$data$batch
 ```
 
 `wait_seconds` bounds the backend wait, `deadline_seconds` bounds one pass,
-and `poll_interval_seconds` sets the polling cadence. An extended wait
-uses a cadence of at least 30 seconds. `progress = FALSE` keeps collection
-quiet. With the default, supported POSIX consoles stream R messages in
-interactive sessions. Scripts are quiet by default, and Windows and older
-consoles use quiet collection. Explicit `progress = TRUE` requires POSIX
-and a console with streaming support. Updates describe local evidence.
-Use the returned outcome to decide what to do next.
+and `poll_interval_seconds` sets the time between polling passes, with a
+30-second minimum for an extended wait. `progress = FALSE` keeps collection
+quiet. Supported POSIX consoles show progress by default in interactive R.
+Use `progress = TRUE` to see the same messages in a POSIX script. If the
+console or platform rejects explicit streaming, use `progress = FALSE`.
+An intermediate message can appear while collection is waiting for the next
+poll. Its counts describe what is saved locally. Use the returned outcome
+to decide what to do next.
 
-While the job is pending, some members may still have no local result.
+### Continue an interrupted or partial wait
+
+After interrupting the local wait, the job can keep running at the provider.
+Reopen the original run and check the latest local counts. If the job was
+accepted, collect again using the same run and credential. Keep the original
+store in place.
+
+```{r, eval=FALSE}
+saved <- read_scoring_run(run_dir)
+scoring_status(saved, backend = backend)$data$batch[
+  c("accepted_jobs", "unresolved_operations", "missing_members", "conflicts",
+    "recovery_required")
+]
+```
+
 A `"partial"` pass can already contain rows or report zero missing members.
-A terminal job has stopped running at the provider. It can have failed
-members or evidence still to reconcile. Inspect missing or conflicting
-evidence and collect again on the original store as needed. With
-`save_reference = TRUE`, read the settled audit after a successful return
-with `data$settled_cut`. A partial pass saves no settled reference.
+A missing member has no local result recorded yet. A conflict means the
+saved evidence needs reconciliation. A provider job that has finished can
+still contain failed members. Check the local counts and repeat the
+collection call above when more evidence is needed. With
+`save_reference = TRUE`, move on to the saved results when collection
+returns `"ok"` with `data$settled_cut`. A partial pass saves no settled
+reference.
+
+### Open verified scores and usage
 
 In fresh R, start in the same project directory and use the saved locations
 to reopen the exact original store with the same reviewed console. The
@@ -482,11 +504,9 @@ zero, and unavailable counts and charges are `NA`. If the saved reference
 is missing or cannot be verified, the read fails. To read a specific
 historical cut, pass its ID as `bundle_id`.
 
-Interrupting collection ends the local wait. The provider job can keep
-running. Native Batch provider cancellation is unavailable through rubricLLM.
-Another collection pass reads the original accepted job. Explicit retry for
-verified eligible failures is a study-release requirement and remains
-unavailable on these native Batch paths.
+Use the audit's result statuses and the usage table's `member_state` to
+inspect recorded failures. Native Batch provider cancellation and explicit
+retry of failed members are unavailable through rubricLLM.
 [JudgmentLLM #134](https://github.com/shmercer/judgmentllm/issues/134)
 
 The existing [installed synthetic checks](../docs/documentation-release.md#settled-direct-rubric-batch-pin)

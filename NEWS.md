@@ -23,9 +23,9 @@
 
 ## Scoring and recovery
 
-* The Native Batch guide shows how to inspect and collect the original job
-  and reopen verified settled results. Unsupported native Batch cancellation
-  now points to local status on the original store (#13).
+* The Native Batch guide shows how to check local evidence after an
+  interrupted or partial wait, continue collecting the original job, and
+  reopen verified scores and usage (#13, #19).
 
 * Use `summary()` on the verified audit from `scoring_batch_provenance()`
   to see logical outcomes, score ranges, physical usage coverage and

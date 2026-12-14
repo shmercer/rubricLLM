@@ -175,6 +175,16 @@ else:
             else:
                 print("Haiku: injected wrong proof flag refused before SDK, credential lookup and reads.",
                       flush=True)
+        if settled and case == "haiku":
+            receipt = json.loads((root / "store/run-handle.json").read_bytes())["batch"]["create_receipt"]
+            job = f"{batch}/{receipt['remote_id']}"
+            service.set("status", "in_progress")
+            phase("pending-wait")
+            # The progress update and local status reads add no provider poll.
+            assert service.events() == [("POST", batch), ("GET", job)]
+            phase("interrupt-wait")
+            assert service.events() == [("POST", batch), ("GET", job), ("GET", job)]
+            service.set("status", "ended")
         phase("collect", *(["settled"] if settled else []))
         if settled:
             events = service.events()
