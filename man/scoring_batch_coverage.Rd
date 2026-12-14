@@ -2,21 +2,22 @@
 % Please edit documentation in R/scoring-batch-coverage.R
 \name{scoring_batch_coverage}
 \alias{scoring_batch_coverage}
-\title{Compare planned and admitted scores for a saved OpenAI Batch cut}
+\title{Compare planned and admitted scores for a saved rubric Batch cut}
 \usage{
 scoring_batch_coverage(run, bundle_id, backend = NULL)
 }
 \arguments{
-\item{run}{The original accepted OpenAI Responses Batch handle or its
-directory as accepted by \code{\link[=read_scoring_run]{read_scoring_run()}}.}
+\item{run}{The original accepted OpenAI Responses or Anthropic Messages
+Batch handle, or its directory as accepted by \code{\link[=read_scoring_run]{read_scoring_run()}}.}
 
-\item{bundle_id}{The exact ID of a published OpenAI Batch v2 audit cut.
+\item{bundle_id}{The exact ID of a published OpenAI v2 or Anthropic v3 audit cut.
 Omit to reopen the reference from
 \code{collect_scoring_batch(save_reference = TRUE)}.}
 
 \item{backend}{A verified JudgmentLLM console from the
 \code{rubric_batch_schedule_backend} build in \code{compatibility.json}. With
-\code{NULL}, use \code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover that console.}
+\code{NULL}, use \code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover that console. The earlier
+\code{openai_rubric_batch_schedule_backend} build still supports OpenAI.}
 }
 \value{
 A \code{rubric_batch_coverage} list with:
@@ -39,10 +40,14 @@ attempt count and the full total when available.
 }
 }
 \description{
-Compare planned and admitted scores for a saved OpenAI Batch cut
+Compare planned and admitted scores for a saved rubric Batch cut
 }
 \details{
-Supports accepted ordinary direct OpenAI Responses rubric Batch.
+Supports ordinary direct OpenAI Responses and Anthropic Messages
+rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage requires the
+original accepted receipt and a verifiable committed create binding.
+Historical Haiku runs using the earlier study binding support audit
+inspection through \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}}.
 The original plan includes every essay and trait even when a named cut has
 zero results. Only complete results with a primary score are admitted.
 Explanation availability counts nonblank explanations on admitted rows

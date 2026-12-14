@@ -222,6 +222,17 @@
     "name": "judgmentllm",
     "version": "0.1.0a3",
     "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Ordinary direct Responses and Messages rubric Batch schedule and named or saved settled v2/v3 audit verification",
+    "commit": "f7dd46e9a9d65262f76261a226faffe5d98c1e49",
+    "tree": "93a3fb851208ec3e63064199afd290d5984370d3",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "b66b4a3a66b0c4733d8f527975bded0bec62ec751f30342bf49090c6bbb8e472",
+    "package_payload_sha256": "955eb048639649e97fe0cc1b47182bcc456a8642158cb12127989364a965537f"
+  },
+  "openai_rubric_batch_schedule_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
     "scope": "Ordinary direct OpenAI Responses rubric Batch schedule and named or saved settled v2 audit verification",
     "commit": "48ea348e7ca0b0a1449fd2a84cfe5ce9f7057a9e",
     "tree": "fb90790fdcfdb6a64f5328e80191965dc7aad768",

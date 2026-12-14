@@ -15,8 +15,9 @@
 #'   collection. Use `ordinary_openai_batch_backend`
 #'   for ordinary strict native Luna and Terra Responses Batch. Reopening a
 #'   saved settled reference requires the reviewed `settled_direct_batch_backend`.
-#'   For accepted ordinary Responses runs, the `rubric_batch_schedule_backend`
-#'   also verifies named and saved settled audits.
+#'   For accepted ordinary Responses and direct Messages runs, the
+#'   `rubric_batch_schedule_backend` also verifies named and saved settled audits.
+#'   The earlier `openai_rubric_batch_schedule_backend` still verifies OpenAI audits.
 #' @return The manifest, records and normalized results described in
 #'   [read_rubric_audit()], with `verification = "verified"` and the backend
 #'   control envelope in `provenance`, as a `rubric_batch_audit` list.
@@ -94,8 +95,8 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   } else if (batch_direct_responses(run)) {
     c("named_batch_audit_backend", "ordinary_openai_batch_backend")
   } else "named_batch_audit_backend"
-  if (openai && !is.null(run$batch$create_receipt)) {
-    roles <- c(roles, rubric_batch_schedule_backend_role)
+  if ((openai || sonnet || direct_haiku) && !is.null(run$batch$create_receipt)) {
+    roles <- c(roles, rubric_batch_schedule_backend_roles(run))
   }
   backend <- scoring_run_backend(run, backend)
   check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
@@ -103,14 +104,16 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   # The local reader checks the consumed bytes against the named response.
   audit <- read_audit_bundle(response$data$manifest, batch_path(response$data$manifest_path))
-  check_batch_audit_receipt(audit, run, backend, openai, direct_haiku, sonnet, model, invalid)
+  check_batch_audit_receipt(audit, run, backend, openai, direct_haiku, sonnet, model, invalid,
+                            verified_settled_cut = settled_cut)
   audit$verification <- "verified"
   audit$provenance <- response
   structure(audit, class = "rubric_batch_audit")
 }
 
 check_batch_audit_receipt <- function(audit, run, backend, openai, direct_haiku = FALSE,
-                                     sonnet = FALSE, model = run$model, invalid) {
+                                     sonnet = FALSE, model = run$model, invalid,
+                                     verified_settled_cut = NULL) {
   jobs <- batch_audit_job_ids(audit$jobs, run, invalid)
   original_jobs <- run$batch$accepted_jobs
   positions <- match(vapply(original_jobs, `[[`, "", "submission_id"),
@@ -133,7 +136,8 @@ check_batch_audit_receipt <- function(audit, run, backend, openai, direct_haiku 
     if (accepted) {
       if (length(jobs) != 1L || !identical(original_jobs, jobs) ||
           !result_sha256(run$batch$create_proof_sha256)) invalid()
-      batch_create_proof(run, backend, anthropic_create_receipt)
+      # A verified settled reference already proves the saved create digest.
+      if (is.null(verified_settled_cut)) batch_create_proof(run, backend, anthropic_create_receipt)
     }
   }
 }

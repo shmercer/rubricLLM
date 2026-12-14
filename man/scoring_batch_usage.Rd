@@ -24,8 +24,9 @@ Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
 collection. Use \code{ordinary_openai_batch_backend}
 for ordinary strict native Luna and Terra Responses Batch. Reopening a
 saved settled reference requires the reviewed \code{settled_direct_batch_backend}.
-For accepted ordinary Responses runs, the \code{rubric_batch_schedule_backend}
-also verifies named and saved settled audits.}
+For accepted ordinary Responses and direct Messages runs, the
+\code{rubric_batch_schedule_backend} also verifies named and saved settled audits.
+The earlier \code{openai_rubric_batch_schedule_backend} still verifies OpenAI audits.}
 }
 \value{
 A data frame with one row per prepared rubric member attempt in
