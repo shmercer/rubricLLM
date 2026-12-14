@@ -175,6 +175,9 @@ observed <- rbind(
 )
 keys <- c("item_id", "trait_id", "condition")
 stopifnot(!anyDuplicated(observed[keys]))
+if (nrow(merge(planned[keys], observed[keys], by = keys)) != nrow(observed)) {
+  stop("Some observed essay, trait, and condition combinations are outside the plan. Check the IDs and condition labels.")
+}
 study <- merge(planned, observed, by = keys, all.x = TRUE)
 study$planned <- 1L
 study$admitted <- with(study, selected_attempt %in% TRUE & status %in% "complete" &
@@ -289,7 +292,6 @@ counts_by_essay <- aggregate(admitted ~ condition + item_id, study, sum)
 gaps <- study[!study$admitted, ]
 stopifnot(
   !anyDuplicated(planned[keys]), !anyDuplicated(observed[keys]),
-  nrow(merge(planned[keys], observed[keys], by = keys)) == nrow(observed),
   nrow(study) == 12L, sum(!is.na(study$status)) == 11L, nrow(analysis) == 7L,
   identical(counts_by_essay$admitted[counts_by_essay$condition == "scores only"], c(2L, 2L)),
   sum(gaps$status %in% "errored") == 3L, sum(gaps$status %in% "invalid") == 1L,
