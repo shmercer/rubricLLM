@@ -13,7 +13,7 @@ batch_ordinary_anthropic <- function(run) batch_ordinary_haiku(run) || batch_ord
 # The current Messages wheel covers both models. Keep the reviewed Sonnet-only
 # wheel compatible with Sonnet stores and existing installations.
 anthropic_direct_batch_roles <- function(model) {
-  c("ordinary_anthropic_batch_backend",
+  c("ordinary_anthropic_batch_backend", anthropic_retry_backend_role,
     if (identical(model, "claude-sonnet-5-5")) "ordinary_sonnet_batch_backend")
 }
 
@@ -86,13 +86,16 @@ anthropic_create_receipt <- function(receipt) {
 
 check_anthropic_audit_receipt <- function(run, jobs, operations, invalid) {
   if (length(jobs) != 1L || length(operations) != 1L) invalid()
-  job <- jobs[[1L]]
-  operation <- operations[[1L]]
+  observed <- check_anthropic_create_operation(run, jobs[[1L]], operations[[1L]], invalid)
+  original <- run$batch$create_receipt
+  if (!is.null(original) && !identical(observed[names(original)], original)) invalid()
+  original %||% observed
+}
+
+check_anthropic_create_operation <- function(run, job, operation, invalid) {
   intent <- operation[["intent"]]
   observed <- operation[["receipt"]]
-  original <- run$batch$create_receipt
   if (!anthropic_create_receipt(observed) ||
-      (!is.null(original) && !identical(observed[names(original)], original)) ||
       !identical(job$submission_id, observed$instance_id) ||
       !identical(job$remote_id, observed$remote_id) ||
       !identical(intent[["kind"]], "create") ||
@@ -100,7 +103,7 @@ check_anthropic_audit_receipt <- function(run, jobs, operations, invalid) {
       !identical(intent[["run_id"]], run$run_id) ||
       !identical(intent[["shard_id"]], job$shard_id) ||
       !identical(intent[["manifest_sha256"]], run$batch$manifest_sha256)) invalid()
-  original %||% observed
+  observed
 }
 
 haiku_batch_audit_backend <- function(run, backend) {
@@ -182,4 +185,37 @@ recover_haiku_batch_acknowledgment <- function(run, backend, api_key, bounds) {
   if (batch$jobs != 1L || batch$accepted_jobs != 1L ||
       batch$unresolved_operations != 0L || batch$conflicts != 0L) unavailable()
   bind_haiku_batch_jobs(run, backend, recovered = status)
+}
+
+anthropic_retry_backend_role <- "anthropic_batch_retry_backend"
+
+anthropic_retry_refusals <- c(
+  "Haiku Batch requires its original ANTHROPIC_API_KEY" = "Configure the original Anthropic key and repeat the same retry call.",
+  "Sonnet Batch requires its original ANTHROPIC_API_KEY" = "Configure the original Anthropic key and repeat the same retry call.",
+  "Anthropic Batch retry slot already belongs to a different retry command" =
+    "The single Anthropic retry slot is already used. Collect the accepted retry or repeat the original selection to recover it.",
+  "Anthropic Batch retry requires verified expiration for every selected request" =
+    "Inspect the original run with retry_scoring_batch(inspect = TRUE) and select essays with verified expirations."
+)
+
+anthropic_retry_pending <- paste(
+  "Anthropic retry acceptance is unresolved.",
+  "Keep the original store and repeat the same retry call with the original key and selection.",
+  "If the acknowledgment is unavailable, the retry remains unresolved."
+)
+
+anthropic_retry_backend <- function(run, backend) {
+  if (!identical(run$mode, "batch_native") || !batch_ordinary_anthropic(run) ||
+      is.null(run$batch) || !identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE), FALSE)) {
+    batch_unsupported("Anthropic retry requires one ordinary direct Haiku 5.5 or Sonnet 5.5 Messages Batch job.", run)
+  }
+  if (!anthropic_create_receipt(run$batch$create_receipt) || length(run$batch$accepted_jobs) != 1L) {
+    batch_result_reference_error("Retry requires the original verified Anthropic create receipt. Collect the original job first.", run)
+  }
+  backend <- scoring_run_backend(run, backend)
+  check_named_batch_audit_backend(backend, 3L, run, anthropic_retry_backend_role)
+  if (!scoring_progress_capability(backend, "anthropic-messages-expiration-retry-v1")) {
+    batch_unsupported("The reviewed JudgmentLLM console must advertise Anthropic expiration retry support.", run)
+  }
+  backend
 }

@@ -186,7 +186,7 @@ collect_openai_waves <- function(run, backend, api_key, args, timeout, progress,
   attr(response, "run") <- openai_wave_run_view(run, response, "collected")
   if (response$data$batch$jobs > length(run$batch$original_shards)) {
     check_named_batch_audit_backend(backend, 2L, run, openai_wave_retry_backend_role)
-    return(collect_openai_retry_audit(run, backend, response, save_reference))
+    return(collect_batch_retry_audit(run, backend, response, save_reference))
   }
   # The CLI owns named publication and verifies the cut independently of the
   # remote control response, which may have raced with another invocation.

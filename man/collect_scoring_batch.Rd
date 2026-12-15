@@ -85,7 +85,9 @@ whose \verb{batch collect --help} lists \code{--progress-jsonl}.}
 \item{save_reference}{Logical. Set to \code{TRUE} to save the verified settled
 cut for an ordinary proof-bound Responses or Messages rubric Batch.
 Requires the reviewed \code{settled_direct_batch_backend} or
-\code{rubric_batch_schedule_backend} in \code{compatibility.json}. On the pinned
+\code{rubric_batch_schedule_backend} in \code{compatibility.json}. For direct
+Messages, the \code{anthropic_batch_retry_backend} also saves the original cut.
+On the pinned
 ordinary multi-job Responses route, this saves a named v2 audit when
 every original member has retained evidence.}
 
@@ -168,8 +170,11 @@ There is no separate reporting interval or provider
 completion estimate. Windows uses the ordinary quiet collection path.
 
 Backend command errors carry the original run and validated response.
-After \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} accepts an OpenAI retry, continue collecting
-from the original run. Collection does not dispatch retry POSTs.
+After \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} accepts a Responses or Messages retry,
+continue collecting from the original run. Collection reads accepted
+receipts. A Messages retry with unresolved acceptance leaves collection
+partial. Repeat the same explicit retry call to recover its registration
+or retained acknowledgment.
 On the reviewed wave backend, a terminal expiration can end a plain
 wait before it polls later accepted jobs. Use \code{\link[=resume_scoring_batch]{resume_scoring_batch()}}
 for a bounded pass, then collect again to save the reference.

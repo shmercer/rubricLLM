@@ -1,8 +1,8 @@
-collect_openai_retry_audit <- function(run, backend, response, save_reference) {
+collect_batch_retry_audit <- function(run, backend, response, save_reference) {
   published <- batch_call("provenance", run, backend)
   if (published$status == "error") batch_command_error(published, run)
   id <- batch_audit_manifest(published, run)$bundle_id
-  audit <- read_openai_retry_audit(run, backend, id)
+  audit <- read_batch_retry_audit(run, backend, id)
   attr(response, "bundle_id") <- id
   batch <- response$data$batch
   if (save_reference && response$status == "ok" && length(audit$jobs) == batch$accepted_jobs &&
@@ -10,16 +10,16 @@ collect_openai_retry_audit <- function(run, backend, response, save_reference) {
       batch$conflicts == 0L &&
       all(vapply(audit$jobs, function(job) !is.null(job$submission_id), logical(1))) &&
       all(vapply(audit$members, function(member) !is.null(member$evidence), logical(1)))) {
-    candidate <- openai_retry_cut(audit, run)
-    path <- file.path(openai_retry_directory(run), paste0("cut-", candidate$jobs, ".json"))
-    saved <- write_openai_retry_document(candidate, path, run)
-    if (!identical(candidate, saved)) read_openai_retry_audit(run, backend, saved$bundle_id, saved)
+    candidate <- batch_retry_cut(audit, run)
+    path <- file.path(batch_retry_directory(run), paste0("cut-", candidate$jobs, ".json"))
+    saved <- write_batch_retry_document(candidate, path, run)
+    if (!identical(candidate, saved)) read_batch_retry_audit(run, backend, saved$bundle_id, saved)
     attr(response, "result_reference") <- saved
   }
   response
 }
 
-openai_retry_cut <- function(audit, run) {
+batch_retry_cut <- function(audit, run) {
   bundle_id <- audit$manifest$bundle_id
   path <- batch_audit_manifest_path(run, bundle_id)
   bytes <- read_audit_manifest_bytes(path)
@@ -38,8 +38,8 @@ openai_retry_cut <- function(audit, run) {
        jobs = length(audit$jobs))
 }
 
-read_openai_retry_cut <- function(run) {
-  directory <- openai_retry_directory(run)
+read_batch_retry_cut <- function(run) {
+  directory <- batch_retry_directory(run)
   files <- list.files(directory, pattern = "^cut-[1-9][0-9]*[.]json$")
   if (!length(files)) {
     batch_result_reference_error(
@@ -50,17 +50,17 @@ read_openai_retry_cut <- function(run) {
   # Each accepted retry adds a job. A late writer of an earlier cut cannot
   # displace a cut with more settled retry jobs.
   jobs <- as.numeric(sub("^cut-([0-9]+)[.]json$", "\\1", files))
-  saved <- read_openai_retry_document(file.path(directory, files[[which.max(jobs)]]), run)
+  saved <- read_batch_retry_document(file.path(directory, files[[which.max(jobs)]]), run)
   if (!identical(as.numeric(saved$jobs), max(jobs))) {
     batch_result_reference_error("Invalid saved combined Batch retry cut.", run)
   }
   saved
 }
 
-read_openai_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
+read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   if (!result_sha256(bundle_id)) batch_result_reference_error("Invalid Batch retry audit ID.", run)
   waves <- batch_openai_waves(run)
-  cut <- read_openai_retry_original(run)
+  cut <- read_retry_original(run)
   original_audit <- if (waves) {
     read_openai_wave_audit(run, backend, cut$bundle_id, cut)
   } else {
@@ -69,14 +69,17 @@ read_openai_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   }
   reply <- verify_batch_audit(run, backend, bundle_id)
   audit <- read_audit_bundle(reply$data$manifest, batch_path(reply$data$manifest_path))
+  anthropic <- identical(run$provider, "anthropic")
   invalid <- function() batch_protocol_error("results provenance", run, attr(reply, "exit_status"))
   original_jobs <- batch_audit_job_ids(original_audit$jobs, run, invalid)
   if (!waves) {
-    check_openai_audit_receipt(run, original_jobs, original_audit$operations, invalid)
+    verify_original <- if (anthropic) check_anthropic_audit_receipt else check_openai_audit_receipt
+    verify_original(run, original_jobs, original_audit$operations, invalid)
     if (!identical(original_jobs, run$batch$accepted_jobs)) invalid()
   }
   jobs <- batch_audit_job_ids(audit$jobs, run, invalid)
   if (length(audit$jobs) <= length(original_audit$jobs) ||
+      (anthropic && length(audit$jobs) != 2L) ||
       !all(audit$results$model %in% run$model) ||
       !all(audit$results$provider %in% run$provider) || !all(audit$results$endpoint %in% run$endpoint) ||
       !all(audit$results$mode %in% run$mode) ||
@@ -109,12 +112,15 @@ read_openai_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
         identical(new[[field]], base[[field]][task])
       }, logical(1)))) invalid()
 
-  directory <- openai_retry_directory(run)
-  files <- list.files(directory, pattern = "^accepted-[a-f0-9]{64}[.]json$", full.names = TRUE)
-  receipts <- lapply(files, read_openai_retry_document, run = run)
+  receipts <- if (!anthropic) {
+    files <- list.files(batch_retry_directory(run), pattern = "^accepted-[a-f0-9]{64}[.]json$",
+                        full.names = TRUE)
+    lapply(files, read_batch_retry_document, run = run)
+  }
   creates <- Filter(function(op) identical(op$intent$kind, "create") &&
                       identical(op$receipt$outcome, "accepted"), audit$operations)
-  if (length(creates) != length(jobs)) invalid()
+  if (length(creates) != length(jobs) ||
+      (anthropic && length(audit$operations) != length(creates))) invalid()
   original_shards <- vapply(original_jobs, `[[`, "", "shard_id")
   job_shards <- vapply(jobs, `[[`, "", "shard_id")
   if (!identical(jobs[match(original_shards, job_shards)], original_jobs)) invalid()
@@ -127,6 +133,11 @@ read_openai_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
                                 original_audit$operations)
       if (!identical(operation, original_create)) invalid()
       receipt <- original_create[[1L]]$receipt
+    } else if (anthropic) {
+      # The pinned V3 verifier binds the follow-up job and each member
+      # to the retained retry registration and create receipt.
+      if (!nrow(children) || !all(children$shard_id == job$shard_id) || job$remote_id %in%
+          vapply(original_jobs, `[[`, "", "remote_id")) invalid()
     } else {
       accepted <- Filter(function(record) identical(record$retry_shard_id, job$shard_id), receipts)
       # A wave audit is attested by JudgmentLLM using the retry journal and
@@ -151,10 +162,14 @@ read_openai_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
         invalid()
       }
     }
-    check_openai_create_operation(run, job, operation[[1L]], receipt, invalid)
+    if (anthropic) {
+      check_anthropic_create_operation(run, job, operation[[1L]], invalid)
+    } else {
+      check_openai_create_operation(run, job, operation[[1L]], receipt, invalid)
+    }
   }
   if (!is.null(reference) &&
-      (!identical(reference, openai_retry_cut(audit, run)) ||
+      (!identical(reference, batch_retry_cut(audit, run)) ||
        length(jobs) != length(audit$jobs) || anyNA(usage$observation_id))) {
     batch_result_reference_error("The named retry audit differs from the saved combined cut.", run)
   }

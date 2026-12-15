@@ -2,7 +2,7 @@
 % Please edit documentation in R/scoring-batch-retry.R
 \name{retry_scoring_batch}
 \alias{retry_scoring_batch}
-\title{Retry verified expired requests from a saved Responses Batch run}
+\title{Retry verified expired requests from a saved Batch run}
 \usage{
 retry_scoring_batch(
   run,
@@ -42,7 +42,7 @@ wave inspection only. Omit to inspect the saved settled original cut.}
 \value{
 For inspection, a data frame with one row per original physical
 request, its essay and traits, eligibility and the backend reason.
-For wave runs, \code{task_ids} identifies the planned tasks. Essay and trait
+For Messages and wave runs, \code{task_ids} identifies the planned tasks. Essay and trait
 labels come from results at that cut and may be missing on partial cuts.
 \code{dispatch_ready} identifies eligible rows in the saved settled original
 cut. JudgmentLLM still checks current evidence and account at dispatch.
@@ -51,7 +51,7 @@ selected, retried, successful and remaining requests. A partial response
 means that acceptance still needs reconciliation.
 }
 \description{
-Retry verified expired requests from a saved Responses Batch run
+Retry verified expired requests from a saved Batch run
 }
 \details{
 Supports ordinary Luna and Terra Responses Batch. Use the
@@ -60,13 +60,20 @@ reviewed \code{openai_wave_retry_backend} wheel for wave runs. The earlier
 single-job retry. See \code{compatibility.json}.
 Finish all original waves and save the original cut with
 \code{collect_scoring_batch(save_reference = TRUE)} before dispatch.
-An expiration can already be eligible in a named partial cut.
-Use the original OpenAI key and keep the original store and inputs.
+A Responses wave expiration can already be eligible in a named partial cut.
+Direct Haiku 5.5 and Sonnet 5.5 Messages Batch use
+\code{anthropic_batch_retry_backend}, the original Anthropic key, and a saved
+settled original cut. Messages allows one follow-up job per run. Include
+every essay you intend to retry in that call. Review \code{reason} for requests
+that lack verified eligibility or whose retry slot has already been used.
+For Responses, use the original OpenAI key and keep the original store and inputs.
 
 Repeat the same call with the same essay selection after interruption,
 timeout or unresolved acceptance. The saved selection and retry identity
 are reused. JudgmentLLM verifies the original account, receipts and
-eligibility and reconciles any previous upload or create intent.
+eligibility and checks any previous create intent. For Anthropic, a retained
+acknowledgment can be recovered. Uncertain acceptance without a retained
+acknowledgment stays unresolved. Keep the original run and selection.
 If JudgmentLLM refuses the original credential before a first dispatch,
 a later call can check eligibility again. A credential refusal during
 recovery leaves the saved selection available for the original key.

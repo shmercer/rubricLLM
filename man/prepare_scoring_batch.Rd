@@ -82,7 +82,8 @@ and text in their original order. Additional columns stay in R.
 
 The reviewed backends support preparation and submit for the synthetic
 mock, OpenAI generative Batch and ordinary Haiku and Sonnet Messages routes.
-Use the \code{ordinary_anthropic_batch_backend} wheel in \code{compatibility.json}
+Use the \code{ordinary_anthropic_batch_backend} or
+\code{anthropic_batch_retry_backend} wheel in \code{compatibility.json}
 or \code{rubric_batch_schedule_backend} for Claude Haiku 5.5 and Sonnet 5.5
 with native schema and cache off.
 Grouped and independent scoring support one shard of up to 128 members

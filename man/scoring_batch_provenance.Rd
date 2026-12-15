@@ -37,7 +37,7 @@ For accepted ordinary Responses and direct Messages runs, the
 \code{rubric_batch_schedule_backend} also verifies named and saved settled audits.
 The earlier \code{openai_rubric_batch_schedule_backend} still verifies OpenAI audits.}
 
-\item{include_retries}{Reopen the verified OpenAI retry audit. Omit
+\item{include_retries}{Reopen the verified Responses or Messages retry audit. Omit
 \code{bundle_id} to use the latest saved combined cut, or supply the ID
 returned by collection to read a named partial or historical cut.}
 }
@@ -77,7 +77,8 @@ Responses, use a reviewed wave wheel and the bundle ID returned by
 collection to reopen a partial cut. The named cut
 verifies the original jobs and their retained acceptance evidence.
 For combined wave retry cuts, use the \code{openai_wave_retry_backend} wheel
-and \code{include_retries = TRUE}.
+and \code{include_retries = TRUE}. Combined Messages cuts require
+\code{anthropic_batch_retry_backend}.
 The single-job reader matches the
 saved create receipt to the verified audit. An accepted direct Haiku
 cut also requires the original receipt, job identity and offline create

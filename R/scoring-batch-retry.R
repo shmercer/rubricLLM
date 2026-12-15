@@ -1,4 +1,4 @@
-#' Retry verified expired requests from a saved Responses Batch run
+#' Retry verified expired requests from a saved Batch run
 #'
 #' @inheritParams submit_scoring_batch
 #' @param item_ids Optional character vector of original essay IDs. Each
@@ -13,7 +13,7 @@
 #'   the interactive setting on POSIX and `FALSE` elsewhere.
 #' @return For inspection, a data frame with one row per original physical
 #'   request, its essay and traits, eligibility and the backend reason.
-#'   For wave runs, `task_ids` identifies the planned tasks. Essay and trait
+#'   For Messages and wave runs, `task_ids` identifies the planned tasks. Essay and trait
 #'   labels come from results at that cut and may be missing on partial cuts.
 #'   `dispatch_ready` identifies eligible rows in the saved settled original
 #'   cut. JudgmentLLM still checks current evidence and account at dispatch.
@@ -26,13 +26,20 @@
 #'   single-job retry. See `compatibility.json`.
 #'   Finish all original waves and save the original cut with
 #'   `collect_scoring_batch(save_reference = TRUE)` before dispatch.
-#'   An expiration can already be eligible in a named partial cut.
-#'   Use the original OpenAI key and keep the original store and inputs.
+#'   A Responses wave expiration can already be eligible in a named partial cut.
+#'   Direct Haiku 5.5 and Sonnet 5.5 Messages Batch use
+#'   `anthropic_batch_retry_backend`, the original Anthropic key, and a saved
+#'   settled original cut. Messages allows one follow-up job per run. Include
+#'   every essay you intend to retry in that call. Review `reason` for requests
+#'   that lack verified eligibility or whose retry slot has already been used.
+#'   For Responses, use the original OpenAI key and keep the original store and inputs.
 #'
 #'   Repeat the same call with the same essay selection after interruption,
 #'   timeout or unresolved acceptance. The saved selection and retry identity
 #'   are reused. JudgmentLLM verifies the original account, receipts and
-#'   eligibility and reconciles any previous upload or create intent.
+#'   eligibility and checks any previous create intent. For Anthropic, a retained
+#'   acknowledgment can be recovered. Uncertain acceptance without a retained
+#'   acknowledgment stays unresolved. Keep the original run and selection.
 #'   If JudgmentLLM refuses the original credential before a first dispatch,
 #'   a later call can check eligibility again. A credential refusal during
 #'   recovery leaves the saved selection available for the original key.
@@ -72,20 +79,28 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   if (!is.null(bundle_id) && !(waves && inspect && result_sha256(bundle_id))) {
     stop("`bundle_id` must identify an original named cut for wave inspection.", call. = FALSE)
   }
-  backend <- openai_retry_backend(run, backend)
+  anthropic <- identical(run$provider, "anthropic")
+  backend <- if (anthropic) anthropic_retry_backend(run, backend) else openai_retry_backend(run, backend)
   if (!is.null(bundle_id)) {
     audit <- read_openai_wave_audit(run, backend, bundle_id)
     cut <- openai_wave_reference(run, audit)
-    saved <- if (file.exists(batch_result_reference_path(run))) read_openai_retry_original(run)
+    saved <- if (file.exists(batch_result_reference_path(run))) read_retry_original(run)
     ready <- identical(cut, saved)
     if (ready) check_openai_wave_complete(run, audit)
-    return(openai_retry_inspect(run, backend, cut, audit, ready)$requests)
+    return(batch_retry_inspect(run, backend, cut, audit, ready)$requests)
   }
-  cut <- read_openai_retry_original(run)
+  cut <- read_retry_original(run)
   audit <- if (waves) read_openai_wave_audit(run, backend, cut$bundle_id, cut)
-  if (!waves) batch_create_proof(run, backend, openai_create_receipt)
-  bundle <- c("--bundle-id", cut$bundle_id)
-  if (inspect) return(openai_retry_inspect(run, backend, cut, audit, ready = TRUE)$requests)
+  if (anthropic) {
+    proof <- batch_create_proof(run, backend, anthropic_create_receipt)
+    if (!identical(proof$sha256, cut$create_proof_sha256)) {
+      batch_result_reference_error("The settled cut differs from the original Anthropic create proof.", run)
+    }
+  } else if (!waves) {
+    batch_create_proof(run, backend, openai_create_receipt)
+  }
+  bundle <- retry_original_args(run, cut)
+  if (inspect) return(batch_retry_inspect(run, backend, cut, audit, ready = TRUE)$requests)
 
   manifest <- jsonlite::read_json(run$batch$manifest)
   config <- if (identical(manifest$capture, "minimal")) {
@@ -96,7 +111,7 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
     c("--config", path)
   }
   env <- backend_credential_env(run$provider, api_key)
-  pending <- openai_retry_selection(run, backend, cut, audit, item_ids)
+  pending <- batch_retry_selection(run, backend, cut, audit, item_ids)
   plan <- pending$plan
   response <- batch_call("retry", run, backend,
                          c(bundle, "--retry-id", plan$retry_id,
@@ -118,33 +133,34 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
         # The capacity guard also runs after registration. The pinned
         # inspector marks each registered request superseded, so require
         # fresh evidence that every request in this plan is still eligible.
-        current <- openai_retry_inspect(run, backend, cut, audit, ready = TRUE)
+        current <- batch_retry_inspect(run, backend, cut, audit, ready = TRUE)
         if (all(unlist(plan$request_uids) %in% current$request_uids[current$requests$eligible])) {
           "retry_pending"
         }
       }
       if (!is.null(refusal)) {
-        write_openai_retry_document(retry_decision(plan, refusal), pending$decision_path, run)
+        write_batch_retry_document(retry_decision(plan, refusal), pending$decision_path, run)
       }
     }
     batch_command_error(response, run)
   }
-  check_openai_retry_dispatch(response, run, plan, openai_retry_directory(run))
+  check_batch_retry_dispatch(response, run, plan)
+  if (anthropic && response$status == "partial") response$error$message <- anthropic_retry_pending
   response
 }
 
-openai_retry_selection <- function(run, backend, cut, audit, item_ids) {
-  directory <- openai_retry_directory(run)
+batch_retry_selection <- function(run, backend, cut, audit, item_ids) {
+  directory <- batch_retry_directory(run)
   key <- retry_digest(list(cut, item_ids))
   slot <- 1L
   repeat {
     suffix <- if (slot == 1L) "" else paste0("-", slot)
     path <- file.path(directory, paste0("selection-", key, suffix, ".json"))
     decision_path <- paste0(path, ".decision")
-    plan <- read_openai_retry_document(path, run)
+    plan <- read_batch_retry_document(path, run)
     first <- FALSE
     if (is.null(plan)) {
-      selection <- openai_retry_inspect(run, backend, cut, audit, ready = TRUE)
+      selection <- batch_retry_inspect(run, backend, cut, audit, ready = TRUE)
       keep <- selection$requests$eligible
       selected_items <- unlist(item_ids)
       if (length(item_ids)) keep <- keep & selection$requests$item_id %in% selected_items
@@ -153,15 +169,19 @@ openai_retry_selection <- function(run, backend, cut, audit, item_ids) {
         candidate <- list(schema_version = 1L, original = cut, item_ids = item_ids,
                           request_uids = requests, retry_id = retry_digest(list(key, requests)))
         dir.create(directory, showWarnings = FALSE, mode = "0700")
-        saved <- write_openai_retry_document(candidate, path, run, claim = TRUE)
+        saved <- write_batch_retry_document(candidate, path, run, claim = TRUE)
         plan <- saved$document
         first <- saved$created
       } else {
         # A racing caller may already have saved this selection and claimed it.
-        plan <- read_openai_retry_document(path, run)
+        plan <- read_batch_retry_document(path, run)
         if (is.null(plan)) {
           reason <- if (length(item_ids)) "Every selected essay must have a verified eligible request." else
             "No original requests have a verified eligible failure."
+          if (identical(run$provider, "anthropic") && any(selection$requests$reason == "retry_slot_used")) {
+            reason <- paste("The single Anthropic retry slot is already used.",
+                            "Collect the accepted retry or repeat the original selection to recover it.")
+          }
           stop(errorCondition(paste(reason,
                                     "Inspect the original run with retry_scoring_batch(inspect = TRUE)."),
                               class = "rubricllm_batch_retry_selection_error", run = run))
@@ -178,7 +198,7 @@ openai_retry_selection <- function(run, backend, cut, audit, item_ids) {
     # Reopening must commit to this selection before launching the backend.
     # If it races the first caller's refusal, both observe the same winner.
     preserve <- retry_decision(plan, "preserve")
-    decision <- if (first) preserve else write_openai_retry_document(preserve, decision_path, run)
+    decision <- if (first) preserve else write_batch_retry_document(preserve, decision_path, run)
     if (identical(decision, preserve)) {
       return(list(plan = plan, first = first, decision_path = decision_path))
     }
@@ -203,7 +223,18 @@ retry_decision <- function(plan, decision) {
 
 openai_retry_directory <- function(run) file.path(run$store, ".rubricllm-openai-retry")
 
-read_openai_retry_original <- function(run) {
+batch_retry_directory <- function(run) {
+  if (identical(run$provider, "anthropic")) {
+    file.path(run$store, ".rubricllm-anthropic-retry")
+  } else openai_retry_directory(run)
+}
+
+retry_original_args <- function(run, cut) {
+  c("--bundle-id", cut$bundle_id,
+    if (identical(run$provider, "anthropic")) c("--expected-create-proof-sha256", cut$create_proof_sha256))
+}
+
+read_retry_original <- function(run) {
   guidance <- if (batch_openai_waves(run)) {
     paste("Finish all original waves, then save the original cut with",
           "collect_scoring_batch(save_reference = TRUE) before retrying.",
@@ -216,8 +247,8 @@ read_openai_retry_original <- function(run) {
 
 openai_retry_backend <- function(run, backend) {
   waves <- batch_openai_waves(run)
-  if (!batch_ordinary_openai(run) && !(waves && batch_direct_responses(run))) {
-    batch_unsupported("Retry requires ordinary Luna or Terra OpenAI Responses Batch.", run)
+  if (!identical(run$mode, "batch_native") || (!batch_ordinary_openai(run) && !(waves && batch_direct_responses(run)))) {
+    batch_unsupported("Retry requires ordinary OpenAI Responses or direct Anthropic Messages native Batch.", run)
   }
   if (!waves && (!openai_create_receipt(run$batch$create_receipt) ||
       !result_sha256(run$batch$create_proof_sha256) || length(run$batch$accepted_jobs) != 1L)) {
@@ -241,7 +272,7 @@ retry_identity_list <- function(value) {
     !anyDuplicated(value)
 }
 
-read_openai_retry_document <- function(path, run) {
+read_batch_retry_document <- function(path, run) {
   directory <- dirname(path)
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
   if (is.na(info$type)) return(NULL)
@@ -258,7 +289,7 @@ read_openai_retry_document <- function(path, run) {
   document
 }
 
-write_openai_retry_document <- function(document, path, run, claim = FALSE) {
+write_batch_retry_document <- function(document, path, run, claim = FALSE) {
   directory <- dirname(path)
   if (!identical(normalizePath(directory, winslash = "/", mustWork = FALSE), directory) ||
       !isTRUE(fs::file_info(directory, follow = FALSE, fail = FALSE)$type == "directory")) {
@@ -273,13 +304,14 @@ write_openai_retry_document <- function(document, path, run, claim = FALSE) {
     write_live_document(rubric_encode_json(document), staged, run)
     created <- isTRUE(suppressWarnings(file.link(staged, path)))
   }
-  saved <- read_openai_retry_document(path, run)
+  saved <- read_batch_retry_document(path, run)
   if (is.null(saved)) batch_result_reference_error("Could not save the Batch retry document.", run)
   if (claim) list(document = saved, created = created) else saved
 }
 
-openai_retry_inspect <- function(run, backend, cut, audit, ready) {
+batch_retry_inspect <- function(run, backend, cut, audit, ready) {
   waves <- batch_openai_waves(run)
+  anthropic <- identical(run$provider, "anthropic")
   if (waves) {
     usage <- batch_usage_rows(audit)
     assessments <- audit$results
@@ -288,16 +320,17 @@ openai_retry_inspect <- function(run, backend, cut, audit, ready) {
     if (identical(scratch, run$store) || fs::path_has_parent(scratch, run$store)) {
       stop("Use an R temporary directory outside the original Batch store.", call. = FALSE)
     }
-    schedule <- verified_rubric_batch_schedule(run, backend, cut$bundle_id, cut, scratch, 2L)
+    schedule <- verified_rubric_batch_schedule(run, backend, cut$bundle_id, cut, scratch, batch_audit_schema(run))
     usage <- batch_usage_rows(schedule$audit)
     assessments <- rubric_batch_assessments(schedule$rows, schedule$audit, usage, run)
   }
-  response <- batch_call("retry", run, backend, c("--bundle-id", cut$bundle_id, "--inspect"))
+  response <- batch_call("retry", run, backend, c(retry_original_args(run, cut), "--inspect"))
   if (response$status == "error") batch_command_error(response, run)
   data <- response$data
   invalid <- function() batch_protocol_error("batch retry", run, attr(response, "exit_status"))
   rows <- data[["requests"]]
   hashes <- c("bundle_id", "audit_manifest_sha256", "source_manifest_sha256")
+  if (anthropic) hashes <- c(hashes, "create_proof_sha256")
   if (!identical(response$run_id, run$run_id) ||
       !result_has_fields(data, c(hashes, "requests")) || !identical(data[hashes], cut[hashes]) ||
       !is.list(rows) || !is.null(names(rows)) || length(rows) != nrow(usage)) invalid()
@@ -307,7 +340,18 @@ openai_retry_inspect <- function(run, backend, cut, audit, ready) {
                "stopped", "missing_member_evidence", "failure_unverified_or_disputed",
                "invalid_json_line", "failure_not_normalized_at_cut",
                "original_job_or_sources_unverified")
+  if (anthropic) {
+    ids <- c("request_uid", "original_attempt_id", "member_key")
+    reasons <- c("verified_expiration", "successful", "other_provider_outcome",
+                 "missing_member_evidence", "original_source_unverified", "retry_slot_used")
+  }
   if (!all(vapply(rows, function(row) {
+    if (anthropic) {
+      return(result_has_fields(row, c("schema_version", ids, "task_ids", "reason")) &&
+               identical(row$schema_version, 1L) &&
+               all(vapply(row[ids], result_string, logical(1))) &&
+               retry_identity_list(row$task_ids) && credential_choice(row$reason, reasons))
+    }
     result_has_fields(row, c("schema_version", ids, "task_ids", "reason", "failure_category")) &&
       identical(row$schema_version, 1L) && retry_identity_list(row$task_ids) &&
       all(vapply(row[setdiff(ids, "submission_id")], result_string, logical(1))) &&
@@ -337,14 +381,14 @@ openai_retry_inspect <- function(run, backend, cut, audit, ready) {
   }, character(1))
   report <- data.frame(item_id = items, eligible = eligible, reason = reason)
   report$trait_ids <- unname(lapply(tasks, function(task) task$trait_id %||% character()))
-  if (waves) {
+  if (waves || anthropic) {
     report$task_ids <- lapply(rows, function(row) unlist(row$task_ids, use.names = FALSE))
     report$dispatch_ready <- eligible & ready
   }
   list(requests = report, request_uids = requests)
 }
 
-check_openai_retry_dispatch <- function(response, run, plan, directory) {
+check_batch_retry_dispatch <- function(response, run, plan) {
   invalid <- function() batch_protocol_error("batch retry", run, attr(response, "exit_status"))
   data <- response$data
   counts <- c("eligible_requests", "selected_requests", "retried_requests",
@@ -354,6 +398,9 @@ check_openai_retry_dispatch <- function(response, run, plan, directory) {
   retried <- if (accepted) data[["selected_requests"]] else 0L
   receipt <- data[["create_receipt"]]
   waves <- batch_openai_waves(run)
+  anthropic <- identical(run$provider, "anthropic")
+  valid_receipt <- if (anthropic) anthropic_create_receipt else openai_create_receipt
+  if (anthropic) hashes <- c(hashes, "create_proof_sha256")
   originals <- if (waves) openai_wave_jobs(response, run)$accepted else run$batch$accepted_jobs
   if (!identical(response$run_id, run$run_id) ||
       !all(c(hashes, counts, "retry_id", "retry_shard_id") %in% names(data)) ||
@@ -365,17 +412,22 @@ check_openai_retry_dispatch <- function(response, run, plan, directory) {
       data$eligible_requests < data$selected_requests ||
       data$retried_requests != retried) invalid()
   if (data$successful_requests + data$remaining_failed_requests != data$selected_requests ||
-      (accepted && (!openai_create_receipt(receipt) ||
+      (accepted && (!valid_receipt(receipt) ||
                     data$batch$accepted_jobs <= length(originals) ||
+                    (anthropic && (data$batch$accepted_jobs != 2L ||
+                      receipt$remote_id %in% vapply(originals, `[[`, "", "remote_id") ||
+                      data$retry_shard_id %in% vapply(originals, `[[`, "", "shard_id"))) ||
                     receipt$instance_id %in% vapply(originals, `[[`, "", "submission_id") ||
                     data$retry_shard_id %in% unlist(run$batch$original_shards, use.names = FALSE))) ||
       (!accepted && !is.null(receipt))) invalid()
-  if (accepted) {
+  # Messages collection verifies retained acceptance even when R was
+  # interrupted before receiving the reply.
+  if (accepted && !anthropic) {
     acknowledgment <- list(schema_version = 1L, original = plan$original, retry_id = plan$retry_id,
                            retry_shard_id = data$retry_shard_id, create_receipt = receipt,
                            request_uids = plan$request_uids)
-    path <- file.path(directory, paste0("accepted-", plan$retry_id, ".json"))
-    if (!identical(write_openai_retry_document(acknowledgment, path, run), acknowledgment)) {
+    path <- file.path(batch_retry_directory(run), paste0("accepted-", plan$retry_id, ".json"))
+    if (!identical(write_batch_retry_document(acknowledgment, path, run), acknowledgment)) {
       batch_result_reference_error("Saved retry acceptance differs from the verified receipt.", run)
     }
   }

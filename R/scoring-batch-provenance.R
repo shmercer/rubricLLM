@@ -8,7 +8,7 @@
 #'   Omit it to reopen the settled cut saved by
 #'   `collect_scoring_batch(save_reference = TRUE)`. For ordinary multi-job
 #'   Responses, omission selects the saved final named v2 cut.
-#' @param include_retries Reopen the verified OpenAI retry audit. Omit
+#' @param include_retries Reopen the verified Responses or Messages retry audit. Omit
 #'   `bundle_id` to use the latest saved combined cut, or supply the ID
 #'   returned by collection to read a named partial or historical cut.
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
@@ -55,7 +55,8 @@
 #'   collection to reopen a partial cut. The named cut
 #'   verifies the original jobs and their retained acceptance evidence.
 #'   For combined wave retry cuts, use the `openai_wave_retry_backend` wheel
-#'   and `include_retries = TRUE`.
+#'   and `include_retries = TRUE`. Combined Messages cuts require
+#'   `anthropic_batch_retry_backend`.
 #'   The single-job reader matches the
 #'   saved create receipt to the verified audit. An accepted direct Haiku
 #'   cut also requires the original receipt, job identity and offline create
@@ -87,9 +88,10 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
                         class = "rubricllm_run_identity_error", run = run))
   }
   if (include_retries) {
-    backend <- openai_retry_backend(run, backend)
-    reference <- if (missing(bundle_id)) read_openai_retry_cut(run)
-    return(read_openai_retry_audit(run, backend, reference$bundle_id %||% bundle_id, reference))
+    backend <- if (run$provider == "anthropic") anthropic_retry_backend(run, backend) else
+      openai_retry_backend(run, backend)
+    reference <- if (missing(bundle_id)) read_batch_retry_cut(run)
+    return(read_batch_retry_audit(run, backend, reference$bundle_id %||% bundle_id, reference))
   }
   settled_cut <- if (missing(bundle_id)) read_batch_result_reference(run)
   if (!is.null(settled_cut)) bundle_id <- settled_cut$bundle_id
