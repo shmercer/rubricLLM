@@ -2,9 +2,11 @@ openai_wave_retry_backend_role <- "openai_wave_retry_backend"
 openai_wave_wait_backend_role <- c("openai_original_wave_wait_backend", openai_wave_retry_backend_role)
 openai_wave_backend_role <- c("ordinary_openai_multi_job_backend", openai_wave_wait_backend_role)
 
-batch_openai_waves <- function(run) !is.null(run$batch[["original_shards"]])
+batch_original_waves <- function(run) !is.null(run$batch[["original_shards"]])
 
-openai_wave_shards <- function(shards) {
+batch_openai_waves <- function(run) batch_original_waves(run) && identical(run$provider, "openai")
+
+batch_wave_shards <- function(shards) {
   is.list(shards) && is.null(names(shards)) && length(shards) %in% 1:32 &&
     all(vapply(shards, function(id) result_string(id) && nzchar(id), logical(1))) &&
     !anyDuplicated(unlist(shards, use.names = FALSE))
@@ -27,7 +29,7 @@ openai_wave_jobs <- function(response, run) {
       }, logical(1)))) invalid()
 
   shards <- lapply(jobs, `[[`, "shard_id")
-  if (!openai_wave_shards(shards) ||
+  if (!batch_wave_shards(shards) ||
       !identical(vapply(jobs, `[[`, 0L, "ordinal"), seq_along(jobs) - 1L) ||
       (batch_openai_waves(run) && !identical(shards, run$batch$original_shards))) invalid()
 
@@ -49,11 +51,16 @@ openai_wave_jobs <- function(response, run) {
   list(shards = shards, accepted = identities)
 }
 
+batch_wave_jobs <- function(response, run) {
+  if (batch_ordinary_anthropic(run)) anthropic_wave_jobs(response, run) else
+    openai_wave_jobs(response, run)
+}
+
 # Keep the saved preparation immutable. The owned console is the authority for
 # progress and receipts, so overlapping or interrupted calls cannot roll it back.
-openai_wave_run_view <- function(run, response, success) {
+batch_wave_run_view <- function(run, response, success) {
   run$batch$summary <- response$data$batch
-  run$batch$accepted_jobs <- openai_wave_jobs(response, run)$accepted
+  run$batch$accepted_jobs <- batch_wave_jobs(response, run)$accepted
   run$batch$original_jobs <- response$data$original_jobs
   run[c("outcome", "run_status", "exit_status", "category", "retryable")] <- list(
     if (response$status == "partial") "partial" else success,
@@ -62,49 +69,56 @@ openai_wave_run_view <- function(run, response, success) {
   scoring_run(run)
 }
 
-#' Resume bounded original OpenAI Responses Batch work
+#' Resume bounded original Responses or Messages Batch work
 #'
 #' @inheritParams prepare_scoring_batch
-#' @param api_key Optional original OpenAI key, passed only in the child environment.
+#' @param api_key Optional original OpenAI or Anthropic key, passed only in the child environment.
 #' @param deadline_seconds Positive deadline for the backend pass, up to 30 seconds.
 #' @param max_io_steps Positive whole-number limit for the pass, up to 1,024.
 #' @return The JudgmentLLM response envelope, with an updated run view in
 #'   the `run` attribute. Exit 3 carries the current partial state.
 #' @details Use the `ordinary_openai_multi_job_backend`,
 #'   `openai_original_wave_wait_backend` or `openai_wave_retry_backend` wheel in
-#'   `compatibility.json` and the same key as submit. Resume uses the original
+#'   `compatibility.json` for Responses or `anthropic_original_wave_wait_backend`
+#'   for Messages. Use the same key as submit. Resume uses the original
 #'   store. It can reconcile retained receipts and admit at most one eligible
 #'   original job in seal order. An uncertain operation holds capacity.
 #'   First call [submit_scoring_batch()] on the prepared run. Use
 #'   [scoring_status()] for local status and [collect_scoring_batch()] for
-#'   read-only collection from the provider. Use `collect_scoring_batch(advance_waves = TRUE)`
+#'   collection of accepted jobs. Use `collect_scoring_batch(advance_waves = TRUE)`
 #'   to authorize advancement during the wait. Resume makes one bounded call.
 #' @seealso [collect_scoring_batch()]
 #' @export
 resume_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 60,
                                  deadline_seconds = 30, max_io_steps = 1024L) {
   run <- scoring_saved_handle(run)
-  if (!batch_openai_waves(run)) batch_unsupported("Resume requires an ordinary Responses Batch wave run.", run)
+  if (!batch_original_waves(run)) {
+    batch_unsupported("Resume requires an ordinary OpenAI Responses or Anthropic Messages Batch wave run.", run)
+  }
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   bounds <- batch_submit_bounds(timeout, deadline_seconds, max_io_steps)
   if (deadline_seconds > 30 || max_io_steps > 1024L) {
-    batch_unsupported("Ordinary Responses resume allows at most 30 seconds and 1,024 I/O steps.", run)
+    batch_unsupported("Original wave resume allows at most 30 seconds and 1,024 I/O steps.", run)
   }
   backend <- scoring_run_backend(run, backend)
   scoring_batch_status(run, backend, checked = TRUE)
   response <- batch_call("resume", run, backend, bounds, api_key = api_key, timeout = timeout)
   if (response$status == "error") batch_command_error(response, run)
-  attr(response, "run") <- openai_wave_run_view(run, response, "resumed")
+  attr(response, "run") <- batch_wave_run_view(run, response, "resumed")
   response
 }
 
-check_openai_wave_audit <- function(audit, run, jobs, invalid) {
+check_batch_wave_audit <- function(audit, run, invalid) {
   shards <- lapply(audit$jobs, function(job) job$preparation$shard_id)
   ordinals <- lapply(audit$jobs, function(job) job$preparation$ordinal)
   if (!identical(shards, run$batch$original_shards) ||
       !identical(ordinals, as.list(seq_along(shards) - 1L)) ||
       !all(audit$results$model %in% run$model) ||
       !all(audit$results$manifest_sha256 %in% run$batch$manifest_sha256)) invalid()
+  jobs <- batch_audit_job_ids(audit$jobs, run, invalid)
+  if (batch_anthropic_waves(run)) {
+    return(check_anthropic_wave_audit(run, audit, jobs, invalid))
+  }
   creates <- Filter(function(op) identical(op$intent$kind, "create") &&
                       identical(op$receipt$outcome, "accepted"), audit$operations)
   submissions <- vapply(creates, function(op) {
@@ -125,19 +139,19 @@ check_openai_wave_audit <- function(audit, run, jobs, invalid) {
   }
 }
 
-openai_wave_reference <- function(run, audit) {
+batch_wave_reference <- function(run, audit) {
   named_batch_reference(run, audit, schema_version = 2L)
 }
 
-read_openai_wave_audit <- function(run, backend, bundle_id, reference = NULL) {
+read_batch_wave_audit <- function(run, backend, bundle_id, reference = NULL) {
   reply <- verify_batch_audit(run, backend, bundle_id)
   invalid <- function() batch_protocol_error("results provenance", run, attr(reply, "exit_status"))
   audit <- read_audit_bundle(reply$data$manifest, batch_path(reply$data$manifest_path))
   check_batch_audit_receipt(audit, run, backend, openai = FALSE, invalid = invalid)
-  check_openai_wave_audit(audit, run, batch_audit_job_ids(audit$jobs, run, invalid), invalid)
+  check_batch_wave_audit(audit, run, invalid)
   if (!is.null(reference)) {
-    check_openai_wave_complete(run, audit)
-    if (!identical(reference, openai_wave_reference(run, audit))) {
+    check_batch_wave_complete(run, audit)
+    if (!identical(reference, batch_wave_reference(run, audit))) {
       batch_result_reference_error("The named Batch cut differs from the saved reference.", run)
     }
   }
@@ -147,7 +161,7 @@ read_openai_wave_audit <- function(run, backend, bundle_id, reference = NULL) {
   structure(audit, class = "rubric_batch_audit")
 }
 
-check_openai_wave_complete <- function(run, audit) {
+check_batch_wave_complete <- function(run, audit) {
   usage <- batch_usage_rows(audit)
   if (!nrow(usage) || anyNA(usage$observation_id) ||
       any(!is.na(usage$parent_receipt_sha256)) ||
@@ -156,10 +170,10 @@ check_openai_wave_complete <- function(run, audit) {
   }
 }
 
-collect_openai_waves <- function(run, backend, api_key, args, timeout, progress, save_reference) {
+collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, save_reference) {
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   backend <- scoring_run_backend(run, backend)
-  if ("--advance-waves" %in% args) {
+  if (batch_openai_waves(run) && "--advance-waves" %in% args) {
     check_named_batch_audit_backend(backend, 2L, run, openai_wave_wait_backend_role)
     if (!scoring_progress_capability(backend, "openai-responses-original-wave-wait-v1")) {
       batch_unsupported("The installed JudgmentLLM console must advertise original OpenAI wave advancement.", run)
@@ -169,8 +183,8 @@ collect_openai_waves <- function(run, backend, api_key, args, timeout, progress,
   response <- batch_call("collect", run, backend, args, api_key = api_key,
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)
-  attr(response, "run") <- openai_wave_run_view(run, response, "collected")
-  if (response$data$batch$jobs > length(run$batch$original_shards)) {
+  attr(response, "run") <- batch_wave_run_view(run, response, "collected")
+  if (batch_openai_waves(run) && response$data$batch$jobs > length(run$batch$original_shards)) {
     check_named_batch_audit_backend(backend, 2L, run, openai_wave_retry_backend_role)
     return(collect_batch_retry_audit(run, backend, response, save_reference))
   }
@@ -179,16 +193,16 @@ collect_openai_waves <- function(run, backend, api_key, args, timeout, progress,
   published <- batch_call("provenance", run, backend)
   if (published$status == "error") batch_command_error(published, run)
   bundle_id <- batch_audit_manifest(published, run)$bundle_id
-  audit <- read_openai_wave_audit(run, backend, bundle_id)
+  audit <- read_batch_wave_audit(run, backend, bundle_id)
   attr(response, "bundle_id") <- bundle_id
   batch <- response$data$batch
   if (save_reference && response$status == "ok" && batch$accepted_jobs == batch$jobs &&
       batch$missing_members == 0L && batch$unresolved_operations == 0L && batch$conflicts == 0L) {
-    check_openai_wave_complete(run, audit)
-    candidate <- openai_wave_reference(run, audit)
+    check_batch_wave_complete(run, audit)
+    candidate <- batch_wave_reference(run, audit)
     reference <- save_batch_result_reference(run, candidate, keep_existing = TRUE)
     if (!identical(candidate, reference)) {
-      read_openai_wave_audit(run, backend, reference$bundle_id, reference)
+      read_batch_wave_audit(run, backend, reference$bundle_id, reference)
     }
     attr(response, "result_reference") <- reference
   }

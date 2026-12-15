@@ -240,6 +240,17 @@
     "wheel_sha256": "d9aec65f7d3e94e5549fb7de2709fc3ba4481c16ccd032823748e0f805a62454",
     "package_payload_sha256": "b329f7278d9eca34957d0b2bde39d94ac3fa55d3eab650db1ad976f134fa557a"
   },
+  "anthropic_original_wave_wait_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Bounded ordinary Anthropic Messages Batch original waves and named v3 cuts",
+    "commit": "53e00ec15067debf077b27e2ae0404c81a56f9c9",
+    "tree": "e66777ff47ac9ea70b5a30c65ff60f2b0ca9f9da",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "4ed137fa112cc674fc8481aad9ae02bbd2a5b5e5a3473d108f65e3dcb5561fad",
+    "package_payload_sha256": "e1958a20d258bae6fd4487baa235a6816564fdd2558ff51dc5b8aa45ae400aad"
+  },
   "anthropic_batch_retry_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

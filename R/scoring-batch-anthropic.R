@@ -13,7 +13,7 @@ batch_ordinary_anthropic <- function(run) batch_ordinary_haiku(run) || batch_ord
 # The current Messages wheel covers both models. Keep the reviewed Sonnet-only
 # wheel compatible with Sonnet stores and existing installations.
 anthropic_direct_batch_roles <- function(model) {
-  c("ordinary_anthropic_batch_backend", anthropic_retry_backend_role,
+  c("ordinary_anthropic_batch_backend", anthropic_retry_backend_role, anthropic_wave_backend_role,
     if (identical(model, "claude-sonnet-5-5")) "ordinary_sonnet_batch_backend")
 }
 

@@ -671,6 +671,29 @@ opt-in advancement, original account binding, interrupted and uncertain
 submissions, slot retention when result evidence is incomplete, and exact
 physical usage across the partial and final named cuts.
 
+#### Anthropic original wave wait pin
+
+The `anthropic_original_wave_wait_backend` role in
+[compatibility.json](../inst/compatibility.json) uses the shared JudgmentLLM #258
+wheel. Verify the wheel and installed payload against that role. Reuse an
+isolated installation with the locked Anthropic dependencies. The CLI must
+advertise `anthropic-messages-original-wave-wait-v1` and provide named V3
+audit verification.
+
+```sh
+/path/to/python -B scripts/check-anthropic-original-waves.py \
+  /path/to/exact/judgmentllm-source /path/to/reviewed-wheel \
+  /path/to/installed-python-target /path/to/installed-r-library
+```
+
+The launcher uses the existing synthetic Messages transport with a reduced
+per-job request target. Each phase opens the installed package in a fresh R
+session. The fixture checks the creation ledger, original account binding,
+read-only waiting, receipt recovery after interruption, refusal to repeat an
+uncertain create, and logical scores and physical usage across named cuts.
+It also exercises ordinary single-job submission and collection on the
+shared wheel. Use a task-specific `TMPDIR`.
+
 #### Settled direct rubric Batch pin
 
 The `settled_direct_batch_backend` role uses JudgmentLLM 0.1.0a3 at merged

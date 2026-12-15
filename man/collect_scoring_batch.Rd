@@ -32,7 +32,8 @@ for ordinary native Luna and Terra Responses, and \code{openai_direct_batch_back
 wheel in \code{compatibility.json} for the sealed GPT-6 Luna study workflow
 and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
 \code{batch_progress_backend} for the general progress-enabled workflow.
-Use \code{ordinary_anthropic_batch_backend} for Haiku and Sonnet Messages.
+Use \code{ordinary_anthropic_batch_backend} for single-job Haiku and Sonnet
+Messages or \code{anthropic_original_wave_wait_backend} for original waves.
 \code{rubric_batch_schedule_backend} also supports these ordinary direct routes.
 Use \code{gemini_batch_stream_backend} for configured Gemini Developer V19
 and the compatible ordinary Gemini wheel for V16.
@@ -89,17 +90,17 @@ cut for an ordinary proof-bound Responses or Messages rubric Batch.
 Requires the reviewed \code{settled_direct_batch_backend} or
 \code{rubric_batch_schedule_backend} in \code{compatibility.json}. For direct
 Messages, the \code{anthropic_batch_retry_backend} also saves the original cut.
-On the pinned
-ordinary multi-job Responses route, this saves a named v2 audit when
-every original member has retained evidence. On streamed Gemini V19,
+For original waves, this saves a named Responses v2 or Messages v3 cut
+when every original member has retained evidence. On streamed Gemini V19,
 this saves the final named V4 cut after verified File exhaustion and
 evidence for every original member.}
 
 \item{advance_waves}{Logical. Set to \code{TRUE} after submitting an ordinary
-OpenAI Responses wave run to authorize billable starts of eligible
-original jobs during the wait. Use the \code{openai_original_wave_wait_backend}
-or \code{openai_wave_retry_backend} wheel in \code{compatibility.json} and the
-original OpenAI account.}
+OpenAI Responses or Anthropic Messages wave run to authorize billable
+starts of eligible original jobs during the wait. Use the original
+configured credential and the reviewed wheel in \code{compatibility.json}.
+For Messages use \code{anthropic_original_wave_wait_backend}. For Responses
+use \code{openai_original_wave_wait_backend} or \code{openai_wave_retry_backend}.}
 
 \item{gemini_retry_download}{Logical. After V19 reports
 \code{collection_retry_download_required}, authorize one bounded download
@@ -125,8 +126,8 @@ With \code{save_reference = TRUE}, a final Gemini V19 cut returns a
 For ordinary single-job Responses and Messages, successful settled
 collection returns \code{data$settled_cut}. The saved reference is
 \code{rubricllm-batch-result-reference.json}. A partial outcome has no new reference.
-For ordinary multi-job Responses, collection returns a verified named
-v2 bundle ID in \code{attr(result, "bundle_id")}, including on partial cuts.
+For original waves, collection returns a verified named Responses v2
+or Messages v3 bundle ID in \code{attr(result, "bundle_id")}, including on partial cuts.
 The final saved named reference is in \code{attr(result, "result_reference")}.
 }
 \description{
@@ -136,7 +137,7 @@ Wait for and collect accepted native Batch jobs
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses, Chat Completions and ordinary Haiku
 and Sonnet Messages routes, and configured Gemini Developer V16 and V19.
-Plain Responses collection and wait read jobs with verified receipts.
+Plain collection and wait read accepted original wave jobs with verified receipts.
 With \code{advance_waves = TRUE}, JudgmentLLM verifies and saves results and
 usage before freeing capacity for the next original job. Missing or
 conflicting evidence and uncertain submissions hold their slots.

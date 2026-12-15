@@ -20,7 +20,7 @@ and preparation receipt must be available.}
 Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 Omit it to reopen the settled cut saved by
 \code{collect_scoring_batch(save_reference = TRUE)}. For ordinary multi-job
-Responses and streamed Gemini V19, omission selects the saved final named cut.}
+Responses, Messages and streamed Gemini V19, omission selects the saved final named cut.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed

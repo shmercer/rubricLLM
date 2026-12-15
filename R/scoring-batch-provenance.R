@@ -7,7 +7,7 @@
 #'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 #'   Omit it to reopen the settled cut saved by
 #'   `collect_scoring_batch(save_reference = TRUE)`. For ordinary multi-job
-#'   Responses and streamed Gemini V19, omission selects the saved final named cut.
+#'   Responses, Messages and streamed Gemini V19, omission selects the saved final named cut.
 #' @param include_retries Reopen the verified Responses or Messages retry audit. Omit
 #'   `bundle_id` to use the latest saved combined cut, or supply the ID
 #'   returned by collection to read a named partial or historical cut.
@@ -51,8 +51,9 @@
 #'   audit digest. Reopening verifies these against the original store
 #'   without credentials or publication. Explicit IDs select historical
 #'   cuts independently of the saved reference. For ordinary multi-job
-#'   Responses, use a reviewed wave wheel and the bundle ID returned by
-#'   collection to reopen a partial cut. The named cut
+#'   Responses and Messages, use a reviewed wave wheel and the bundle ID
+#'   returned by collection to reopen a partial cut. For Messages use
+#'   `anthropic_original_wave_wait_backend`. The named cut
 #'   verifies the original jobs and their retained acceptance evidence.
 #'   For combined wave retry cuts, use the `openai_wave_retry_backend` wheel
 #'   and `include_retries = TRUE`. Combined Messages cuts require
@@ -81,7 +82,7 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
       run
     )
   }
-  waves <- batch_openai_waves(run)
+  waves <- batch_original_waves(run)
   if (is.null(run$run_id) || (!waves &&
       (is.null(run$batch$accepted_jobs) || (inherits(original, "rubricllm_run") &&
        !identical(original$batch$accepted_jobs, run$batch$accepted_jobs))))) {
@@ -99,6 +100,11 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
   }
+  if (batch_anthropic_waves(run)) {
+    backend <- scoring_run_backend(run, backend)
+    check_anthropic_wave_backend(run, backend)
+    return(read_batch_wave_audit(run, backend, bundle_id, settled_cut))
+  }
   preparation <- if (run$provider == "anthropic") read_anthropic_batch_preparation(run)
   model <- preparation[["generation"]][["model"]]
   sonnet <- identical(model, "claude-sonnet-5-5")
@@ -114,7 +120,9 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
                                  run)
   }
   roles <- if (waves) openai_wave_backend_role else if (gemini_stream) gemini_batch_stream_role else if (
-    !is.null(settled_cut)) batch_settled_backend_role else if (openai) {
+    !is.null(settled_cut)) {
+    c(batch_settled_backend_role, if (sonnet || direct_haiku) anthropic_wave_backend_role)
+  } else if (openai) {
     "ordinary_openai_batch_backend"
   } else if (sonnet) {
     c(anthropic_direct_batch_roles(model), if (!length(run$batch$accepted_jobs)) "named_batch_audit_backend")
@@ -131,7 +139,7 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
   }
   backend <- scoring_run_backend(run, backend)
   check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
-  if (waves) return(read_openai_wave_audit(run, backend, bundle_id, settled_cut))
+  if (waves) return(read_batch_wave_audit(run, backend, bundle_id, settled_cut))
   response <- verify_batch_audit(run, backend, bundle_id, if (!gemini_stream) settled_cut)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   # The local reader checks the consumed bytes against the named response.

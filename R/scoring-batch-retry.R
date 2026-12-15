@@ -75,6 +75,9 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   live_timeout(timeout)
 
   run <- scoring_saved_handle(run)
+  if (batch_anthropic_waves(run)) {
+    batch_unsupported("Anthropic expiration retry requires a single original Messages Batch job.", run)
+  }
   waves <- batch_openai_waves(run)
   if (!is.null(bundle_id) && !(waves && inspect && result_sha256(bundle_id))) {
     stop("`bundle_id` must identify an original named cut for wave inspection.", call. = FALSE)
@@ -82,15 +85,15 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   anthropic <- identical(run$provider, "anthropic")
   backend <- if (anthropic) anthropic_retry_backend(run, backend) else openai_retry_backend(run, backend)
   if (!is.null(bundle_id)) {
-    audit <- read_openai_wave_audit(run, backend, bundle_id)
-    cut <- openai_wave_reference(run, audit)
+    audit <- read_batch_wave_audit(run, backend, bundle_id)
+    cut <- batch_wave_reference(run, audit)
     saved <- if (file.exists(batch_result_reference_path(run))) read_retry_original(run)
     ready <- identical(cut, saved)
-    if (ready) check_openai_wave_complete(run, audit)
+    if (ready) check_batch_wave_complete(run, audit)
     return(batch_retry_inspect(run, backend, cut, audit, ready)$requests)
   }
   cut <- read_retry_original(run)
-  audit <- if (waves) read_openai_wave_audit(run, backend, cut$bundle_id, cut)
+  audit <- if (waves) read_batch_wave_audit(run, backend, cut$bundle_id, cut)
   if (anthropic) {
     proof <- batch_create_proof(run, backend, anthropic_create_receipt)
     if (!identical(proof$sha256, cut$create_proof_sha256)) {

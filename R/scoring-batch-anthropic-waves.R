@@ -1,0 +1,81 @@
+anthropic_wave_backend_role <- "anthropic_original_wave_wait_backend"
+
+batch_anthropic_waves <- function(run) batch_original_waves(run) && batch_ordinary_anthropic(run)
+
+check_anthropic_wave_backend <- function(run, backend) {
+  check_named_batch_audit_backend(backend, 3L, run, anthropic_wave_backend_role)
+  if (!scoring_progress_capability(backend, "anthropic-messages-original-wave-wait-v1")) {
+    batch_unsupported("The installed JudgmentLLM console must advertise original Anthropic wave advancement.", run)
+  }
+}
+
+check_anthropic_wave_preparation <- function(run) {
+  manifest <- read_anthropic_batch_preparation(run)
+  partition <- manifest[["ordinary_partition"]]
+  count <- manifest[["batch_shard_count"]]
+  if (!identical(manifest[["task_kind"]], "rubric") ||
+      !identical(manifest[["capture"]], "full") ||
+      !identical(manifest[["execution"]][["cache_policy"]], "off") ||
+      !identical(count, run$batch$summary$jobs) || !count %in% 2:32 ||
+      !live_object(partition) ||
+      !result_count(partition$max_requests) || !partition$max_requests %in% 1:128 ||
+      !result_count(partition$max_input_bytes) ||
+      partition$max_input_bytes < 1L || partition$max_input_bytes > 100000L) {
+    batch_protocol_error("Batch manifest", run)
+  }
+}
+
+anthropic_wave_jobs <- function(response, run) {
+  data <- response$data
+  jobs <- data[["original_jobs"]]
+  invalid <- function() batch_protocol_error(response$command, run, attr(response, "exit_status"))
+  fields <- c("schema_version", "ordinal", "shard_id", "state", "acceptance", "create_proof_sha256")
+  if (!is.list(jobs) || !is.null(names(jobs)) || !length(jobs) %in% 2:32 ||
+      length(jobs) != data$batch$jobs ||
+      !identical(data$source_manifest_sha256, run$batch$manifest_sha256) ||
+      !all(vapply(jobs, function(job) {
+        result_has_fields(job, fields) && identical(job$schema_version, 1L) &&
+          is.integer(job$ordinal) && result_count(job$ordinal) &&
+          credential_choice(job$state, c("ready", "capacity_waiting", "acceptance_uncertain", "accepted")) &&
+          if (job$state == "accepted") {
+            !is.null(job$acceptance) && result_sha256(job$create_proof_sha256)
+          } else is.null(job$acceptance) && is.null(job$create_proof_sha256)
+      }, logical(1)))) invalid()
+
+  shards <- lapply(jobs, `[[`, "shard_id")
+  if (!batch_wave_shards(shards) ||
+      !identical(vapply(jobs, `[[`, 0L, "ordinal"), seq_along(jobs) - 1L) ||
+      (batch_anthropic_waves(run) && !identical(shards, run$batch$original_shards))) invalid()
+
+  accepted <- Filter(function(job) job$state == "accepted", jobs)
+  identities <- lapply(accepted, function(job) {
+    receipt <- job$acceptance
+    if (!live_object(receipt) || !identical(receipt$schema_version, 1L) ||
+        !identical(receipt$run_id, run$run_id) ||
+        !identical(receipt$source_manifest_sha256, data$source_manifest_sha256) ||
+        !identical(receipt$shard_id, job$shard_id) ||
+        !anthropic_create_receipt(receipt$create_receipt) ||
+        !identical(receipt$submission_id, receipt$create_receipt$instance_id)) invalid()
+    list(shard_id = job$shard_id, submission_id = receipt$submission_id,
+         remote_id = receipt$create_receipt$remote_id)
+  })
+  # A retained acknowledgment can precede projection into the Batch count.
+  if (!batch_job_identities(identities) || length(identities) < data$batch$accepted_jobs ||
+      anyDuplicated(vapply(accepted, `[[`, "", "create_proof_sha256"))) invalid()
+  list(shards = shards, accepted = identities)
+}
+
+check_anthropic_wave_audit <- function(run, audit, jobs, invalid) {
+  creates <- Filter(function(op) identical(op$intent$kind, "create") &&
+                      identical(op$receipt$outcome, "accepted"), audit$operations)
+  submissions <- vapply(creates, function(op) {
+    if (!anthropic_create_receipt(op$receipt)) invalid()
+    op$receipt$instance_id
+  }, character(1))
+  if (anyDuplicated(submissions)) invalid()
+  for (job in jobs) {
+    index <- match(job$submission_id, submissions)
+    if (is.na(index)) invalid()
+    check_anthropic_create_operation(run, job, creates[[index]], invalid)
+  }
+}

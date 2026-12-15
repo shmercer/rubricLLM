@@ -30,9 +30,9 @@
 #'   lists the original accepted shard, submission and remote job IDs.
 #'   R verifies those IDs through the offline create proof for ordinary
 #'   direct Haiku and Sonnet and ordinary single-job Luna and Terra Responses
-#'   Batch. Multi-job Responses reads the original acceptances from the
+#'   Batch. Original Responses and Messages waves read acceptances from the
 #'   backend's wave response. Other routes use the public provenance export.
-#'   Ordinary native Anthropic and single-job Responses Batch keep
+#'   Ordinary single-job Messages and Responses Batch keep
 #'   `batch$create_receipt` with the original acknowledgment. Direct Haiku and
 #'   ordinary single-job Responses also save `batch$create_proof_sha256`.
 #'   Historical Haiku receipts record
@@ -125,6 +125,12 @@
 #'   The original R store retains the preparation and submit claim. After
 #'   reopening, get current job states and receipts from [scoring_status()].
 #'   [resume_scoring_batch()] explicitly advances eligible work.
+#'   With the `anthropic_original_wave_wait_backend` wheel, full-capture
+#'   native Haiku 5.5 and Sonnet 5.5 Messages rubric runs use the same
+#'   workflow. JudgmentLLM automatically seals up to 32 original jobs, with
+#'   at most 128 physical requests and 100,000 encoded input bytes per job.
+#'   Use cache off and an explicit output cap of at most 8,192 tokens.
+#'   The result limits are 64 KiB per record and 8 MiB per job.
 #'   For ordinary single-job Responses and Messages, R saves the create
 #'   acknowledgment before verifying the accepted job identity. Batch status
 #'   is a credential-free local snapshot.
@@ -185,9 +191,10 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   fixture <- live_fixture_args(run, mock_fixture)
   backend <- scoring_run_backend(run, backend)
   anthropic <- batch_ordinary_anthropic(run)
+  waves <- batch_original_waves(run)
   gemini <- batch_gemini_route(run)
   if (gemini) check_gemini_batch_run(run, backend, submitting = TRUE)
-  if (batch_ordinary_sonnet(run)) {
+  if (batch_ordinary_sonnet(run) && !waves) {
     check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model))
   }
   legacy_haiku <- FALSE
@@ -195,8 +202,8 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
     if (!identical(batch_manifest_digest(run$batch$manifest, run), run$batch$manifest_sha256)) {
       batch_protocol_error("Batch manifest", run)
     }
-    legacy_haiku <- check_anthropic_batch_scope(run)
-    if (batch_ordinary_haiku(run) && !legacy_haiku) {
+    if (!waves) legacy_haiku <- check_anthropic_batch_scope(run)
+    if (batch_ordinary_haiku(run) && !waves && !legacy_haiku) {
       check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model))
     }
     if (deadline_seconds > 30 || max_io_steps > 1024L) {
@@ -208,14 +215,13 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   if (batch$jobs == 0L || batch$local_stop || batch$cancel_all ||
       !batch_without_submissions(batch) || batch$conflicts > 0L) batch_submission_state_error(run)
 
-  waves <- batch_openai_waves(run)
   config <- file.path(run$store, "scoring.json")
   if (!waves && !isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
     stop(errorCondition("Submission requires the original scoring.json in the run directory.",
                         class = "rubricllm_run_storage_error", run = run))
   }
   openai <- !waves && batch_openai_native_config(run, config)
-  if (openai || waves) {
+  if (openai || batch_openai_waves(run)) {
     if (deadline_seconds > 30 || max_io_steps > 1024L) {
       batch_unsupported("Ordinary Responses Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
     }
@@ -225,8 +231,9 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   if (gemini) check_gemini_configured_credential(run, backend, env)
-  if (waves && !nzchar(as.list(env)[["OPENAI_API_KEY"]] %||% "")) {
-    stop(errorCondition("Configure the OpenAI key before submitting this prepared run.",
+  if (waves && !nzchar(as.list(env)[[backend_key_variables[[provider]][[1L]]]] %||% "")) {
+    provider_name <- if (anthropic) "Anthropic" else "OpenAI"
+    stop(errorCondition(paste0("Configure the ", provider_name, " key before submitting this prepared run."),
                         class = "rubricllm_backend_command_error", command = "batch submit",
                         category = "validation", run = run))
   }
@@ -253,7 +260,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   }
   if (waves) {
     if (response$status == "error") batch_command_error(response, run)
-    return(openai_wave_run_view(run, response, "submitted"))
+    return(batch_wave_run_view(run, response, "submitted"))
   }
   # Save the acknowledgment before asking the local exporter for identities.
   run$batch["summary"] <- list(batch)
@@ -347,6 +354,7 @@ scoring_batch_status <- function(run, backend, checked = FALSE) {
       openai_wave_backend_role
     check_named_batch_audit_backend(backend, 2L, run, roles)
   }
+  if (batch_anthropic_waves(run)) check_anthropic_wave_backend(run, backend)
   response <- batch_call("status", run, backend)
   if (response$status == "error") batch_command_error(response, run)
   if (is.null(run$batch) && !file.exists(batch_submit_claim(run)) &&
@@ -379,7 +387,7 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
                                      timeout = timeout,
                                      env = env %||% backend_credential_env(run$provider, api_key),
                                      stderr_callback = stderr_callback,
-                                     check_configured = retry_dispatch || batch_openai_waves(run))
+                                     check_configured = retry_dispatch || batch_original_waves(run))
     } else {
       run_backend_process(backend$executable, args, timeout = timeout,
                           stderr_callback = stderr_callback)
@@ -507,10 +515,10 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
           (!identical(path, run$batch$manifest) ||
            !identical(batch_manifest_digest(path, run), run$batch$manifest_sha256))) invalid()
       # Backend failures can carry generic run status in place of wave receipts.
-      if (batch_openai_waves(run) &&
+      if (batch_original_waves(run) &&
           (response$status != "error" || !is.null(response$data[["original_jobs"]]))) {
         attr(response, "exit_status") <- process$status
-        openai_wave_jobs(response, run)
+        batch_wave_jobs(response, run)
       }
     }
   }
@@ -599,8 +607,13 @@ save_batch_preparation <- function(run, response, backend) {
   run$batch <- list(manifest = manifest, manifest_sha256 = batch_manifest_digest(manifest, run),
                     summary = response$data$batch, accepted_jobs = list())
   if (!is.null(response$data[["original_jobs"]])) {
-    check_named_batch_audit_backend(backend, 2L, run, openai_wave_backend_role)
-    jobs <- openai_wave_jobs(response, run)
+    if (batch_ordinary_anthropic(run)) {
+      check_anthropic_wave_backend(run, backend)
+      check_anthropic_wave_preparation(run)
+    } else {
+      check_named_batch_audit_backend(backend, 2L, run, openai_wave_backend_role)
+    }
+    jobs <- batch_wave_jobs(response, run)
     if (length(jobs$accepted)) batch_protocol_error(response$command, run)
     run$batch$original_shards <- jobs$shards
   }
@@ -631,10 +644,12 @@ read_scoring_batch_handle <- function(run, invalid) {
   haiku <- batch_ordinary_haiku(run)
   proved_haiku <- haiku && "create_proof_sha256" %in% names(batch)
   fields <- c("manifest", "manifest_sha256", "summary", "accepted_jobs")
-  if (batch_openai_waves(run)) {
-    if (!batch_direct_responses(run) || !openai_wave_shards(batch$original_shards) ||
+  if (batch_original_waves(run)) {
+    if (!(batch_direct_responses(run) || batch_ordinary_anthropic(run)) ||
+        !batch_wave_shards(batch$original_shards) ||
         !identical(length(batch$original_shards), batch$summary$jobs) ||
-        !identical(run$outcome, "prepared")) invalid()
+        !identical(run$outcome, "prepared") || !identical(batch$accepted_jobs, list()) ||
+        any(c("create_receipt", "create_proof_sha256", "accepted_bundle_id") %in% names(batch))) invalid()
     fields <- c(fields, "original_shards")
   }
   if ((batch_ordinary_anthropic(run) || openai) && "create_receipt" %in% names(batch)) {
