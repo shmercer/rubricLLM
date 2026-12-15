@@ -50,10 +50,11 @@
 #'   the saved reference selects the registered settled cut and its exact
 #'   audit digest. Reopening verifies these against the original store
 #'   without credentials or publication. Explicit IDs select historical
-#'   cuts independently of the saved reference. For ordinary multi-job
-#'   Responses and Messages, use a reviewed wave wheel and the bundle ID
-#'   returned by collection to reopen a partial cut. For Messages use
-#'   `anthropic_original_wave_wait_backend`. The named cut
+#'   cuts independently of the saved reference. For original Responses and
+#'   Messages waves, use a reviewed wave wheel and the bundle ID returned
+#'   by collection to reopen a partial cut. For expanded Messages seals use
+#'   `anthropic_expanded_original_wave_backend`. Historical Messages waves can
+#'   also use `anthropic_original_wave_wait_backend`. The named cut
 #'   verifies the original jobs and their retained acceptance evidence.
 #'   For combined wave retry cuts, use the `openai_wave_retry_backend` wheel
 #'   and `include_retries = TRUE`. Combined Messages cuts require

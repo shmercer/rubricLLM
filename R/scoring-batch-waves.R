@@ -79,8 +79,9 @@ batch_wave_run_view <- function(run, response, success) {
 #'   the `run` attribute. Exit 3 carries the current partial state.
 #' @details Use the `ordinary_openai_multi_job_backend`,
 #'   `openai_original_wave_wait_backend` or `openai_wave_retry_backend` wheel in
-#'   `compatibility.json` for Responses or `anthropic_original_wave_wait_backend`
-#'   for Messages. Use the same key as submit. Resume uses the original
+#'   `compatibility.json` for Responses. For Messages, use
+#'   `anthropic_expanded_original_wave_backend` or, for historical wave seals,
+#'   `anthropic_original_wave_wait_backend`. Use the same key as submit. Resume uses the original
 #'   store. It can reconcile retained receipts and admit at most one eligible
 #'   original job in seal order. An uncertain operation holds capacity.
 #'   First call [submit_scoring_batch()] on the prepared run. Use

@@ -167,10 +167,13 @@ reopening, get current job states and receipts from \code{\link[=scoring_status]
 \code{\link[=resume_scoring_batch]{resume_scoring_batch()}} explicitly advances eligible work.
 With the \code{anthropic_original_wave_wait_backend} wheel, full-capture
 native Haiku 5.5 and Sonnet 5.5 Messages rubric runs use the same
-workflow. JudgmentLLM automatically seals up to 32 original jobs, with
-at most 128 physical requests and 100,000 encoded input bytes per job.
+workflow. JudgmentLLM automatically seals up to 32 original jobs.
 Use cache off and an explicit output cap of at most 8,192 tokens.
-The result limits are 64 KiB per record and 8 MiB per job.
+The \code{anthropic_expanded_original_wave_backend} wheel supports up to 512
+physical requests and 4 MiB of encoded input per job, including runs with
+one expanded job. Results stream with a 64 KiB record limit and a
+32 MiB source limit per job. Historical wave seals support up to 128
+physical requests, 100,000 input bytes and 8 MiB of results per job.
 For ordinary single-job Responses and Messages, R saves the create
 acknowledgment before verifying the accepted job identity. Batch status
 is a credential-free local snapshot.

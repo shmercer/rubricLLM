@@ -39,8 +39,9 @@ Resume bounded original Responses or Messages Batch work
 \details{
 Use the \code{ordinary_openai_multi_job_backend},
 \code{openai_original_wave_wait_backend} or \code{openai_wave_retry_backend} wheel in
-\code{compatibility.json} for Responses or \code{anthropic_original_wave_wait_backend}
-for Messages. Use the same key as submit. Resume uses the original
+\code{compatibility.json} for Responses. For Messages, use
+\code{anthropic_expanded_original_wave_backend} or, for historical wave seals,
+\code{anthropic_original_wave_wait_backend}. Use the same key as submit. Resume uses the original
 store. It can reconcile retained receipts and admit at most one eligible
 original job in seal order. An uncertain operation holds capacity.
 First call \code{\link[=submit_scoring_batch]{submit_scoring_batch()}} on the prepared run. Use
