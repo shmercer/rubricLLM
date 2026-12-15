@@ -9,7 +9,8 @@
 #'   and `batch_wait_backend` for the general waiter. For POSIX progress, use
 #'   `batch_progress_backend` for the general progress-enabled workflow.
 #'   Use `ordinary_anthropic_batch_backend` for single-job Haiku and Sonnet
-#'   Messages or `anthropic_original_wave_wait_backend` for original waves.
+#'   Messages, `anthropic_expanded_original_wave_backend` for expanded original
+#'   waves, or `anthropic_original_wave_wait_backend` for historical waves.
 #'   `rubric_batch_schedule_backend` also supports these ordinary direct routes.
 #'   Use `gemini_batch_stream_backend` for configured Gemini Developer V19
 #'   and the compatible ordinary Gemini wheel for V16.
@@ -45,7 +46,8 @@
 #'   on I/O steps and result rows per pass. `NULL` leaves each bound to
 #'   JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.
 #'   For sealed collection these are also per-pass ceilings, with or without
-#'   an extended wait.
+#'   an extended wait. For expanded Anthropic waves, JudgmentLLM derives
+#'   defaults and ceilings from the original seal.
 #' @param progress A logical scalar or `NULL` (default). `NULL` shows progress
 #'   in interactive POSIX R sessions with a progress-capable console.
 #'   Use `FALSE` for quiet collection or `TRUE` to request progress in either
@@ -69,7 +71,7 @@
 #'   OpenAI Responses or Anthropic Messages wave run to authorize billable
 #'   starts of eligible original jobs during the wait. Use the original
 #'   configured credential and the reviewed wheel in `compatibility.json`.
-#'   For Messages use `anthropic_original_wave_wait_backend`. For Responses
+#'   For Messages use the reviewed original-wave wheel for the run. For Responses
 #'   use `openai_original_wave_wait_backend` or `openai_wave_retry_backend`.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
@@ -121,7 +123,8 @@
 #'   receipt to the outcome.
 #'   An unresolved create without a verified acknowledgment raises
 #'   `rubricllm_run_identity_error`. Each Anthropic pass is bounded by
-#'   30 seconds, 1,024 I/O steps and 128 result rows. To read direct Messages results and
+#'   30 seconds. Historical waves and ordinary single-job collection also cap
+#'   each pass at 1,024 I/O steps and 128 result rows. To read direct Messages results and
 #'   usage, use the saved settled reference or publish a v3 audit explicitly
 #'   and supply its bundle ID to
 #'   [scoring_batch_provenance()] or [scoring_batch_usage()].
@@ -215,12 +218,18 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     batch_unsupported("Gemini download continuation requires the original streamed V19 Batch run.", run)
   }
   if (batch_original_waves(run)) {
-    route <- if (batch_anthropic_waves(run)) "Anthropic Messages" else "Ordinary multi-job Responses"
+    anthropic <- batch_anthropic_waves(run)
+    route <- if (anthropic) "Anthropic Messages" else "Ordinary multi-job Responses"
     if (!is.null(openai_study_seal)) {
       batch_unsupported(paste(route, "uses the original configured key."), run)
     }
-    if ((deadline_seconds %||% 30) > 30 || (max_io_steps %||% 1024L) > 1024L ||
-        (max_result_rows %||% 128L) > 128L) {
+    expanded <- anthropic && check_anthropic_wave_preparation(run)
+    if (expanded && (deadline_seconds %||% 30) > 30) {
+      batch_unsupported("Anthropic Messages allows at most 30 seconds per collection pass.", run)
+    }
+    # JudgmentLLM sizes omitted expanded budgets and validates explicit values.
+    if (!expanded && ((deadline_seconds %||% 30) > 30 || (max_io_steps %||% 1024L) > 1024L ||
+                      (max_result_rows %||% 128L) > 128L)) {
       batch_unsupported(paste(route, "allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass."), run)
     }
     wait <- wait_seconds %||% (if (advance_waves) 86400 else deadline_seconds %||% 30)
@@ -439,7 +448,7 @@ batch_wait_backend <- function(run, backend, args, progress) {
              if (sealed) c("--config", "--openai-study-seal"),
              if ("--gemini-developer-seal" %in% args) c("--config", "--gemini-developer-seal"))
   required <- function() {
-    pin <- if (batch_anthropic_waves(run)) anthropic_wave_backend_role else if (
+    pin <- if (batch_anthropic_waves(run)) paste(anthropic_wave_backend_role, collapse = "` or `") else if (
       "--advance-waves" %in% flags) paste(openai_wave_wait_backend_role, collapse = "` or `") else if (
       "--gemini-retry-download" %in% flags) gemini_batch_stream_role else if (
       "--gemini-developer-seal" %in% flags) "ordinary_gemini_batch_backend" else if (

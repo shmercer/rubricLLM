@@ -56,6 +56,7 @@ check_anthropic_batch_scope <- function(run, allow_audit_only = FALSE,
   cap <- settings[["max_output_tokens"]]
   if (!identical(manifest[["task_kind"]], "rubric") ||
       !identical(manifest[["batch_shard_count"]], 1L) ||
+      !is.null(manifest[["ordinary_partition"]]) ||
       !identical(execution[["cache_policy"]], "off") ||
       !result_count(cap) || cap < 1L) {
     if (allow_audit_only) return(NULL)

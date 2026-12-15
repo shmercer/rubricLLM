@@ -1,9 +1,13 @@
-anthropic_wave_backend_role <- "anthropic_original_wave_wait_backend"
+anthropic_expanded_wave_backend_role <- "anthropic_expanded_original_wave_backend"
+anthropic_wave_backend_role <- c("anthropic_original_wave_wait_backend",
+                                 anthropic_expanded_wave_backend_role)
 
 batch_anthropic_waves <- function(run) batch_original_waves(run) && batch_ordinary_anthropic(run)
 
 check_anthropic_wave_backend <- function(run, backend) {
-  check_named_batch_audit_backend(backend, 3L, run, anthropic_wave_backend_role)
+  expanded <- check_anthropic_wave_preparation(run)
+  roles <- if (expanded) anthropic_expanded_wave_backend_role else anthropic_wave_backend_role
+  check_named_batch_audit_backend(backend, 3L, run, roles)
   if (!scoring_progress_capability(backend, "anthropic-messages-original-wave-wait-v1")) {
     batch_unsupported("The installed JudgmentLLM console must advertise original Anthropic wave advancement.", run)
   }
@@ -13,16 +17,30 @@ check_anthropic_wave_preparation <- function(run) {
   manifest <- read_anthropic_batch_preparation(run)
   partition <- manifest[["ordinary_partition"]]
   count <- manifest[["batch_shard_count"]]
+  members <- manifest[["batch_member_count"]]
+  jobs <- if (batch_anthropic_waves(run)) length(run$batch$original_shards) else run$batch$summary$jobs
+  if (!live_object(partition)) batch_protocol_error("Batch manifest", run)
+  requests <- partition[["max_requests"]]
+  input_bytes <- partition[["max_input_bytes"]]
+  source_bytes <- partition[["max_result_source_bytes"]]
+  expanded <- !is.null(source_bytes)
   if (!identical(manifest[["task_kind"]], "rubric") ||
       !identical(manifest[["capture"]], "full") ||
       !identical(manifest[["execution"]][["cache_policy"]], "off") ||
-      !identical(count, run$batch$summary$jobs) || !count %in% 2:32 ||
-      !live_object(partition) ||
-      !result_count(partition$max_requests) || !partition$max_requests %in% 1:128 ||
-      !result_count(partition$max_input_bytes) ||
-      partition$max_input_bytes < 1L || partition$max_input_bytes > 100000L) {
+      !identical(count, jobs) || !count %in% 1:32 ||
+      !result_count(requests) || requests < 1L ||
+      !result_count(input_bytes) || input_bytes < 1L ||
+      !result_count(members) || members < count || members > count * requests) {
     batch_protocol_error("Batch manifest", run)
   }
+  if (expanded) {
+    if (requests > 512L || input_bytes > 4 * 1024^2 ||
+        !result_count(source_bytes) || source_bytes < requests * 65536L ||
+        source_bytes > 32 * 1024^2) batch_protocol_error("Batch manifest", run)
+  } else if (count < 2L || requests > 128L || input_bytes > 100000L) {
+    batch_protocol_error("Batch manifest", run)
+  }
+  expanded
 }
 
 anthropic_wave_jobs <- function(response, run) {
@@ -30,7 +48,7 @@ anthropic_wave_jobs <- function(response, run) {
   jobs <- data[["original_jobs"]]
   invalid <- function() batch_protocol_error(response$command, run, attr(response, "exit_status"))
   fields <- c("schema_version", "ordinal", "shard_id", "state", "acceptance", "create_proof_sha256")
-  if (!is.list(jobs) || !is.null(names(jobs)) || !length(jobs) %in% 2:32 ||
+  if (!is.list(jobs) || !is.null(names(jobs)) || !length(jobs) %in% 1:32 ||
       length(jobs) != data$batch$jobs ||
       !identical(data$source_manifest_sha256, run$batch$manifest_sha256) ||
       !all(vapply(jobs, function(job) {

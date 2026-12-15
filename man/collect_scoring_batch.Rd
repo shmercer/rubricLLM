@@ -33,7 +33,8 @@ wheel in \code{compatibility.json} for the sealed GPT-6 Luna study workflow
 and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
 \code{batch_progress_backend} for the general progress-enabled workflow.
 Use \code{ordinary_anthropic_batch_backend} for single-job Haiku and Sonnet
-Messages or \code{anthropic_original_wave_wait_backend} for original waves.
+Messages, \code{anthropic_expanded_original_wave_backend} for expanded original
+waves, or \code{anthropic_original_wave_wait_backend} for historical waves.
 \code{rubric_batch_schedule_backend} also supports these ordinary direct routes.
 Use \code{gemini_batch_stream_backend} for configured Gemini Developer V19
 and the compatible ordinary Gemini wheel for V16.
@@ -77,7 +78,8 @@ up to 30. An extended wait uses at most one round per pass.}
 on I/O steps and result rows per pass. \code{NULL} leaves each bound to
 JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.
 For sealed collection these are also per-pass ceilings, with or without
-an extended wait.}
+an extended wait. For expanded Anthropic waves, JudgmentLLM derives
+defaults and ceilings from the original seal.}
 
 \item{progress}{A logical scalar or \code{NULL} (default). \code{NULL} shows progress
 in interactive POSIX R sessions with a progress-capable console.
@@ -99,7 +101,7 @@ evidence for every original member.}
 OpenAI Responses or Anthropic Messages wave run to authorize billable
 starts of eligible original jobs during the wait. Use the original
 configured credential and the reviewed wheel in \code{compatibility.json}.
-For Messages use \code{anthropic_original_wave_wait_backend}. For Responses
+For Messages use the reviewed original-wave wheel for the run. For Responses
 use \code{openai_original_wave_wait_backend} or \code{openai_wave_retry_backend}.}
 
 \item{gemini_retry_download}{Logical. After V19 reports
@@ -164,7 +166,8 @@ collection session, and R checks the echoed proof before attaching the
 receipt to the outcome.
 An unresolved create without a verified acknowledgment raises
 \code{rubricllm_run_identity_error}. Each Anthropic pass is bounded by
-30 seconds, 1,024 I/O steps and 128 result rows. To read direct Messages results and
+30 seconds. Historical waves and ordinary single-job collection also cap
+each pass at 1,024 I/O steps and 128 result rows. To read direct Messages results and
 usage, use the saved settled reference or publish a v3 audit explicitly
 and supply its bundle ID to
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} or \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.

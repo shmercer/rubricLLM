@@ -673,6 +673,15 @@ physical usage across the partial and final named cuts.
 
 #### Anthropic original wave wait pin
 
+The `anthropic_expanded_original_wave_backend` role in
+[compatibility.json](../inst/compatibility.json) uses the shared JudgmentLLM
+[#259](https://github.com/shmercer/judgmentLLM/pull/259) wheel. Verify the wheel
+and installed payload against that role. Expanded seals can contain one
+original job. Each job supports up to 512 physical requests and 4 MiB of
+encoded create input. The result stream is bounded by 64 KiB per record and
+32 MiB per source. Leave the I/O and row controls unset during collection to
+use the defaults derived by JudgmentLLM from that seal.
+
 The `anthropic_original_wave_wait_backend` role in
 [compatibility.json](../inst/compatibility.json) uses the shared JudgmentLLM #258
 wheel. Verify the wheel and installed payload against that role. Reuse an
