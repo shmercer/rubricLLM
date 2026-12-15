@@ -1,4 +1,5 @@
 """Installed rubricLLM retry under the Linux installed-backend harness."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,8 @@ def fixture_cli(backend, root, console, args):
             if request.method == "POST" and request.url.path == "/v1/batches":
                 body, _ = self.file(json.loads(request.content)["input_file_id"])
                 score = json.dumps({"scores": [
-                    {"trait_id": trait, "category_label": "low"} for trait in ("01", "02")
+                    {"trait_id": trait, "category_label": self.get("category_label", "low")}
+                    for trait in ("01", "02")
                 ]})
                 with self.connect() as db:
                     db.executemany("INSERT INTO outputs VALUES (?,?)", [
@@ -37,7 +39,7 @@ def fixture_cli(backend, root, console, args):
     fixture.main()
 
 
-def check_case(root, case, backend, console):
+def retry_fixture(root, case, backend, console, *, waves=False):
     sys.path.insert(0, str(backend / "scripts"))
     from openai_batch_fixture import Service
 
@@ -49,7 +51,7 @@ def check_case(root, case, backend, console):
         '#!/bin/sh\n'
         '[ -z "${ANTHROPIC_API_KEY+x}" ] || exit 76\n'
         'case "$1 $2" in\n'
-        '  "batch submit"|"batch collect"|"batch retry")\n'
+        '  "batch submit"|"batch resume"|"batch collect"|"batch retry")\n'
         '    for arg; do\n'
         '      if [ "$arg" = "--inspect" ] || [ "$arg" = "--help" ]; then\n'
         '        [ -z "${OPENAI_API_KEY+x}" ] || exit 76\n'
@@ -74,31 +76,44 @@ def check_case(root, case, backend, console):
         env = dict(environment)
         if key is not None:
             env["OPENAI_API_KEY"] = key
-        subprocess.run(["Rscript", "--vanilla", r_check, phase, case],
+        script = r_check.with_name("check-openai-wave-retry.R") if waves else r_check
+        subprocess.run(["Rscript", "--vanilla", script, phase, case],
                        check=True, cwd=root, env=env, timeout=120)
         assert not (root / "forbidden-io").exists()
 
     def posts():
         return [event for event in service.events() if event[0] == "POST"]
 
+    return service, run, posts
+
+
+def expire(service, index, successes):
+    output, _ = service.file(f"file-output_{index}")
+    rows = output.splitlines(keepends=True)
+    good = b"".join(rows[:successes])
+    failed = [json.loads(row)["custom_id"] for row in rows[successes:]]
+    errors = b"".join(json.dumps({
+        "custom_id": member, "response": None,
+        "error": {"code": "batch_expired", "message": "Synthetic expiration"},
+    }).encode().ljust(256) + b"\n" for member in failed)
+    service.file(f"file-output_{index}", body=good, declared=len(good))
+    service.file(f"file-error_{index}", body=errors, declared=len(errors))
+    job_id = f"batch_{index}"
+    with service.connect() as db:
+        job = json.loads(db.execute("SELECT body FROM jobs WHERE id=?", (job_id,)).fetchone()[0])
+        job["status"] = "expired"
+        db.execute("UPDATE jobs SET body=? WHERE id=?", (json.dumps(job), job_id))
+    return failed
+
+
+def check_case(root, case, backend, console):
+    service, run, posts = retry_fixture(root, case, backend, console)
     run("prepare", None)
     assert service.events() == []
     service.set("initial_status", "in_progress")
     run("submit")
     assert posts() == POSTS
-    output, _ = service.file("file-output_1")
-    good, *expired = output.splitlines(keepends=True)
-    failed = [json.loads(row)["custom_id"] for row in expired]
-    errors = b"".join(json.dumps({
-        "custom_id": member, "response": None,
-        "error": {"code": "batch_expired", "message": "Synthetic expiration"},
-    }).encode().ljust(256) + b"\n" for member in failed)
-    service.file("file-output_1", body=good, declared=len(good))
-    service.file("file-error_1", body=errors, declared=len(errors))
-    with service.connect() as db:
-        job = json.loads(db.execute("SELECT body FROM jobs WHERE id='batch_1'").fetchone()[0])
-        job["status"] = "expired"
-        db.execute("UPDATE jobs SET body=? WHERE id='batch_1'", (json.dumps(job),))
+    failed = expire(service, 1, successes=1)
     run("original")
     original_ref = root / "store/rubricllm-batch-result-reference.json"
     original_bytes = original_ref.read_bytes()
@@ -165,8 +180,130 @@ def check_case(root, case, backend, console):
     assert service.events() == before
 
 
-def check(scripts, wheel, home, checkout, verify_scoped_wheel):
-    pin = verify_scoped_wheel(scripts, wheel, "ordinary_openai_multi_job_backend")
+def check_wave_case(root, case, backend, console):
+    service, run, posts = retry_fixture(root, case, backend, console, waves=True)
+    queue_refusal = case == "queue-refusal"
+    service.set("original_wave_members", 2)
+    service.set("initial_status", "expired")
+    run("prepare", None)
+    assert service.events() == []
+    run("submit")
+    assert posts() == POSTS
+    failed_first = expire(service, 1, successes=1)
+    run("partial_collect")
+    before = service.events()
+    def snapshot():
+        return {
+            path.relative_to(root): hashlib.sha256(path.read_bytes()).digest()
+            for path in (root / "store").rglob("*") if path.is_file()
+        }
+    store_before = snapshot()
+    run("partial_inspect", None)
+    assert service.events() == before and snapshot() == store_before
+    run("advance")
+    assert posts() == POSTS * 2
+    failed_second = expire(service, 2, successes=0)
+    run("original_collect")
+    original_ref = root / "store/rubricllm-batch-result-reference.json"
+    original_bytes = original_ref.read_bytes()
+    before = service.events()
+    store_before = snapshot()
+    run("settled_inspect", None)
+    assert service.events() == before and snapshot() == store_before
+    run("wrong_key", "synthetic-replacement-key")
+    assert service.events() == before + [("LOOKUP", "openai")]
+    if not queue_refusal:
+        run("oversize")
+    assert posts() == POSTS * 2
+
+    service.set("initial_status", "completed")
+    service.set("category_label", "high")
+    cut = root / "cut"
+    cut.write_text("after_openai_retry_attempts", encoding="utf-8")
+    run("interrupted")
+    cut.unlink()
+    run("collect_unaccepted")
+    assert posts() == POSTS * 2
+    service.set("lose_create_ack", True)
+    run("lost")
+    service.set("lose_create_ack", False)
+    assert posts() == POSTS * 3
+    service.set("incomplete_batch_listing", True)
+    if queue_refusal:
+        before = service.events()
+        run("queue_blocked")
+        assert service.events() == before + [("LOOKUP", "openai")]
+        plans = [json.loads(path.read_bytes()) for path in
+                 (root / "store/.rubricllm-openai-retry").glob("selection-*.json")]
+        blocked, = (plan for plan in plans if not plan["item_ids"])
+        assert len(blocked["request_uids"]) == 2
+        (root / "blocked-id.txt").write_text(blocked["retry_id"] + "\n")
+    run("uncertain")
+    assert posts() == POSTS * 3
+    service.set("incomplete_batch_listing", False)
+    run("recover")
+    assert posts() == POSTS * 3
+
+    # Report a real zero on the selected retry and leave absent usage on
+    # the original expired attempts.
+    raw, _ = service.file("file-output_3")
+    row = json.loads(raw)
+    row["response"]["body"]["usage"]["input_tokens_details"]["cached_tokens"] = 0
+    raw = json.dumps(row).encode() + b"\n"
+    service.file("file-output_3", body=raw, declared=len(raw))
+    run("collect_selected")
+    if queue_refusal:
+        assert posts() == POSTS * 3
+        run("retry_other")
+        assert posts() == POSTS * 4
+        run("collect_other")
+        assert posts() == POSTS * 4
+        before = service.events()
+        store_before = snapshot()
+        run("inspect_remaining", None)
+        assert service.events() == before and snapshot() == store_before
+    run("retry_remaining")
+    run("collect_final")
+    retry_sizes = (1, 1, 1) if queue_refusal else (1, 2)
+    total_jobs = 2 + len(retry_sizes)
+    assert posts() == POSTS * total_jobs and original_ref.read_bytes() == original_bytes
+    before = service.events()
+    store_before = snapshot()
+    run("reopen", None)
+    assert service.events() == before and snapshot() == store_before
+
+    def members(index):
+        return {row["custom_id"]: row for row in map(
+            json.loads, service.file(f"file-input_{index}")[0].splitlines()
+        )}
+
+    originals = members(1) | members(2)
+    failed = set(failed_first + failed_second)
+    retried = set()
+    retry_keys = set()
+    for index, size in enumerate(retry_sizes, 3):
+        wave = members(index)
+        assert len(wave) == size
+        assert not wave.keys() & (originals.keys() | retry_keys)
+        retry_keys.update(wave)
+        parents = {
+            key for key in failed
+            if any({**originals[key], "custom_id": member} == row for member, row in wave.items())
+        }
+        assert len(parents) == len(wave) and not parents & retried
+        if queue_refusal and index == 4:
+            assert parents == set(failed_first)
+        if not queue_refusal and index == 4:
+            assert parents & set(failed_first) and parents & set(failed_second)
+        retried.update(parents)
+    assert retried == failed
+    print(f"PASS {case}: {total_jobs} uploads and creates, exact original request bodies "
+          "and read-only R inspection", flush=True)
+
+
+def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, waves=False):
+    role = "openai_wave_retry_backend" if waves else "ordinary_openai_multi_job_backend"
+    pin = verify_scoped_wheel(scripts, wheel, role)
     git = ["git", "--no-replace-objects", "-C", checkout]
     tree = subprocess.check_output([*git, "rev-parse", f"{pin['commit']}^{{tree}}"], text=True).strip()
     if tree != pin["tree"]:
@@ -177,10 +314,13 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel):
     fixture.write_bytes(subprocess.check_output([*git, "show", f"{tree}:scripts/openai_batch_fixture.py"]))
     print(f"Verified JudgmentLLM {pin['commit']} and synthetic fixture tree {tree}.", flush=True)
     console = Path(sys.executable).with_name("judgmentllm")
-    for case in ("selected", "all", "sequence"):
+    for case in (("waves", "queue-refusal") if waves else ("selected", "all", "sequence")):
         root = home / case
         root.mkdir()
-        check_case(root, case, backend, console)
+        if waves:
+            check_wave_case(root, case, backend, console)
+        else:
+            check_case(root, case, backend, console)
 
 
 if __name__ == "__main__":

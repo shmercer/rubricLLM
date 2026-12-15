@@ -6,20 +6,28 @@
 #'   includes every trait in that request. Omit to retry all eligible requests.
 #' @param inspect Return a credential-free eligibility table instead of
 #'   authorizing a retry. Inspection always reports every original request.
+#' @param bundle_id Optional original named cut returned by collection, for
+#'   wave inspection only. Omit to inspect the saved settled original cut.
 #' @param timeout Maximum time in seconds to wait for the retry subprocess.
 #' @param progress Show redacted retry progress on POSIX. Defaults to
 #'   the interactive setting on POSIX and `FALSE` elsewhere.
 #' @return For inspection, a data frame with one row per original physical
 #'   request, its essay and traits, eligibility and the backend reason.
+#'   For wave runs, `task_ids` identifies the planned tasks. Essay and trait
+#'   labels come from results at that cut and may be missing on partial cuts.
+#'   `dispatch_ready` identifies eligible rows in the saved settled original
+#'   cut. JudgmentLLM still checks current evidence and account at dispatch.
 #'   For dispatch or recovery, the backend response with counts for eligible,
 #'   selected, retried, successful and remaining requests. A partial response
 #'   means that acceptance still needs reconciliation.
-#' @details Use the JudgmentLLM #247 wheel recorded as
-#'   `ordinary_openai_multi_job_backend` in `compatibility.json`. Retry here
-#'   supports the ordinary single-job Luna and Terra Responses route.
-#'   First collect and save the original settled cut with
-#'   `collect_scoring_batch(save_reference = TRUE)`. Use the original OpenAI
-#'   key for retry and keep the original store and inputs.
+#' @details Supports ordinary Luna and Terra Responses Batch. Use the
+#'   reviewed `openai_wave_retry_backend` wheel for wave runs. The earlier
+#'   `ordinary_openai_multi_job_backend` wheel still supports the legacy
+#'   single-job retry. See `compatibility.json`.
+#'   Finish all original waves and save the original cut with
+#'   `collect_scoring_batch(save_reference = TRUE)` before dispatch.
+#'   An expiration can already be eligible in a named partial cut.
+#'   Use the original OpenAI key and keep the original store and inputs.
 #'
 #'   Repeat the same call with the same essay selection after interruption,
 #'   timeout or unresolved acceptance. The saved selection and retry identity
@@ -30,6 +38,10 @@
 #'   recovery leaves the saved selection available for the original key.
 #'   A verified expiration is the evidence for replay. Pending, disputed
 #'   and successful requests have no retry authority.
+#'   A wave retry must fit in one job within the sealed limits. Select fewer
+#'   essays if needed. Reconcile and collect an existing retry before
+#'   starting a different selection. If a competing retry was refused and
+#'   verified as unregistered, a later call checks current eligibility again.
 #'
 #'   Once the retry is accepted, collect from the original saved run.
 #'   `collect_scoring_batch(save_reference = TRUE)` saves a combined cut
@@ -38,7 +50,7 @@
 #' @seealso [collect_scoring_batch()], [scoring_batch_usage()]
 #' @export
 retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = NULL,
-                                inspect = FALSE, timeout = 60, progress = NULL) {
+                                inspect = FALSE, timeout = 60, progress = NULL, bundle_id = NULL) {
   if (!live_flag(inspect)) stop("`inspect` must be TRUE or FALSE.", call. = FALSE)
   if (inspect && (!is.null(item_ids) || !is.null(api_key))) {
     stop("Omit `item_ids` and `api_key` for offline retry inspection.", call. = FALSE)
@@ -56,11 +68,24 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   live_timeout(timeout)
 
   run <- scoring_saved_handle(run)
+  waves <- batch_openai_waves(run)
+  if (!is.null(bundle_id) && !(waves && inspect && result_sha256(bundle_id))) {
+    stop("`bundle_id` must identify an original named cut for wave inspection.", call. = FALSE)
+  }
   backend <- openai_retry_backend(run, backend)
+  if (!is.null(bundle_id)) {
+    audit <- read_openai_wave_audit(run, backend, bundle_id)
+    cut <- openai_wave_reference(run, audit)
+    saved <- if (file.exists(batch_result_reference_path(run))) read_openai_retry_original(run)
+    ready <- identical(cut, saved)
+    if (ready) check_openai_wave_complete(run, audit)
+    return(openai_retry_inspect(run, backend, cut, audit, ready)$requests)
+  }
   cut <- read_openai_retry_original(run)
-  batch_create_proof(run, backend, openai_create_receipt)
+  audit <- if (waves) read_openai_wave_audit(run, backend, cut$bundle_id, cut)
+  if (!waves) batch_create_proof(run, backend, openai_create_receipt)
   bundle <- c("--bundle-id", cut$bundle_id)
-  if (inspect) return(openai_retry_inspect(run, backend, cut, bundle)$requests)
+  if (inspect) return(openai_retry_inspect(run, backend, cut, audit, ready = TRUE)$requests)
 
   manifest <- jsonlite::read_json(run$batch$manifest)
   config <- if (identical(manifest$capture, "minimal")) {
@@ -71,20 +96,36 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
     c("--config", path)
   }
   env <- backend_credential_env(run$provider, api_key)
-  pending <- openai_retry_selection(run, backend, cut, bundle, item_ids)
+  pending <- openai_retry_selection(run, backend, cut, audit, item_ids)
   plan <- pending$plan
   response <- batch_call("retry", run, backend,
                          c(bundle, "--retry-id", plan$retry_id,
                            paste0("--request-uid=", unlist(plan$request_uids)), config),
                          api_key = api_key, env = env, timeout = timeout, progress = progress)
   if (response$status == "error") {
-    # This exact pinned account refusal precedes registration in this call.
-    # An earlier launch can already have registered the same retry ID.
+    # A replay can already have registered the same retry ID.
     if (pending$first && identical(response$run_id, run$run_id) &&
         identical(attr(response, "exit_status"), 2L) && is.null(response$run_status) &&
-        identical(response$error$category, "retry_account_unverified") &&
         identical(response$error$retryable, FALSE)) {
-      write_openai_retry_document(retry_decision(plan, "account_refused"), pending$decision_path, run)
+      error <- response$error
+      refusal <- if (identical(error$category, "retry_account_unverified")) {
+        "account_refused"
+      } else if (waves && identical(error$category, "unsupported_capability") &&
+                 identical(error$message, openai_wave_retry_guidance[["job_limit"]])) {
+        "selection_too_large"
+      } else if (waves && identical(error$category, "validation") &&
+                 identical(error$message, openai_wave_retry_guidance[["retry_pending"]])) {
+        # The capacity guard also runs after registration. The pinned
+        # inspector marks each registered request superseded, so require
+        # fresh evidence that every request in this plan is still eligible.
+        current <- openai_retry_inspect(run, backend, cut, audit, ready = TRUE)
+        if (all(unlist(plan$request_uids) %in% current$request_uids[current$requests$eligible])) {
+          "retry_pending"
+        }
+      }
+      if (!is.null(refusal)) {
+        write_openai_retry_document(retry_decision(plan, refusal), pending$decision_path, run)
+      }
     }
     batch_command_error(response, run)
   }
@@ -92,7 +133,7 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   response
 }
 
-openai_retry_selection <- function(run, backend, cut, bundle, item_ids) {
+openai_retry_selection <- function(run, backend, cut, audit, item_ids) {
   directory <- openai_retry_directory(run)
   key <- retry_digest(list(cut, item_ids))
   slot <- 1L
@@ -103,7 +144,7 @@ openai_retry_selection <- function(run, backend, cut, bundle, item_ids) {
     plan <- read_openai_retry_document(path, run)
     first <- FALSE
     if (is.null(plan)) {
-      selection <- openai_retry_inspect(run, backend, cut, bundle)
+      selection <- openai_retry_inspect(run, backend, cut, audit, ready = TRUE)
       keep <- selection$requests$eligible
       selected_items <- unlist(item_ids)
       if (length(item_ids)) keep <- keep & selection$requests$item_id %in% selected_items
@@ -141,12 +182,20 @@ openai_retry_selection <- function(run, backend, cut, bundle, item_ids) {
     if (identical(decision, preserve)) {
       return(list(plan = plan, first = first, decision_path = decision_path))
     }
-    if (!identical(decision, retry_decision(plan, "account_refused"))) {
+    refused <- c("account_refused", if (batch_openai_waves(run)) c("selection_too_large", "retry_pending"))
+    if (!any(vapply(refused, function(reason) identical(decision, retry_decision(plan, reason)),
+                    logical(1)))) {
       batch_result_reference_error("Invalid saved Batch retry selection decision.", run)
     }
     slot <- slot + 1L
   }
 }
+
+openai_wave_retry_guidance <- c(
+  original_pending = "Collect and verify all original OpenAI Batch waves before retrying",
+  retry_pending = "Reconcile and collect the existing OpenAI Batch retry before starting another",
+  job_limit = "Select fewer request UIDs to fit the retry within one sealed OpenAI Batch job"
+)
 
 retry_decision <- function(plan, decision) {
   list(schema_version = 1L, retry_id = plan$retry_id, decision = decision)
@@ -155,21 +204,31 @@ retry_decision <- function(plan, decision) {
 openai_retry_directory <- function(run) file.path(run$store, ".rubricllm-openai-retry")
 
 read_openai_retry_original <- function(run) {
+  guidance <- if (batch_openai_waves(run)) {
+    paste("Finish all original waves, then save the original cut with",
+          "collect_scoring_batch(save_reference = TRUE) before retrying.",
+          "Use inspect = TRUE with the named bundle_id to inspect a partial cut.")
+  } else "Collect the original job with collect_scoring_batch(save_reference = TRUE) before retrying."
   read_batch_result_reference(
-    run, "Collect the original job with collect_scoring_batch(save_reference = TRUE) before retrying."
+    run, guidance
   )
 }
 
 openai_retry_backend <- function(run, backend) {
-  if (!batch_ordinary_openai(run) || batch_openai_waves(run)) {
-    batch_unsupported("Retry requires ordinary single-job Luna or Terra OpenAI Responses Batch.", run)
+  waves <- batch_openai_waves(run)
+  if (!batch_ordinary_openai(run) && !(waves && batch_direct_responses(run))) {
+    batch_unsupported("Retry requires ordinary Luna or Terra OpenAI Responses Batch.", run)
   }
-  if (!openai_create_receipt(run$batch$create_receipt) ||
-      !result_sha256(run$batch$create_proof_sha256) || length(run$batch$accepted_jobs) != 1L) {
+  if (!waves && (!openai_create_receipt(run$batch$create_receipt) ||
+      !result_sha256(run$batch$create_proof_sha256) || length(run$batch$accepted_jobs) != 1L)) {
     batch_result_reference_error("Retry requires the original verified create receipt. Collect the original job first.", run)
   }
   backend <- scoring_run_backend(run, backend)
-  check_named_batch_audit_backend(backend, 2L, run, openai_wave_backend_role)
+  roles <- if (waves) openai_wave_retry_backend_role else openai_wave_backend_role
+  check_named_batch_audit_backend(backend, 2L, run, roles)
+  if (waves && !scoring_progress_capability(backend, "openai-responses-wave-retry-v1")) {
+    batch_unsupported("The reviewed JudgmentLLM console must advertise OpenAI wave retry support.", run)
+  }
   backend
 }
 
@@ -219,15 +278,21 @@ write_openai_retry_document <- function(document, path, run, claim = FALSE) {
   if (claim) list(document = saved, created = created) else saved
 }
 
-openai_retry_inspect <- function(run, backend, cut, args) {
-  scratch <- normalizePath(tempdir(), winslash = "/", mustWork = TRUE)
-  if (identical(scratch, run$store) || fs::path_has_parent(scratch, run$store)) {
-    stop("Use an R temporary directory outside the original Batch store.", call. = FALSE)
+openai_retry_inspect <- function(run, backend, cut, audit, ready) {
+  waves <- batch_openai_waves(run)
+  if (waves) {
+    usage <- batch_usage_rows(audit)
+    assessments <- audit$results
+  } else {
+    scratch <- normalizePath(tempdir(), winslash = "/", mustWork = TRUE)
+    if (identical(scratch, run$store) || fs::path_has_parent(scratch, run$store)) {
+      stop("Use an R temporary directory outside the original Batch store.", call. = FALSE)
+    }
+    schedule <- verified_rubric_batch_schedule(run, backend, cut$bundle_id, cut, scratch, 2L)
+    usage <- batch_usage_rows(schedule$audit)
+    assessments <- rubric_batch_assessments(schedule$rows, schedule$audit, usage, run)
   }
-  schedule <- verified_rubric_batch_schedule(run, backend, cut$bundle_id, cut, scratch, 2L)
-  usage <- batch_usage_rows(schedule$audit)
-  assessments <- rubric_batch_assessments(schedule$rows, schedule$audit, usage, run)
-  response <- batch_call("retry", run, backend, c(args, "--inspect"))
+  response <- batch_call("retry", run, backend, c("--bundle-id", cut$bundle_id, "--inspect"))
   if (response$status == "error") batch_command_error(response, run)
   data <- response$data
   invalid <- function() batch_protocol_error("batch retry", run, attr(response, "exit_status"))
@@ -245,7 +310,8 @@ openai_retry_inspect <- function(run, backend, cut, args) {
   if (!all(vapply(rows, function(row) {
     result_has_fields(row, c("schema_version", ids, "task_ids", "reason", "failure_category")) &&
       identical(row$schema_version, 1L) && retry_identity_list(row$task_ids) &&
-      all(vapply(row[ids], result_string, logical(1))) &&
+      all(vapply(row[setdiff(ids, "submission_id")], result_string, logical(1))) &&
+      (result_string(row$submission_id) || (waves && is.null(row$submission_id))) &&
       credential_choice(row$reason, reasons) &&
       (row$reason != "verified_expiration" || identical(row$failure_category, "batch_expired"))
   }, logical(1)))) invalid()
@@ -254,18 +320,27 @@ openai_retry_inspect <- function(run, backend, cut, args) {
   usage <- usage[match(requests, usage$request_uid), ]
   for (field in ids) {
     expected <- if (field == "original_attempt_id") usage$attempt_id else usage[[field]]
-    if (!identical(vapply(rows, `[[`, "", field), expected)) invalid()
+    reported <- vapply(rows, function(row) row[[field]] %||% NA_character_, "")
+    if (!identical(reported, expected)) invalid()
   }
   tasks <- split(assessments, assessments$request_uid)[requests]
+  reason <- vapply(rows, `[[`, "", "reason")
+  eligible <- reason == "verified_expiration"
   items <- vapply(seq_along(rows), function(i) {
     task <- tasks[[i]]
     item <- unique(task$item_id)
-    if (length(item) != 1L || !setequal(task$task_id, unlist(rows[[i]]$task_ids))) invalid()
-    item
+    planned <- unlist(rows[[i]]$task_ids, use.names = FALSE)
+    if (length(item) > 1L || !all(task$task_id %in% planned) ||
+        ((!waves || eligible[[i]]) &&
+         (length(item) != 1L || !setequal(task$task_id, planned)))) invalid()
+    if (length(item)) item else NA_character_
   }, character(1))
-  reason <- vapply(rows, `[[`, "", "reason")
-  report <- data.frame(item_id = items, eligible = reason == "verified_expiration", reason = reason)
-  report$trait_ids <- unname(lapply(tasks, `[[`, "trait_id"))
+  report <- data.frame(item_id = items, eligible = eligible, reason = reason)
+  report$trait_ids <- unname(lapply(tasks, function(task) task$trait_id %||% character()))
+  if (waves) {
+    report$task_ids <- lapply(rows, function(row) unlist(row$task_ids, use.names = FALSE))
+    report$dispatch_ready <- eligible & ready
+  }
   list(requests = report, request_uids = requests)
 }
 
@@ -278,6 +353,8 @@ check_openai_retry_dispatch <- function(response, run, plan, directory) {
   accepted <- response$status == "ok"
   retried <- if (accepted) data[["selected_requests"]] else 0L
   receipt <- data[["create_receipt"]]
+  waves <- batch_openai_waves(run)
+  originals <- if (waves) openai_wave_jobs(response, run)$accepted else run$batch$accepted_jobs
   if (!identical(response$run_id, run$run_id) ||
       !all(c(hashes, counts, "retry_id", "retry_shard_id") %in% names(data)) ||
       !identical(data[hashes], plan$original[hashes]) ||
@@ -288,8 +365,10 @@ check_openai_retry_dispatch <- function(response, run, plan, directory) {
       data$eligible_requests < data$selected_requests ||
       data$retried_requests != retried) invalid()
   if (data$successful_requests + data$remaining_failed_requests != data$selected_requests ||
-      (accepted && (!openai_create_receipt(receipt) || data$batch$accepted_jobs < 2L ||
-                    identical(receipt$instance_id, run$batch$create_receipt$instance_id))) ||
+      (accepted && (!openai_create_receipt(receipt) ||
+                    data$batch$accepted_jobs <= length(originals) ||
+                    receipt$instance_id %in% vapply(originals, `[[`, "", "submission_id") ||
+                    data$retry_shard_id %in% unlist(run$batch$original_shards, use.names = FALSE))) ||
       (!accepted && !is.null(receipt))) invalid()
   if (accepted) {
     acknowledgment <- list(schema_version = 1L, original = plan$original, retry_id = plan$retry_id,

@@ -594,6 +594,31 @@ The provider fixture checks the exact uploaded requests and counts POSTs.
 Fresh R verifies both the original settled cut and the combined cut, with
 preserved scientific inputs, failed attempts and missing usage.
 
+#### OpenAI Responses wave retry pin
+
+Use `openai_wave_retry_backend` in
+[compatibility.json](../inst/compatibility.json) for ordinary wave retry. It
+pins merged JudgmentLLM [#251](https://github.com/shmercer/judgmentllm/pull/251)
+and requires the `openai-responses-wave-retry-v1` CLI capability. Build from
+that exact tree using the offline wheel procedure below, with
+`SOURCE_DATE_EPOCH=1580601600`, CPython 3.11.18, uv 0.13.6 and the locked
+OpenAI extra.
+
+```sh
+R_LIBS=/path/to/installed-r-library bash scripts/check-installed-backend.sh \
+  /path/to/reviewed-wheel /path/to/venv --openai-batch-wave-retry /path/to/JudgmentLLM
+```
+
+The Linux check verifies the wheel, console, installed payload and fixture
+tree. In fresh installed R sessions it performs two original waves, reads
+an eligible expiration in a partial cut, and verifies the original-account
+guard and the sealed limit for one retry job. It interrupts a selected
+retry, simulates a lost acknowledgment, and checks that collection and
+recovery do not repeat the POSTs. An explicit all-eligible retry then selects
+the remaining failures across both original jobs. It reopens the original
+and combined cuts without credentials and reconciles scores, historical
+member coverage and usage once per physical attempt.
+
 #### OpenAI original wave wait pin
 
 The `openai_original_wave_wait_backend` entry in

@@ -73,9 +73,11 @@ the saved reference selects the registered settled cut and its exact
 audit digest. Reopening verifies these against the original store
 without credentials or publication. Explicit IDs select historical
 cuts independently of the saved reference. For ordinary multi-job
-Responses, use the \code{ordinary_openai_multi_job_backend} wheel and the
-bundle ID returned by collection to reopen a partial cut. The named cut
+Responses, use a reviewed wave wheel and the bundle ID returned by
+collection to reopen a partial cut. The named cut
 verifies the original jobs and their retained acceptance evidence.
+For combined wave retry cuts, use the \code{openai_wave_retry_backend} wheel
+and \code{include_retries = TRUE}.
 The single-job reader matches the
 saved create receipt to the verified audit. An accepted direct Haiku
 cut also requires the original receipt, job identity and offline create

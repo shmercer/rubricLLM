@@ -37,8 +37,8 @@ the \code{run} attribute. Exit 3 carries the current partial state.
 Resume bounded original OpenAI Responses Batch work
 }
 \details{
-Use the \code{ordinary_openai_multi_job_backend} or
-\code{openai_original_wave_wait_backend} wheel in
+Use the \code{ordinary_openai_multi_job_backend},
+\code{openai_original_wave_wait_backend} or \code{openai_wave_retry_backend} wheel in
 \code{compatibility.json} and the same key as submit. Resume uses the original
 store. It can reconcile retained receipts and admit at most one eligible
 original job in seal order. An uncertain operation holds capacity.

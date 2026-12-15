@@ -1,4 +1,5 @@
-openai_wave_wait_backend_role <- "openai_original_wave_wait_backend"
+openai_wave_retry_backend_role <- "openai_wave_retry_backend"
+openai_wave_wait_backend_role <- c("openai_original_wave_wait_backend", openai_wave_retry_backend_role)
 openai_wave_backend_role <- c("ordinary_openai_multi_job_backend", openai_wave_wait_backend_role)
 
 batch_openai_waves <- function(run) !is.null(run$batch[["original_shards"]])
@@ -15,7 +16,7 @@ openai_wave_jobs <- function(response, run) {
   invalid <- function() batch_protocol_error(response$command, run, attr(response, "exit_status"))
   fields <- c("schema_version", "ordinal", "shard_id", "state", "acceptance")
   if (!batch_direct_responses(run) || !is.list(jobs) || !is.null(names(jobs)) ||
-      !identical(length(jobs), data$batch$jobs) ||
+      length(jobs) > data$batch$jobs ||
       !identical(data$source_manifest_sha256, run$batch$manifest_sha256) ||
       !all(vapply(jobs, function(job) {
         result_has_fields(job, fields) && identical(job$schema_version, 1L) &&
@@ -42,7 +43,9 @@ openai_wave_jobs <- function(response, run) {
          remote_id = receipt$create_receipt$remote_id)
   })
   # A durable receipt can be visible before it has been projected in the count.
-  if (!batch_job_identities(identities) || length(identities) < data$batch$accepted_jobs) invalid()
+  retry_jobs <- data$batch$jobs - length(jobs)
+  if (!batch_job_identities(identities) ||
+      length(identities) + retry_jobs < data$batch$accepted_jobs) invalid()
   list(shards = shards, accepted = identities)
 }
 
@@ -67,8 +70,8 @@ openai_wave_run_view <- function(run, response, success) {
 #' @param max_io_steps Positive whole-number limit for the pass, up to 1,024.
 #' @return The JudgmentLLM response envelope, with an updated run view in
 #'   the `run` attribute. Exit 3 carries the current partial state.
-#' @details Use the `ordinary_openai_multi_job_backend` or
-#'   `openai_original_wave_wait_backend` wheel in
+#' @details Use the `ordinary_openai_multi_job_backend`,
+#'   `openai_original_wave_wait_backend` or `openai_wave_retry_backend` wheel in
 #'   `compatibility.json` and the same key as submit. Resume uses the original
 #'   store. It can reconcile retained receipts and admit at most one eligible
 #'   original job in seal order. An uncertain operation holds capacity.
@@ -181,6 +184,10 @@ collect_openai_waves <- function(run, backend, api_key, args, timeout, progress,
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)
   attr(response, "run") <- openai_wave_run_view(run, response, "collected")
+  if (response$data$batch$jobs > length(run$batch$original_shards)) {
+    check_named_batch_audit_backend(backend, 2L, run, openai_wave_retry_backend_role)
+    return(collect_openai_retry_audit(run, backend, response, save_reference))
+  }
   # The CLI owns named publication and verifies the cut independently of the
   # remote control response, which may have raced with another invocation.
   published <- batch_call("provenance", run, backend)
