@@ -218,6 +218,17 @@
     "wheel_sha256": "4b61157c453618834391bd42c4a6cdc8c95bbe1d23f53eba7f39308e96d0e70d",
     "package_payload_sha256": "a50bd7a1447992f02e42c3d500ecdbafb2c61d2c72388fbe6ca069031f5d8a73"
   },
+  "openai_original_wave_wait_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Opt-in bounded wait for original ordinary OpenAI Responses Batch waves and named v2 cuts",
+    "commit": "d4384b488010295452b4d872d2d2c8d458d1d2c8",
+    "tree": "a20501cb0181293b5edf5613ba36ad8058c35f17",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "1b6545b212a439881e245f0fd7eff1328dc3cd83d8cf47c5251a2a2a2695a410",
+    "package_payload_sha256": "90015d2e994fdcc0e27a77dff0b85f9fa4d5e94df5bc342196b132e49a21a3a4"
+  },
   "settled_direct_batch_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

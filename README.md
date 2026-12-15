@@ -336,12 +336,13 @@ selection to recover an interrupted retry. [Saved-run retry
 workflow](vignettes/batch-workflows.Rmd#retry-verified-expired-responses)
 
 For a full-capture ordinary native Responses run that spans several
-jobs, use the verified `ordinary_openai_multi_job_backend` wheel. Submit
-starts the first wave. Collect accepted work and call
-`resume_scoring_batch()` explicitly from the original store to advance
-eligible work. Collection returns a named bundle ID for partial results.
-A complete collection with `save_reference = TRUE` saves the final named
-cut for offline reopening. [Multi-job Responses
+jobs, use the verified `openai_original_wave_wait_backend` wheel. Submit
+starts the first wave. Use `collect_scoring_batch(advance_waves = TRUE)`
+from the original store and account to authorize eligible original jobs
+during the wait. Plain collection waits on accepted jobs. Collection
+returns a named bundle ID for partial results. A complete collection
+with `save_reference = TRUE` saves the final named cut for offline
+reopening. [Multi-job Responses
 workflow](vignettes/batch-workflows.Rmd#collect-original-responses-waves)
 
 For Claude Haiku 5.5 and Sonnet 5.5 Messages Batch, use the same

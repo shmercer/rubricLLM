@@ -37,13 +37,15 @@ the \code{run} attribute. Exit 3 carries the current partial state.
 Resume bounded original OpenAI Responses Batch work
 }
 \details{
-Use the \code{ordinary_openai_multi_job_backend} wheel in
+Use the \code{ordinary_openai_multi_job_backend} or
+\code{openai_original_wave_wait_backend} wheel in
 \code{compatibility.json} and the same key as submit. Resume uses the original
 store. It can reconcile retained receipts and admit at most one eligible
 original job in seal order. An uncertain operation holds capacity.
 First call \code{\link[=submit_scoring_batch]{submit_scoring_batch()}} on the prepared run. Use
 \code{\link[=scoring_status]{scoring_status()}} for local status and \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} for
-read-only collection from the provider. Resume makes one bounded call.
+read-only collection from the provider. Use \code{collect_scoring_batch(advance_waves = TRUE)}
+to authorize advancement during the wait. Resume makes one bounded call.
 }
 \seealso{
 \code{\link[=collect_scoring_batch]{collect_scoring_batch()}}
