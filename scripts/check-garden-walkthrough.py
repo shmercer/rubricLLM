@@ -39,66 +39,80 @@ with tempfile.TemporaryDirectory() as tmp:
             service.set("original_wave_members", 2)
         service.set("initial_status", "in_progress" if case == "single" else "expired")
 
-        def run(stage, key=True, interrupted=False):
+        def run(stage, key=True, expect=None):
             env = {"PATH": str(root) + os.pathsep + os.environ["PATH"], "HOME": str(root),
                    "TMPDIR": str(root), "LANG": "C.UTF-8", "GARDEN_CASE": case,
                    **{k: os.environ[k] for k in ("R_LIBS", "R_LIBS_SITE", "R_LIBS_USER") if k in os.environ}}
             if key:
                 env["OPENAI_API_KEY"] = retry.KEY
-            if interrupted:
-                env["GARDEN_EXPECT_INTERRUPT"] = "1"
+            if expect:
+                env["GARDEN_EXPECT"] = expect
             subprocess.run(["Rscript", "--vanilla", str(scripts / "check-garden-walkthrough.R"),
                             stage], cwd=root, env=env, check=True, timeout=120)
 
         run("setup", False)
+        assert list(service.events()) == []
         run("submit")
+        run("submit", expect="duplicate")
         assert posts() == retry.POSTS
+        reference = root / "garden-batch/rubricllm-batch-result-reference.json"
         if case == "single":
-            run("partial")
+            run("collect", expect="partial")
+            run("partial", False)
+            run("report", False, expect="unsettled")
+            run("select", False, expect="unsettled")
+            assert posts() == retry.POSTS
             # Complete the already accepted synthetic job, without a new POST.
             with service.connect() as db:
                 job = json.loads(db.execute("SELECT body FROM jobs WHERE id=?", ("batch_1",)).fetchone()[0])
                 job["status"] = "completed"
                 db.execute("UPDATE jobs SET body=? WHERE id=?", (json.dumps(job), "batch_1"))
-            reference = root / "garden-batch/rubricllm-batch-result-reference.json"
             for _ in range(4):
-                run("collect_original")
+                run("collect")
                 if reference.exists():
                     break
             assert reference.exists()
-            run("select_retry", False)  # No eligible failures; skip retry entirely.
+            run("select", False)
+            run("retry", False)  # The empty selection must skip safely.
             before = list(service.events())
-            run("reopen", False)
-            run("coverage_single", False)
+            run("report", False)
             assert service.events() == before and posts() == retry.POSTS
             print("PASS one original job, no named partial, no retry, offline original reopening", flush=True)
             continue
 
         retry.expire(service, 1, successes=1)
-        run("partial")
+        run("collect", expect="partial")
+        run("partial", False)
+        run("report", False, expect="unsettled")
+        run("select", False, expect="unsettled")
+        assert posts() == retry.POSTS
         run("advance")
         assert posts() == retry.POSTS * 2
         retry.expire(service, 2, successes=0)
-        run("collect_original")
-        reference = root / "garden-batch/rubricllm-batch-result-reference.json"
+        run("collect")
         for _ in range(3):
             if reference.exists():
                 break
             run("advance")
-            run("collect_original")
+            run("collect")
         assert reference.exists()
+        assert posts() == retry.POSTS * 2
         before = list(service.events())
-        run("reopen", False)  # Original-only reopening works even with eligible failures.
+        run("report", False)
         assert service.events() == before
         service.set("initial_status", "completed")
         service.set("category_label", "high")
         for attempt in range(3):
-            run("select_retry", False)
+            run("select", False)
+            if attempt > 0:
+                run("combined", False, expect="pending")
             if attempt == 0:
                 cut = root / "cut"
                 cut.write_text("after_openai_retry_attempts", encoding="utf-8")
-                run("retry", interrupted=True)
+                run("retry", expect="interrupted")
                 cut.unlink()
+                run("combined", False, expect="pending")
+                run("collect_retry")  # Recovery has not yet confirmed acceptance.
                 assert posts() == retry.POSTS * 2
                 plans = list((root / "garden-batch/.rubricllm-openai-retry").glob("selection-*.json"))
                 assert len(plans) == 1
@@ -106,10 +120,19 @@ with tempfile.TemporaryDirectory() as tmp:
             run("retry")
             if attempt == 0:
                 assert (root / "recovered-retry-id.txt").read_text().strip() == registered
+            expected_posts = retry.POSTS * (3 + attempt)
+            assert posts() == expected_posts
             run("collect_retry")
-        assert posts() == retry.POSTS * 5
+            accepted = root / "garden-batch/retry-accepted.rds"
+            for _ in range(3):
+                if not accepted.exists():
+                    break
+                run("advance")
+                run("collect_retry")
+            assert not accepted.exists() and posts() == expected_posts
         before = list(service.events())
-        run("reopen", False)
-        run("reopen_retries", False)
+        run("report", False)
+        run("combined", False)
         assert service.events() == before
+        assert not (root / "forbidden-io").exists()
         print("PASS two original jobs, registered retry recovery, three retry jobs, offline reopening", flush=True)
