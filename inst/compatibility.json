@@ -229,6 +229,17 @@
     "wheel_sha256": "1b6545b212a439881e245f0fd7eff1328dc3cd83d8cf47c5251a2a2a2695a410",
     "package_payload_sha256": "90015d2e994fdcc0e27a77dff0b85f9fa4d5e94df5bc342196b132e49a21a3a4"
   },
+  "openai_wave_retry_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Ordinary OpenAI Responses Batch waves, eligible-expiration retry and combined named v2 cuts",
+    "commit": "afeb32294dba384ea947e18c8937e8ab6c09a478",
+    "tree": "7d8b0546c8d7f47a0a6d32d7fb6bd716ada3e8ad",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "d9aec65f7d3e94e5549fb7de2709fc3ba4481c16ccd032823748e0f805a62454",
+    "package_payload_sha256": "b329f7278d9eca34957d0b2bde39d94ac3fa55d3eab650db1ad976f134fa557a"
+  },
   "settled_direct_batch_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

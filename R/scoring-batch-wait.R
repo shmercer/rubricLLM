@@ -58,7 +58,8 @@
 #' @param advance_waves Logical. Set to `TRUE` after submitting an ordinary
 #'   OpenAI Responses wave run to authorize billable starts of eligible
 #'   original jobs during the wait. Use the `openai_original_wave_wait_backend`
-#'   wheel in `compatibility.json` and the original OpenAI account.
+#'   or `openai_wave_retry_backend` wheel in `compatibility.json` and the
+#'   original OpenAI account.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   when collection can continue on the same store. The `run` attribute
@@ -127,7 +128,11 @@
 #'
 #'   Backend command errors carry the original run and validated response.
 #'   After [retry_scoring_batch()] accepts an OpenAI retry, continue collecting
-#'   from the original run. When `save_reference = TRUE` and collection
+#'   from the original run. Collection does not dispatch retry POSTs.
+#'   On the reviewed wave backend, a terminal expiration can end a plain
+#'   wait before it polls later accepted jobs. Use [resume_scoring_batch()]
+#'   for a bounded pass, then collect again to save the reference.
+#'   When `save_reference = TRUE` and collection
 #'   settles, the `result_reference` attribute identifies the combined cut.
 #'   Use `scoring_batch_provenance(include_retries = TRUE)` to reopen it.
 #'
@@ -370,7 +375,7 @@ batch_wait_backend <- function(run, backend, args, progress) {
              if (sealed) c("--config", "--openai-study-seal"),
              if ("--gemini-developer-seal" %in% args) c("--config", "--gemini-developer-seal"))
   required <- function() {
-    pin <- if ("--advance-waves" %in% flags) openai_wave_wait_backend_role else if (
+    pin <- if ("--advance-waves" %in% flags) paste(openai_wave_wait_backend_role, collapse = "` or `") else if (
       "--gemini-developer-seal" %in% flags) "ordinary_gemini_batch_backend" else if (
       "--publish-settled-cut" %in% flags) batch_settled_backend_role else if (
       batch_ordinary_openai(run)) "ordinary_openai_batch_backend" else if (

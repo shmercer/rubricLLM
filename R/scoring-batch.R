@@ -318,7 +318,11 @@ scoring_batch_status <- function(run, backend, checked = FALSE) {
                         class = "rubricllm_run_identity_error", run = run))
   }
   if (!checked) backend <- scoring_run_backend(run, backend)
-  if (batch_openai_waves(run)) check_named_batch_audit_backend(backend, 2L, run, openai_wave_backend_role)
+  if (batch_openai_waves(run)) {
+    roles <- if (dir.exists(openai_retry_directory(run))) openai_wave_retry_backend_role else
+      openai_wave_backend_role
+    check_named_batch_audit_backend(backend, 2L, run, roles)
+  }
   response <- batch_call("status", run, backend)
   if (response$status == "error") batch_command_error(response, run)
   if (is.null(run$batch) && !file.exists(batch_submit_claim(run)) &&
@@ -452,7 +456,8 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
         !result_string(error$message) || !live_flag(error$retryable) ||
         (!early_retry && (outcome == "partial") != (error$category == "partial_completion")) ||
         (outcome == "interrupted") != (error$category == "interrupted")) invalid()
-    response$error$message <- "See the original store for Batch evidence."
+    safe_wave_retry <- retry && batch_openai_waves(run) && error$message %in% openai_wave_retry_guidance
+    if (!safe_wave_retry) response$error$message <- "See the original store for Batch evidence."
   }
 
   if (retry_inspect || command %in% c("batch create-proof", "batch verify-gemini-preparation")) {
@@ -534,7 +539,11 @@ batch_command_error <- function(response, run) {
                  unsupported_capability = "rubricllm_scoring_batch_unsupported")
   guidance <- if (response$command != "batch retry") "Inspect the original store." else if (
     error$category == "retry_account_unverified"
-  ) "Configure the original OpenAI key and repeat the same retry call." else {
+  ) "Configure the original OpenAI key and repeat the same retry call." else if (
+    batch_openai_waves(run) && identical(error$message, openai_wave_retry_guidance[["job_limit"]])
+  ) "Select fewer essays with `item_ids` so the retry fits in one sealed Batch job." else if (
+    batch_openai_waves(run) && error$message != "See the original store for Batch evidence."
+  ) paste0(error$message, ".") else {
     "Inspect retry eligibility and use the same saved run and selection to recover an interrupted retry."
   }
   stop(errorCondition(

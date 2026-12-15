@@ -92,7 +92,8 @@ every original member has retained evidence.}
 \item{advance_waves}{Logical. Set to \code{TRUE} after submitting an ordinary
 OpenAI Responses wave run to authorize billable starts of eligible
 original jobs during the wait. Use the \code{openai_original_wave_wait_backend}
-wheel in \code{compatibility.json} and the original OpenAI account.}
+or \code{openai_wave_retry_backend} wheel in \code{compatibility.json} and the
+original OpenAI account.}
 }
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
@@ -168,7 +169,11 @@ completion estimate. Windows uses the ordinary quiet collection path.
 
 Backend command errors carry the original run and validated response.
 After \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} accepts an OpenAI retry, continue collecting
-from the original run. When \code{save_reference = TRUE} and collection
+from the original run. Collection does not dispatch retry POSTs.
+On the reviewed wave backend, a terminal expiration can end a plain
+wait before it polls later accepted jobs. Use \code{\link[=resume_scoring_batch]{resume_scoring_batch()}}
+for a bounded pass, then collect again to save the reference.
+When \code{save_reference = TRUE} and collection
 settles, the \code{result_reference} attribute identifies the combined cut.
 Use \code{scoring_batch_provenance(include_retries = TRUE)} to reopen it.
 

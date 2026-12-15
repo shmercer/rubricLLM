@@ -11,7 +11,8 @@ retry_scoring_batch(
   api_key = NULL,
   inspect = FALSE,
   timeout = 60,
-  progress = NULL
+  progress = NULL,
+  bundle_id = NULL
 )
 }
 \arguments{
@@ -34,10 +35,17 @@ authorizing a retry. Inspection always reports every original request.}
 
 \item{progress}{Show redacted retry progress on POSIX. Defaults to
 the interactive setting on POSIX and \code{FALSE} elsewhere.}
+
+\item{bundle_id}{Optional original named cut returned by collection, for
+wave inspection only. Omit to inspect the saved settled original cut.}
 }
 \value{
 For inspection, a data frame with one row per original physical
 request, its essay and traits, eligibility and the backend reason.
+For wave runs, \code{task_ids} identifies the planned tasks. Essay and trait
+labels come from results at that cut and may be missing on partial cuts.
+\code{dispatch_ready} identifies eligible rows in the saved settled original
+cut. JudgmentLLM still checks current evidence and account at dispatch.
 For dispatch or recovery, the backend response with counts for eligible,
 selected, retried, successful and remaining requests. A partial response
 means that acceptance still needs reconciliation.
@@ -46,12 +54,14 @@ means that acceptance still needs reconciliation.
 Retry verified expired requests from a saved Responses Batch run
 }
 \details{
-Use the JudgmentLLM #247 wheel recorded as
-\code{ordinary_openai_multi_job_backend} in \code{compatibility.json}. Retry here
-supports the ordinary single-job Luna and Terra Responses route.
-First collect and save the original settled cut with
-\code{collect_scoring_batch(save_reference = TRUE)}. Use the original OpenAI
-key for retry and keep the original store and inputs.
+Supports ordinary Luna and Terra Responses Batch. Use the
+reviewed \code{openai_wave_retry_backend} wheel for wave runs. The earlier
+\code{ordinary_openai_multi_job_backend} wheel still supports the legacy
+single-job retry. See \code{compatibility.json}.
+Finish all original waves and save the original cut with
+\code{collect_scoring_batch(save_reference = TRUE)} before dispatch.
+An expiration can already be eligible in a named partial cut.
+Use the original OpenAI key and keep the original store and inputs.
 
 Repeat the same call with the same essay selection after interruption,
 timeout or unresolved acceptance. The saved selection and retry identity
@@ -62,6 +72,10 @@ a later call can check eligibility again. A credential refusal during
 recovery leaves the saved selection available for the original key.
 A verified expiration is the evidence for replay. Pending, disputed
 and successful requests have no retry authority.
+A wave retry must fit in one job within the sealed limits. Select fewer
+essays if needed. Reconcile and collect an existing retry before
+starting a different selection. If a competing retry was refused and
+verified as unregistered, a later call checks current eligibility again.
 
 Once the retry is accepted, collect from the original saved run.
 \code{collect_scoring_batch(save_reference = TRUE)} saves a combined cut

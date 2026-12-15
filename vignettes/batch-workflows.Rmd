@@ -460,8 +460,8 @@ count. The audit summary shows receipt coverage and observed token subtotals
 alongside complete totals. The current backend exposes task-level coverage
 through `scoring_batch_coverage()` for single-job runs. The multi-job workflow
 uses named audits for score rows and member coverage. The installed synthetic
-checks use reduced fixture limits. Multi-job retry is tracked in
-[#115](https://github.com/shmercer/rubricLLM/issues/115).
+checks use reduced fixture limits. Use the [verified retry workflow](#retry-verified-expired-responses)
+for expired requests from original wave jobs.
 
 ## Reopen a saved settled cut
 
@@ -576,7 +576,7 @@ historical cut, pass its ID as `bundle_id`.
 
 Use the audit's result statuses and the usage table's `member_state` to
 inspect recorded failures. Explicit retry is available for verified
-expirations on the [ordinary single-job Responses route](#retry-verified-expired-responses).
+expirations on the [ordinary Responses route](#retry-verified-expired-responses).
 
 The existing [installed synthetic checks](../docs/documentation-release.md#settled-direct-rubric-batch-pin)
 demonstrate partial collection followed by verified settlement and
@@ -597,12 +597,31 @@ score-only Haiku uses its original receipt workflow and explicit ID.
 
 ## Retry verified expired Responses
 
-Use the reviewed JudgmentLLM #247 wheel recorded as
-`ordinary_openai_multi_job_backend` for this single-job workflow.
-Start with an ordinary proof-bound Luna or Terra Responses run whose original
-collection has returned `"ok"` and saved a settled reference. Keep the
-original store and inputs. Inspection works offline and reports the backend
-reason for each physical request.
+For ordinary Luna or Terra Responses waves, use the reviewed JudgmentLLM #251
+wheel recorded as `openai_wave_retry_backend` in `compatibility.json`.
+For the earlier single-job workflow, the reviewed #247
+`ordinary_openai_multi_job_backend` wheel also supports retry.
+Keep the original store and inputs. Inspection works offline and reports
+the backend reason for each original physical request.
+
+On a wave run, collect a named cut to inspect early failures. The backend
+can verify an expiration before all original jobs have finished. At a
+partial cut, `dispatch_ready` is false. Unresolved requests can have task IDs
+before their essay and trait labels appear in the results.
+
+```{r, eval=FALSE}
+partial <- collect_scoring_batch(store)
+retry_scoring_batch(store, inspect = TRUE, bundle_id = attr(partial, "bundle_id"))
+
+# Authorize the remaining original jobs and save their settled cut.
+original <- collect_scoring_batch(store, advance_waves = TRUE, save_reference = TRUE)
+```
+
+Continue collecting the original jobs until the settled reference is saved.
+If a terminal expiration leaves a plain collection wait partial, use
+`resume_scoring_batch(store)` before collecting again. This runs a bounded
+backend pass and can start an eligible original job if any remain.
+Before dispatch, inspect the current eligibility from that reference.
 
 ```{r, eval=FALSE}
 store <- "path/to/your-original-responses-run"
@@ -626,9 +645,21 @@ or create stays unresolved until its acceptance can be verified.
 If JudgmentLLM refuses the key before the first dispatch, collection can
 still reopen the original settled cut. Once you configure the original
 key, inspect current eligibility before making a new selection.
+For waves, each retry selection must fit one job within the original sealed
+limits. Select fewer essays if needed. Reconcile and collect the current
+retry before sending a different selection. If a competing retry is refused
+and verified as unregistered, a later all-eligible call uses the failures
+that are still eligible. Each original physical request
+can have one retry attempt on this route.
 
 After acceptance, collect from the same store until the pass returns `"ok"`
-and supplies a combined result reference. A partial pass can return a named cut.
+and supplies a combined result reference. Collection does not send retry
+POSTs. To inspect a named combined partial cut, pass the returned
+`bundle_id` with `include_retries = TRUE`.
+If an original expiration stops a plain wait before it polls an accepted
+retry job, use `resume_scoring_batch(store)` and then collect again. By
+this stage, the original jobs have settled and resume can collect work
+using the retained receipts.
 You can then reopen both cuts in fresh R without the key.
 
 ```{r, eval=FALSE}

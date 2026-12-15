@@ -1,0 +1,245 @@
+# Each phase uses the installed package and opens the saved run in fresh R.
+args <- commandArgs(trailingOnly = TRUE)
+phase <- args[[1L]]
+queue_refusal <- identical(args[[2L]], "queue-refusal")
+library(rubricLLM)
+store <- "store"
+essay_ids <- c("007", "7", "021", "21")
+
+expect_error <- function(expr, class) {
+  result <- tryCatch(force(expr), error = identity)
+  if (inherits(result, class)) return(invisible(result))
+  if (inherits(result, "error")) stop(result)
+  stop("Expected ", class, ".", call. = FALSE)
+}
+
+collect <- function(...) {
+  collect_scoring_batch(store, wait_seconds = 3, poll_interval_seconds = 0.1,
+                        progress = FALSE, save_reference = TRUE, ...)
+}
+settle <- function() {
+  for (pass in seq_len(3L)) {
+    resume_scoring_batch(store, max_io_steps = 256L)
+    cut <- collect()
+    if (cut$status == "ok") return(cut)
+  }
+  stop("Synthetic Batch did not settle.")
+}
+selected_retry <- function(...) {
+  retry_scoring_batch(store, item_ids = readLines("selected.txt"), ...)
+}
+other_retry <- function() retry_scoring_batch(store, item_ids = readLines("first-eligible.txt"))
+states <- function(reply) vapply(reply$data$original_jobs, `[[`, "", "state")
+complete <- function(audit) audit$results[audit$results$status == "complete", ]
+coverage <- function(audit) {
+  value <- summary(audit)
+  c(attempts = sum(value$members), observed = value$n_observed_attempts,
+    scored = nrow(complete(audit)))
+}
+
+switch(phase,
+  prepare = {
+    input <- rubric_responses(data.frame(
+      ID = essay_ids,
+      text = c("Put a bench by the path.", "A covered bench would keep visitors dry.",
+               "Add a bench in the garden.", "Shaded seats give walkers a place to rest.")
+    ))
+    rubric <- rubric_spec("bench-rubric", "Bench proposal", list(
+      rubric_trait("01", "Clarity", "Is the proposal clear?", c(low = 0, high = 5)),
+      rubric_trait("02", "Support", "Does it give a reason?", c(low = 0, high = 5))
+    ))
+    spec <- scoring_spec("openai", "responses", "gpt-6-luna", input, rubric, capture = "full",
+      generation = generation_spec(max_output_tokens = 300L),
+      execution = execution_spec(mode = "batch_native", grouping = "grouped", cache_policy = "off"),
+      prompt = prompt_spec(structured_output = "native",
+                           native_mechanism = "openai.responses.text.format"))
+    run <- prepare_scoring_batch(spec, store)
+    stopifnot(run$batch$summary$jobs == 2L, run$batch$summary$accepted_jobs == 0L)
+    writeLines(run$run_id, "run-id.txt")
+  },
+  submit = {
+    run <- submit_scoring_batch(store)
+    stopifnot(identical(run$outcome, "partial"), length(run$batch$accepted_jobs) == 1L)
+  },
+  partial_collect = {
+    first <- collect()
+    cut <- collect()
+    stopifnot(first$status == "partial", cut$status == "partial",
+              identical(states(cut), c("accepted", "capacity_waiting")),
+              is.null(attr(cut, "result_reference")))
+    writeLines(attr(cut, "bundle_id"), "partial-id.txt")
+    saveRDS(cut$data$original_jobs[[1L]]$acceptance, "first-receipt.rds")
+  },
+  partial_inspect = {
+    id <- readLines("partial-id.txt")
+    report <- retry_scoring_batch(store, inspect = TRUE, bundle_id = id)
+    stopifnot(nrow(report) == 4L, sum(report$eligible) == 1L, !any(report$dispatch_ready),
+              sum(is.na(report$item_id)) == 2L, all(lengths(report$task_ids) == 2L))
+    error <- expect_error(retry_scoring_batch(store, item_ids = report$item_id[report$eligible]),
+                          "rubricllm_result_reference_error")
+    stopifnot(grepl("Finish all original waves", conditionMessage(error), fixed = TRUE))
+    expect_error(scoring_batch_provenance(store), "rubricllm_result_reference_error")
+    audit <- scoring_batch_provenance(store, id)
+    stopifnot(identical(coverage(audit), c(attempts = 4L, observed = 2L, scored = 2L)))
+    saveRDS(audit$results, "partial-results.rds")
+    writeLines(report$item_id[report$eligible], "first-eligible.txt")
+  },
+  advance = {
+    reply <- resume_scoring_batch(store)
+    stopifnot(reply$status == "partial", identical(states(reply), rep("accepted", 2L)),
+              identical(reply$data$original_jobs[[1L]]$acceptance, readRDS("first-receipt.rds")))
+  },
+  original_collect = {
+    cut <- settle()
+    stopifnot(cut$status == "ok", !is.null(attr(cut, "result_reference")),
+              identical(cut$data$original_jobs[[1L]]$acceptance, readRDS("first-receipt.rds")))
+    saveRDS(cut$data$original_jobs, "original-jobs.rds")
+  },
+  settled_inspect = {
+    audit <- scoring_batch_provenance(store)
+    stopifnot(identical(coverage(audit), c(attempts = 4L, observed = 4L, scored = 2L)))
+    report <- retry_scoring_batch(store, inspect = TRUE)
+    stopifnot(setequal(report$item_id, essay_ids), sum(report$eligible) == 3L,
+              identical(report$dispatch_ready, report$eligible))
+    error <- expect_error(retry_scoring_batch(store, item_ids = report$item_id),
+                          "rubricllm_batch_retry_selection_error")
+    stopifnot(grepl("Every selected essay", conditionMessage(error), fixed = TRUE))
+    later_wave <- sort(setdiff(report$item_id[report$eligible], readLines("first-eligible.txt")))
+    chosen <- later_wave[[1L]]
+    writeLines(chosen, "selected.txt")
+    if (queue_refusal) writeLines(later_wave[[2L]], "remaining.txt")
+    saveRDS(audit$results, "original-results.rds")
+  },
+  wrong_key = {
+    error <- expect_error(selected_retry(), "rubricllm_backend_command_error")
+    stopifnot(identical(error$category, "retry_account_unverified"),
+              grepl("Configure the original OpenAI key", conditionMessage(error), fixed = TRUE))
+  },
+  oversize = {
+    error <- expect_error(retry_scoring_batch(store), "rubricllm_scoring_batch_unsupported")
+    stopifnot(grepl("Select fewer essays", conditionMessage(error), fixed = TRUE))
+  },
+  interrupted = {
+    expect_error(selected_retry(), "rubricllm_backend_protocol_error")
+  },
+  collect_unaccepted = {
+    cut <- collect()
+    stopifnot(cut$status == "partial", is.null(attr(cut, "result_reference")),
+              identical(cut$data$original_jobs, readRDS("original-jobs.rds")))
+    audit <- scoring_batch_provenance(store, attr(cut, "bundle_id"), include_retries = TRUE)
+    stopifnot(identical(coverage(audit), c(attempts = 5L, observed = 4L, scored = 2L)))
+  },
+  queue_blocked = {
+    before <- scoring_status(store)$data$batch
+    error <- expect_error(retry_scoring_batch(store), "rubricllm_backend_command_error")
+    stopifnot(identical(error$category, "validation"),
+              grepl("Reconcile and collect the existing OpenAI Batch retry",
+                    conditionMessage(error), fixed = TRUE),
+              identical(scoring_status(store)$data$batch, before))
+  },
+  lost = ,
+  uncertain = {
+    reply <- selected_retry()
+    stopifnot(reply$status == "partial", reply$data$selected_requests == 1L,
+              reply$data$retried_requests == 0L, is.null(reply$data$create_receipt))
+    if (phase == "lost") writeLines(reply$data$retry_id, "retry-id.txt")
+    stopifnot(identical(reply$data$retry_id, readLines("retry-id.txt")))
+  },
+  recover = {
+    progress <- character()
+    reply <- withCallingHandlers(selected_retry(progress = TRUE), message = function(event) {
+      progress <<- c(progress, trimws(conditionMessage(event)))
+      invokeRestart("muffleMessage")
+    })
+    stopifnot(reply$status == "ok", identical(reply$data$retry_id, readLines("retry-id.txt")),
+              reply$data$retried_requests == 1L, reply$data$eligible_requests == 3L,
+              identical(progress, c("Batch: Checking the saved retry.", "Batch: Retry accepted.")))
+    saveRDS(reply$data$create_receipt, "selected-receipt.rds")
+  },
+  collect_selected = {
+    cut <- settle()
+    stopifnot(cut$status == "ok", cut$data$batch$jobs == 3L,
+              !is.null(attr(cut, "result_reference")))
+    reply <- selected_retry()
+    stopifnot(reply$data$successful_requests == 1L,
+              identical(reply$data$create_receipt, readRDS("selected-receipt.rds")))
+    writeLines(attr(cut, "bundle_id"), "selected-cut.txt")
+  },
+  retry_other = {
+    reply <- other_retry()
+    stopifnot(reply$status == "ok", reply$data$eligible_requests == 2L,
+              reply$data$selected_requests == 1L, reply$data$retried_requests == 1L,
+              !identical(reply$data$retry_id, readLines("retry-id.txt")))
+    saveRDS(reply$data[c("retry_id", "create_receipt")], "other-receipt.rds")
+  },
+  collect_other = {
+    cut <- settle()
+    reply <- other_retry()
+    stopifnot(cut$data$batch$jobs == 4L, reply$data$successful_requests == 1L,
+              identical(reply$data[c("retry_id", "create_receipt")], readRDS("other-receipt.rds")))
+  },
+  inspect_remaining = {
+    report <- retry_scoring_batch(store, inspect = TRUE)
+    stopifnot(identical(report$item_id[report$eligible], readLines("remaining.txt")),
+              identical(report$dispatch_ready, report$eligible))
+  },
+  retry_remaining = {
+    n <- if (queue_refusal) 1L else 2L
+    report <- retry_scoring_batch(store, inspect = TRUE)
+    stopifnot(sum(report$eligible) == n, report$reason[report$item_id == readLines("selected.txt")] ==
+                "superseded")
+    reply <- retry_scoring_batch(store)
+    stopifnot(reply$status == "ok", reply$data$eligible_requests == n,
+              reply$data$selected_requests == n, reply$data$retried_requests == n)
+    if (queue_refusal) {
+      earlier <- c(readLines("blocked-id.txt"), readLines("retry-id.txt"), readRDS("other-receipt.rds")$retry_id)
+      stopifnot(!reply$data$retry_id %in% earlier)
+      saveRDS(reply$data[c("retry_id", "create_receipt")], "remaining-receipt.rds")
+    }
+  },
+  collect_final = {
+    cut <- settle()
+    stopifnot(cut$status == "ok", cut$data$batch$jobs == (if (queue_refusal) 5L else 4L),
+              !is.null(attr(cut, "result_reference")),
+              identical(cut$data$original_jobs, readRDS("original-jobs.rds")))
+    again <- collect()
+    stopifnot(identical(attr(cut, "result_reference"), attr(again, "result_reference")))
+    if (queue_refusal) {
+      reply <- retry_scoring_batch(store)
+      stopifnot(reply$data$successful_requests == 1L,
+                identical(reply$data[c("retry_id", "create_receipt")], readRDS("remaining-receipt.rds")))
+    }
+  },
+  reopen = {
+    stopifnot(Sys.getenv("OPENAI_API_KEY") == "")
+    final <- scoring_batch_provenance(store, include_retries = TRUE)
+    usage <- scoring_batch_usage(store, include_retries = TRUE)
+    original <- scoring_batch_provenance(store)
+    selected <- scoring_batch_provenance(store, readLines("selected-cut.txt"), include_retries = TRUE)
+    partial <- scoring_batch_provenance(store, readLines("partial-id.txt"))
+    stopifnot(identical(original$results, readRDS("original-results.rds")),
+              identical(partial$results, readRDS("partial-results.rds")),
+              identical(coverage(selected), c(attempts = 5L, observed = 5L, scored = 4L)),
+              identical(coverage(final), c(attempts = 7L, observed = 7L, scored = 8L)),
+              identical(final$manifest$run_id, readLines("run-id.txt")))
+    score <- as_score_table(final, layout = "wide", value = "primary_score")
+    expected <- ifelse(score$item_id %in% complete(original)$item_id, 0, 5)
+    stopifnot(setequal(score$item_id, essay_ids), nrow(score) == 4L,
+              identical(score$trait_01, expected), identical(score$trait_02, expected),
+              sum(attr(score, "attempt_counts")$n_failed) == 6L)
+    retries <- !is.na(usage$parent_receipt_sha256)
+    expired <- usage$member_state == "provider_error"
+    tokens <- summary(final)$tokens
+    stopifnot(!anyDuplicated(usage$observation_id), !anyDuplicated(usage$attempt_id),
+              length(unique(usage$request_uid)) == 4L, sum(retries) == 3L, sum(expired) == 3L,
+              all(usage$n_results == 2L), all(is.na(usage$input_tokens[expired])),
+              all(is.na(usage$cache_read_tokens[expired])),
+              sum(usage$cache_read_tokens == 0, na.rm = TRUE) == 1L,
+              all(is.na(usage$reported_cost_amount)),
+              is.na(tokens$total[tokens$counter == "input_tokens"]),
+              tokens$known_total[tokens$counter == "input_tokens"] == 80,
+              tokens$known_total[tokens$counter == "output_tokens"] == 40)
+  },
+  stop("Unknown synthetic wave retry phase.", call. = FALSE)
+)
+cat("PASS", phase, "\n")

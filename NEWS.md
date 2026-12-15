@@ -1,5 +1,13 @@
 # rubricLLM 0.0.0.9000
 
+* Inspect verified expirations in named partial OpenAI Responses wave cuts.
+  After all original waves settle, use `retry_scoring_batch()` for an
+  explicit all-eligible or essay-selected retry with the reviewed
+  JudgmentLLM #251 wheel. Reopen original and combined cuts with preserved
+  scores and physical-attempt usage.
+* Refresh an all-eligible wave retry selection after a verified
+  pre-registration capacity refusal once the current retry has settled.
+
 * Allow `collect_scoring_batch(advance_waves = TRUE)` to start eligible
   original OpenAI Responses jobs during a bounded wait on the reviewed
   JudgmentLLM #248 build. Plain collection and wait collect accepted jobs.
