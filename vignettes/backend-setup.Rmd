@@ -87,9 +87,11 @@ to build and verify it from source.
 Select the wheel for the original workflow in `compatibility.json` and
 verify its SHA-256 before installing it by file path. For historical Gemini
 Developer V4 cuts, use `named_batch_audit_backend`. For configured Gemini
-Developer V16 execution and its V4 cuts, use `ordinary_gemini_batch_backend`
-(#246). The earlier `ordinary_gemini_batch_legacy_backend` (#244) remains
-available for its omitted-thinking, together-order workflow and saved cuts.
+Developer V16 submission and its V4 cuts, use
+`gemini_batch_preparation_proof_backend`. The earlier
+`ordinary_gemini_batch_backend` (#246) and
+`ordinary_gemini_batch_legacy_backend` (#244) can collect their accepted
+jobs and reopen their saved cuts.
 For OpenAI Batch v2 and Anthropic Messages Batch v3, use the role documented
 for the original preparation and receipt.
 

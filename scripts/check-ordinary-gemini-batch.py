@@ -1,7 +1,8 @@
 """Check public installed R against the guarded Gemini Developer Batch fixture.
 
-Run under the #246 wheel's Python as python -IB SCRIPT SOURCE WHEEL
-PREVIOUS_CONFIGURED_CONSOLE HISTORICAL_AUDIT_CONSOLE R_LIBRARY [DEPENDENCY_LIBRARY ...].
+Run under the proof wheel's Python as python -IB SCRIPT SOURCE WHEEL
+PREVIOUS_CONFIGURED_CONSOLE HISTORICAL_AUDIT_CONSOLE BASE_R_LIBRARY R_LIBRARY
+[DEPENDENCY_LIBRARY ...].
 """
 import argparse
 import base64
@@ -17,8 +18,9 @@ from pathlib import Path
 from zipfile import ZipFile
 
 
-ROLE = "ordinary_gemini_batch_backend"
-PREVIOUS = "ordinary_gemini_batch_legacy_backend"
+ROLE = "gemini_batch_preparation_proof_backend"
+PREVIOUS = "ordinary_gemini_batch_backend"
+LEGACY = "ordinary_gemini_batch_legacy_backend"
 LITE = "gemini-3.5-flash-lite"
 FLASH = "gemini-3.8-flash"
 SCRIPTS = Path(__file__).resolve().parent
@@ -52,10 +54,13 @@ def console_wrapper(root, fixture, console, label):
     directory = root / label
     directory.mkdir()
     wrapper = directory / "judgmentllm"
-    wrapper.write_text("#!/bin/sh\nexec " + shlex.join([
+    command = [
         str(console.with_name("python")), "-IB", str(fixture),
         "configured-cli", str(root), str(console),
-    ]) + ' "$@"\n', encoding="utf-8")
+    ]
+    if label == "current":
+        command = [*command[:2], str(Path(__file__).resolve()), "--console-probe", *command[2:]]
+    wrapper.write_text("#!/bin/sh\nexec " + shlex.join(command) + ' "$@"\n', encoding="utf-8")
     wrapper.chmod(0o755)
     return directory
 
@@ -79,6 +84,120 @@ def assessment(traits, order, explanations):
 def snapshot(store):
     return {path.relative_to(store): hashlib.sha256(path.read_bytes()).hexdigest()
             if path.is_file() else None for path in store.rglob("*")}
+
+
+def replace_generation(path):
+    before = path.stat()
+    replacement = path.with_name(path.name + ".replacement")
+    replacement.write_bytes(path.read_bytes())
+    os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+    replacement.replace(path)
+    assert path.stat().st_ino != before.st_ino
+
+
+def console_probe(fixture, mode, directory, console, *args):
+    root = Path(directory)
+    command = [sys.executable, "-IB", fixture, mode, directory, console, *args]
+    if args[:2] not in (("batch", "verify-gemini-preparation"), ("batch", "submit")):
+        os.execv(sys.executable, command)
+    with (root / "batch-entrypoints.log").open("a", encoding="utf-8") as log:
+        log.write(args[1] + "\n")
+    if args[1] == "submit":
+        assert (root / "run/.batch-submit-attempted").is_dir()
+        if (root / "swap-on-submit").exists():
+            replace_generation(root / "items.jsonl")
+        os.execv(sys.executable, command)
+
+    assert not any(name in os.environ for name in ("GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"))
+    assert not (root / "run/.batch-submit-attempted").exists()
+    control = root / "proof-probe.json"
+    probe = json.loads(control.read_bytes()) if control.exists() else {}
+    if "replace" in probe:
+        # Swap the retained snapshot after its bytes have been verified.
+        from judgmentllm.preparation.freezing import FileGenerationWitnesses
+
+        require_unchanged = FileGenerationWitnesses.require_unchanged
+
+        def swap_verified_copy(self):
+            replace_generation(Path(probe["replace"]))
+            (root / "generation-replaced").touch()
+            require_unchanged(self)
+
+        FileGenerationWitnesses.require_unchanged = swap_verified_copy
+        sys.argv = [console, *args]
+        runpy.run_path(console, run_name="__main__")
+        return
+    if "field" in probe:
+        completed = subprocess.run([console, *args], check=True, capture_output=True, timeout=20)
+        envelope = json.loads(completed.stdout)
+        record = envelope["data"] if probe["in_data"] else envelope
+        record[probe["field"]] = probe["value"]
+        print(json.dumps(envelope))
+        if "exit" in probe:
+            raise SystemExit(probe["exit"])
+        return
+    os.execv(console, [console, *args])
+
+
+def check_preclaim(root, service, r):
+    control = root / "proof-probe.json"
+    claim = root / "run/.batch-submit-attempted"
+    ledger = root / "batch-entrypoints.log"
+    def refuse(action):
+        before = snapshot(root / "run")
+        calls = ledger.read_text().splitlines()
+        r("submit-compatibility", action)
+        assert ledger.read_text().splitlines() == calls + ["verify-gemini-preparation"]
+        assert not claim.exists() and snapshot(root / "run") == before
+        assert service.calls() == [] and service.get("configured_dispatches") is None
+
+    original = root / "items.jsonl"
+    if root.name.startswith("fresh-after-"):
+        if root.name == "fresh-after-original-edit":
+            edited = original.read_bytes().replace(b"Synthetic", b"synthetic")
+            assert edited != original.read_bytes()
+            original.write_bytes(edited)
+        else:
+            path = original if root.name == "fresh-after-original-replacement" else root / "run/scoring.json"
+            replace_generation(path)
+        refuse("proof-refuses")
+        # The rejected store stays unclaimed. A fresh preparation gets its own seal.
+        (root / "run").rename(root / "rejected")
+        print(f"{root.name}: changed preparation refused before claim or CLI submit", flush=True)
+        return
+
+    manifest, = (root / "run").glob("runs/*/manifest.json")
+    sources = json.loads(manifest.read_bytes())["sources"]
+    retained = next(source["snapshot"]["relative_path"] for source in sources
+                    if source["original_location"] == str(original))
+    staged = manifest.parent / retained
+
+    for field, value, in_data in [
+        ("run_id", "other", False), ("run_id", None, False),
+        ("schema_version", 2, False), ("preparation_proof_version", 2, True),
+        ("store", str(root), True), ("config", str(original), True),
+        ("source_manifest_sha256", "0" * 64, True),
+    ]:
+        control.write_text(json.dumps(dict(field=field, value=value, in_data=in_data)),
+                           encoding="utf-8")
+        refuse("protocol-refuses")
+    control.write_text(json.dumps(dict(field="schema_version", value=1, in_data=False, exit=1)),
+                       encoding="utf-8")
+    refuse("protocol-refuses")
+    control.unlink()
+
+    retained_bytes = staged.read_bytes()
+    changed = retained_bytes.replace(b"Synthetic", b"synthetic")
+    assert changed != retained_bytes
+    staged.write_bytes(changed)
+    refuse("proof-refuses")
+    staged.write_bytes(retained_bytes)
+    control.write_text(json.dumps({"replace": str(staged)}), encoding="utf-8")
+    refuse("proof-refuses")
+    assert (root / "generation-replaced").exists() and staged.read_bytes() == retained_bytes
+    control.unlink()
+
+    print(f"{root.name}: mismatched proofs and changed staged bytes or generation refused", flush=True)
 
 
 def verify_wire(root, service, effort, order, explanations, groups):
@@ -143,21 +262,29 @@ def main():
     parser.add_argument("wheel", type=Path)
     parser.add_argument("previous", type=Path)
     parser.add_argument("historical", type=Path)
+    parser.add_argument("base_library", type=Path)
     parser.add_argument("libraries", type=Path, nargs="+")
+    parser.add_argument("--previous-role", choices=(PREVIOUS, LEGACY), default=PREVIOUS)
     parser.add_argument("--case", action="append", help="Run only the named case. Repeat for multiple cases.")
     args = parser.parse_args()
-    source, wheel, previous, historical, *libraries = (
-        path.absolute() for path in (args.source, args.wheel, args.previous, args.historical, *args.libraries)
+    source, wheel, previous, historical, base_library, *libraries = (
+        path.absolute() for path in
+        (args.source, args.wheel, args.previous, args.historical, args.base_library, *args.libraries)
     )
+    previous_role = args.previous_role
     cases = [
         ("omitted-lite", LITE, "independent", "", "together", False, "", ROLE, ROLE),
-        ("retained-flash", FLASH, "grouped", "", "together", False, "", PREVIOUS, PREVIOUS),
-        ("upgrade-after-create", LITE, "independent", "", "together", False, "create", PREVIOUS, ROLE),
+        ("retained-flash", FLASH, "grouped", "", "together", False, "", previous_role, previous_role),
+        ("upgrade-after-create", LITE, "independent", "", "together", False, "create", previous_role, ROLE),
         ("lost-create", FLASH, "grouped", "", "together", False, "lost_create", ROLE, ROLE),
         ("explicit-lite-default", LITE, "independent", "minimal", "scores_first", True, "", ROLE, ROLE),
         ("explicit-flash-default", FLASH, "grouped", "medium", "explanations_first", True, "", ROLE, ROLE),
         ("order-only", FLASH, "grouped", "", "scores_first", True, "", ROLE, ROLE),
         ("flash-together", FLASH, "grouped", "high", "together", True, "", ROLE, ROLE),
+        ("fresh-after-original-edit", LITE, "independent", "", "together", False, "", ROLE, ROLE),
+        ("fresh-after-original-replacement", LITE, "independent", "", "together", False, "", ROLE, ROLE),
+        ("fresh-after-staged-config-replacement", LITE, "independent", "", "together", False, "", ROLE, ROLE),
+        ("changed-after-proof", LITE, "independent", "", "together", False, "", ROLE, ROLE),
     ]
     if args.case:
         if set(args.case) - {case[0] for case in cases}:
@@ -189,28 +316,52 @@ def main():
             service.set("model", f"models/{model}")
             service.set("configured_cut", cut or None)
             consoles = {ROLE: console_wrapper(root, fixture, console, "current"),
-                        PREVIOUS: console_wrapper(root, fixture, previous, "previous")}
+                        previous_role: console_wrapper(root, fixture, previous, "previous")}
 
-            def r(phase, *args, role=ROLE):
+            def r(phase, *args, role=ROLE, base=False):
+                r_libraries = [base_library, *libraries[1:]] if base else libraries
                 subprocess.run([
                     "Rscript", "--vanilla", SCRIPTS / f"check-ordinary-gemini-{phase}.R",
                     root, *map(str, args),
-                ], cwd=root, env={**env, "PATH": f"{consoles[role]}:{env['PATH']}"},
+                ], cwd=root, env={**env, "PATH": f"{consoles[role]}:{env['PATH']}",
+                                   "R_LIBS_USER": os.pathsep.join(map(str, r_libraries))},
                     check=True, timeout=120)
 
             flag = "yes" if explanations else "no"
-            guard = name in ("flash-together", "order-only")
-            r("first", model, grouping, effort, order, flag, cut, origin,
-              "guard" if guard else "submit", role=origin)
-            if guard:
+            old_console_guard = name in ("flash-together", "order-only", "omitted-lite")
+            fresh = name.startswith("fresh-after-")
+            preclaim = name == "omitted-lite" or fresh
+            owner_check = name == "changed-after-proof"
+            first_args = (model, grouping, effort, order, flag, cut, origin)
+            r("first", *first_args, "guard" if old_console_guard or preclaim or owner_check else "submit",
+              role=origin, base=origin == previous_role)
+            if old_console_guard:
                 assert service.calls() == [] and service.get("configured_dispatches") is None
                 original = snapshot(root / "run")
-                r("submit-compatibility", "reject", role=PREVIOUS)
+                r("submit-compatibility", "reject", role=previous_role)
                 assert snapshot(root / "run") == original
                 assert service.calls() == [] and service.get("configured_dispatches") is None
+                print(f"{name}: {previous_role} refused before claim or SDK dispatch", flush=True)
+                if not preclaim:
+                    r("submit-compatibility", "submit")
+            if preclaim:
+                check_preclaim(root, service, r)
+                if fresh:
+                    r("first", *first_args, "fresh")
+                    rejected = json.loads((root / "rejected/run-handle.json").read_bytes())
+                    prepared = json.loads((root / "run/run-handle.json").read_bytes())
+                    assert rejected["run_id"] != prepared["run_id"]
                 r("submit-compatibility", "submit")
-                print(f"{name}: #244 refused before claim or SDK dispatch; "
-                      "#246 submitted the same store", flush=True)
+            if owner_check:
+                (root / "swap-on-submit").touch()
+                r("submit-compatibility", "owned-refuses")
+                assert (root / "batch-entrypoints.log").read_text().splitlines()[-2:] == [
+                    "verify-gemini-preparation", "submit",
+                ]
+                assert service.calls() == [] and service.get("configured_dispatches") is None
+                print(f"{name}: submit rejected the new generation after claiming, with no SDK dispatch",
+                      flush=True)
+                continue
             service.set("configured_cut", None)
             before = service.calls()
             assert before == ["start", "finalize", "input", "create"]
@@ -243,8 +394,8 @@ def main():
             after_collect = service.calls()
             store = snapshot(root / "run")
             r("reopen", historical, len(groups), flag, "yes" if name == "retained-flash" else "no")
-            if collected_by == PREVIOUS:
-                r("reopen", historical, len(groups), flag, "no", role=PREVIOUS)
+            if collected_by == previous_role:
+                r("reopen", historical, len(groups), flag, "no", role=previous_role)
             assert snapshot(root / "run") == store and service.calls() == after_collect
             upload = verify_wire(root, service, effort, order, explanations, groups)
             print(f"{name}: {len(groups)} members, original receipt, named cut, "
@@ -252,4 +403,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--console-probe"]:
+        console_probe(*sys.argv[2:])
+    else:
+        main()

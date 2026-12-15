@@ -69,7 +69,7 @@
 #'   bound is exceeded, correct it and submit from the same prepared store.
 #'   Configure `OPENAI_API_KEY` in the R session and call submit once.
 #'   For Gemini Developer `gemini-3.5-flash-lite` and `gemini-3.8-flash`,
-#'   use the `ordinary_gemini_batch_backend` wheel and native JSON Schema
+#'   use the `gemini_batch_preparation_proof_backend` wheel and native JSON Schema
 #'   with cache off and omitted sampling controls. Leave `effort` unset for
 #'   provider-default thinking, or set `generation_spec(effort = ...)` to
 #'   `"low"`, `"medium"` or `"high"`. Flash-Lite also accepts `"minimal"`.
@@ -78,8 +78,10 @@
 #'   `"together"`, `"scores_first"` or `"explanations_first"`. This controls
 #'   the rendered instructions and schema order.
 #'   Native preparation with the reviewed wheel seals V16 execution intent
-#'   offline. The earlier `ordinary_gemini_batch_legacy_backend` wheel still
-#'   supports its original omitted-thinking, together-order execution.
+#'   offline. Before claiming submission, JudgmentLLM verifies the original
+#'   configuration, inputs and seal without credentials. If these have
+#'   changed, use a fresh preparation for the updated inputs. The earlier
+#'   Gemini wheels remain available for collecting their accepted jobs.
 #'   Earlier offline-only preparations remain local. Submit uses the configured
 #'   `GOOGLE_API_KEY` or `GEMINI_API_KEY` source (or an explicit `api_key`)
 #'   and can create one job of at most 16 members. Use the same source and
@@ -200,6 +202,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
     }
     if (openai) check_named_batch_audit_backend(backend, 2L, run, "ordinary_openai_batch_backend")
   }
+  if (gemini) check_gemini_batch_preparation(run, backend, config)
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   if (gemini) check_gemini_configured_credential(run, backend, env)
@@ -452,7 +455,7 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
     response$error$message <- "See the original store for Batch evidence."
   }
 
-  if (retry_inspect || command == "batch create-proof") {
+  if (retry_inspect || command %in% c("batch create-proof", "batch verify-gemini-preparation")) {
     if (!is.null(response$run_status) || length(response$artifacts) ||
         (retry_inspect && outcome == "partial") ||
         (outcome != "completed" && length(response$data))) invalid()
