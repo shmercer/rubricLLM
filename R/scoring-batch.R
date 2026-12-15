@@ -332,17 +332,23 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
                     haiku_refresh = c("batch", "status"), c("batch", action))
   if (refresh) extra <- c("--refresh", "--max-polls", "1", extra)
   name <- paste(command, collapse = " ")
+  retry_dispatch <- action == "retry" && !"--inspect" %in% extra
   process <- tryCatch({
     if (action == "collect") backend <- batch_wait_backend(run, backend, extra, progress)
-    stream <- action == "collect" && isTRUE(backend$progress)
+    stream <- (action == "collect" && isTRUE(backend$progress)) ||
+      (retry_dispatch && isTRUE(progress))
     args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json",
               if (stream) "--progress-jsonl")
-    stderr_callback <- if (stream) batch_progress_reader()
-    if ((refresh || action %in% c("submit", "collect", "resume")) && run$provider != "mock") {
+    stderr_callback <- if (stream) {
+      batch_progress_reader(if (retry_dispatch) render_batch_retry_progress else render_batch_progress)
+    }
+    if ((refresh || retry_dispatch || action %in% c("submit", "collect", "resume")) &&
+        run$provider != "mock") {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      timeout = timeout,
                                      env = env %||% backend_credential_env(run$provider, api_key),
-                                     stderr_callback = stderr_callback, check_configured = batch_openai_waves(run))
+                                     stderr_callback = stderr_callback,
+                                     check_configured = retry_dispatch || batch_openai_waves(run))
     } else {
       run_backend_process(backend$executable, args, timeout = timeout,
                           stderr_callback = stderr_callback)
@@ -354,12 +360,16 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
       stop(e)
     },
     interrupt = function(e) {
-      stop(errorCondition("The Batch operation was interrupted. Inspect the original store.",
+      message <- if (retry_dispatch) {
+        "The Batch retry was interrupted. Repeat the same retry call from the saved run."
+      } else "The Batch operation was interrupted. Inspect the original store."
+      stop(errorCondition(message,
                           class = c("rubricllm_scoring_interrupted", "interrupt"),
                           command = name, run = run))
     }
   )
-  response <- batch_response(process, name, run, refresh = refresh)
+  response <- batch_response(process, name, run, refresh = refresh,
+                             retry_inspect = action == "retry" && !retry_dispatch)
   attr(response, "backend_version") <- backend$version
   attr(response, "exit_status") <- process$status
   response
@@ -411,16 +421,18 @@ batch_create_proof <- function(run, backend, valid_receipt) {
   list(receipt = saved %||% receipt, jobs = jobs, sha256 = proof$create_proof_sha256)
 }
 
-batch_response <- function(process, command, run, refresh = FALSE) {
+batch_response <- function(process, command, run, refresh = FALSE, retry_inspect = FALSE) {
   invalid <- function() batch_protocol_error(command, run, process$status)
   response <- tryCatch(jsonlite::parse_json(process$stdout), error = function(e) NULL)
   fields <- c("schema_version", "command", "status", "run_id", "run_status", "artifacts", "data", "error")
   outcome <- live_exit_outcome(process$status)
+  retry <- command == "batch retry"
+  partial_commands <- c("batch submit", "batch collect", "batch resume", "batch retry")
   if (is.null(outcome) || outcome == "unknown" ||
       !result_has_fields(response, fields) || !identical(response$schema_version, 1L) ||
       !identical(response$command, command) ||
       !identical(response$status, switch(outcome, completed = "ok", partial = "partial", "error")) ||
-      (outcome == "partial" && !refresh && !command %in% c("batch submit", "batch collect", "batch resume")) ||
+      (outcome == "partial" && !refresh && !command %in% partial_commands) ||
       !live_run_identity(response$run_id, response$run_status) ||
       (!is.null(run$run_id) && !is.null(response$run_id) &&
        !identical(response$run_id, run$run_id)) ||
@@ -430,16 +442,19 @@ batch_response <- function(process, command, run, refresh = FALSE) {
   if (outcome == "completed") {
     if (!is.null(error)) invalid()
   } else {
+    categories <- c(live_error_categories, if (retry) "retry_account_unverified")
+    early_retry <- retry && identical(outcome, "failed") && is.null(response$run_status)
     if (!result_has_fields(error, c("category", "message", "retryable")) ||
-        !credential_choice(error$category, live_error_categories) ||
+        !credential_choice(error$category, categories) ||
         !result_string(error$message) || !live_flag(error$retryable) ||
-        (outcome == "partial") != (error$category == "partial_completion") ||
+        (!early_retry && (outcome == "partial") != (error$category == "partial_completion")) ||
         (outcome == "interrupted") != (error$category == "interrupted")) invalid()
     response$error$message <- "See the original store for Batch evidence."
   }
 
-  if (command == "batch create-proof") {
+  if (retry_inspect || command == "batch create-proof") {
     if (!is.null(response$run_status) || length(response$artifacts) ||
+        (retry_inspect && outcome == "partial") ||
         (outcome != "completed" && length(response$data))) invalid()
   } else if (command == "batch rubric-schedule") {
     if (!is.null(response$run_status) ||
@@ -514,9 +529,14 @@ batch_command_error <- function(response, run) {
   exit_status <- attr(response, "exit_status")
   kind <- switch(error$category, interrupted = "rubricllm_scoring_interrupted",
                  unsupported_capability = "rubricllm_scoring_batch_unsupported")
+  guidance <- if (response$command != "batch retry") "Inspect the original store." else if (
+    error$category == "retry_account_unverified"
+  ) "Configure the original OpenAI key and repeat the same retry call." else {
+    "Inspect retry eligibility and use the same saved run and selection to recover an interrupted retry."
+  }
   stop(errorCondition(
-    sprintf("JudgmentLLM %s returned %s (exit %d). Inspect the original store.",
-            response$command, error$category, exit_status),
+    sprintf("JudgmentLLM %s returned %s (exit %d). %s",
+            response$command, error$category, exit_status, guidance),
     class = c(kind, "rubricllm_backend_command_error"), command = response$command, run = run,
     exit_status = exit_status, category = error$category, retryable = error$retryable, response = response
   ))

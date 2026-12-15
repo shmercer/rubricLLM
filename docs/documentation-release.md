@@ -568,6 +568,32 @@ one upload and one create per store and compares the uploaded bytes to the
 prepared shard. [Study evidence](study-integration.md#ordinary-openai-responses-batch)
 for the remaining qualification scope.
 
+#### Ordinary OpenAI Responses Batch retry
+
+The `ordinary_openai_multi_job_backend` compatibility entry is also the
+exact build for single-job Responses retry. The shared JudgmentLLM #247
+wheel at `b3cbfeb1aa9d9833f7acfe7ccf79ed4872740619` contains the public
+retry contract from [#245](https://github.com/shmercer/judgmentllm/pull/245).
+Use the locked OpenAI extra and the fixture from that same source tree.
+
+```sh
+R_LIBS=/path/to/installed-r-library bash scripts/check-installed-backend.sh \
+  /path/to/reviewed-wheel /path/to/j247-venv --openai-batch-retry /path/to/JudgmentLLM-checkout
+```
+
+The existing required Linux R release job runs this check after the package
+check. It rebuilds the reviewed wheel from the pinned archive with
+`SOURCE_DATE_EPOCH=1760000000` and verifies its hash before installing it.
+The installed check uses synthetic grouped Luna requests. Separate R
+sessions inspect eligibility, submit all or selected verified failures, and
+recover interruption or lost create acknowledgment from the original store.
+The credential-refusal case collects the original settled cut, retries a
+selected essay, then uses the default selection for the remaining eligible
+essay.
+The provider fixture checks the exact uploaded requests and counts POSTs.
+Fresh R verifies both the original settled cut and the combined cut, with
+preserved scientific inputs, failed attempts and missing usage.
+
 #### Settled direct rubric Batch pin
 
 The `settled_direct_batch_backend` role uses JudgmentLLM 0.1.0a3 at merged

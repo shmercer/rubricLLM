@@ -117,6 +117,11 @@
 #'   completion estimate. Windows uses the ordinary quiet collection path.
 #'
 #'   Backend command errors carry the original run and validated response.
+#'   After [retry_scoring_batch()] accepts an OpenAI retry, continue collecting
+#'   from the original run. When `save_reference = TRUE` and collection
+#'   settles, the `result_reference` attribute identifies the combined cut.
+#'   Use `scoring_batch_provenance(include_retries = TRUE)` to reopen it.
+#'
 #'   During backend selection or collection, local interruption raises
 #'   `rubricllm_scoring_interrupted` and a subprocess timeout raises
 #'   `rubricllm_backend_timeout`. Both carry the original run and the
@@ -172,6 +177,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     ))
   }
   openai <- batch_ordinary_openai(run)
+  retry <- openai && dir.exists(openai_retry_directory(run))
   if (openai && !is.null(openai_study_seal)) {
     stop("Use the original ordinary Responses Batch submission without `openai_study_seal`.",
          call. = FALSE)
@@ -247,7 +253,9 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   proof_args <- character()
   if (proof_required) {
     if (openai) backend <- scoring_run_backend(run, backend)
-    roles <- if (save_reference) batch_settled_backend_role else if (openai) {
+    # A local selection can exist before admission. Use the retry-capable pin
+    # for that store, then let the verified reply identify any follow-up jobs.
+    roles <- if (retry) openai_wave_backend_role else if (save_reference) batch_settled_backend_role else if (openai) {
       "ordinary_openai_batch_backend"
     } else anthropic_direct_batch_roles(run$model)
     check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
@@ -276,7 +284,9 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
         !identical(response$data$source_manifest_sha256, manifest_sha256)) invalid()
     # A local interruption can stop collection before the owned job check.
     if (response$status == "partial" && is.null(echo)) return(response)
-    if (!identical(echo, proof$sha256) || !identical(response$data$batch$accepted_jobs, 1L)) invalid()
+    if (!identical(echo, proof$sha256) ||
+        (if (retry) response$data$batch$accepted_jobs < 1L else
+          !identical(response$data$batch$accepted_jobs, 1L))) invalid()
     if (!length(run$batch$accepted_jobs)) {
       run$batch$summary <- response$data$batch
       run$batch$create_receipt <- proof$receipt
@@ -302,7 +312,10 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     if (!identical(response$data$batch$accepted_jobs, 1L)) invalid()
     attr(response, "bundle_id") <- haiku_batch_audit(run, backend)$bundle_id
   }
-  if (save_reference && response$status == "ok") {
+  if (retry && response$data$batch$jobs > 1L) {
+    if (!is.null(cut)) invalid()
+    response <- collect_openai_retry_audit(run, backend, response, save_reference)
+  } else if (save_reference && response$status == "ok") {
     cut <- batch_settled_cut(cut, run, invalid, proof$sha256)
     verify_batch_audit(run, backend, cut$bundle_id, settled_cut = cut)
     save_batch_result_reference(run, cut)

@@ -1,5 +1,10 @@
 # rubricLLM 0.0.0.9000
 
+* Inspect and explicitly retry verified expirations from a saved ordinary
+  single-job OpenAI Responses Batch run with the reviewed JudgmentLLM #247
+  wheel. Reconcile an interrupted retry with the same essay selection and
+  reopen verified original and combined cuts with physical-attempt usage.
+
 * Adopt JudgmentLLM #247 for bounded original multi-job OpenAI Responses
   Batch. Submit one wave, collect accepted work, and explicitly resume
   eligible jobs from the original store. Reopen a named partial cut or a
