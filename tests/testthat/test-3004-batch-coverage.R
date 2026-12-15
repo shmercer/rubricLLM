@@ -157,7 +157,8 @@ test_that("Gemini coverage selects only the verified schedule console", {
 })
 
 test_that("Gemini V16 and V18 reject fabricated saved references before opening a backend", {
-  store <- withr::local_tempdir()
+  # The saved-handle mock bypasses the canonical store path from read_scoring_run().
+  store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
   manifest <- file.path(store, "manifest.json")
   run <- list(store = store, run_id = "001", mode = "batch_native", provider = "gemini",
               endpoint = "models.generate_content", model = "gemini-3.8-flash")
