@@ -1,27 +1,30 @@
 #' Compare planned and admitted scores for a saved rubric Batch cut
 #'
-#' @param run The original accepted OpenAI Responses or Anthropic Messages
-#'   Batch handle, or its directory as accepted by [read_scoring_run()].
-#' @param bundle_id The exact ID of a published OpenAI v2 or Anthropic v3 audit cut.
-#'   Omit to reopen the reference from
-#'   `collect_scoring_batch(save_reference = TRUE)`.
+#' @param run The original accepted direct rubric Batch handle, or its
+#'   directory as accepted by [read_scoring_run()].
+#' @param bundle_id The exact ID of a published OpenAI v2, Anthropic v3 or
+#'   Gemini v4 audit cut. Omit to reopen the reference from
+#'   `collect_scoring_batch(save_reference = TRUE)`. For Gemini V16 and V18,
+#'   supply the named cut ID for both partial and final results.
 #' @param backend A verified JudgmentLLM console from the
 #'   `rubric_batch_schedule_backend` build in `compatibility.json`. With
 #'   `NULL`, use [rubricllm_backend()] to discover that console. The earlier
 #'   `openai_rubric_batch_schedule_backend` build still supports OpenAI.
+#'   For Gemini, select the `gemini_rubric_batch_schedule_backend` build.
 #' @return A `rubric_batch_coverage` list with:
 #'   * `cut`: run, preparation, audit and schedule identities, result
 #'     high-water mark, and selection (`"saved_settled"` or `"named"`).
+#'     Gemini also includes the verified original create receipt SHA-256.
 #'   * `overall`, `by_essay`, `by_trait` and `by_model`: counts of
 #'     planned, admitted and missing scores, requested, available and
 #'     missing explanations, assessments without an explanation request,
 #'     and assessments with or without result rows.
 #'   * `assessments`: one row per original plan entry, with request flags,
-#'     result status and evidence availability. A missing status means
-#'     no row at this cut. `results` contains the exact normalized audit
-#'     rows, including failures.
+#'     result status, evidence availability and admitted `primary_score`.
+#'     A missing status means no row at this cut. `results` contains the
+#'     exact normalized audit rows, including failures.
 #'   * `planned_requests`: number of original physical requests.
-#'     `usage` contains the physical rows from [scoring_batch_usage()].
+#'     `usage` uses the physical-attempt row format of [scoring_batch_usage()].
 #'     `usage_summary` uses [summary()][summary.rubric_batch_audit], with
 #'     a `known_total` for each token counter alongside the reporting
 #'     attempt count and the full total when available.
@@ -31,7 +34,10 @@
 #'   Historical Haiku runs using the earlier study binding support audit
 #'   inspection through [scoring_batch_provenance()].
 #'   The reviewed schedule backend can also prepare, submit and collect the
-#'   supported ordinary direct Batch run and save its settled reference.
+#'   supported ordinary OpenAI or Anthropic run and save its settled reference.
+#'   Gemini coverage verifies accepted one-job configured Developer native
+#'   JSON Schema rubric Batch sealed as V16, V18 or V19 for Gemini 3.5 Flash-Lite
+#'   or Gemini 3.8 Flash. Streamed V19 also supports the saved final reference.
 #'   The original plan includes every essay and trait even when a named cut has
 #'   zero results. Only complete results with a primary score are admitted.
 #'   Explanation availability counts nonblank explanations on admitted rows
@@ -67,9 +73,13 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
   }
   openai <- batch_direct_responses(run)
   anthropic <- identical(run$mode, "batch_native") && batch_ordinary_anthropic(run)
-  if (!(openai || anthropic) || is.null(run$batch$create_receipt)) {
+  gemini <- batch_gemini_route(run)
+  accepted <- if (gemini) length(run$batch$accepted_jobs) == 1L else
+    (openai || anthropic) && !is.null(run$batch$create_receipt)
+  if (!accepted) {
     batch_unsupported(
-      "Coverage requires the original accepted ordinary OpenAI Responses or Anthropic Messages Batch receipt.",
+      paste("Coverage requires the original accepted single-job direct OpenAI Responses,",
+            "Anthropic Messages or configured Gemini Developer Batch run."),
       run
     )
   }
@@ -80,6 +90,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
                             "Use scoring_batch_provenance() with a named cut to inspect a historical audit."),
                       run)
   }
+  settled <- if (gemini && missing(bundle_id)) read_batch_result_reference(run)
   scratch <- normalizePath(tempdir(), winslash = "/", mustWork = TRUE)
   if (identical(scratch, run$store) || fs::path_has_parent(scratch, run$store)) {
     stop("Use an R temporary directory outside the original Batch store.", call. = FALSE)
@@ -87,7 +98,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
   backend <- scoring_run_backend(run, backend)
   schema <- batch_audit_schema(run)
   check_named_batch_audit_backend(backend, schema, run, rubric_batch_schedule_backend_roles(run))
-  settled <- if (missing(bundle_id)) read_batch_result_reference(run)
+  if (!gemini && missing(bundle_id)) settled <- read_batch_result_reference(run)
   if (!is.null(settled)) bundle_id <- settled$bundle_id
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
@@ -112,6 +123,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
 }
 
 rubric_batch_schedule_backend_roles <- function(run) {
+  if (batch_gemini_route(run)) return("gemini_rubric_batch_schedule_backend")
   c("rubric_batch_schedule_backend",
     if (batch_direct_responses(run)) "openai_rubric_batch_schedule_backend",
     if (batch_ordinary_anthropic(run)) anthropic_retry_backend_role)
@@ -127,14 +139,18 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
     batch_result_reference_error("The named Batch audit manifest is unavailable in the original store.",
                                  run)
   }
-  if (is.null(settled)) {
-    # The named-cut verifier binds the exact manifest bytes read here.
+  gemini <- batch_gemini_route(run)
+  if (is.null(settled) || gemini) {
+    # Gemini verifies both the named audit and finality in the schedule call.
     bytes <- read_audit_manifest_bytes(path)
     audit_sha256 <- digest::digest(bytes, algo = "sha256", serialize = FALSE)
     manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
     if (!identical(manifest[["bundle_id"]], bundle_id) ||
         !identical(manifest[["run_id"]], run$run_id) ||
         !identical(manifest[["schema_version"]], schema)) invalid()
+    if (!is.null(settled) && !identical(audit_sha256, settled$audit_manifest_sha256)) {
+      batch_result_reference_error("The final Gemini cut differs from the saved reference.", run)
+    }
   } else {
     # The schedule descriptor does not echo the full saved store and create proof.
     verified <- verify_batch_audit(run, backend, bundle_id, settled)
@@ -154,7 +170,8 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
   if (reply$status == "error") batch_command_error(reply, run)
   data <- reply$data
   fields <- c("rubric_schedule_version", "row_schema",
-              "requested_model", "row_count", "file", "audit")
+              "requested_model", "row_count", "file", "audit",
+              if (gemini) c("audit_manifest", "create_receipt_sha256"))
   cut <- data[["audit"]]
   if (!identical(reply$run_id, run$run_id) || !result_has_fields(data, fields) ||
       !identical(data$rubric_schedule_version, 1L) ||
@@ -168,6 +185,8 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
       !identical(cut$cut[names(manifest$cut)], manifest$cut) ||
       !result_has_fields(reply$artifacts, c("rubric_schedule", "audit_manifest")) ||
       !identical(batch_path(reply$artifacts$audit_manifest), path)) invalid()
+  if (gemini && (!result_sha256(data[["create_receipt_sha256"]]) ||
+                 !same_audit_manifest(data[["audit_manifest"]], manifest))) invalid()
 
   file <- data$file
   relative <- file[["relative_path"]]
@@ -185,12 +204,24 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
     direct_haiku = batch_ordinary_haiku(run), sonnet = batch_ordinary_sonnet(run),
     invalid = invalid, verified_settled_cut = settled
   )
-  list(rows = records, audit = audit, cut = list(
+  if (gemini) {
+    submission <- run$batch$accepted_jobs[[1L]]$submission_id
+    create <- Filter(function(row) {
+      identical(row$kind, "operation") && identical(row$entity_id, submission) &&
+        identical(row$record$record_type, "gemini_batch_create_v1") &&
+        identical(row$record$outcome, "accepted")
+    }, audit$controls)
+    if (length(audit$jobs) != 1L || length(create) != 1L ||
+        !identical(create[[1L]]$receipt_sha256, data$create_receipt_sha256)) invalid()
+  }
+  identity <- list(
     run_id = run$run_id, source_manifest_sha256 = run$batch$manifest_sha256,
     bundle_id = bundle_id, audit_manifest_sha256 = audit_sha256,
     schedule_sha256 = file$sha256, result_high_water_mark = cut$cut$result_high_water_mark,
     selection = if (is.null(settled)) "named" else "saved_settled"
-  ))
+  )
+  if (gemini) identity$create_receipt_sha256 <- data$create_receipt_sha256
+  list(rows = records, audit = audit, cut = identity)
 }
 
 rubric_batch_assessments <- function(records, audit, usage, run) {
@@ -233,8 +264,9 @@ rubric_batch_assessments <- function(records, audit, usage, run) {
 
   position <- match(assessments$task_id, results$task_id)
   assessments$result_status <- results$status[position]
-  assessments$score_admitted <- assessments$result_status %in% "complete" &
-    !is.na(results$primary_score[position])
+  score <- results$primary_score[position]
+  assessments$score_admitted <- assessments$result_status %in% "complete" & !is.na(score)
+  assessments$primary_score <- replace(score, !assessments$score_admitted, NA_real_)
   explanation <- trimws(results$explanation[position], whitespace = assessment_whitespace)
   assessments$explanation_available <- assessments$explanation_requested &
     assessments$score_admitted & !is.na(explanation) & nzchar(explanation)

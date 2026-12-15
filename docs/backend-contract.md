@@ -657,6 +657,30 @@ schema 1 logical results and reports usage once per member attempt. Use
 `read_rubric_audit()` for detached V4 inspection with `verification = "not_verified"`.
 [Historical Gemini audit contract](https://github.com/shmercer/judgmentllm/blob/8596b51567ea76f78876ae1b2ecc0aacc2e4f831/docs/native-batch.md#gemini-developer-batch-synthetic-lifecycle)
 
+#### Planned-versus-admitted Gemini Developer Batch coverage
+
+`scoring_batch_coverage()` uses the exact merged
+`gemini_rubric_batch_schedule_backend` pin in `inst/compatibility.json`.
+It supports accepted single-job configured native JSON Schema rubric
+preparations V16, V18 and V19 for Gemini 3.5 Flash-Lite and Gemini 3.8 Flash.
+Use the explicit V4 bundle ID for named zero-result, partial or final cuts.
+Streamed V19 can also reopen the saved final reference written by
+`collect_scoring_batch(save_reference = TRUE)`. V16 and V18 use named IDs.
+
+One `batch rubric-schedule` call binds the original preparation, configured
+create receipt, physical members and exact cut. For a saved V19 reference,
+`--require-settled` requires an exhausted source and a receipt for every
+original member. R checks the returned V4 manifest against the selected
+digest and the create receipt digest against the verified controls for the
+saved job. It reads the schedule and audited companions using their byte
+identities, then joins normalized results by the original task and attempt
+identities. The original store stays read-only. Only complete rows with
+primary scores enter the scientific counts. Coverage counts requested and
+available explanations separately, retains wholly missing essays, and
+reports token evidence and reported charges once per physical attempt.
+The coverage pin is scoped to inspection.
+[Verified schedule contract](https://github.com/shmercer/judgmentllm/blob/3fe93b31ca6a25a22a44e38c01f4f2ceee880b15/docs/cli-spec.md#verify-an-original-rubric-batch-schedule)
+
 Process discovery and execution are [#4](https://github.com/shmercer/rubricLLM/issues/4).
 Typed configuration, feature discovery and drift detection are
 [#29](https://github.com/shmercer/rubricLLM/issues/29). The pin lacks a

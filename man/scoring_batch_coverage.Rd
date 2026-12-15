@@ -7,33 +7,36 @@
 scoring_batch_coverage(run, bundle_id, backend = NULL)
 }
 \arguments{
-\item{run}{The original accepted OpenAI Responses or Anthropic Messages
-Batch handle, or its directory as accepted by \code{\link[=read_scoring_run]{read_scoring_run()}}.}
+\item{run}{The original accepted direct rubric Batch handle, or its
+directory as accepted by \code{\link[=read_scoring_run]{read_scoring_run()}}.}
 
-\item{bundle_id}{The exact ID of a published OpenAI v2 or Anthropic v3 audit cut.
-Omit to reopen the reference from
-\code{collect_scoring_batch(save_reference = TRUE)}.}
+\item{bundle_id}{The exact ID of a published OpenAI v2, Anthropic v3 or
+Gemini v4 audit cut. Omit to reopen the reference from
+\code{collect_scoring_batch(save_reference = TRUE)}. For Gemini V16 and V18,
+supply the named cut ID for both partial and final results.}
 
 \item{backend}{A verified JudgmentLLM console from the
 \code{rubric_batch_schedule_backend} build in \code{compatibility.json}. With
 \code{NULL}, use \code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover that console. The earlier
-\code{openai_rubric_batch_schedule_backend} build still supports OpenAI.}
+\code{openai_rubric_batch_schedule_backend} build still supports OpenAI.
+For Gemini, select the \code{gemini_rubric_batch_schedule_backend} build.}
 }
 \value{
 A \code{rubric_batch_coverage} list with:
 \itemize{
 \item \code{cut}: run, preparation, audit and schedule identities, result
 high-water mark, and selection (\code{"saved_settled"} or \code{"named"}).
+Gemini also includes the verified original create receipt SHA-256.
 \item \code{overall}, \code{by_essay}, \code{by_trait} and \code{by_model}: counts of
 planned, admitted and missing scores, requested, available and
 missing explanations, assessments without an explanation request,
 and assessments with or without result rows.
 \item \code{assessments}: one row per original plan entry, with request flags,
-result status and evidence availability. A missing status means
-no row at this cut. \code{results} contains the exact normalized audit
-rows, including failures.
+result status, evidence availability and admitted \code{primary_score}.
+A missing status means no row at this cut. \code{results} contains the
+exact normalized audit rows, including failures.
 \item \code{planned_requests}: number of original physical requests.
-\code{usage} contains the physical rows from \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.
+\code{usage} uses the physical-attempt row format of \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.
 \code{usage_summary} uses \link[=summary.rubric_batch_audit]{summary()}, with
 a \code{known_total} for each token counter alongside the reporting
 attempt count and the full total when available.
@@ -49,7 +52,10 @@ original accepted receipt and a verifiable committed create binding.
 Historical Haiku runs using the earlier study binding support audit
 inspection through \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}}.
 The reviewed schedule backend can also prepare, submit and collect the
-supported ordinary direct Batch run and save its settled reference.
+supported ordinary OpenAI or Anthropic run and save its settled reference.
+Gemini coverage verifies accepted one-job configured Developer native
+JSON Schema rubric Batch sealed as V16, V18 or V19 for Gemini 3.5 Flash-Lite
+or Gemini 3.8 Flash. Streamed V19 also supports the saved final reference.
 The original plan includes every essay and trait even when a named cut has
 zero results. Only complete results with a primary score are admitted.
 Explanation availability counts nonblank explanations on admitted rows
