@@ -244,7 +244,11 @@ code under your study's privacy and retention rules.
 
 ### Gemini Developer native Batch
 
-For `gemini-3.5-flash-lite` and `gemini-3.8-flash`, use the reviewed
+The ordinary workflow also supports an opt-in streamed V19 result File.
+See [streamed Gemini Batch collection and recovery](batch-workflows.html#collect-a-streamed-gemini-result-file)
+for the backend pin, limits and fresh-session workflow.
+
+For V16, `gemini-3.5-flash-lite` and `gemini-3.8-flash`, use the reviewed
 `gemini_batch_preparation_proof_backend` wheel from `compatibility.json`. Put that
 console on PATH so R discovers it for the full workflow. Use native Gemini
 JSON Schema, cache off and omitted sampling controls. Preview with

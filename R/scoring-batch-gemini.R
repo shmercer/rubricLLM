@@ -1,9 +1,10 @@
 gemini_batch_preflight_role <- "gemini_batch_preparation_proof_backend"
-ordinary_gemini_batch_roles <- c(gemini_batch_preflight_role,
+gemini_batch_stream_role <- "gemini_batch_stream_backend"
+ordinary_gemini_batch_roles <- c(gemini_batch_preflight_role, gemini_batch_stream_role,
                                  "ordinary_gemini_batch_backend",
                                  "ordinary_gemini_batch_legacy_backend")
 
-# V16 configured-credential execution is owned by the pinned backend. The
+# Configured-credential execution is owned by the pinned backend. The
 # original store contains its named create receipt and credential binding.
 batch_gemini_route <- function(run) {
   identical(run$provider, "gemini") && identical(run$endpoint, "models.generate_content") &&
@@ -11,17 +12,31 @@ batch_gemini_route <- function(run) {
     identical(run[["mode"]] %||% run[["execution"]][["mode"]], "batch_native")
 }
 
+batch_gemini_stream_run <- function(run) {
+  batch_gemini_route(run) && if (is.null(run$batch)) {
+    dir.exists(batch_gemini_marker(run, stream = TRUE))
+  } else {
+    manifest <- read_gemini_sealed_json(run$batch$manifest, run$batch$manifest_sha256, run)
+    identical(manifest[["schema_version"]], 19L)
+  }
+}
+
 check_gemini_batch_run <- function(run, backend, submitting = FALSE) {
-  path <- run$batch$manifest
-  manifest <- read_gemini_sealed_json(path, run$batch$manifest_sha256, run)
-  if (!batch_gemini_configured(run) || !identical(manifest[["schema_version"]], 16L) ||
+  manifest <- read_gemini_sealed_json(run$batch$manifest, run$batch$manifest_sha256, run)
+  version <- manifest[["schema_version"]]
+  stream <- identical(version, 19L)
+  if (!batch_gemini_configured(run) || !(identical(version, 16L) || stream) ||
       !identical(manifest[["run_id"]], run$run_id) ||
       !identical(manifest[["batch_shard_count"]], 1L) ||
       !live_object(manifest[["batch_context"]]) ||
-      !identical(manifest[["batch_context"]][["model"]], run$model)) {
-    batch_unsupported("Gemini execution requires the original one-job V16 preparation.", run)
+      !identical(manifest[["batch_context"]][["model"]], run$model) ||
+      (stream && (!identical(manifest[["max_result_file_bytes"]], 8388608L) ||
+                  !identical(manifest$batch_context$protocol, "gemini-developer-batch-execution-v1")))) {
+    batch_unsupported("Gemini execution requires the original one-job V16 or V19 preparation.", run)
   }
-  roles <- if (submitting) gemini_batch_preflight_role else ordinary_gemini_batch_roles
+  roles <- if (stream) gemini_batch_stream_role else if (submitting) {
+    c(gemini_batch_preflight_role, gemini_batch_stream_role)
+  } else ordinary_gemini_batch_roles
   check_named_batch_audit_backend(backend, 4L, run, roles)
 }
 
@@ -41,11 +56,20 @@ read_gemini_sealed_json <- function(path, sha256, run) {
   value
 }
 
-# A marker records which public preparation selected configured V16 execution.
-# Earlier V16 audit fixtures did not have this R-owned marker or submit claim.
-batch_gemini_marker <- function(run) file.path(run$store, ".gemini-configured-v16")
+# Earlier V16 audit fixtures did not have an R-owned route marker or claim.
+batch_gemini_marker <- function(run, stream = FALSE) {
+  file.path(run$store, if (stream) ".gemini-configured-v19" else ".gemini-configured-v16")
+}
+
 batch_gemini_configured <- function(run) {
-  dir.exists(batch_gemini_marker(run)) || dir.exists(batch_submit_claim(run))
+  dir.exists(batch_gemini_marker(run)) ||
+    dir.exists(batch_gemini_marker(run, stream = TRUE)) ||
+    dir.exists(batch_submit_claim(run))
+}
+
+batch_gemini_native_spec <- function(wire) {
+  batch_gemini_route(wire) && identical(wire$prompt$structured_output, "native") &&
+    identical(wire$prompt$native_mechanism, "gemini.generate_content.response_json_schema")
 }
 
 batch_gemini_prepare_remote <- function(wire, backend) {
@@ -93,4 +117,20 @@ check_gemini_configured_credential <- function(run, backend, env) {
                         category = "validation", run = run))
   }
   invisible(NULL)
+}
+
+# Use only evidence from the named cut. The live run state can advance while
+# the backend publishes or verifies an audit.
+gemini_batch_final_cut <- function(run, audit) {
+  jobs <- run$batch$accepted_jobs
+  if (length(jobs) != 1L) return(FALSE)
+  identity <- jobs[[1L]]$submission_id
+  exhausted <- any(vapply(audit$controls, function(row) {
+    identical(row$kind, "cursor") &&
+      identical(row$record$submission_id, identity) &&
+      identical(row$record$exhausted, TRUE)
+  }, logical(1)))
+  usage <- batch_usage_rows(audit)
+  exhausted && nrow(usage) > 0L && !anyNA(usage$observation_id) &&
+    all(is.na(usage$parent_receipt_sha256))
 }

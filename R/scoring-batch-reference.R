@@ -43,10 +43,11 @@ read_batch_result_reference <- function(run, missing_message = NULL) {
     if (length(bytes) != info$size) invalid()
     jsonlite::parse_json(rawToChar(bytes))
   }, error = function(e) invalid(), warning = function(w) invalid())
-  if (!batch_openai_waves(run)) return(batch_settled_cut(cut, run, invalid))
+  version <- if (batch_openai_waves(run)) 2L else if (batch_gemini_stream_run(run)) 3L
+  if (is.null(version)) return(batch_settled_cut(cut, run, invalid))
   hashes <- c("source_manifest_sha256", "bundle_id", "audit_manifest_sha256")
   fields <- c("schema_version", "run_id", "provider", "model", hashes)
-  if (!result_has_fields(cut, fields) || !identical(cut$schema_version, 2L) ||
+  if (!result_has_fields(cut, fields) || !identical(cut$schema_version, version) ||
       !identical(cut$run_id, run$run_id) || !identical(cut$provider, run$provider) ||
       !identical(cut$model, run$model) ||
       !identical(cut$source_manifest_sha256, run$batch$manifest_sha256) ||
@@ -71,4 +72,22 @@ save_batch_result_reference <- function(run, cut, keep_existing = FALSE) {
     batch_result_reference_error("A different settled Batch reference is already saved.", run)
   }
   invisible(saved)
+}
+
+named_batch_reference <- function(run, audit, schema_version) {
+  manifest <- audit$manifest
+  path <- batch_audit_manifest_path(run, manifest$bundle_id)
+  bytes <- read_audit_manifest_bytes(path)
+  ordered <- function(value) {
+    if (!is.list(value)) return(value)
+    if (!is.null(names(value))) value <- value[order(names(value), method = "radix")]
+    lapply(value, ordered)
+  }
+  recorded <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
+  if (!identical(ordered(recorded), ordered(manifest))) {
+    batch_result_reference_error("The named Batch audit manifest changed during verification.", run)
+  }
+  list(schema_version = schema_version, run_id = run$run_id, provider = run$provider, model = run$model,
+       source_manifest_sha256 = run$batch$manifest_sha256, bundle_id = manifest$bundle_id,
+       audit_manifest_sha256 = digest::digest(bytes, algo = "sha256", serialize = FALSE))
 }

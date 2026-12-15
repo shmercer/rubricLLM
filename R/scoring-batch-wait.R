@@ -10,7 +10,8 @@
 #'   `batch_progress_backend` for the general progress-enabled workflow.
 #'   Use `ordinary_anthropic_batch_backend` for Haiku and Sonnet Messages.
 #'   `rubric_batch_schedule_backend` also supports these ordinary direct routes.
-#'   For configured Gemini Developer use `ordinary_gemini_batch_backend`.
+#'   Use `gemini_batch_stream_backend` for configured Gemini Developer V19
+#'   and the compatible ordinary Gemini wheel for V16.
 #'   Reopen historical score-only Haiku stores with their original reviewed
 #'   console. Ordinary native Luna, Terra, Haiku and Sonnet use
 #'   [rubricllm_backend()] discovery when `backend` is `NULL`. Proof-bound
@@ -49,6 +50,11 @@
 #'   Use `FALSE` for quiet collection or `TRUE` to request progress in either
 #'   interactive or noninteractive R. `TRUE` requires POSIX and a console
 #'   whose `batch collect --help` lists `--progress-jsonl`.
+#' @param gemini_retry_download Logical. After V19 reports
+#'   `collection_retry_download_required`, authorize one bounded download
+#'   from the original accepted job's File. Omit wait, polling interval and
+#'   wave options. Use the original run and configured credential. If the
+#'   transfer is interrupted again, automatic collection remains paused.
 #' @param save_reference Logical. Set to `TRUE` to save the verified settled
 #'   cut for an ordinary proof-bound Responses or Messages rubric Batch.
 #'   Requires the reviewed `settled_direct_batch_backend` or
@@ -56,7 +62,9 @@
 #'   Messages, the `anthropic_batch_retry_backend` also saves the original cut.
 #'   On the pinned
 #'   ordinary multi-job Responses route, this saves a named v2 audit when
-#'   every original member has retained evidence.
+#'   every original member has retained evidence. On streamed Gemini V19,
+#'   this saves the final named V4 cut after verified File exhaustion and
+#'   evidence for every original member.
 #' @param advance_waves Logical. Set to `TRUE` after submitting an ordinary
 #'   OpenAI Responses wave run to authorize billable starts of eligible
 #'   original jobs during the wait. Use the `openai_original_wave_wait_backend`
@@ -72,17 +80,19 @@
 #'   `attr(result, "bundle_id")` identifies the verified v3 audit cut for
 #'   [scoring_batch_provenance()] and [scoring_batch_usage()]. For Gemini,
 #'   `attr(result, "bundle_id")` identifies the verified named v4 audit
-#'   published at this collection cut, including a partial cut. This is not
-#'   a registered settled reference. Pass that ID to those readers.
-#'   With `save_reference = TRUE`, successful settled collection returns
-#'   `data$settled_cut` and saves it as `rubricllm-batch-result-reference.json`
-#'   in the original store. A partial outcome does not save a reference.
+#'   published at this collection cut, including a partial cut. Pass that ID
+#'   to those readers for explicit historical selection.
+#'   With `save_reference = TRUE`, a final Gemini V19 cut returns a
+#'   `result_reference` attribute and saves the named reference in the store.
+#'   For ordinary single-job Responses and Messages, successful settled
+#'   collection returns `data$settled_cut`. The saved reference is
+#'   `rubricllm-batch-result-reference.json`. A partial outcome has no new reference.
 #'   For ordinary multi-job Responses, collection returns a verified named
 #'   v2 bundle ID in `attr(result, "bundle_id")`, including on partial cuts.
 #'   The final saved named reference is in `attr(result, "result_reference")`.
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
-#'   and Sonnet Messages routes, and configured Gemini Developer V16.
+#'   and Sonnet Messages routes, and configured Gemini Developer V16 and V19.
 #'   Plain Responses collection and wait read jobs with verified receipts.
 #'   With `advance_waves = TRUE`, JudgmentLLM verifies and saves results and
 #'   usage before freeing capacity for the next original job. Missing or
@@ -94,7 +104,11 @@
 #'   requires the same credential source and value used for submission. Its
 #'   backend checks the original named create receipt before any remote read;
 #'   an uncertain create is not resent. Reopen with [read_scoring_run()] and
-#'   collect from the original store. Use the same Anthropic key that submitted the
+#'   collect from the original store. V19 download continuation uses the
+#'   original receipt, Job, File, account and seal and respects local stop
+#'   and the collection deadline. A verified EOF or new member checkpoint
+#'   restores the backend's automatic download allowance.
+#'   Use the same Anthropic key that submitted the
 #'   original job. Historical Haiku can recover an already committed acknowledgment from
 #'   verified v3 provenance and uses a bounded status refresh when needed.
 #'   For ordinary single-job Responses and direct Haiku and Sonnet, R verifies
@@ -155,7 +169,15 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
                                   deadline_seconds = NULL, max_polls = NULL,
                                   max_io_steps = NULL, max_result_rows = NULL,
                                   progress = NULL, save_reference = FALSE,
-                                  advance_waves = FALSE) {
+                                  advance_waves = FALSE, gemini_retry_download = FALSE) {
+  if (!live_flag(gemini_retry_download)) {
+    stop("`gemini_retry_download` must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (gemini_retry_download &&
+      (!is.null(wait_seconds) || !is.null(poll_interval_seconds) || isTRUE(advance_waves))) {
+    stop("Gemini download continuation requires one collection pass without wait or wave options.",
+         call. = FALSE)
+  }
   if (!is.null(progress) && !live_flag(progress)) {
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
@@ -186,6 +208,10 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   manifest_sha256 <- batch_manifest_digest(run$batch$manifest, run)
   if (!identical(manifest_sha256, run$batch$manifest_sha256)) {
     batch_protocol_error("Batch manifest", run)
+  }
+  stream <- batch_gemini_stream_run(run)
+  if (gemini_retry_download && !stream) {
+    batch_unsupported("Gemini download continuation requires the original streamed V19 Batch run.", run)
   }
   if (batch_openai_waves(run)) {
     if (!is.null(openai_study_seal)) {
@@ -226,10 +252,10 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   fixture <- live_fixture_args(run, mock_fixture)
   anthropic <- batch_ordinary_anthropic(run)
   unsupported_reference <- function() {
-    batch_unsupported("Saving a settled reference requires ordinary proof-bound Responses or Messages Batch.",
+    batch_unsupported("Saving a reference requires ordinary proof-bound Responses or Messages Batch or streamed Gemini V19 Batch.",
                       run)
   }
-  if (save_reference && !openai && !anthropic) unsupported_reference()
+  if (save_reference && !openai && !anthropic && !stream) unsupported_reference()
   legacy_haiku <- FALSE
   if (anthropic) {
     legacy_haiku <- check_anthropic_batch_scope(run)
@@ -301,8 +327,9 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   }
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
-  args <- c("--wait", duration, interval, bounds, fixture, study_args, proof_args,
-            if (save_reference) "--publish-settled-cut")
+  args <- c(if (gemini_retry_download) "--gemini-retry-download" else "--wait",
+            duration, interval, bounds, fixture, study_args, proof_args,
+            if (save_reference && !stream) "--publish-settled-cut")
   response <- batch_call("collect", run, backend, args, api_key = api_key, env = env,
                          timeout = (wait_seconds %||% deadline_seconds %||% 30) + 30,
                          progress = progress)
@@ -338,8 +365,17 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     published <- batch_call("provenance", run, backend)
     if (published$status == "error") batch_command_error(published, run)
     bundle_id <- batch_audit_manifest(published, run)$bundle_id
-    scoring_batch_provenance(run, bundle_id, backend)
+    audit <- scoring_batch_provenance(run, bundle_id, backend)
     attr(response, "bundle_id") <- bundle_id
+    batch <- response$data$batch
+    if (stream && save_reference && response$status == "ok" && !batch$local_stop &&
+        batch$missing_members == 0L && batch$unresolved_operations == 0L && batch$conflicts == 0L &&
+        gemini_batch_final_cut(run, audit)) {
+      candidate <- named_batch_reference(run, audit, schema_version = 3L)
+      reference <- save_batch_result_reference(run, candidate, keep_existing = TRUE)
+      if (!identical(candidate, reference)) scoring_batch_provenance(run, backend = backend)
+      attr(response, "result_reference") <- reference
+    }
   }
   if (legacy_haiku) {
     if (!identical(response$data$batch$accepted_jobs, 1L)) invalid()
@@ -353,10 +389,16 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     } else {
       response <- collect_batch_retry_audit(run, backend, response, save_reference)
     }
-  } else if (save_reference && response$status == "ok") {
+  } else if (save_reference && !stream && response$status == "ok") {
     cut <- batch_settled_cut(cut, run, invalid, proof$sha256)
     verify_batch_audit(run, backend, cut$bundle_id, settled_cut = cut)
     save_batch_result_reference(run, cut)
+  }
+  if (stream && response$status == "partial" &&
+      "collection_retry_download_required" %in% unlist(response$data$collection$codes)) {
+    response$error$message <- paste("Automatic Gemini result downloads are paused.",
+                                    "Call collect_scoring_batch() on the original run with",
+                                    "gemini_retry_download = TRUE for one download.")
   }
   attr(response, "run") <- run
   response
@@ -385,7 +427,10 @@ batch_wait_count <- function(value, field, maximum = Inf) {
 
 batch_wait_backend <- function(run, backend, args, progress) {
   sealed <- "--openai-study-seal" %in% args
-  flags <- c("--wait", "--wait-seconds", "--poll-interval-seconds",
+  continuation <- "--gemini-retry-download" %in% args
+  flags <- c(if (continuation) "--gemini-retry-download" else {
+               c("--wait", "--wait-seconds", "--poll-interval-seconds")
+             },
              intersect(c("--deadline-seconds", "--max-polls", "--max-io-steps", "--max-result-rows",
                          "--expected-create-proof-sha256", "--publish-settled-cut",
                          "--advance-waves"), args),
@@ -393,6 +438,7 @@ batch_wait_backend <- function(run, backend, args, progress) {
              if ("--gemini-developer-seal" %in% args) c("--config", "--gemini-developer-seal"))
   required <- function() {
     pin <- if ("--advance-waves" %in% flags) paste(openai_wave_wait_backend_role, collapse = "` or `") else if (
+      "--gemini-retry-download" %in% flags) gemini_batch_stream_role else if (
       "--gemini-developer-seal" %in% flags) "ordinary_gemini_batch_backend" else if (
       "--publish-settled-cut" %in% flags) batch_settled_backend_role else if (
       batch_ordinary_openai(run)) "ordinary_openai_batch_backend" else if (

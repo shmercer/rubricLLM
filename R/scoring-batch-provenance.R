@@ -7,14 +7,14 @@
 #'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 #'   Omit it to reopen the settled cut saved by
 #'   `collect_scoring_batch(save_reference = TRUE)`. For ordinary multi-job
-#'   Responses, omission selects the saved final named v2 cut.
+#'   Responses and streamed Gemini V19, omission selects the saved final named cut.
 #' @param include_retries Reopen the verified Responses or Messages retry audit. Omit
 #'   `bundle_id` to use the latest saved combined cut, or supply the ID
 #'   returned by collection to read a named partial or historical cut.
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
 #'   an explicit path or backend descriptor for the reviewed
 #'   `named_batch_audit_backend` wheel in `compatibility.json` for historical
-#'   Gemini V4 cuts. Configured Gemini V16 cuts use the
+#'   Gemini V4 cuts. Use `gemini_batch_stream_backend` for V19. Configured Gemini V16 cuts use the
 #'   `ordinary_gemini_batch_backend` wheel or the earlier configured-route
 #'   `ordinary_gemini_batch_legacy_backend` wheel for its original scope. For direct
 #'   Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
@@ -67,8 +67,9 @@
 #'   the same console with `results provenance --run ID --store STORE --json`
 #'   and use `data$manifest$bundle_id` from the JSON response to reopen it.
 #'   Gemini collection publishes and verifies its current named cut and
-#'   returns the ID as the `bundle_id` attribute; use an explicit ID to
-#'   reopen it without credentials. V4 is not a registered settled cut.
+#'   returns the ID as the `bundle_id` attribute. Use an explicit ID to
+#'   reopen that cut without credentials. For a V19 final cut saved by
+#'   collection, omit the ID to reopen the exact referenced V4 audit.
 #' @export
 scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_retries = FALSE) {
   if (!live_flag(include_retries)) stop("`include_retries` must be TRUE or FALSE.", call. = FALSE)
@@ -105,13 +106,15 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
   direct_haiku <- haiku &&
     identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE, manifest = preparation), FALSE)
   openai <- batch_ordinary_openai(run)
-  if (!waves && !is.null(settled_cut) &&
+  gemini_stream <- batch_gemini_stream_run(run)
+  if (!waves && !gemini_stream && !is.null(settled_cut) &&
       (!(openai || sonnet || direct_haiku) || length(run$batch$accepted_jobs) != 1L ||
        is.null(run$batch$create_receipt))) {
     batch_result_reference_error("A saved settled Batch reference requires the original direct Batch receipt.",
                                  run)
   }
-  roles <- if (waves) openai_wave_backend_role else if (!is.null(settled_cut)) batch_settled_backend_role else if (openai) {
+  roles <- if (waves) openai_wave_backend_role else if (gemini_stream) gemini_batch_stream_role else if (
+    !is.null(settled_cut)) batch_settled_backend_role else if (openai) {
     "ordinary_openai_batch_backend"
   } else if (sonnet) {
     c(anthropic_direct_batch_roles(model), if (!length(run$batch$accepted_jobs)) "named_batch_audit_backend")
@@ -129,7 +132,7 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
   backend <- scoring_run_backend(run, backend)
   check_named_batch_audit_backend(backend, batch_audit_schema(run), run, roles)
   if (waves) return(read_openai_wave_audit(run, backend, bundle_id, settled_cut))
-  response <- verify_batch_audit(run, backend, bundle_id, settled_cut)
+  response <- verify_batch_audit(run, backend, bundle_id, if (!gemini_stream) settled_cut)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   # The local reader checks the consumed bytes against the named response.
   audit <- read_audit_bundle(response$data$manifest, batch_path(response$data$manifest_path))
@@ -142,6 +145,11 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
   }
   check_batch_audit_receipt(audit, run, backend, openai, direct_haiku, sonnet, model, invalid,
                             verified_settled_cut = settled_cut)
+  if (gemini_stream && !is.null(settled_cut) &&
+      (!gemini_batch_final_cut(run, audit) ||
+       !identical(settled_cut, named_batch_reference(run, audit, schema_version = 3L)))) {
+    batch_result_reference_error("The final Gemini cut differs from the saved reference.", run)
+  }
   audit$verification <- "verified"
   audit$provenance <- response
   structure(audit, class = "rubric_batch_audit")

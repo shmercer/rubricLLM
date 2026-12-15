@@ -1,5 +1,10 @@
 # rubricLLM 0.0.0.9000
 
+* Opt in to streamed result Files for configured Gemini Developer native
+  rubric Batch using JudgmentLLM #256. Continue an interrupted download from
+  the original run after automatic collection pauses, and reopen its saved
+  final audit and physical usage offline.
+
 * Inspect and explicitly retry verified expirations in ordinary single-job
   Haiku 5.5 and Sonnet 5.5 Messages Batch using JudgmentLLM #255. Reopen the
   original or combined results and physical usage from the same saved run.

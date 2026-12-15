@@ -5,7 +5,13 @@
 \alias{submit_scoring_batch}
 \title{Prepare and explicitly submit a native Batch run}
 \usage{
-prepare_scoring_batch(spec, run_dir, backend = NULL, mock_fixture = NULL)
+prepare_scoring_batch(
+  spec,
+  run_dir,
+  backend = NULL,
+  mock_fixture = NULL,
+  gemini_stream_result_file = FALSE
+)
 
 submit_scoring_batch(
   run,
@@ -29,6 +35,12 @@ path, or a backend descriptor.}
 
 \item{mock_fixture}{Optional path to a synthetic CLI fixture. Supply it
 consistently across preparation and submission for \code{mock/synthetic}.}
+
+\item{gemini_stream_result_file}{Logical. Opt in at preparation to the
+configured Gemini Developer V19 result File envelope. Select the reviewed
+\code{gemini_batch_stream_backend} console through normal backend discovery or
+\code{backend}. The envelope allows one 8 MiB result File and 512 KiB per
+record. The one-job limit remains 16 members and 16 MiB of input.}
 
 \item{run}{A prepared handle or the path to its original directory.}
 
@@ -124,8 +136,9 @@ claiming the prepared run; configure it and submit the same store. An
 existing claim is never removed merely because no wire call was observed.
 Once a submission is claimed, an uncertain operation is never resent. The
 original store and sources must remain available.
-The aggregate result File is limited to 64 KiB. Remote cancellation,
-scientific retry and multi-job execution are unavailable for this route.
+V16 allows a 64 KiB aggregate result File. Use
+\code{gemini_stream_result_file = TRUE} for a new V19 preparation and
+\code{\link[=collect_scoring_batch]{collect_scoring_batch()}} for original-job collection and download continuation.
 Provider order adherence, performance at study scale and actual costs
 remain unverified.
 Other Anthropic Messages scope supports local preparation and status. Unsupported
