@@ -14,6 +14,11 @@
   eligible jobs from the original store. Reopen a named partial cut or a
   saved final cut for verified scores and once-per-attempt usage.
 
+* Verify the original one-job Gemini Developer Batch preparation with the
+  reviewed JudgmentLLM #249 verifier before claiming submission. If the
+  original inputs or proof fail verification, the store stays unclaimed.
+  Earlier reviewed Gemini wheels can still collect accepted jobs.
+
 * Use the reviewed JudgmentLLM #246 build for configured Gemini Developer
   Batch thinking levels and all three direct explanation orders. The typed R
   controls preserve omitted thinking and explicit defaults. The earlier

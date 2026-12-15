@@ -653,7 +653,7 @@ Keep the original store, R run receipt and published bundle ID. Verify the
 wheel SHA-256 in `compatibility.json` for the role that matches the original
 workflow. Configured Gemini Developer V16 collection returns the named V4
 bundle ID as the `bundle_id` attribute. Reopen it with
-`ordinary_gemini_batch_backend` (#246), or
+`gemini_batch_preparation_proof_backend`, `ordinary_gemini_batch_backend` (#246), or
 `ordinary_gemini_batch_legacy_backend` (#244) for its original
 omitted-thinking, together-order scope. The historical Gemini V4 audit
 workflow uses `named_batch_audit_backend`. For OpenAI v2 and Anthropic v3,
@@ -721,7 +721,7 @@ publications lack snapshot attestation and remain readable as `"not_verified"`.
 | Ordinary native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic preparation, status and named v2 audit | Public R submit and proof-bound fresh-session collection verified on synthetic transport with #212 |
 | Sealed native JSON Schema: Luna and Terra on `openai/responses` | Installed synthetic matrix verifies R preparation, local status, and audit. R collection is verified for grouped Luna with explanations first. | The sealed CLI handles approval, submission, and refresh. |
 | V3 `anthropic/messages` | Installed offline check with the reviewed Anthropic extra | Direct Haiku 5.5 and Sonnet 5.5 (#214) and historical Haiku (#192) submit and collect verified on synthetic transport |
-| Configured native JSON Schema on `gemini/models.generate_content` | Installed V16 preparation and local status for the two Gemini study models | One-job submit and receipt-backed collection verified with synthetic transport. Use #246 for explicit thinking or separate explanation orders. |
+| Configured native JSON Schema on `gemini/models.generate_content` | Installed V16 preparation and local status for the two Gemini study models | All new one-job V16 submissions use `gemini_batch_preparation_proof_backend`, including explicit thinking and separate explanation orders. Submission and receipt-backed collection were verified on synthetic transport. |
 | Historical V15 Gemini Developer Batch | Installed offline preparation and inspection | Local workflow |
 | Decisions routes, TypeSafe Jev and other routes | Unsupported by this workflow | Unsupported by this workflow |
 

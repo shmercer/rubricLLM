@@ -102,7 +102,7 @@ Submission allows at most 30 seconds and 1,024 I/O steps. If either
 bound is exceeded, correct it and submit from the same prepared store.
 Configure \code{OPENAI_API_KEY} in the R session and call submit once.
 For Gemini Developer \code{gemini-3.5-flash-lite} and \code{gemini-3.8-flash},
-use the \code{ordinary_gemini_batch_backend} wheel and native JSON Schema
+use the \code{gemini_batch_preparation_proof_backend} wheel and native JSON Schema
 with cache off and omitted sampling controls. Leave \code{effort} unset for
 provider-default thinking, or set \code{generation_spec(effort = ...)} to
 \code{"low"}, \code{"medium"} or \code{"high"}. Flash-Lite also accepts \code{"minimal"}.
@@ -111,8 +111,10 @@ are distinct from omission. With explanations enabled, use
 \code{"together"}, \code{"scores_first"} or \code{"explanations_first"}. This controls
 the rendered instructions and schema order.
 Native preparation with the reviewed wheel seals V16 execution intent
-offline. The earlier \code{ordinary_gemini_batch_legacy_backend} wheel still
-supports its original omitted-thinking, together-order execution.
+offline. Before claiming submission, JudgmentLLM verifies the original
+configuration, inputs and seal without credentials. If these have
+changed, use a fresh preparation for the updated inputs. The earlier
+Gemini wheels remain available for collecting their accepted jobs.
 Earlier offline-only preparations remain local. Submit uses the configured
 \code{GOOGLE_API_KEY} or \code{GEMINI_API_KEY} source (or an explicit \code{api_key})
 and can create one job of at most 16 members. Use the same source and

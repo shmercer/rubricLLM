@@ -8,21 +8,27 @@ order <- args[[5L]]
 explanations <- args[[6L]] == "yes"
 interrupted <- args[[7L]] != ""
 role <- args[[8L]]
+action <- args[[9L]]
 
 setup <- check_setup("gemini", details = TRUE)
 stopifnot(identical(setup$build$status, "verified"), role %in% setup$build$roles,
           identical(setup$backend$executable, unname(Sys.which("judgmentllm"))))
-writeLines(jsonlite::toJSON(list(schema_version = 1L, item_id = "007",
-                               text = "Synthetic response."), auto_unbox = TRUE), "items.jsonl")
+if (action != "fresh") {
+  writeLines(jsonlite::toJSON(list(schema_version = 1L, item_id = "007",
+                                 text = "Synthetic response."), auto_unbox = TRUE), "items.jsonl")
+}
+response_text <- jsonlite::parse_json(readLines("items.jsonl", warn = FALSE))$text
 traits <- c("01", "02")
 rubric <- rubric_spec("001", "Fixture", lapply(traits, function(id) {
   rubric_trait(id, paste("Trait", id), "Evidence",
                list(rubric_level("00", "Basic", 1), rubric_level("01", "Strong", 7)))
 }))
-write_rubric(rubric, "rubric.md")
+if (action != "fresh") write_rubric(rubric, "rubric.md")
 stopifnot(identical(read_rubric("rubric.md"), rubric))
-writeLines(c("Assess this response.", "{{ rubric }}", "{{ exemplars }}",
-             "{{ output_instructions }}", "{{ response }}"), "prompt.txt")
+if (action != "fresh") {
+  writeLines(c("Assess this response.", "{{ rubric }}", "{{ exemplars }}",
+               "{{ output_instructions }}", "{{ response }}"), "prompt.txt")
+}
 spec <- scoring_spec("gemini", "models.generate_content", model, "items.jsonl", rubric,
   prompt = prompt_spec(file = "prompt.txt", structured_output = "native", output_order = order,
                       native_mechanism = "gemini.generate_content.response_json_schema"),
@@ -40,7 +46,7 @@ previews <- lapply(if (grouping == "grouped") traits[1L] else traits, function(t
   preview <- preview_scoring(spec, "007", trait)$data
   stopifnot(identical(preview$availability, "exact"),
             grepl("Assess this response.", preview$text, fixed = TRUE),
-            grepl("Synthetic response.", preview$text, fixed = TRUE),
+            grepl(response_text, preview$text, fixed = TRUE),
             grepl("Synthetic anchor.", preview$text, fixed = TRUE))
   preview$text
 })
@@ -72,7 +78,7 @@ stopifnot(inherits(missing, "rubricllm_backend_command_error"),
           !dir.exists(file.path("run", ".batch-submit-attempted")),
           scoring_status(run)$data$batch$unresolved_operations == 0L)
 
-if (args[[9L]] == "guard") quit(save = "no")
+if (action %in% c("guard", "fresh")) quit(save = "no")
 
 Sys.setenv(GOOGLE_API_KEY = "synthetic-gemini-developer-original")
 if (interrupted) {

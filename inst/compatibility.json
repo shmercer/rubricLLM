@@ -262,6 +262,17 @@
     "wheel_sha256": "a12d6296531a95026fa7268d5464e283a1ed275c03455fcea61a43f1d0e27723",
     "package_payload_sha256": "39a7717b6475fbe83365585a711b33c4716e8d0029a4898d588515cd506c01d7"
   },
+  "gemini_batch_preparation_proof_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Configured Gemini Developer native rubric Batch V16 preparation proof, execution, and named V4 audit",
+    "commit": "d4384b488010295452b4d872d2d2c8d458d1d2c8",
+    "tree": "a20501cb0181293b5edf5613ba36ad8058c35f17",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "1b6545b212a439881e245f0fd7eff1328dc3cd83d8cf47c5251a2a2a2695a410",
+    "package_payload_sha256": "90015d2e994fdcc0e27a77dff0b85f9fa4d5e94df5bc342196b132e49a21a3a4"
+  },
   "ordinary_gemini_batch_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

@@ -245,7 +245,7 @@ code under your study's privacy and retention rules.
 ### Gemini Developer native Batch
 
 For `gemini-3.5-flash-lite` and `gemini-3.8-flash`, use the reviewed
-`ordinary_gemini_batch_backend` wheel from `compatibility.json`. Put that
+`gemini_batch_preparation_proof_backend` wheel from `compatibility.json`. Put that
 console on PATH so R discovers it for the full workflow. Use native Gemini
 JSON Schema, cache off and omitted sampling controls. Preview with
 `preview_scoring()` and call `prepare_scoring_batch()` to seal V16 execution

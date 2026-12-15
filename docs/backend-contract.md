@@ -637,13 +637,15 @@ with `verification = "not_verified"`. This workflow covers offline inspection.
 
 #### Saved Gemini Developer Batch audit inspection
 
-For configured Gemini Developer V16, use `ordinary_gemini_batch_backend`
-(#246). The earlier `ordinary_gemini_batch_legacy_backend` (#244) serves
-its omitted-thinking, together-order workflow and saved cuts. Before
-claiming a submission, R verifies the frozen specification against the
-original V16 manifest. An explicit thinking setting or separate explanation
-order requires #246. Collection checks the original accepted-job receipt and
-returns the V4 bundle ID. [Configured Gemini contract](https://github.com/shmercer/judgmentllm/blob/375bc9bd58656b1fa9dc1c6483a2d1cdce0548dc/docs/native-batch.md#configured-credential-execution)
+For configured Gemini Developer V16 submission, use
+`gemini_batch_preparation_proof_backend`. R calls the credential-free
+`batch verify-gemini-preparation` before claiming the store. It checks the
+versioned proof against the original run, store, staged configuration and
+seal. JudgmentLLM verifies the preparation again under executor ownership
+at submit. Collection checks the original accepted-job receipt and returns
+the V4 bundle ID. The earlier `ordinary_gemini_batch_backend` (#246) and
+`ordinary_gemini_batch_legacy_backend` (#244) still support collection and
+audit of their accepted jobs. [Preparation proof contract](https://github.com/shmercer/judgmentllm/blob/d4384b488010295452b4d872d2d2c8d458d1d2c8/docs/cli-spec.md#verify-the-original-gemini-preparation-before-a-submit-claim)
 
 Historical Gemini Developer V4 audits use `named_batch_audit_backend`.
 To reopen either kind of cut without credentials, pass the original store's

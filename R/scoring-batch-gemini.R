@@ -1,4 +1,6 @@
-ordinary_gemini_batch_roles <- c("ordinary_gemini_batch_backend",
+gemini_batch_preflight_role <- "gemini_batch_preparation_proof_backend"
+ordinary_gemini_batch_roles <- c(gemini_batch_preflight_role,
+                                 "ordinary_gemini_batch_backend",
                                  "ordinary_gemini_batch_legacy_backend")
 
 # V16 configured-credential execution is owned by the pinned backend. The
@@ -19,45 +21,16 @@ check_gemini_batch_run <- function(run, backend, submitting = FALSE) {
       !identical(manifest[["batch_context"]][["model"]], run$model)) {
     batch_unsupported("Gemini execution requires the original one-job V16 preparation.", run)
   }
-  roles <- ordinary_gemini_batch_roles
-  if (submitting && gemini_sealed_study_controls(manifest, run)) {
-    roles <- "ordinary_gemini_batch_backend"
-  }
+  roles <- if (submitting) gemini_batch_preflight_role else ordinary_gemini_batch_roles
   check_named_batch_audit_backend(backend, 4L, run, roles)
 }
 
-# Use the frozen specification referenced by the verified manifest. In
-# particular, the staged scoring.json can differ from the sealed output order.
-gemini_sealed_study_controls <- function(manifest, run) {
-  artifact <- manifest[["specification"]]
-  if (!live_object(artifact) || !identical(artifact[["schema_version"]], 1L) ||
-      !result_sha256(artifact[["sha256"]]) || !result_count(artifact[["byte_length"]])) {
-    batch_protocol_error("Gemini Batch specification", run)
-  }
-  sha256 <- artifact[["sha256"]]
-  relative <- paste0("objects/", substr(sha256, 1L, 2L), "/", sha256)
-  if (!identical(artifact[["relative_path"]], relative)) {
-    batch_protocol_error("Gemini Batch specification", run)
-  }
-  path <- file.path(dirname(run$batch$manifest), relative)
-  spec <- read_gemini_sealed_json(path, sha256, run, artifact[["byte_length"]])
-  prompt <- spec[["prompt"]]
-  generation <- spec[["generation"]]
-  order <- if (live_object(prompt)) prompt[["output_order"]]
-  if (!credential_choice(order, c("together", "scores_first", "explanations_first")) ||
-      (!is.null(generation) && !live_object(generation))) {
-    batch_protocol_error("Gemini Batch specification", run)
-  }
-  order != "together" || !is.null(generation[["reasoning"]])
-}
-
-read_gemini_sealed_json <- function(path, sha256, run, byte_length = NULL) {
+read_gemini_sealed_json <- function(path, sha256, run) {
   invalid <- function() batch_protocol_error("Gemini Batch preparation", run)
   bytes <- tryCatch({
     if (!identical(normalizePath(path, winslash = "/", mustWork = TRUE), path)) invalid()
     size <- audit_regular_file_size(path, "Gemini Batch preparation")
-    if (size >= .Machine$integer.max ||
-        (!is.null(byte_length) && size != byte_length)) invalid()
+    if (size >= .Machine$integer.max) invalid()
     read_audit_bytes(path, size)
   }, error = function(e) invalid())
   if (length(bytes) != size ||
@@ -83,6 +56,24 @@ batch_gemini_prepare_remote <- function(wire, backend) {
   if (is.null(identity)) return(FALSE)
   pins <- lapply(ordinary_gemini_batch_roles, read_backend_pin)
   any(vapply(pins, function(pin) backend_identity_matches(identity, pin), logical(1)))
+}
+
+# Submit independently verifies the preparation again under executor ownership.
+check_gemini_batch_preparation <- function(run, backend, config) {
+  action <- "verify-gemini-preparation"
+  seal <- run$batch$manifest_sha256
+  response <- batch_call(action, run, backend, c("--config", config, "--manifest-sha256", seal))
+  if (response$status == "error") batch_command_error(response, run)
+  proof <- response$data
+  fields <- c("preparation_proof_version", "store", "config", "source_manifest_sha256")
+  if (!identical(response$run_id, run$run_id) || !result_has_fields(proof, fields) ||
+      !identical(proof$preparation_proof_version, 1L) ||
+      !identical(batch_path(proof$store), run$store) ||
+      !identical(batch_path(proof$config), config) ||
+      !identical(proof$source_manifest_sha256, seal)) {
+    batch_protocol_error(paste("batch", action), run, attr(response, "exit_status"))
+  }
+  invisible(NULL)
 }
 
 # Use the backend's offline resolver with exactly the same Gemini-only child

@@ -41,7 +41,7 @@ the requested route, mode and grouping. This setting belongs to validation.
 
 ## Gemini Developer native Batch
 
-The reviewed `ordinary_gemini_batch_backend` build supports the
+The reviewed `gemini_batch_preparation_proof_backend` build supports the
 `models.generate_content` endpoint with native JSON Schema on the two study models.
 
 | Model | `generation_spec(effort = ...)` values | Documented provider default |
@@ -108,10 +108,7 @@ accepts a per-call key. `scoring_status()` reads the local Batch store without
 credentials. The CLI's `batch status --refresh` can contact the provider for an
 accepted job and uses the original account and scope. Backend recovery stays
 bound to the original receipt. Configured Gemini Developer V16 submission
-and collection use the original Developer key source and value. The
-`ordinary_gemini_batch_backend` wheel supports the study controls above.
-The earlier `ordinary_gemini_batch_legacy_backend` wheel supports omitted
-thinking with together-order output. R checks that compatibility before
-claiming a submission. The separate sealed keyring CLI route requires its
-keyring module. Preparation, local status and named audit verification are
-credential-free on their reviewed builds.
+and collection use the original Developer key source and value. Before
+claiming submission, R verifies the original preparation through the
+reviewed JudgmentLLM console. Preparation, this proof, local status and
+named audit verification are credential-free on their reviewed builds.
