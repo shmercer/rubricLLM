@@ -113,7 +113,8 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
 
 rubric_batch_schedule_backend_roles <- function(run) {
   c("rubric_batch_schedule_backend",
-    if (batch_direct_responses(run)) "openai_rubric_batch_schedule_backend")
+    if (batch_direct_responses(run)) "openai_rubric_batch_schedule_backend",
+    if (batch_ordinary_anthropic(run)) anthropic_retry_backend_role)
 }
 
 verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scratch, schema) {

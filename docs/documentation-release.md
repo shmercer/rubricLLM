@@ -619,6 +619,31 @@ the remaining failures across both original jobs. It reopens the original
 and combined cuts without credentials and reconciles scores, historical
 member coverage and usage once per physical attempt.
 
+#### Ordinary Anthropic Messages Batch retry
+
+The `anthropic_batch_retry_backend` pin uses merged JudgmentLLM
+[#255](https://github.com/shmercer/judgmentllm/pull/255) at
+`70337832be66c9b489e0235db0eeb7652ddc4c92` and tree
+`0055903a72247120c029f63d8eb2a45d3440461d`. Build from the exact clean
+tree using the [offline wheel procedure](#saved-batch-audit-pin),
+`SOURCE_DATE_EPOCH=1580601600`, uv 0.13.6 and CPython 3.11.18. Use the
+locked Anthropic 2.3.0 extra. Verify the wheel SHA-256 and payload
+fingerprint from `inst/compatibility.json`.
+
+```sh
+R_LIBS=/path/to/installed-r-library bash scripts/check-installed-backend.sh \
+  /path/to/reviewed-wheel /path/to/venv --anthropic-batch-retry /path/to/JudgmentLLM
+```
+
+The check verifies the installed console and wheel files against Git. Fresh R
+processes author, submit and settle synthetic jobs, inspect original
+eligibility, reject an unrelated key, and exercise selected Haiku and
+all-eligible Sonnet retry. The transport ledger checks the sealed request
+parameters and exactly one follow-up POST. Interrupted registration, retained
+acknowledgment recovery, uncertain acceptance and missing results use the
+same saved run. Offline reopening checks original and combined score identity
+and physical usage, including reported zero and unavailable counts.
+
 #### OpenAI original wave wait pin
 
 The `openai_original_wave_wait_backend` entry in

@@ -49,7 +49,8 @@
 #'
 #'   The reviewed backends support preparation and submit for the synthetic
 #'   mock, OpenAI generative Batch and ordinary Haiku and Sonnet Messages routes.
-#'   Use the `ordinary_anthropic_batch_backend` wheel in `compatibility.json`
+#'   Use the `ordinary_anthropic_batch_backend` or
+#'   `anthropic_batch_retry_backend` wheel in `compatibility.json`
 #'   or `rubric_batch_schedule_backend` for Claude Haiku 5.5 and Sonnet 5.5
 #'   with native schema and cache off.
 #'   Grouped and independent scoring support one shard of up to 128 members
@@ -457,7 +458,9 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
         (!early_retry && (outcome == "partial") != (error$category == "partial_completion")) ||
         (outcome == "interrupted") != (error$category == "interrupted")) invalid()
     safe_wave_retry <- retry && batch_openai_waves(run) && error$message %in% openai_wave_retry_guidance
-    if (!safe_wave_retry) response$error$message <- "See the original store for Batch evidence."
+    safe_anthropic_retry <- retry && identical(run$provider, "anthropic") &&
+      identical(error$category, "validation") && error$message %in% names(anthropic_retry_refusals)
+    if (!safe_wave_retry && !safe_anthropic_retry) response$error$message <- "See the original store for Batch evidence."
   }
 
   if (retry_inspect || command %in% c("batch create-proof", "batch verify-gemini-preparation")) {
@@ -540,6 +543,8 @@ batch_command_error <- function(response, run) {
   guidance <- if (response$command != "batch retry") "Inspect the original store." else if (
     error$category == "retry_account_unverified"
   ) "Configure the original OpenAI key and repeat the same retry call." else if (
+    identical(run$provider, "anthropic") && error$message %in% names(anthropic_retry_refusals)
+  ) unname(anthropic_retry_refusals[[error$message]]) else if (
     batch_openai_waves(run) && identical(error$message, openai_wave_retry_guidance[["job_limit"]])
   ) "Select fewer essays with `item_ids` so the retry fits in one sealed Batch job." else if (
     batch_openai_waves(run) && error$message != "See the original store for Batch evidence."

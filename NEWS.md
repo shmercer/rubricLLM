@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* Inspect and explicitly retry verified expirations in ordinary single-job
+  Haiku 5.5 and Sonnet 5.5 Messages Batch using JudgmentLLM #255. Reopen the
+  original or combined results and physical usage from the same saved run.
+
 * Add an interactive garden assessment walkthrough for saved OpenAI Batch waves and eligible retries, including original-only reopening.
 
 
