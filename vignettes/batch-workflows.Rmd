@@ -463,6 +463,52 @@ uses named audits for score rows and member coverage. The installed synthetic
 checks use reduced fixture limits. Use the [verified retry workflow](#retry-verified-expired-responses)
 for expired requests from original wave jobs.
 
+## Try an invented garden assessment
+
+The installed package includes a compact, interactive walkthrough using four
+invented proposals, a two-trait rubric, and a human-annotated exemplar. Find
+it with `system.file("examples", "openai-batch-walkthrough.R", package = "rubricLLM")`.
+Open the file and run its applicable sections in order; follow the notes on
+optional coverage and retry sections. Use a private working directory and retain
+`garden-batch`. Select the reviewed `openai_wave_retry_backend`
+installation in [Backend Setup](backend-setup.html), and configure the original
+account's credential as described in [Credentials](backend-setup.html#set-up-credentials-in-r). The
+example's submit, advance and retry sections send requests and can incur
+charges with a real provider; do not run them until authorized.
+
+Preparation partitions the same saved run automatically. A small run may have
+one job; a larger run can have later jobs waiting for capacity. No job or shard
+IDs are needed. Inspect status and partial results. If there is one ordinary
+job with no later wave, continue collecting it; the advance section applies to
+Responses wave runs; for a non-wave single-job run, also omit resume from
+the retry collection section. For a wave run, explicitly run the bounded
+advance section when ready. Capacity can remain unavailable: wait and
+inspect again rather than assuming the next job was accepted. Collection alone
+reads accepted work. A short wait may return partial results; repeat bounded
+advancement and collection as needed. Restart R at any section, load the package
+and reopen the same directory. A wave collection can return a named partial ID;
+save it to revisit that cut. A single-job collection may return no named ID,
+so keep collecting and use its saved settled reference instead.
+
+After every original wave has settled and collection saves the original cut,
+inspect retry eligibility. Retry only an eligible essay and collect its retry
+before choosing another; if the inspection reports no eligible essays, skip the
+retry section. A missing score alone is not eligibility. If retry
+acceptance is interrupted or uncertain, repeat the retry section with the same
+saved selection before choosing again. Reopen the original settled results and
+usage whether or not you retry.
+Only after a retry is collected and its combined cut is saved, use the optional
+combined-results section. For a single original job,
+`scoring_batch_coverage()` provides task-level planned-versus-admitted coverage
+for the original settled cut; it does not reconcile later retry results. For
+multiple jobs, use the named verified audit's result rows
+and `summary()` member/observed-attempt counts; task-level coverage is not yet
+available for that case. Grouped traits share a physical request: use the usage
+records and summary known subtotals, preserving unavailable totals and charges
+as missing, rather than counting each trait as another request. The example is
+also exercised with a separately maintained synthetic transport; it does not
+require credentials or network in that test.
+
 ## Reopen a saved settled cut
 
 For one ordinary proof-bound OpenAI Responses or Anthropic Messages rubric

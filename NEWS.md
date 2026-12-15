@@ -1,5 +1,8 @@
 # rubricLLM 0.0.0.9000
 
+* Add an interactive garden assessment walkthrough for saved OpenAI Batch waves and eligible retries, including original-only reopening.
+
+
 * Inspect verified expirations in named partial OpenAI Responses wave cuts.
   After all original waves settle, use `retry_scoring_batch()` for an
   explicit all-eligible or essay-selected retry with the reviewed
