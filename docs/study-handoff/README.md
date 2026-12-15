@@ -100,7 +100,12 @@ Successful settlement returns `"ok"` with `data$settled_cut` and saves
 pass saves no settled reference. Once settlement succeeds, run this command
 with the same #239 console discoverable on `PATH`. Omitting a bundle ID tells
 the export to verify and read the registered settled reference in the store.
-This export needs no credential.
+This export needs no credential. `export-direct.R` uses task-level
+`scoring_batch_coverage()`, currently supported for a single original job;
+it reports the original settled cut and does not reconcile retries or provide
+multi-job coverage. For the separately verified Responses
+wave workflow and its member-level audit summaries, see the installed garden
+example linked from the [Batch guide](../../vignettes/batch-workflows.Rmd#try-an-invented-garden-assessment).
 
 ```sh
 Rscript --vanilla export-direct.R prepared-sonnet/batch-store all_12_score_only sonnet-study-export
