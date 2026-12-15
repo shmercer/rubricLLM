@@ -284,6 +284,17 @@
     "wheel_sha256": "a12d6296531a95026fa7268d5464e283a1ed275c03455fcea61a43f1d0e27723",
     "package_payload_sha256": "39a7717b6475fbe83365585a711b33c4716e8d0029a4898d588515cd506c01d7"
   },
+  "gemini_rubric_batch_schedule_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Read-only coverage from a verified original configured one-job Gemini Developer V16, V18 or V19 rubric Batch and named V4 audit",
+    "commit": "3fe93b31ca6a25a22a44e38c01f4f2ceee880b15",
+    "tree": "e17f403253cc56fff91172131983842bff602232",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "5ac7b5c000aff78e581357583a7c04389bb91e89ce4510d1ebf39c01be4ee22a",
+    "package_payload_sha256": "284e555a2ddd10db5d174c2c0f010b3eaf1a56be0dc1441b5ee6e8bdb6a9212f"
+  },
   "gemini_batch_stream_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

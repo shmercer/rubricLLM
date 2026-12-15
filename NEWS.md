@@ -1,5 +1,10 @@
 # rubricLLM 0.0.0.9000
 
+* Reopen configured Gemini Developer V16, V18 and V19 rubric Batch cuts with
+  `scoring_batch_coverage()` and the reviewed JudgmentLLM #257 build. Compare
+  admitted scores and explanations with the original plan and check physical
+  token and charge coverage offline.
+
 * Opt in to streamed result Files for configured Gemini Developer native
   rubric Batch using JudgmentLLM #256. Continue an interrupted download from
   the original run after automatic collection pauses, and reopen its saved

@@ -20,6 +20,7 @@ test_that("coverage joins reordered cut rows to the original plan by identity", 
   rows <- rubric_batch_assessments(plan, audit, usage, run)
   expect_identical(rows$result_status, c(NA, "complete", "complete", "invalid"))
   expect_identical(rows$score_admitted, c(FALSE, TRUE, TRUE, FALSE))
+  expect_identical(rows$primary_score, c(NA, 0, 7, NA))
   expect_false(any(rows$explanation_available))
   essays <- rubric_batch_counts_by(rows, "item_id")
   expect_identical(essays$item_id, c("001", "002"))
@@ -126,4 +127,56 @@ test_that("the exact schedule build is accepted for the direct lifecycle", {
   payload <- strrep("a", 64L)
   expect_error(check_named_batch_audit_backend(backend, 3L, run, "ordinary_anthropic_batch_backend"),
                "package payload fingerprint", class = "rubricllm_scoring_batch_unsupported")
+})
+
+test_that("Gemini coverage selects only the verified schedule console", {
+  run <- list(mode = "batch_native", provider = "gemini", endpoint = "models.generate_content",
+              model = "gemini-3.8-flash")
+  backend <- list(version = "0.1.0a3")
+  pin <- read_backend_pin("gemini_rubric_batch_schedule_backend")
+  payload <- pin$package_payload_sha256
+  testthat::local_mocked_bindings(
+    probe_backend_identity = function(backend) {
+      response <- list(schema_version = 1L, command = "installed-identity", status = "ok",
+                       run_id = NULL, run_status = NULL, artifacts = structure(list(), names = character()),
+                       data = list(installed_identity_version = 1L, package_version = pin$version,
+                         package_payload_sha256 = payload,
+                         named_batch_audit_verification = list(schema_version = 1L,
+                                                               audit_schema_versions = list(4L))),
+                       error = NULL)
+      list(status = 0L, stdout = rubric_encode_json(response))
+    }, .package = "rubricLLM"
+  )
+  expect_no_error(check_named_batch_audit_backend(
+    backend, batch_audit_schema(run), run, rubric_batch_schedule_backend_roles(run)
+  ))
+  payload <- read_backend_pin("gemini_batch_stream_backend")$package_payload_sha256
+  expect_error(check_named_batch_audit_backend(
+    backend, batch_audit_schema(run), run, rubric_batch_schedule_backend_roles(run)
+  ), "package payload fingerprint", class = "rubricllm_scoring_batch_unsupported")
+})
+
+test_that("Gemini V16 and V18 reject fabricated saved references before opening a backend", {
+  # The saved-handle mock bypasses the canonical store path from read_scoring_run().
+  store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
+  manifest <- file.path(store, "manifest.json")
+  run <- list(store = store, run_id = "001", mode = "batch_native", provider = "gemini",
+              endpoint = "models.generate_content", model = "gemini-3.8-flash")
+  testthat::local_mocked_bindings(
+    scoring_saved_handle = identity,
+    scoring_run_backend = function(...) stop("Unexpected backend command"),
+    .package = "rubricLLM"
+  )
+  for (version in c(16L, 18L)) {
+    writeLines(rubric_encode_json(list(schema_version = version)), manifest)
+    seal <- digest::digest(manifest, algo = "sha256", file = TRUE)
+    run$batch <- list(manifest = manifest, manifest_sha256 = seal, accepted_jobs = list(list()))
+    forged <- list(schema_version = 1L, run_id = run$run_id, provider = run$provider,
+                   model = run$model, source_manifest_sha256 = seal,
+                   store_sha256 = strrep("a", 64L), create_proof_sha256 = strrep("b", 64L),
+                   bundle_id = strrep("c", 64L), audit_manifest_sha256 = strrep("d", 64L))
+    writeLines(rubric_encode_json(forged), batch_result_reference_path(run))
+    expect_error(scoring_batch_coverage(run), "Supply the published audit bundle_id",
+                 class = "rubricllm_result_reference_error")
+  }
 })

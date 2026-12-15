@@ -126,18 +126,23 @@ are tracked separately.
 
 ## Check which scores came back
 
-For an ordinary direct OpenAI Responses or Anthropic Messages rubric Batch
-(Haiku 5.5 or Sonnet 5.5), reopen your own original run directory in a fresh R
-session. Use a run collected to
-settlement with `collect_scoring_batch(save_reference = TRUE)` and the
-reviewed JudgmentLLM console for `scoring_batch_coverage()`. The reader
-verifies the saved result reference locally without provider credentials.
-You can use this same reviewed console to submit and collect the supported
-ordinary Batch run.
-[Saving the settled reference](batch-workflows.html#reopen-a-saved-settled-cut) ·
-[Reviewed coverage backend (JudgmentLLM #239)](https://github.com/shmercer/judgmentLLM/pull/239)
+Reopen the original directory for an ordinary direct OpenAI Responses,
+Anthropic Messages (Haiku 5.5 or Sonnet 5.5), or configured Gemini Developer
+rubric Batch run. For Gemini, select the console from
+`gemini_rubric_batch_schedule_backend`. For OpenAI or Anthropic, use the
+reviewed schedule console for that route. `scoring_batch_coverage()` verifies
+the original plan and result cut locally without provider credentials.
 
-```{r saved-openai-coverage, eval=FALSE}
+Use the example below for a saved reference from
+`collect_scoring_batch(save_reference = TRUE)`, including streamed Gemini
+V19. Gemini V16 and V18 require an explicit `bundle_id` even after
+collection settles. Use the named-cut example for these runs and for any
+earlier cut you want to revisit.
+[Saving the settled reference](batch-workflows.html#reopen-a-saved-settled-cut) ·
+[Gemini V19 collection](batch-workflows.html#collect-a-streamed-gemini-result-file) ·
+[Reviewed coverage consoles](https://github.com/shmercer/rubricLLM/blob/main/inst/compatibility.json)
+
+```{r saved-batch-coverage, eval=FALSE}
 library(rubricLLM)
 backend <- rubricllm_backend("path/to/your/reviewed/judgmentllm")
 run <- read_scoring_run("path/to/your/original-run-directory")
@@ -146,6 +151,16 @@ coverage <- scoring_batch_coverage(run, backend = backend)
 coverage$overall
 coverage$by_essay
 coverage$by_trait
+```
+
+If you kept the return value from `collect_scoring_batch()` as `collected`,
+you can retrieve its named cut ID and inspect that cut. In a fresh session
+you can also use the ID you saved alongside the original run directory.
+
+```{r named-batch-coverage, eval=FALSE}
+cut_id <- attr(collected, "bundle_id")
+coverage <- scoring_batch_coverage(run, bundle_id = cut_id, backend = backend)
+coverage$by_essay
 ```
 
 The original plan supplies the denominator, including essays with zero
@@ -160,7 +175,7 @@ show gaps after the original run settles.
 
 ### Review tokens and charges
 
-```{r saved-openai-usage, eval=FALSE}
+```{r saved-coverage-usage, eval=FALSE}
 usage <- coverage$usage_summary
 c(planned_requests = coverage$planned_requests,
   attempts_with_receipts = usage$n_observed_attempts)
@@ -183,7 +198,7 @@ Use the exact results from the same cut. This table keeps complete rows
 with a primary numeric score. Keep the run and study condition with the
 essay and trait IDs when matching human ratings or comparing conditions.
 
-```{r saved-openai-analysis, eval=FALSE}
+```{r saved-coverage-analysis, eval=FALSE}
 analysis <- subset(coverage$results, status == "complete" & !is.na(primary_score),
                    select = c(item_id, trait_id, primary_score, primary_score_kind,
                               category_label, numeric_category_value))
@@ -267,8 +282,9 @@ create is not automatically resent.
 Collection returns a named audit ID in `attr(result, "bundle_id")` when an
 accepted job can be verified. Pass that ID to `scoring_batch_provenance()`
 and `scoring_batch_usage()` to reopen the same verified V4 cut without a
-credential. The audit contains scientific results and one physical usage row
-per member attempt. A partial cut can contain pending members; it is not a
+credential. With the Gemini coverage console, pass the ID to
+`scoring_batch_coverage()` to compare the results and physical usage with the
+original plan. A partial cut can contain pending members; it is not a
 registered settled reference. The route admits one job, at most 16 members,
 16 MiB of input and a 64 KiB aggregate result File. Multi-job
 execution, scientific retry and remote cancellation remain unavailable.

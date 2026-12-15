@@ -24,6 +24,17 @@ batch_result_reference_error <- function(message, run) {
 }
 
 read_batch_result_reference <- function(run, missing_message = NULL) {
+  version <- if (batch_openai_waves(run)) {
+    2L
+  } else if (batch_gemini_route(run)) {
+    if (!batch_gemini_stream_run(run)) {
+      batch_result_reference_error(
+        "Only streamed Gemini V19 supports a saved final reference. Supply the published audit bundle_id for this run.",
+        run
+      )
+    }
+    3L
+  }
   path <- batch_result_reference_path(run)
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
   if (is.na(info$type)) {
@@ -43,7 +54,6 @@ read_batch_result_reference <- function(run, missing_message = NULL) {
     if (length(bytes) != info$size) invalid()
     jsonlite::parse_json(rawToChar(bytes))
   }, error = function(e) invalid(), warning = function(w) invalid())
-  version <- if (batch_openai_waves(run)) 2L else if (batch_gemini_stream_run(run)) 3L
   if (is.null(version)) return(batch_settled_cut(cut, run, invalid))
   hashes <- c("source_manifest_sha256", "bundle_id", "audit_manifest_sha256")
   fields <- c("schema_version", "run_id", "provider", "model", hashes)
@@ -78,16 +88,20 @@ named_batch_reference <- function(run, audit, schema_version) {
   manifest <- audit$manifest
   path <- batch_audit_manifest_path(run, manifest$bundle_id)
   bytes <- read_audit_manifest_bytes(path)
-  ordered <- function(value) {
-    if (!is.list(value)) return(value)
-    if (!is.null(names(value))) value <- value[order(names(value), method = "radix")]
-    lapply(value, ordered)
-  }
   recorded <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
-  if (!identical(ordered(recorded), ordered(manifest))) {
+  if (!same_audit_manifest(recorded, manifest)) {
     batch_result_reference_error("The named Batch audit manifest changed during verification.", run)
   }
   list(schema_version = schema_version, run_id = run$run_id, provider = run$provider, model = run$model,
        source_manifest_sha256 = run$batch$manifest_sha256, bundle_id = manifest$bundle_id,
        audit_manifest_sha256 = digest::digest(bytes, algo = "sha256", serialize = FALSE))
+}
+
+same_audit_manifest <- function(x, y) {
+  ordered <- function(value) {
+    if (!is.list(value)) return(value)
+    if (!is.null(names(value))) value <- value[order(names(value), method = "radix")]
+    lapply(value, ordered)
+  }
+  identical(ordered(x), ordered(y))
 }
