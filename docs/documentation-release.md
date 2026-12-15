@@ -594,6 +594,33 @@ The provider fixture checks the exact uploaded requests and counts POSTs.
 Fresh R verifies both the original settled cut and the combined cut, with
 preserved scientific inputs, failed attempts and missing usage.
 
+#### OpenAI original wave wait pin
+
+The `openai_original_wave_wait_backend` entry in
+[compatibility.json](../inst/compatibility.json) records the merged JudgmentLLM
+source, tree, wheel checksum and installed payload fingerprint. The v1 CLI
+capability `openai-responses-original-wave-wait-v1` and
+`batch collect --wait --advance-waves` are required for automatic advancement.
+The earlier `ordinary_openai_multi_job_backend` remains available for
+collecting accepted jobs and advancing one original job at a time.
+
+Run the existing synthetic transport with the reviewed wheel installed in
+an isolated Python environment with the locked OpenAI extra and with
+rubricLLM installed in a separate R library.
+
+```sh
+/path/to/python scripts/check-openai-original-waves.py \
+  /path/to/exact/judgmentllm-source /path/to/r-library /path/to/batch-cases.R
+```
+
+`batch-cases.R` is the shared synthetic R acceptance input. Set
+`R_LIBS_SITE` if the dependencies are installed outside the system R library.
+Each phase runs in fresh R, with synthetic credentials, a local forwarding
+ledger and IP sockets blocked. The harness checks collect-only waiting,
+opt-in advancement, original account binding, interrupted and uncertain
+submissions, slot retention when result evidence is incomplete, and exact
+physical usage across the partial and final named cuts.
+
 #### Settled direct rubric Batch pin
 
 The `settled_direct_batch_backend` role uses JudgmentLLM 0.1.0a3 at merged

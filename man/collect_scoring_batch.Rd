@@ -17,7 +17,8 @@ collect_scoring_batch(
   max_io_steps = NULL,
   max_result_rows = NULL,
   progress = NULL,
-  save_reference = FALSE
+  save_reference = FALSE,
+  advance_waves = FALSE
 )
 }
 \arguments{
@@ -40,7 +41,8 @@ routes verify the installed payload fingerprint. Verify the wheel
 SHA-256 at installation.}
 
 \item{wait_seconds}{Optional positive finite total wait in seconds, up
-to 86,400. \code{NULL} uses the backend's short wait (30 seconds). Historical Haiku
+to 86,400. \code{NULL} uses the backend's short wait (30 seconds), or 24 hours
+with \code{advance_waves = TRUE}. Historical Haiku
 acknowledgment recovery can add one separately bounded status refresh
 before this collection wait.}
 
@@ -86,6 +88,11 @@ Requires the reviewed \code{settled_direct_batch_backend} or
 \code{rubric_batch_schedule_backend} in \code{compatibility.json}. On the pinned
 ordinary multi-job Responses route, this saves a named v2 audit when
 every original member has retained evidence.}
+
+\item{advance_waves}{Logical. Set to \code{TRUE} after submitting an ordinary
+OpenAI Responses wave run to authorize billable starts of eligible
+original jobs during the wait. Use the \code{openai_original_wave_wait_backend}
+wheel in \code{compatibility.json} and the original OpenAI account.}
 }
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
@@ -114,9 +121,13 @@ Wait for and collect accepted native Batch jobs
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses, Chat Completions and ordinary Haiku
 and Sonnet Messages routes, and configured Gemini Developer V16.
-The multi-job Responses collector reads jobs with verified receipts.
-To progress to the next eligible original job, call \code{\link[=resume_scoring_batch]{resume_scoring_batch()}}
-explicitly after collection has retained the earlier job's sources.
+Plain Responses collection and wait read jobs with verified receipts.
+With \code{advance_waves = TRUE}, JudgmentLLM verifies and saves results and
+usage before freeing capacity for the next original job. Missing or
+conflicting evidence and uncertain submissions hold their slots.
+After a partial result or interruption, reopen the same store and
+continue with the same account. \code{\link[=resume_scoring_batch]{resume_scoring_batch()}} also supports
+advancing one eligible original job in a separate call.
 Gemini
 requires the same credential source and value used for submission. Its
 backend checks the original named create receipt before any remote read;

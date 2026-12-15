@@ -1,9 +1,10 @@
-openai_wave_backend_role <- "ordinary_openai_multi_job_backend"
+openai_wave_wait_backend_role <- "openai_original_wave_wait_backend"
+openai_wave_backend_role <- c("ordinary_openai_multi_job_backend", openai_wave_wait_backend_role)
 
 batch_openai_waves <- function(run) !is.null(run$batch[["original_shards"]])
 
 openai_wave_shards <- function(shards) {
-  is.list(shards) && is.null(names(shards)) && length(shards) %in% 2:32 &&
+  is.list(shards) && is.null(names(shards)) && length(shards) %in% 1:32 &&
     all(vapply(shards, function(id) result_string(id) && nzchar(id), logical(1))) &&
     !anyDuplicated(unlist(shards, use.names = FALSE))
 }
@@ -66,19 +67,21 @@ openai_wave_run_view <- function(run, response, success) {
 #' @param max_io_steps Positive whole-number limit for the pass, up to 1,024.
 #' @return The JudgmentLLM response envelope, with an updated run view in
 #'   the `run` attribute. Exit 3 carries the current partial state.
-#' @details Use the `ordinary_openai_multi_job_backend` wheel in
+#' @details Use the `ordinary_openai_multi_job_backend` or
+#'   `openai_original_wave_wait_backend` wheel in
 #'   `compatibility.json` and the same key as submit. Resume uses the original
 #'   store. It can reconcile retained receipts and admit at most one eligible
 #'   original job in seal order. An uncertain operation holds capacity.
 #'   First call [submit_scoring_batch()] on the prepared run. Use
 #'   [scoring_status()] for local status and [collect_scoring_batch()] for
-#'   read-only collection from the provider. Resume makes one bounded call.
+#'   read-only collection from the provider. Use `collect_scoring_batch(advance_waves = TRUE)`
+#'   to authorize advancement during the wait. Resume makes one bounded call.
 #' @seealso [collect_scoring_batch()]
 #' @export
 resume_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 60,
                                  deadline_seconds = 30, max_io_steps = 1024L) {
   run <- scoring_saved_handle(run)
-  if (!batch_openai_waves(run)) batch_unsupported("Resume requires an ordinary multi-job Responses Batch run.", run)
+  if (!batch_openai_waves(run)) batch_unsupported("Resume requires an ordinary Responses Batch wave run.", run)
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   bounds <- batch_submit_bounds(timeout, deadline_seconds, max_io_steps)
   if (deadline_seconds > 30 || max_io_steps > 1024L) {
@@ -167,6 +170,12 @@ check_openai_wave_complete <- function(run, audit) {
 collect_openai_waves <- function(run, backend, api_key, args, timeout, progress, save_reference) {
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   backend <- scoring_run_backend(run, backend)
+  if ("--advance-waves" %in% args) {
+    check_named_batch_audit_backend(backend, 2L, run, openai_wave_wait_backend_role)
+    if (!scoring_progress_capability(backend, "openai-responses-original-wave-wait-v1")) {
+      batch_unsupported("The installed JudgmentLLM console must advertise original OpenAI wave advancement.", run)
+    }
+  }
   scoring_batch_status(run, backend, checked = TRUE)
   response <- batch_call("collect", run, backend, args, api_key = api_key,
                          timeout = timeout, progress = progress)

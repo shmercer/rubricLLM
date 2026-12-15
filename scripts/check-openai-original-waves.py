@@ -1,10 +1,11 @@
-"""Run the installed public R acceptance against the exact #247 fixture.
+"""Run the installed public R acceptance against the reviewed JudgmentLLM fixture.
 
 Usage:
   /path/to/isolated/python scripts/check-openai-original-waves.py \
     /path/to/exact/backend/source /path/to/isolated/R-library /path/to/batch-cases.R
 
-Optional case names: recover, lost, upload, single.
+Optional case names: automatic, automatic_recovery, hold, uncertain_wait,
+single_wave, recover, lost, upload, single. The last four also run on #247.
 
 Uses the sibling installed judgmentllm console and the existing backend
 fixture transport, with IP sockets forbidden. All run stores stay in /tmp.
@@ -25,8 +26,14 @@ FIXTURE_KEY = "synthetic-batch-key"
 POSTS = [("POST", "/v1/files"), ("POST", "/v1/batches")]
 
 
-def write_launcher(path, python, fixture, root, console):
+def write_launcher(path, python, fixture, root, console, single_wave):
     command = shlex.join(map(str, [python, fixture, "cli", root, console]))
+    wave_prepare = (
+        'if [ "$1 $2" = "batch prepare" ]; then\n'
+        '  set -- "$@" --max-job-requests 2\n'
+        'fi\n'
+        if single_wave else ""
+    )
     path.write_text(
         '#!/bin/sh\n'
         '[ -z "${ANTHROPIC_API_KEY+x}" ] || exit 76\n'
@@ -40,7 +47,8 @@ def write_launcher(path, python, fixture, root, console):
         f'  IFS= read -r JUDGMENTLLM_TEST_OPENAI_CUT < {shlex.quote(str(root / "cut"))}\n'
         '  export JUDGMENTLLM_TEST_OPENAI_CUT\n'
         'fi\n'
-        f'exec {command} "$@"\n',
+        + wave_prepare
+        + f'exec {command} "$@"\n',
         encoding="utf-8",
     )
     path.chmod(0o700)
@@ -55,7 +63,8 @@ def check_case(root, case, wheel_python, fixture, library, inputs, rscript, help
     service = helpers.Service(directory / "service.sqlite")
     service.set("original_wave_members", 2)
     console = wheel_python.with_name("judgmentllm")
-    write_launcher(binary / "judgmentllm", wheel_python, fixture, directory, console)
+    write_launcher(binary / "judgmentllm", wheel_python, fixture, directory, console,
+                   single_wave=case == "single_wave")
     r_check = Path(__file__).with_suffix(".R").resolve()
     environment = {
         "PATH": str(binary) + os.pathsep + os.defpath,
@@ -82,11 +91,18 @@ def check_case(root, case, wheel_python, fixture, library, inputs, rscript, help
     def posts():
         return [event for event in service.events() if event[0] == "POST"]
 
-    run("single_prepare" if case == "single" else "prepare", None)
+    run("single_prepare" if case in ("single", "single_wave") else "prepare", None)
     assert service.events() == []
     store = directory / "store"
     run_id = json.loads((store / "run-handle.json").read_bytes())["run_id"]
     service.configure(store, load_run_spec(store / "scoring.json"), run_id=run_id)
+    if case == "single_wave":
+        run("single_wave")
+        assert posts() == POSTS
+        before = service.events()
+        run("single_reopen", None)
+        assert service.events() == before
+        return
     if case == "single":
         run("single")
         assert posts() == POSTS
@@ -100,7 +116,7 @@ def check_case(root, case, wheel_python, fixture, library, inputs, rscript, help
         cut.write_text("after_batch_operation_receipt\n", encoding="utf-8")
         run("upload_interrupted")
         cut.unlink()
-        assert posts() == POSTS[:1]
+        assert posts() == POSTS[:1], posts()
         before = service.events()
         run("upload_retained", None)
         assert service.events() == before
@@ -108,31 +124,47 @@ def check_case(root, case, wheel_python, fixture, library, inputs, rscript, help
         assert posts() == POSTS
         return
 
+    if case.startswith("automatic"):
+        run("advance_before_submit")
+        assert service.events() == []
     run("submit")
     assert posts() == POSTS
+    if case == "hold":
+        raw, _ = service.file("file-output_1")
+        row = raw.splitlines(keepends=True)[0]
+        service.file("file-output_1", body=row, declared=len(row))
+        run("advance_holds")
+        run("advance_holds")
+        assert posts() == POSTS
+        return
     run("partial")
     assert posts() == POSTS
-    if case == "lost":
+    if case in ("lost", "uncertain_wait"):
         service.set("lose_create_ack", True)
-        run("uncertain")
+        run("uncertain" if case == "lost" else "advance_uncertain")
         service.set("lose_create_ack", False)
-        run("uncertain_again")
+        run("uncertain_again" if case == "lost" else "advance_uncertain")
         assert posts() == POSTS * 2
         return
 
     before = service.events()
-    run("wrong_resume", "synthetic-replacement-key")
+    run("wrong_advance" if case.startswith("automatic") else "wrong_resume",
+        "synthetic-replacement-key")
     assert service.events() == before + [("LOOKUP", "openai")]
-    cut.write_text("create-receipt\n", encoding="utf-8")
-    run("interrupted")
-    cut.unlink()
-    assert posts() == POSTS * 2
-    before = service.events()
-    run("retained", None)
-    assert service.events() == before
-    run("wrong_collect", "synthetic-replacement-key")
-    assert service.events() == before + [("LOOKUP", "openai")]
-    run("recover")
+    if case != "automatic":
+        cut.write_text("create-receipt\n", encoding="utf-8")
+        run("advance_interrupted" if case == "automatic_recovery" else "interrupted")
+        cut.unlink()
+        assert posts() == POSTS * 2
+        before = service.events()
+        run("retained", None)
+        assert service.events() == before
+    if case.startswith("automatic"):
+        run("advance_finish")
+    else:
+        run("wrong_collect", "synthetic-replacement-key")
+        assert service.events() == before + [("LOOKUP", "openai")]
+        run("recover")
     assert posts() == POSTS * 2
     before = service.events()
     run("reopen", None)
@@ -145,10 +177,11 @@ def check_case(root, case, wheel_python, fixture, library, inputs, rscript, help
 
 def main():
     backend, library, inputs = map(lambda value: Path(value).resolve(), sys.argv[1:4])
-    all_cases = ("recover", "lost", "upload", "single")
+    all_cases = ("automatic", "automatic_recovery", "hold", "uncertain_wait", "single_wave",
+                 "recover", "lost", "upload", "single")
     cases = sys.argv[4:] or all_cases
     if not set(cases).issubset(all_cases):
-        raise SystemExit("Use case names recover, lost, upload or single.")
+        raise SystemExit(f"Choose from: {', '.join(all_cases)}.")
     # Keep the installed venv's interpreter path rather than resolving its symlink.
     wheel_python = Path(sys.executable).absolute()
     rscript = shutil.which("Rscript")

@@ -17,7 +17,8 @@
 #'   routes verify the installed payload fingerprint. Verify the wheel
 #'   SHA-256 at installation.
 #' @param wait_seconds Optional positive finite total wait in seconds, up
-#'   to 86,400. `NULL` uses the backend's short wait (30 seconds). Historical Haiku
+#'   to 86,400. `NULL` uses the backend's short wait (30 seconds), or 24 hours
+#'   with `advance_waves = TRUE`. Historical Haiku
 #'   acknowledgment recovery can add one separately bounded status refresh
 #'   before this collection wait.
 #' @param poll_interval_seconds Optional positive finite interval between
@@ -54,6 +55,10 @@
 #'   `rubric_batch_schedule_backend` in `compatibility.json`. On the pinned
 #'   ordinary multi-job Responses route, this saves a named v2 audit when
 #'   every original member has retained evidence.
+#' @param advance_waves Logical. Set to `TRUE` after submitting an ordinary
+#'   OpenAI Responses wave run to authorize billable starts of eligible
+#'   original jobs during the wait. Use the `openai_original_wave_wait_backend`
+#'   wheel in `compatibility.json` and the original OpenAI account.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   when collection can continue on the same store. The `run` attribute
@@ -75,9 +80,13 @@
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
 #'   and Sonnet Messages routes, and configured Gemini Developer V16.
-#'   The multi-job Responses collector reads jobs with verified receipts.
-#'   To progress to the next eligible original job, call [resume_scoring_batch()]
-#'   explicitly after collection has retained the earlier job's sources.
+#'   Plain Responses collection and wait read jobs with verified receipts.
+#'   With `advance_waves = TRUE`, JudgmentLLM verifies and saves results and
+#'   usage before freeing capacity for the next original job. Missing or
+#'   conflicting evidence and uncertain submissions hold their slots.
+#'   After a partial result or interruption, reopen the same store and
+#'   continue with the same account. [resume_scoring_batch()] also supports
+#'   advancing one eligible original job in a separate call.
 #'   Gemini
 #'   requires the same credential source and value used for submission. Its
 #'   backend checks the original named create receipt before any remote read;
@@ -135,11 +144,13 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
                                   mock_fixture = NULL, openai_study_seal = NULL,
                                   deadline_seconds = NULL, max_polls = NULL,
                                   max_io_steps = NULL, max_result_rows = NULL,
-                                  progress = NULL, save_reference = FALSE) {
+                                  progress = NULL, save_reference = FALSE,
+                                  advance_waves = FALSE) {
   if (!is.null(progress) && !live_flag(progress)) {
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
   if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
+  if (!live_flag(advance_waves)) stop("`advance_waves` must be TRUE or FALSE.", call. = FALSE)
   duration <- batch_wait_seconds(wait_seconds, "wait_seconds", maximum = 86400)
   interval <- batch_wait_seconds(poll_interval_seconds, "poll_interval_seconds")
   deadline <- batch_wait_seconds(deadline_seconds, "deadline_seconds",
@@ -151,6 +162,9 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   run <- scoring_saved_handle(run)
   if (!batch_execution_route(run)) {
     batch_unsupported("This run's route has no supported native Batch collector in rubricLLM.", run)
+  }
+  if (advance_waves && !batch_openai_waves(run)) {
+    batch_unsupported("Wave advancement requires a submitted ordinary OpenAI Responses wave run.", run)
   }
   if (isTRUE(progress) && .Platform$OS.type != "unix") {
     batch_unsupported("Native Batch progress requires a POSIX R session. Use `progress = FALSE`.", run)
@@ -171,9 +185,11 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
         (max_result_rows %||% 128L) > 128L) {
       batch_unsupported("Ordinary multi-job Responses allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass.", run)
     }
+    wait <- wait_seconds %||% (if (advance_waves) 86400 else deadline_seconds %||% 30)
     return(collect_openai_waves(
-      run, backend, api_key, c("--wait", duration, interval, bounds),
-      (wait_seconds %||% deadline_seconds %||% 30) + 30, progress, save_reference
+      run, backend, api_key, c("--wait", if (advance_waves) "--advance-waves",
+                              duration, interval, bounds),
+      wait + 30, progress, save_reference
     ))
   }
   openai <- batch_ordinary_openai(run)
@@ -349,11 +365,13 @@ batch_wait_backend <- function(run, backend, args, progress) {
   sealed <- "--openai-study-seal" %in% args
   flags <- c("--wait", "--wait-seconds", "--poll-interval-seconds",
              intersect(c("--deadline-seconds", "--max-polls", "--max-io-steps", "--max-result-rows",
-                         "--expected-create-proof-sha256", "--publish-settled-cut"), args),
+                         "--expected-create-proof-sha256", "--publish-settled-cut",
+                         "--advance-waves"), args),
              if (sealed) c("--config", "--openai-study-seal"),
              if ("--gemini-developer-seal" %in% args) c("--config", "--gemini-developer-seal"))
   required <- function() {
-    pin <- if ("--gemini-developer-seal" %in% flags) "ordinary_gemini_batch_backend" else if (
+    pin <- if ("--advance-waves" %in% flags) openai_wave_wait_backend_role else if (
+      "--gemini-developer-seal" %in% flags) "ordinary_gemini_batch_backend" else if (
       "--publish-settled-cut" %in% flags) batch_settled_backend_role else if (
       batch_ordinary_openai(run)) "ordinary_openai_batch_backend" else if (
       batch_ordinary_sonnet(run) || "--expected-create-proof-sha256" %in% flags

@@ -56,6 +56,11 @@ switch(args[[1L]],
     expect_error(resume_scoring_batch(store), "rubricllm_batch_submission_state_error")
     expect_error(submit_scoring_batch(store), "rubricllm_backend_command_error")
   },
+  advance_before_submit = {
+    expect_error(collect_scoring_batch(store, advance_waves = TRUE),
+                 "rubricllm_batch_submission_state_error")
+    stopifnot(identical(states(read_status()), c("ready", "capacity_waiting")))
+  },
   submit = {
     run <- submit_scoring_batch(store)
     stopifnot(identical(run$outcome, "partial"), length(run$batch$accepted_jobs) == 1L)
@@ -66,7 +71,8 @@ switch(args[[1L]],
   },
   partial = {
     messages <- character()
-    cut <- withCallingHandlers(collect_scoring_batch(store, save_reference = TRUE, progress = TRUE),
+    cut <- withCallingHandlers(collect_scoring_batch(store, wait_seconds = 2,
+                                                     save_reference = TRUE, progress = TRUE),
       message = function(message) {
         messages <<- c(messages, conditionMessage(message))
         invokeRestart("muffleMessage")
@@ -78,8 +84,12 @@ switch(args[[1L]],
     id <- attr(cut, "bundle_id")
     check_cut(scoring_batch_provenance(store, id), scoring_batch_usage(store, id),
               c("007", "7"), c(40, 20))
+    expect_error(retry_scoring_batch(store, inspect = TRUE), "rubricllm_scoring_batch_unsupported")
+    expect_error(retry_scoring_batch(store, item_ids = "021"), "rubricllm_scoring_batch_unsupported")
+    stopifnot(!dir.exists(file.path(store, ".rubricllm-openai-retry")))
     expect_error(scoring_batch_provenance(store), "rubricllm_result_reference_error")
     writeLines(id, "partial-id.txt")
+    saveRDS(cut$data$original_jobs[[1L]]$acceptance, "first-receipt.rds")
   },
   wrong_resume = {
     answer <- expect_error(resume_scoring_batch(store), "rubricllm_backend_command_error")
@@ -98,6 +108,52 @@ switch(args[[1L]],
   wrong_collect = {
     answer <- expect_error(collect_scoring_batch(store, progress = FALSE), "rubricllm_backend_command_error")
     stopifnot(identical(answer$category, "validation"))
+  },
+  wrong_advance = {
+    answer <- expect_error(collect_scoring_batch(store, advance_waves = TRUE, wait_seconds = 2),
+                           "rubricllm_backend_command_error")
+    stopifnot(identical(answer$category, "validation"))
+  },
+  advance_interrupted = {
+    expect_error(collect_scoring_batch(store, advance_waves = TRUE, wait_seconds = 15),
+                 "rubricllm_backend_protocol_error")
+  },
+  advance_finish = {
+    original <- readRDS("first-receipt.rds")
+    second_path <- "retained-receipt.rds"
+    messages <- character()
+    final <- withCallingHandlers(
+      collect_scoring_batch(store, advance_waves = TRUE, wait_seconds = 15,
+                            max_result_rows = 1, progress = TRUE, save_reference = TRUE),
+      message = function(message) {
+        messages <<- c(messages, conditionMessage(message))
+        invokeRestart("muffleMessage")
+      }
+    )
+    stopifnot(identical(final$status, "ok"), final$data$batch$missing_members == 0L,
+              identical(states(final), c("accepted", "accepted")),
+              identical(final$data$original_jobs[[1L]]$acceptance, original),
+              !is.null(attr(final, "result_reference")), length(messages) > 0L,
+              all(startsWith(messages, "Batch:")),
+              !any(grepl("synthetic-batch-key", messages, fixed = TRUE)))
+    if (file.exists(second_path)) {
+      stopifnot(identical(final$data$original_jobs[[2L]]$acceptance, readRDS(second_path)))
+    }
+    again <- collect_scoring_batch(store, advance_waves = TRUE, wait_seconds = 2,
+                                   save_reference = TRUE)
+    stopifnot(identical(attr(again, "result_reference"), attr(final, "result_reference")))
+  },
+  advance_holds = {
+    pending <- collect_scoring_batch(store, advance_waves = TRUE, wait_seconds = 2,
+                                     save_reference = TRUE)
+    stopifnot(identical(pending$status, "partial"), attr(pending, "exit_status") == 3L,
+              identical(states(pending), c("accepted", "capacity_waiting")),
+              pending$data$batch$missing_members == 2L,
+              is.null(attr(pending, "result_reference")))
+    id <- attr(pending, "bundle_id")
+    audit <- scoring_batch_provenance(store, id)
+    usage <- scoring_batch_usage(store, id)
+    stopifnot(nrow(audit$results) == 2L, sum(!is.na(usage$observation_id)) == 1L)
   },
   recover = {
     receipt <- readRDS("retained-receipt.rds")
@@ -139,6 +195,12 @@ switch(args[[1L]],
               again$data$batch$unresolved_operations == 1L)
     expect_error(submit_scoring_batch(store), "rubricllm_batch_submission_state_error")
   },
+  advance_uncertain = {
+    pending <- collect_scoring_batch(store, advance_waves = TRUE, wait_seconds = 2)
+    stopifnot(identical(pending$status, "partial"),
+              identical(states(pending), c("accepted", "acceptance_uncertain")),
+              pending$data$batch$unresolved_operations == 1L)
+  },
   upload_interrupted = {
     expect_error(submit_scoring_batch(store), "rubricllm_backend_protocol_error")
   },
@@ -163,10 +225,20 @@ switch(args[[1L]],
     submitted <- submit_scoring_batch(store)
     stopifnot(length(submitted$batch$accepted_jobs) == 1L,
               !is.null(submitted$batch$create_proof_sha256))
+    expect_error(collect_scoring_batch(store, advance_waves = TRUE),
+                 "rubricllm_scoring_batch_unsupported")
     first <- collect_scoring_batch(store, save_reference = TRUE, progress = FALSE)
     stopifnot(identical(first$status, "partial"), is.null(first$data$settled_cut))
     cut <- collect_scoring_batch(store, save_reference = TRUE, progress = FALSE)
     stopifnot(identical(cut$status, "ok"), !is.null(cut$data$settled_cut))
+  },
+  single_wave = {
+    submitted <- submit_scoring_batch(store)
+    stopifnot(length(submitted$batch$accepted_jobs) == 1L, identical(states(read_status()), "accepted"))
+    final <- collect_scoring_batch(store, advance_waves = TRUE, wait_seconds = 15,
+                                   save_reference = TRUE)
+    stopifnot(identical(final$status, "ok"), identical(states(final), "accepted"),
+              !is.null(attr(final, "result_reference")))
   },
   single_reopen = {
     audit <- scoring_batch_provenance(store)

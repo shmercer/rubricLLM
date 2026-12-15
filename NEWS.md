@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* Allow `collect_scoring_batch(advance_waves = TRUE)` to start eligible
+  original OpenAI Responses jobs during a bounded wait on the reviewed
+  JudgmentLLM #248 build. Plain collection and wait collect accepted jobs.
+
 * Inspect and explicitly retry verified expirations from a saved ordinary
   single-job OpenAI Responses Batch run with the reviewed JudgmentLLM #247
   wheel. Reconcile an interrupted retry with the same essay selection and
