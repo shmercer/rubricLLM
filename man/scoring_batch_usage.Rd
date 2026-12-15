@@ -20,12 +20,12 @@ and preparation receipt must be available.}
 Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 Omit it to reopen the settled cut saved by
 \code{collect_scoring_batch(save_reference = TRUE)}. For ordinary multi-job
-Responses, omission selects the saved final named v2 cut.}
+Responses and streamed Gemini V19, omission selects the saved final named cut.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
 \code{named_batch_audit_backend} wheel in \code{compatibility.json} for historical
-Gemini V4 cuts. Configured Gemini V16 cuts use the
+Gemini V4 cuts. Use \code{gemini_batch_stream_backend} for V19. Configured Gemini V16 cuts use the
 \code{ordinary_gemini_batch_backend} wheel or the earlier configured-route
 \code{ordinary_gemini_batch_legacy_backend} wheel for its original scope. For direct
 Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
@@ -61,7 +61,7 @@ Omit \code{bundle_id} to reopen the exact settled reference saved by
 unverifiable settled reference raises an error. Supply an explicit ID
 to select a historical OpenAI Batch v2, Anthropic Messages Batch v3
 or Gemini Developer Batch v4 cut, including a partial cut. For ordinary
-multi-job Responses, omit the ID to use the saved final named cut.
+multi-job Responses and streamed Gemini V19, omit the ID to use the saved final named cut.
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} verifies the cut with the reviewed console
 in the original store using the original receipt. Reopening is local
 and requires no provider credentials. Use one cut per run for accounting.

@@ -804,6 +804,34 @@ R_LIBS=/path/to/r-library bash scripts/check-installed-backend.sh \
   /tmp/wait-wheel/judgmentllm-0.1.0a3-py3-none-any.whl /tmp/wait-venv
 ```
 
+#### Streamed Gemini Batch pin
+
+The `gemini_batch_stream_backend` wheel in `compatibility.json` pins
+JudgmentLLM #256, commit `e628ca279eff69a99ec1e6107bfb108884ba16ba`,
+tree `acb64854c2cbdf4faab6f8391845263426225d4e`. The installed console must
+match the reviewed payload and advertise named audit verification V1 with
+audit V4. The prepared manifest seals the configured V19 result File
+envelope. The admission limits are one job, 16 physical members and 16 MiB
+of input. Collection allows an 8 MiB result File and 512 KiB per record.
+
+On Linux, run the pinned synthetic transport check using the installed
+console's Python and an installed R package library. Supply additional
+dependency libraries as needed.
+
+```sh
+/path/to/venv/bin/python -IB scripts/check-streamed-gemini-batch.py \
+  /path/to/JudgmentLLM /path/to/judgmentllm-0.1.0a3-py3-none-any.whl \
+  /path/to/installed-r-library
+```
+
+The check verifies the wheel, console and exact fixture source, blocks IP
+sockets and exercises the installed researcher entry points on both
+supported Gemini Developer models. It checks recovery after four synthetic
+stream interruptions, original and final audit reopening without credentials,
+local stop, deadline budget admission, original account continuity, and
+once-only physical usage. Provider order adherence, real elapsed download
+times and billed costs require separate evidence.
+
 #### Batch progress pin
 
 The `batch_progress_backend` wheel is JudgmentLLM 0.1.0a3 at the verified

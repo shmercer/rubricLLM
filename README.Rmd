@@ -329,6 +329,14 @@ for logical outcomes, score ranges and usage coverage, and `audit$results`
 for the exact result rows. Keep the original store in place.
 [Saved settled cut workflow](vignettes/batch-workflows.Rmd#reopen-a-saved-settled-cut)
 
+For configured Gemini Developer Flash-Lite and Flash Batch, select the
+reviewed `gemini_batch_stream_backend` and prepare with
+`gemini_stream_result_file = TRUE`. Collect with `save_reference = TRUE`.
+If automatic downloads pause, call `collect_scoring_batch()` on the same
+store with `gemini_retry_download = TRUE` for one bounded download. Reopen
+the saved final cut offline with `scoring_batch_provenance(saved)`.
+[Streamed Gemini Batch workflow](vignettes/batch-workflows.Rmd#collect-a-streamed-gemini-result-file)
+
 For explicit historical selection, configure the compatible audit console
 with `options(rubricllm.backend = audit_console)` and use
 `scoring_batch_provenance(saved, bundle_id)` to verify an existing

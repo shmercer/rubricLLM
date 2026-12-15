@@ -86,8 +86,10 @@ to build and verify it from source.
 
 Select the wheel for the original workflow in `compatibility.json` and
 verify its SHA-256 before installing it by file path. For historical Gemini
-Developer V4 cuts, use `named_batch_audit_backend`. For configured Gemini
-Developer V16 submission and its V4 cuts, use
+Developer V4 cuts, use `named_batch_audit_backend`. For streamed Gemini
+Developer V19, install the verified `gemini_batch_stream_backend` with
+google-genai 3.5.0 and HTTPX2 2.16.0. For configured Gemini Developer V16
+submission and its V4 cuts, use
 `gemini_batch_preparation_proof_backend`. The earlier
 `ordinary_gemini_batch_backend` (#246) and
 `ordinary_gemini_batch_legacy_backend` (#244) can collect their accepted

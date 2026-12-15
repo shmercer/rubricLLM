@@ -126,21 +126,7 @@ check_openai_wave_audit <- function(audit, run, jobs, invalid) {
 }
 
 openai_wave_reference <- function(run, audit) {
-  manifest <- audit$manifest
-  path <- batch_audit_manifest_path(run, manifest$bundle_id)
-  bytes <- read_audit_manifest_bytes(path)
-  ordered <- function(value) {
-    if (!is.list(value)) return(value)
-    if (!is.null(names(value))) value <- value[order(names(value), method = "radix")]
-    lapply(value, ordered)
-  }
-  recorded <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
-  if (!identical(ordered(recorded), ordered(manifest))) {
-    batch_result_reference_error("The named Batch audit manifest changed during verification.", run)
-  }
-  list(schema_version = 2L, run_id = run$run_id, provider = run$provider, model = run$model,
-       source_manifest_sha256 = run$batch$manifest_sha256, bundle_id = manifest$bundle_id,
-       audit_manifest_sha256 = digest::digest(bytes, algo = "sha256", serialize = FALSE))
+  named_batch_reference(run, audit, schema_version = 2L)
 }
 
 read_openai_wave_audit <- function(run, backend, bundle_id, reference = NULL) {

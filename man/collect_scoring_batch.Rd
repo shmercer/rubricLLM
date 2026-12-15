@@ -18,7 +18,8 @@ collect_scoring_batch(
   max_result_rows = NULL,
   progress = NULL,
   save_reference = FALSE,
-  advance_waves = FALSE
+  advance_waves = FALSE,
+  gemini_retry_download = FALSE
 )
 }
 \arguments{
@@ -33,7 +34,8 @@ and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
 \code{batch_progress_backend} for the general progress-enabled workflow.
 Use \code{ordinary_anthropic_batch_backend} for Haiku and Sonnet Messages.
 \code{rubric_batch_schedule_backend} also supports these ordinary direct routes.
-For configured Gemini Developer use \code{ordinary_gemini_batch_backend}.
+Use \code{gemini_batch_stream_backend} for configured Gemini Developer V19
+and the compatible ordinary Gemini wheel for V16.
 Reopen historical score-only Haiku stores with their original reviewed
 console. Ordinary native Luna, Terra, Haiku and Sonnet use
 \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery when \code{backend} is \code{NULL}. Proof-bound
@@ -89,13 +91,21 @@ Requires the reviewed \code{settled_direct_batch_backend} or
 Messages, the \code{anthropic_batch_retry_backend} also saves the original cut.
 On the pinned
 ordinary multi-job Responses route, this saves a named v2 audit when
-every original member has retained evidence.}
+every original member has retained evidence. On streamed Gemini V19,
+this saves the final named V4 cut after verified File exhaustion and
+evidence for every original member.}
 
 \item{advance_waves}{Logical. Set to \code{TRUE} after submitting an ordinary
 OpenAI Responses wave run to authorize billable starts of eligible
 original jobs during the wait. Use the \code{openai_original_wave_wait_backend}
 or \code{openai_wave_retry_backend} wheel in \code{compatibility.json} and the
 original OpenAI account.}
+
+\item{gemini_retry_download}{Logical. After V19 reports
+\code{collection_retry_download_required}, authorize one bounded download
+from the original accepted job's File. Omit wait, polling interval and
+wave options. Use the original run and configured credential. If the
+transfer is interrupted again, automatic collection remains paused.}
 }
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},
@@ -108,11 +118,13 @@ Inspect \code{data$batch} and use the same store for a later collection. For his
 \code{attr(result, "bundle_id")} identifies the verified v3 audit cut for
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}. For Gemini,
 \code{attr(result, "bundle_id")} identifies the verified named v4 audit
-published at this collection cut, including a partial cut. This is not
-a registered settled reference. Pass that ID to those readers.
-With \code{save_reference = TRUE}, successful settled collection returns
-\code{data$settled_cut} and saves it as \code{rubricllm-batch-result-reference.json}
-in the original store. A partial outcome does not save a reference.
+published at this collection cut, including a partial cut. Pass that ID
+to those readers for explicit historical selection.
+With \code{save_reference = TRUE}, a final Gemini V19 cut returns a
+\code{result_reference} attribute and saves the named reference in the store.
+For ordinary single-job Responses and Messages, successful settled
+collection returns \code{data$settled_cut}. The saved reference is
+\code{rubricllm-batch-result-reference.json}. A partial outcome has no new reference.
 For ordinary multi-job Responses, collection returns a verified named
 v2 bundle ID in \code{attr(result, "bundle_id")}, including on partial cuts.
 The final saved named reference is in \code{attr(result, "result_reference")}.
@@ -123,7 +135,7 @@ Wait for and collect accepted native Batch jobs
 \details{
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses, Chat Completions and ordinary Haiku
-and Sonnet Messages routes, and configured Gemini Developer V16.
+and Sonnet Messages routes, and configured Gemini Developer V16 and V19.
 Plain Responses collection and wait read jobs with verified receipts.
 With \code{advance_waves = TRUE}, JudgmentLLM verifies and saves results and
 usage before freeing capacity for the next original job. Missing or
@@ -135,7 +147,11 @@ Gemini
 requires the same credential source and value used for submission. Its
 backend checks the original named create receipt before any remote read;
 an uncertain create is not resent. Reopen with \code{\link[=read_scoring_run]{read_scoring_run()}} and
-collect from the original store. Use the same Anthropic key that submitted the
+collect from the original store. V19 download continuation uses the
+original receipt, Job, File, account and seal and respects local stop
+and the collection deadline. A verified EOF or new member checkpoint
+restores the backend's automatic download allowance.
+Use the same Anthropic key that submitted the
 original job. Historical Haiku can recover an already committed acknowledgment from
 verified v3 provenance and uses a bounded status refresh when needed.
 For ordinary single-job Responses and direct Haiku and Sonnet, R verifies

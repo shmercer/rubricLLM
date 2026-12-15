@@ -7,6 +7,11 @@
 #' @param run A prepared handle or the path to its original directory.
 #' @param backend `NULL` for [rubricllm_backend()] discovery, an executable
 #'   path, or a backend descriptor.
+#' @param gemini_stream_result_file Logical. Opt in at preparation to the
+#'   configured Gemini Developer V19 result File envelope. Select the reviewed
+#'   `gemini_batch_stream_backend` console through normal backend discovery or
+#'   `backend`. The envelope allows one 8 MiB result File and 512 KiB per
+#'   record. The one-job limit remains 16 members and 16 MiB of input.
 #' @param mock_fixture Optional path to a synthetic CLI fixture. Supply it
 #'   consistently across preparation and submission for `mock/synthetic`.
 #' @param api_key Optional explicit key for submission. It is passed only in
@@ -91,8 +96,9 @@
 #'   existing claim is never removed merely because no wire call was observed.
 #'   Once a submission is claimed, an uncertain operation is never resent. The
 #'   original store and sources must remain available.
-#'   The aggregate result File is limited to 64 KiB. Remote cancellation,
-#'   scientific retry and multi-job execution are unavailable for this route.
+#'   V16 allows a 64 KiB aggregate result File. Use
+#'   `gemini_stream_result_file = TRUE` for a new V19 preparation and
+#'   [collect_scoring_batch()] for original-job collection and download continuation.
 #'   Provider order adherence, performance at study scale and actual costs
 #'   remain unverified.
 #'   Other Anthropic Messages scope supports local preparation and status. Unsupported
@@ -124,7 +130,11 @@
 #'   is a credential-free local snapshot.
 #' @seealso [scoring_status()], [scoring_spec()]
 #' @export
-prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = NULL) {
+prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = NULL,
+                                  gemini_stream_result_file = FALSE) {
+  if (!live_flag(gemini_stream_result_file)) {
+    stop("`gemini_stream_result_file` must be TRUE or FALSE.", call. = FALSE)
+  }
   wire <- scoring_wire(spec, rebase = TRUE)
   if (!identical(wire$execution$mode, "batch_native") ||
       !batch_route(wire) ||
@@ -134,24 +144,32 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   fixture <- live_fixture_args(wire, mock_fixture)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  gemini <- batch_gemini_prepare_remote(wire, backend)
-  if (gemini) check_named_batch_audit_backend(backend, 4L, NULL, ordinary_gemini_batch_roles)
+  stream <- gemini_stream_result_file
+  if (stream && !batch_gemini_native_spec(wire)) {
+    batch_unsupported("Streamed result Files require native JSON Schema scoring on Gemini Developer Batch.")
+  }
+  gemini <- stream || batch_gemini_prepare_remote(wire, backend)
+  roles <- if (stream) gemini_batch_stream_role else ordinary_gemini_batch_roles
+  if (gemini) check_named_batch_audit_backend(backend, 4L, NULL, roles)
   run_id <- new_scoring_run_id()
   run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id)
-  if (gemini && !dir.create(batch_gemini_marker(run), mode = "0700", showWarnings = FALSE)) {
+  if (gemini && !dir.create(batch_gemini_marker(run, stream), mode = "0700", showWarnings = FALSE)) {
     stop(errorCondition("Could not record the Gemini preparation route.",
                         class = "rubricllm_run_storage_error", run = run))
   }
   response <- batch_call("prepare", run, backend,
                          c("--config", file.path(run$store, "scoring.json"), fixture,
-                           if (gemini) "--enable-remote"))
+                           if (gemini) "--enable-remote",
+                           if (stream) "--gemini-stream-result-file"))
   if (response$status == "error") {
     if (is.null(response$run_id)) run <- save_batch_handle(run, response, "prepared")
     batch_command_error(response, run)
   }
   if (response$status != "ok") batch_protocol_error("batch prepare", run)
   if (!batch_without_submissions(response$data$batch)) batch_protocol_error("batch prepare", run)
-  save_batch_preparation(run, response, backend)
+  prepared <- save_batch_preparation(run, response, backend)
+  if (stream && !batch_gemini_stream_run(prepared)) batch_protocol_error("batch prepare", run)
+  prepared
 }
 
 #' @rdname prepare_scoring_batch
@@ -318,7 +336,12 @@ scoring_batch_status <- function(run, backend, checked = FALSE) {
     stop(errorCondition("Batch status requires the original run ID in the saved receipt.",
                         class = "rubricllm_run_identity_error", run = run))
   }
-  if (!checked) backend <- scoring_run_backend(run, backend)
+  if (!checked) {
+    backend <- scoring_run_backend(run, backend)
+    if (batch_gemini_stream_run(run)) {
+      check_named_batch_audit_backend(backend, 4L, run, gemini_batch_stream_role)
+    }
+  }
   if (batch_openai_waves(run)) {
     roles <- if (dir.exists(openai_retry_directory(run))) openai_wave_retry_backend_role else
       openai_wave_backend_role

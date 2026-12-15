@@ -50,3 +50,36 @@ test_that("Gemini study settings retain explicit defaults and all typed levels",
     }
   }
 })
+
+test_that("a streamed Gemini preparation refuses an old build before creating the store", {
+  wire <- list(schema_version = 3L, provider = "gemini", endpoint = "models.generate_content",
+               model = "gemini-3.5-flash-lite", execution = list(mode = "batch_native"),
+               prompt = list(structured_output = "native",
+                             native_mechanism = "gemini.generate_content.response_json_schema"))
+  pin <- read_backend_pin(gemini_batch_preflight_role)
+  local_mocked_bindings(
+    scoring_wire = function(...) wire,
+    rubricllm_backend = function(...) list(version = pin$version, executable = "/reviewed"),
+    probe_backend_identity = function(...) list(status = 0L, stdout = jsonlite::toJSON(list(
+      schema_version = 1L, command = "installed-identity", status = "ok",
+      run_id = NULL, run_status = NULL, artifacts = setNames(list(), character()), error = NULL,
+      data = list(installed_identity_version = 1L, package_version = pin$version,
+                  package_payload_sha256 = pin$package_payload_sha256,
+                  named_batch_audit_verification = list(schema_version = 1L,
+                                                       audit_schema_versions = as.list(1:4)))
+    ), auto_unbox = TRUE, null = "null"))
+  )
+  store <- tempfile()
+  expect_error(prepare_scoring_batch(NULL, store, gemini_stream_result_file = TRUE),
+               "gemini_batch_stream_backend", class = "rubricllm_scoring_batch_unsupported")
+  expect_false(file.exists(store))
+})
+
+test_that("explicit Gemini download continuation requires a single non-waiting pass", {
+  expect_error(collect_scoring_batch("unused", wait_seconds = 2, gemini_retry_download = TRUE),
+               "one collection pass")
+  expect_error(collect_scoring_batch("unused", poll_interval_seconds = 1,
+                                     gemini_retry_download = TRUE), "one collection pass")
+  expect_error(collect_scoring_batch("unused", advance_waves = TRUE,
+                                     gemini_retry_download = TRUE), "one collection pass")
+})
