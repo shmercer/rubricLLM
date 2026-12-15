@@ -23,12 +23,13 @@ batch_result_reference_error <- function(message, run) {
   stop(errorCondition(message, class = "rubricllm_result_reference_error", run = run))
 }
 
-read_batch_result_reference <- function(run) {
+read_batch_result_reference <- function(run, missing_message = NULL) {
   path <- batch_result_reference_path(run)
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
   if (is.na(info$type)) {
     batch_result_reference_error(
-      "No saved settled Batch reference. Collect with save_reference = TRUE or supply an explicit bundle_id.",
+      missing_message %||%
+        "No saved settled Batch reference. Collect with save_reference = TRUE or supply an explicit bundle_id.",
       run
     )
   }

@@ -287,6 +287,11 @@ the original create proof before using the key, including after a committed
 acknowledgment was lost. Pass an explicitly published v2 bundle ID to the
 audit and usage readers. [Ordinary Responses workflow](vignettes/batch-workflows.Rmd#submit-and-collect-an-ordinary-responses-job)
 
+With the reviewed JudgmentLLM #247 wheel, `retry_scoring_batch()` can inspect
+and explicitly retry verified expired requests from the saved original
+single-job Responses run. Use the same store and essay selection to recover
+an interrupted retry. [Saved-run retry workflow](vignettes/batch-workflows.Rmd#retry-verified-expired-responses)
+
 For a full-capture ordinary native Responses run that spans several jobs,
 use the verified `ordinary_openai_multi_job_backend` wheel. Submit starts
 the first wave. Collect accepted work and call `resume_scoring_batch()`

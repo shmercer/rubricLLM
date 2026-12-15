@@ -4,7 +4,12 @@
 \alias{scoring_batch_provenance}
 \title{Verify and read a saved provider Batch audit}
 \usage{
-scoring_batch_provenance(run, bundle_id, backend = NULL)
+scoring_batch_provenance(
+  run,
+  bundle_id,
+  backend = NULL,
+  include_retries = FALSE
+)
 }
 \arguments{
 \item{run}{The original OpenAI, Anthropic Messages or Gemini Developer native
@@ -31,6 +36,10 @@ saved settled reference requires the reviewed \code{settled_direct_batch_backend
 For accepted ordinary Responses and direct Messages runs, the
 \code{rubric_batch_schedule_backend} also verifies named and saved settled audits.
 The earlier \code{openai_rubric_batch_schedule_backend} still verifies OpenAI audits.}
+
+\item{include_retries}{Reopen the verified OpenAI retry audit. Omit
+\code{bundle_id} to use the latest saved combined cut, or supply the ID
+returned by collection to read a named partial or historical cut.}
 }
 \value{
 The manifest, records and normalized results described in

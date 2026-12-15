@@ -1,6 +1,6 @@
 # Consume LF-terminated records from the existing process reader. Keep at
 # most 511 bytes between reads, and skip oversized lines through their LF.
-batch_progress_reader <- function() {
+batch_progress_reader <- function(render = render_batch_progress) {
   pending <- raw()
   discarding <- FALSE
   function(bytes) {
@@ -12,13 +12,24 @@ batch_progress_reader <- function() {
         pending <<- if (discarding) raw() else c(pending, bytes[seq.int(start, end - 1L)])
       }
       if (end <= length(bytes)) {
-        if (!discarding && length(pending)) render_batch_progress(pending)
+        if (!discarding && length(pending)) render(pending)
         pending <<- raw()
         discarding <<- FALSE
       }
       start <- end + 1L
     }
     invisible(NULL)
+  }
+}
+
+render_batch_retry_progress <- function(bytes) {
+  event <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL)
+  labels <- c(checking = "Checking the saved retry", accepted = "Retry accepted",
+              pending = "Retry acceptance unresolved")
+  if (is.list(event) && identical(event[["schema_version"]], 1L) &&
+      identical(event[["event"]], "progress") &&
+      credential_choice(event[["category"]], names(labels))) {
+    message(sprintf("Batch: %s.", labels[[event[["category"]]]]))
   }
 }
 

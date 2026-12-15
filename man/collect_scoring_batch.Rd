@@ -156,6 +156,11 @@ There is no separate reporting interval or provider
 completion estimate. Windows uses the ordinary quiet collection path.
 
 Backend command errors carry the original run and validated response.
+After \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} accepts an OpenAI retry, continue collecting
+from the original run. When \code{save_reference = TRUE} and collection
+settles, the \code{result_reference} attribute identifies the combined cut.
+Use \code{scoring_batch_provenance(include_retries = TRUE)} to reopen it.
+
 During backend selection or collection, local interruption raises
 \code{rubricllm_scoring_interrupted} and a subprocess timeout raises
 \code{rubricllm_backend_timeout}. Both carry the original run and the

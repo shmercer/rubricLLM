@@ -566,9 +566,8 @@ is missing or cannot be verified, the read fails. To read a specific
 historical cut, pass its ID as `bundle_id`.
 
 Use the audit's result statuses and the usage table's `member_state` to
-inspect recorded failures. Native Batch provider cancellation and explicit
-retry of failed members are unavailable through rubricLLM.
-[JudgmentLLM #134](https://github.com/shmercer/judgmentllm/issues/134)
+inspect recorded failures. Explicit retry is available for verified
+expirations on the [ordinary single-job Responses route](#retry-verified-expired-responses).
 
 The existing [installed synthetic checks](../docs/documentation-release.md#settled-direct-rubric-batch-pin)
 demonstrate partial collection followed by verified settlement and
@@ -586,6 +585,58 @@ Estimated cost is unavailable in this workflow.
 
 Supply an explicit bundle ID to read a historical cut. Historical
 score-only Haiku uses its original receipt workflow and explicit ID.
+
+## Retry verified expired Responses
+
+Use the reviewed JudgmentLLM #247 wheel recorded as
+`ordinary_openai_multi_job_backend` for this single-job workflow.
+Start with an ordinary proof-bound Luna or Terra Responses run whose original
+collection has returned `"ok"` and saved a settled reference. Keep the
+original store and inputs. Inspection works offline and reports the backend
+reason for each physical request.
+
+```{r, eval=FALSE}
+store <- "path/to/your-original-responses-run"
+eligibility <- retry_scoring_batch(store, inspect = TRUE)
+eligibility
+
+# Explicitly submit the verified eligible requests for this essay.
+selected <- "essay_demo_002"
+retry <- retry_scoring_batch(store, item_ids = selected)
+retry$data[c("eligible_requests", "selected_requests", "retried_requests",
+             "successful_requests", "remaining_failed_requests")]
+```
+
+Omit `item_ids` to retry all verified eligible requests. Supplying an essay
+ID selects all its currently eligible requests, including every trait in a
+grouped request. Each selected essay needs at least one eligible request.
+The retry can incur charges and requires the original OpenAI key. If acceptance
+is pending or R was interrupted, repeat the same retry call with the same
+selection. JudgmentLLM reconciles the saved operation. An uncertain upload
+or create stays unresolved until its acceptance can be verified.
+If JudgmentLLM refuses the key before the first dispatch, collection can
+still reopen the original settled cut. Once you configure the original
+key, inspect current eligibility before making a new selection.
+
+After acceptance, collect from the same store until the pass returns `"ok"`
+and supplies a combined result reference. A partial pass can return a named cut.
+You can then reopen both cuts in fresh R without the key.
+
+```{r, eval=FALSE}
+collected <- collect_scoring_batch(store, save_reference = TRUE)
+
+original <- scoring_batch_provenance(store)
+combined <- scoring_batch_provenance(store, include_retries = TRUE)
+scores <- as_score_table(combined)
+usage <- scoring_batch_usage(store, include_retries = TRUE)
+summary(combined)
+```
+
+The combined audit retains the original failures and the linked attempts.
+`as_score_table()` selects the sole complete attempt for each task and
+retains unsuccessful attempts. Use one cut per run for usage. Grouped
+scores share one physical usage row, and unavailable counters stay as `NA`.
+See the [installed synthetic check](../docs/documentation-release.md#ordinary-openai-responses-batch-retry).
 
 ## Inspect a saved Batch audit
 
@@ -640,7 +691,7 @@ has state `"provider_error"`. For invalid or otherwise unsuccessful
 assessment results, inspect the normalized scores in the audit. Grouped trait
 rows contribute to `n_results` while the member contributes a single set of
 usage counters. A prepared retry with an explicit parent receipt has its own
-row. The audit wheel disables new OpenAI scientific retry submissions.
+row in a combined retry cut.
 
 Unknown counters and unreported costs stay missing, and reported zeroes
 remain zero. A sum over available counters describes only the reported
@@ -676,4 +727,4 @@ exact provider models is tracked in
 An OpenAI submission can transfer assessment text and incur charges. Provide
 the original account context and use the backend's credential setup or an
 explicit `api_key` scoped to that subprocess. Broader Batch audit, cancellation
-and explicit retry remain tracked in [rubricLLM #13](https://github.com/shmercer/rubricLLM/issues/13).
+and additional retry routes remain tracked in [rubricLLM #13](https://github.com/shmercer/rubricLLM/issues/13).

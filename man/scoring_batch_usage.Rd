@@ -4,7 +4,12 @@
 \alias{scoring_batch_usage}
 \title{Report verified provider Batch member usage offline}
 \usage{
-scoring_batch_usage(run, bundle_id = NULL, backend = NULL)
+scoring_batch_usage(
+  run,
+  bundle_id = NULL,
+  backend = NULL,
+  include_retries = FALSE
+)
 }
 \arguments{
 \item{run}{The original OpenAI, Anthropic Messages or Gemini Developer native
@@ -31,6 +36,10 @@ saved settled reference requires the reviewed \code{settled_direct_batch_backend
 For accepted ordinary Responses and direct Messages runs, the
 \code{rubric_batch_schedule_backend} also verifies named and saved settled audits.
 The earlier \code{openai_rubric_batch_schedule_backend} still verifies OpenAI audits.}
+
+\item{include_retries}{Reopen the verified OpenAI retry audit. Omit
+\code{bundle_id} to use the latest saved combined cut, or supply the ID
+returned by collection to read a named partial or historical cut.}
 }
 \value{
 A data frame with one row per prepared rubric member attempt in
@@ -68,8 +77,9 @@ failures, including invalid scores from an observed response.
 
 A nonmissing \code{parent_receipt_sha256} identifies a prepared retry
 member. The separate row carries its own attempt ID and only its own
-receipt evidence. The audit pin disables new OpenAI scientific retry
-submissions. Token totals and costs are reported only when present.
+receipt evidence. Use \code{include_retries = TRUE} to read the combined cut
+saved after \code{\link[=retry_scoring_batch]{retry_scoring_batch()}}. Token totals and costs are reported
+only when present.
 Cache and reasoning counters can be included in the reported parent
 counts. Keep missing counters visible when aggregating.
 Use \link[=summary.rubric_batch_audit]{summary()} on an audit already in memory

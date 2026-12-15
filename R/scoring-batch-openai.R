@@ -57,11 +57,15 @@ check_openai_audit_receipt <- function(run, jobs, operations, invalid) {
   receipt <- run$batch$create_receipt
   create <- Filter(function(x) identical(x$intent$kind, "create"), operations)
   if (length(jobs) != 1L || length(create) != 1L) invalid()
-  operation <- create[[1L]]
+  check_openai_create_operation(run, jobs[[1L]], create[[1L]], receipt, invalid)
+}
+
+check_openai_create_operation <- function(run, job, operation, receipt, invalid) {
   intent <- operation$intent
-  job <- jobs[[1L]]
   if (!openai_create_receipt(operation$receipt) ||
       !identical(operation$receipt[names(receipt)], receipt) ||
+      !identical(operation$receipt$instance_id, job$submission_id) ||
+      !identical(operation$receipt$remote_id, job$remote_id) ||
       !identical(intent$instance_id, job$submission_id) ||
       !identical(intent$run_id, run$run_id) ||
       !identical(intent$shard_id, job$shard_id) ||

@@ -8,6 +8,9 @@
 #'   Omit it to reopen the settled cut saved by
 #'   `collect_scoring_batch(save_reference = TRUE)`. For ordinary multi-job
 #'   Responses, omission selects the saved final named v2 cut.
+#' @param include_retries Reopen the verified OpenAI retry audit. Omit
+#'   `bundle_id` to use the latest saved combined cut, or supply the ID
+#'   returned by collection to read a named partial or historical cut.
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
 #'   an explicit path or backend descriptor for the reviewed
 #'   `named_batch_audit_backend` wheel in `compatibility.json` for historical
@@ -64,7 +67,8 @@
 #'   returns the ID as the `bundle_id` attribute; use an explicit ID to
 #'   reopen it without credentials. V4 is not a registered settled cut.
 #' @export
-scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
+scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_retries = FALSE) {
+  if (!live_flag(include_retries)) stop("`include_retries` must be TRUE or FALSE.", call. = FALSE)
   original <- run
   run <- scoring_saved_handle(run)
   if (run$mode != "batch_native" || run$provider == "mock" || !batch_route(run)) {
@@ -79,6 +83,11 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL) {
        !identical(original$batch$accepted_jobs, run$batch$accepted_jobs))))) {
     stop(errorCondition("Saved audit verification requires the original Batch receipt and its job identities.",
                         class = "rubricllm_run_identity_error", run = run))
+  }
+  if (include_retries) {
+    backend <- openai_retry_backend(run, backend)
+    reference <- if (missing(bundle_id)) read_openai_retry_cut(run)
+    return(read_openai_retry_audit(run, backend, reference$bundle_id %||% bundle_id, reference))
   }
   settled_cut <- if (missing(bundle_id)) read_batch_result_reference(run)
   if (!is.null(settled_cut)) bundle_id <- settled_cut$bundle_id

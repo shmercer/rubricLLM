@@ -35,3 +35,50 @@ jobs:
         with:
           upload-snapshots: true
           build_args: 'c("--no-manual")'
+      - name: Read the reviewed Responses Batch retry pin
+        if: matrix.config.os == 'ubuntu-latest'
+        id: retry_backend
+        run: jq -er '"commit=" + .ordinary_openai_multi_job_backend.commit' inst/compatibility.json >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: matrix.config.os == 'ubuntu-latest'
+        with:
+          repository: shmercer/judgmentllm
+          ref: ${{ steps.retry_backend.outputs.commit }}
+          path: retry-judgmentllm
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        if: matrix.config.os == 'ubuntu-latest'
+        with:
+          version: '0.13.6'
+          enable-cache: false
+      - name: Check installed Responses Batch retry offline
+        if: matrix.config.os == 'ubuntu-latest'
+        env:
+          UV_PYTHON: '3.11.18'
+          UV_MANAGED_PYTHON: 'true'
+        run: |
+          set -euo pipefail
+          checkout="$GITHUB_WORKSPACE/retry-judgmentllm"
+          build="$RUNNER_TEMP/rubric-retry"
+          commit=$(jq -er '.ordinary_openai_multi_job_backend.commit' inst/compatibility.json)
+          wheel_name=$(jq -er '.ordinary_openai_multi_job_backend.wheel' inst/compatibility.json)
+          digest=$(jq -er '.ordinary_openai_multi_job_backend.wheel_sha256' inst/compatibility.json)
+          wheel="$build/wheel/$wheel_name"
+          test "$(git -C "$checkout" rev-parse HEAD)" = "$commit"
+          mkdir -p "$build/source" "$build/r-library"
+          git -C "$checkout" archive "$commit" | tar -x -C "$build/source"
+          uv python install --no-bin "$UV_PYTHON"
+          (
+            cd "$build/source"
+            uv export --locked --only-group dev --no-emit-project -o "$build/build-requirements.txt" >/dev/null
+            SOURCE_DATE_EPOCH=1760000000 uv build --wheel --force-pep517 \
+              --build-constraints "$build/build-requirements.txt" --require-hashes --out-dir "$build/wheel"
+            printf '%s  %s\n' "$digest" "$wheel" | sha256sum --check --strict
+            export UV_PROJECT_ENVIRONMENT="$build/venv"
+            uv sync --locked --no-default-groups --no-install-project --no-build --extra openai
+            uv pip install --offline --no-index --no-deps --python "$build/venv/bin/python" "$wheel"
+            uv pip check --python "$build/venv/bin/python"
+          )
+          R CMD INSTALL --clean --library="$build/r-library" .
+          R_LIBS="$build/r-library" bash scripts/check-installed-backend.sh \
+            "$wheel" "$build/venv" --openai-batch-retry "$checkout"

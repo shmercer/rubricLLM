@@ -31,19 +31,21 @@
 #'
 #'   A nonmissing `parent_receipt_sha256` identifies a prepared retry
 #'   member. The separate row carries its own attempt ID and only its own
-#'   receipt evidence. The audit pin disables new OpenAI scientific retry
-#'   submissions. Token totals and costs are reported only when present.
+#'   receipt evidence. Use `include_retries = TRUE` to read the combined cut
+#'   saved after [retry_scoring_batch()]. Token totals and costs are reported
+#'   only when present.
 #'   Cache and reasoning counters can be included in the reported parent
 #'   counts. Keep missing counters visible when aggregating.
 #'   Use [summary()][summary.rubric_batch_audit] on an audit already in memory
 #'   for usage totals and coverage.
 #' @seealso [scoring_batch_provenance()], [scoring_usage()]
 #' @export
-scoring_batch_usage <- function(run, bundle_id = NULL, backend = NULL) {
+scoring_batch_usage <- function(run, bundle_id = NULL, backend = NULL, include_retries = FALSE) {
   audit <- if (missing(bundle_id)) {
-    scoring_batch_provenance(run, backend = backend)
+    scoring_batch_provenance(run, backend = backend, include_retries = include_retries)
   } else {
-    scoring_batch_provenance(run, bundle_id = bundle_id, backend = backend)
+    scoring_batch_provenance(run, bundle_id = bundle_id, backend = backend,
+                             include_retries = include_retries)
   }
   batch_usage_rows(audit)
 }
