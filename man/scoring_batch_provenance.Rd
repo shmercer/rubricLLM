@@ -20,7 +20,7 @@ and preparation receipt must be available.}
 Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
 Omit it to reopen the settled cut saved by
 \code{collect_scoring_batch(save_reference = TRUE)}. For ordinary multi-job
-Responses and streamed Gemini V19, omission selects the saved final named cut.}
+Responses, Messages and streamed Gemini V19, omission selects the saved final named cut.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
@@ -73,8 +73,9 @@ the saved reference selects the registered settled cut and its exact
 audit digest. Reopening verifies these against the original store
 without credentials or publication. Explicit IDs select historical
 cuts independently of the saved reference. For ordinary multi-job
-Responses, use a reviewed wave wheel and the bundle ID returned by
-collection to reopen a partial cut. The named cut
+Responses and Messages, use a reviewed wave wheel and the bundle ID
+returned by collection to reopen a partial cut. For Messages use
+\code{anthropic_original_wave_wait_backend}. The named cut
 verifies the original jobs and their retained acceptance evidence.
 For combined wave retry cuts, use the \code{openai_wave_retry_backend} wheel
 and \code{include_retries = TRUE}. Combined Messages cuts require

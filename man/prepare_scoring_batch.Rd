@@ -65,9 +65,9 @@ work. \code{batch$summary} carries the CLI counts, and \code{batch$accepted_jobs
 lists the original accepted shard, submission and remote job IDs.
 R verifies those IDs through the offline create proof for ordinary
 direct Haiku and Sonnet and ordinary single-job Luna and Terra Responses
-Batch. Multi-job Responses reads the original acceptances from the
+Batch. Original Responses and Messages waves read acceptances from the
 backend's wave response. Other routes use the public provenance export.
-Ordinary native Anthropic and single-job Responses Batch keep
+Ordinary single-job Messages and Responses Batch keep
 \code{batch$create_receipt} with the original acknowledgment. Direct Haiku and
 ordinary single-job Responses also save \code{batch$create_proof_sha256}.
 Historical Haiku receipts record
@@ -165,6 +165,12 @@ order. Submit starts one wave. The returned handle includes
 The original R store retains the preparation and submit claim. After
 reopening, get current job states and receipts from \code{\link[=scoring_status]{scoring_status()}}.
 \code{\link[=resume_scoring_batch]{resume_scoring_batch()}} explicitly advances eligible work.
+With the \code{anthropic_original_wave_wait_backend} wheel, full-capture
+native Haiku 5.5 and Sonnet 5.5 Messages rubric runs use the same
+workflow. JudgmentLLM automatically seals up to 32 original jobs, with
+at most 128 physical requests and 100,000 encoded input bytes per job.
+Use cache off and an explicit output cap of at most 8,192 tokens.
+The result limits are 64 KiB per record and 8 MiB per job.
 For ordinary single-job Responses and Messages, R saves the create
 acknowledgment before verifying the accepted job identity. Batch status
 is a credential-free local snapshot.

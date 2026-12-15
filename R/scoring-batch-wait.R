@@ -8,7 +8,8 @@
 #'   wheel in `compatibility.json` for the sealed GPT-6 Luna study workflow
 #'   and `batch_wait_backend` for the general waiter. For POSIX progress, use
 #'   `batch_progress_backend` for the general progress-enabled workflow.
-#'   Use `ordinary_anthropic_batch_backend` for Haiku and Sonnet Messages.
+#'   Use `ordinary_anthropic_batch_backend` for single-job Haiku and Sonnet
+#'   Messages or `anthropic_original_wave_wait_backend` for original waves.
 #'   `rubric_batch_schedule_backend` also supports these ordinary direct routes.
 #'   Use `gemini_batch_stream_backend` for configured Gemini Developer V19
 #'   and the compatible ordinary Gemini wheel for V16.
@@ -60,16 +61,16 @@
 #'   Requires the reviewed `settled_direct_batch_backend` or
 #'   `rubric_batch_schedule_backend` in `compatibility.json`. For direct
 #'   Messages, the `anthropic_batch_retry_backend` also saves the original cut.
-#'   On the pinned
-#'   ordinary multi-job Responses route, this saves a named v2 audit when
-#'   every original member has retained evidence. On streamed Gemini V19,
+#'   For original waves, this saves a named Responses v2 or Messages v3 cut
+#'   when every original member has retained evidence. On streamed Gemini V19,
 #'   this saves the final named V4 cut after verified File exhaustion and
 #'   evidence for every original member.
 #' @param advance_waves Logical. Set to `TRUE` after submitting an ordinary
-#'   OpenAI Responses wave run to authorize billable starts of eligible
-#'   original jobs during the wait. Use the `openai_original_wave_wait_backend`
-#'   or `openai_wave_retry_backend` wheel in `compatibility.json` and the
-#'   original OpenAI account.
+#'   OpenAI Responses or Anthropic Messages wave run to authorize billable
+#'   starts of eligible original jobs during the wait. Use the original
+#'   configured credential and the reviewed wheel in `compatibility.json`.
+#'   For Messages use `anthropic_original_wave_wait_backend`. For Responses
+#'   use `openai_original_wave_wait_backend` or `openai_wave_retry_backend`.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   when collection can continue on the same store. The `run` attribute
@@ -87,13 +88,13 @@
 #'   For ordinary single-job Responses and Messages, successful settled
 #'   collection returns `data$settled_cut`. The saved reference is
 #'   `rubricllm-batch-result-reference.json`. A partial outcome has no new reference.
-#'   For ordinary multi-job Responses, collection returns a verified named
-#'   v2 bundle ID in `attr(result, "bundle_id")`, including on partial cuts.
+#'   For original waves, collection returns a verified named Responses v2
+#'   or Messages v3 bundle ID in `attr(result, "bundle_id")`, including on partial cuts.
 #'   The final saved named reference is in `attr(result, "result_reference")`.
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
 #'   and Sonnet Messages routes, and configured Gemini Developer V16 and V19.
-#'   Plain Responses collection and wait read jobs with verified receipts.
+#'   Plain collection and wait read accepted original wave jobs with verified receipts.
 #'   With `advance_waves = TRUE`, JudgmentLLM verifies and saves results and
 #'   usage before freeing capacity for the next original job. Missing or
 #'   conflicting evidence and uncertain submissions hold their slots.
@@ -195,8 +196,8 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   if (!batch_execution_route(run)) {
     batch_unsupported("This run's route has no supported native Batch collector in rubricLLM.", run)
   }
-  if (advance_waves && !batch_openai_waves(run)) {
-    batch_unsupported("Wave advancement requires a submitted ordinary OpenAI Responses wave run.", run)
+  if (advance_waves && !batch_original_waves(run)) {
+    batch_unsupported("Wave advancement requires a submitted ordinary OpenAI Responses or Anthropic Messages wave run.", run)
   }
   if (isTRUE(progress) && .Platform$OS.type != "unix") {
     batch_unsupported("Native Batch progress requires a POSIX R session. Use `progress = FALSE`.", run)
@@ -213,16 +214,17 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   if (gemini_retry_download && !stream) {
     batch_unsupported("Gemini download continuation requires the original streamed V19 Batch run.", run)
   }
-  if (batch_openai_waves(run)) {
+  if (batch_original_waves(run)) {
+    route <- if (batch_anthropic_waves(run)) "Anthropic Messages" else "Ordinary multi-job Responses"
     if (!is.null(openai_study_seal)) {
-      batch_unsupported("Ordinary multi-job Responses uses the original configured key.", run)
+      batch_unsupported(paste(route, "uses the original configured key."), run)
     }
     if ((deadline_seconds %||% 30) > 30 || (max_io_steps %||% 1024L) > 1024L ||
         (max_result_rows %||% 128L) > 128L) {
-      batch_unsupported("Ordinary multi-job Responses allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass.", run)
+      batch_unsupported(paste(route, "allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass."), run)
     }
     wait <- wait_seconds %||% (if (advance_waves) 86400 else deadline_seconds %||% 30)
-    return(collect_openai_waves(
+    return(collect_batch_waves(
       run, backend, api_key, c("--wait", if (advance_waves) "--advance-waves",
                               duration, interval, bounds),
       wait + 30, progress, save_reference
@@ -312,7 +314,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     roles <- if (anthropic_retry) anthropic_retry_backend_role else if (openai_retry) {
       openai_wave_backend_role
     } else if (save_reference) {
-      c(batch_settled_backend_role, if (anthropic) anthropic_retry_backend_role)
+      c(batch_settled_backend_role, if (anthropic) c(anthropic_retry_backend_role, anthropic_wave_backend_role))
     } else if (openai) {
       "ordinary_openai_batch_backend"
     } else anthropic_direct_batch_roles(run$model)
@@ -437,7 +439,8 @@ batch_wait_backend <- function(run, backend, args, progress) {
              if (sealed) c("--config", "--openai-study-seal"),
              if ("--gemini-developer-seal" %in% args) c("--config", "--gemini-developer-seal"))
   required <- function() {
-    pin <- if ("--advance-waves" %in% flags) paste(openai_wave_wait_backend_role, collapse = "` or `") else if (
+    pin <- if (batch_anthropic_waves(run)) anthropic_wave_backend_role else if (
+      "--advance-waves" %in% flags) paste(openai_wave_wait_backend_role, collapse = "` or `") else if (
       "--gemini-retry-download" %in% flags) gemini_batch_stream_role else if (
       "--gemini-developer-seal" %in% flags) "ordinary_gemini_batch_backend" else if (
       "--publish-settled-cut" %in% flags) batch_settled_backend_role else if (

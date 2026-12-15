@@ -395,6 +395,67 @@ and independent Terra with scores first, both with two scored exemplars.
 It verifies one upload and create per original store and accounts for usage
 once per physical member. [Installed check](../docs/documentation-release.md#ordinary-openai-responses-batch-pin)
 
+## Collect original Messages waves
+
+Use the shared `anthropic_original_wave_wait_backend` wheel (JudgmentLLM
+#258) with ordinary Haiku 5.5 or Sonnet 5.5 rubric scoring. Set
+`capture = "full"`, native Messages output, cache off, and an explicit
+output cap of up to 8,192 tokens. Haiku wave preparation uses together
+output order and omits reasoning. JudgmentLLM partitions physical requests
+in order and starts one outstanding job at a time. The verified envelope
+is 128 physical requests and 100,000 encoded input bytes per job, up to
+32 original jobs. The result reader allows 64 KiB per record and 8 MiB per
+job. Each collection pass allows up to 30 seconds, 1,024 I/O steps and
+128 result rows.
+
+Use the verified console and your rubric and response data frame.
+
+```{r, eval=FALSE}
+store <- "messages-batch"
+spec <- scoring_spec(
+  "anthropic", "messages", "claude-haiku-5-5",
+  input = rubric_responses(responses), rubric = rubric, capture = "full",
+  generation = generation_spec(max_output_tokens = 4096L),
+  execution = execution_spec("batch_native", grouping = "grouped", cache_policy = "off"),
+  prompt = prompt_spec(structured_output = "native",
+                       native_mechanism = "anthropic.messages.output_config.format")
+)
+prepared <- prepare_scoring_batch(spec, store)
+prepared
+submitted <- submit_scoring_batch(prepared)
+submitted
+pending <- collect_scoring_batch(store, wait_seconds = 30, progress = TRUE)
+scoring_status(store)$data$original_jobs
+audit <- scoring_batch_provenance(store, attr(pending, "bundle_id"))
+audit$results[c("item_id", "trait_id", "primary_score")]
+```
+
+Keep the original store. Plain collection reads accepted jobs. Use the
+same configured Anthropic key to authorize further eligible starts.
+`resume_scoring_batch(store)` advances at most one eligible original job.
+In local status, `capacity_waiting` denotes a queued original job.
+`acceptance_uncertain` denotes a create whose acknowledgment is missing.
+It retains the slot. After an interruption, reopen the original store with
+`read_scoring_run()` and inspect `scoring_status()` before continuing.
+
+```{r, eval=FALSE}
+finished <- collect_scoring_batch(store, advance_waves = TRUE,
+                                  wait_seconds = 1800, save_reference = TRUE)
+if (finished$status == "ok") {
+  final <- scoring_batch_provenance(store)
+  final$results[c("item_id", "trait_id", "primary_score")]
+  scoring_batch_usage(store)
+  summary(final)
+}
+```
+
+In a fresh R session, status and named audit reopening work without a key.
+Use a collection response's bundle ID for a partial cut and omit it after
+saving a final reference. Grouped traits share one usage row per physical
+request. A reported zero stays zero and an unavailable counter is `NA`.
+Task-level plan coverage and Anthropic expiration retry require a single
+original job.
+
 ## Collect original Responses waves
 
 Use the reviewed `openai_original_wave_wait_backend` wheel

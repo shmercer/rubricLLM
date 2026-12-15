@@ -14,7 +14,7 @@
 #'   * `tokens` gives the number of attempts reporting each counter and its
 #'     total. A total is `NA` if any prepared member lacks the counter, or
 #'     if the cut is empty. Cache and reasoning counters can overlap other
-#'     counters. For ordinary multi-job Responses and combined retry cuts, `known_total` also
+#'     counters. For original waves and combined retry cuts, `known_total` also
 #'     gives the subtotal from attempts reporting that counter. An empty
 #'     set of reports gives an unavailable subtotal.
 #'   * `reported_charges` counts attempts by exact reported decimal amount,

@@ -24,7 +24,7 @@ batch_result_reference_error <- function(message, run) {
 }
 
 read_batch_result_reference <- function(run, missing_message = NULL) {
-  version <- if (batch_openai_waves(run)) {
+  version <- if (batch_original_waves(run)) {
     2L
   } else if (batch_gemini_route(run)) {
     if (!batch_gemini_stream_run(run)) {

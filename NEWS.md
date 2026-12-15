@@ -1,5 +1,10 @@
 # rubricLLM 0.0.0.9000
 
+* Prepare and collect ordinary Haiku 5.5 and Sonnet 5.5 Messages Batch across
+  original jobs with the shared JudgmentLLM #258 wheel. Submit the first job,
+  explicitly advance eligible waves, and reopen named partial and final cuts
+  with per-request usage from the same saved run.
+
 * Reopen configured Gemini Developer V16, V18 and V19 rubric Batch cuts with
   `scoring_batch_coverage()` and the reviewed JudgmentLLM #257 build. Compare
   admitted scores and explanations with the original plan and check physical

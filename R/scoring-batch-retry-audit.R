@@ -62,7 +62,7 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   waves <- batch_openai_waves(run)
   cut <- read_retry_original(run)
   original_audit <- if (waves) {
-    read_openai_wave_audit(run, backend, cut$bundle_id, cut)
+    read_batch_wave_audit(run, backend, cut$bundle_id, cut)
   } else {
     original <- verify_batch_audit(run, backend, cut$bundle_id, cut)
     read_audit_bundle(original$data$manifest, batch_path(original$data$manifest_path))
