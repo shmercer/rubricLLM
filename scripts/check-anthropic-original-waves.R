@@ -3,6 +3,7 @@ library(rubricLLM)
 args <- commandArgs(trailingOnly = TRUE)
 phase <- args[[1L]]
 case <- args[[2L]]
+retry_supported <- identical(args[3L], "retry-supported")
 store <- "store"
 essays <- c("007", "7", "021", "010")
 status <- function() scoring_status(store)$data
@@ -79,6 +80,21 @@ switch(phase,
     fails_as(collect(advance_waves = TRUE), "rubricllm_backend_command_error")
     fails_as(resume_scoring_batch(store), "rubricllm_backend_command_error")
   },
+  release_held = {
+    answer <- collect(advance_waves = TRUE)
+    stopifnot(answer$status == "partial", attr(answer, "exit_status") == 3L,
+              "original_wave_release_unverified" %in% unlist(answer$data$collection$codes),
+              identical(states(answer$data), c("accepted", "capacity_waiting")),
+              answer$data$batch$missing_members == 3L,
+              is.null(attr(answer, "result_reference")),
+              identical(answer$data$original_jobs[[1L]], readRDS("submitted.rds")$batch$original_jobs[[1L]]))
+    writeLines(attr(answer, "bundle_id"), "partial.txt")
+  },
+  release_held_reopen = {
+    stopifnot(identical(states(status()), c("accepted", "capacity_waiting")))
+    usage <- scoring_batch_usage(store, readLines("partial.txt"))
+    stopifnot(sum(!is.na(usage$observation_id)) == 1L)
+  },
   interrupt = {
     error <- fails_as(if (case == "retained") collect(advance_waves = TRUE) else
       resume_scoring_batch(store), "rubricllm_backend_protocol_error")
@@ -143,7 +159,12 @@ switch(phase,
               input$n_attempts_reporting == 3L, is.na(input$total), input$known_total == 14,
               report$n_observed_attempts == 4L, sum(report$outcomes) == 8L)
     stopifnot(nrow(scoring_batch_provenance(run, readLines("partial.txt"))$results) == 4L)
-    fails_as(retry_scoring_batch(run, inspect = TRUE), "rubricllm_scoring_batch_unsupported")
+    if (retry_supported) {
+      retry <- retry_scoring_batch(run, inspect = TRUE)
+      stopifnot(nrow(retry) == length(essays), !any(retry$eligible))
+    } else {
+      fails_as(retry_scoring_batch(run, inspect = TRUE), "rubricllm_scoring_batch_unsupported")
+    }
     fails_as(scoring_batch_coverage(run), "rubricllm_scoring_batch_unsupported")
   },
   replay = {
@@ -153,6 +174,7 @@ switch(phase,
     stopifnot(answer$status == "ok", attr(answer, "result_reference")$bundle_id == readLines("final.txt"))
   },
   single_collect = {
+    fails_as(collect(advance_waves = TRUE), "rubricllm_scoring_batch_unsupported")
     answer <- collect()
     stopifnot(answer$status == "ok", answer$data$batch$accepted_jobs == 1L,
               !is.null(answer$data$settled_cut))

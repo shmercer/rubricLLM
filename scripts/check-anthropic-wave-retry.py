@@ -194,8 +194,12 @@ def main():
     cases = sys.argv[5:] or ("retained", "uncertain", "single")
     partitioned = all(case.startswith("partitioned-") for case in cases)
     assert partitioned or not any(case.startswith("partitioned-") for case in cases)
-    pin = policy["anthropic_partitioned_retry_backend" if partitioned else "anthropic_wave_retry_backend"]
-    assert hashlib.sha256(wheel.read_bytes()).hexdigest() == pin["wheel_sha256"]
+    roles = (("anthropic_partitioned_retry_backend", "anthropic_verified_original_wave_wait_backend")
+             if partitioned else ("anthropic_wave_retry_backend",))
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    pins = [policy[role] for role in roles if policy[role]["wheel_sha256"] == digest]
+    assert len(pins) == 1, "Use a pinned Anthropic wave retry wheel for these cases"
+    pin = pins[0]
     with ZipFile(wheel) as archive:
         for name in archive.namelist():
             if name.startswith("judgmentllm/") and not name.endswith("/"):

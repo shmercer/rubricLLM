@@ -83,9 +83,10 @@ batch_wave_run_view <- function(run, response, success) {
 #'   `openai_original_wave_wait_backend`, `openai_wave_retry_backend`, or
 #'   `openai_partitioned_retry_backend` wheel in
 #'   `compatibility.json` for Responses. For Messages, use
-#'   `anthropic_expanded_original_wave_backend` or, for historical wave seals,
-#'   `anthropic_original_wave_wait_backend`. Use the same key as submit. Resume uses the original
-#'   store. It can reconcile retained receipts and admit at most one eligible
+#'   `anthropic_verified_original_wave_wait_backend`. Earlier reviewed
+#'   Messages wheels include `anthropic_expanded_original_wave_backend` and,
+#'   for historical seals, `anthropic_original_wave_wait_backend`. Use the same
+#'   key and store as submit. Resume can reconcile retained receipts and admit at most one eligible
 #'   original job in seal order. An uncertain operation holds capacity.
 #'   First call [submit_scoring_batch()] on the prepared run. Use
 #'   [scoring_status()] for local status and [collect_scoring_batch()] for
@@ -193,7 +194,7 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
     if (batch_anthropic_waves(run)) {
       identity <- check_named_batch_audit_backend(backend, 3L, run, anthropic_wave_retry_backend_role)
       backend$anthropic_partitioned_retry <-
-        batch_partitioned_retry_identity(identity, anthropic_partitioned_retry_role)
+        batch_partitioned_retry_identity(identity, anthropic_partitioned_retry_roles)
       if (backend$anthropic_partitioned_retry) {
         response$next_action <- if (response$data$batch$unresolved_operations > 0L) {
           anthropic_retry_pending

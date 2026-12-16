@@ -25,8 +25,10 @@
 #'   dispatch order and `data$create_receipt` is the latest verified acceptance
 #'   available to this call. The named audit has each job's receipt.
 #' @details Use the reviewed `batch_retry_uid_file_backend` wheel for large
-#'   selections on supported Responses and Messages Batch runs. Pass essay IDs
-#'   as usual. rubricLLM handles the temporary selector automatically.
+#'   selections on supported Responses and Messages Batch runs. The
+#'   `anthropic_verified_original_wave_wait_backend` wheel also supports
+#'   large Messages selections. Pass essay IDs as usual. rubricLLM handles
+#'   the temporary selector automatically.
 #'   Supports ordinary Luna and Terra Responses Batch, including bounded follow-up
 #'   jobs on wave runs with `openai_partitioned_retry_backend`. The historical `openai_wave_retry_backend` and
 #'   `ordinary_openai_multi_job_backend` wheels retain their one-job retry
@@ -35,6 +37,7 @@
 #'   `collect_scoring_batch(save_reference = TRUE)` before dispatch.
 #'   A Responses wave expiration can already be eligible in a named partial cut.
 #'   For direct Haiku 5.5 and Sonnet 5.5 Messages original waves, use
+#'   `anthropic_verified_original_wave_wait_backend` or
 #'   `anthropic_partitioned_retry_backend` for bounded follow-up jobs.
 #'   The historical `anthropic_wave_retry_backend` and
 #'   `anthropic_batch_retry_backend` wheels retain their one-job retry support.
@@ -274,9 +277,10 @@ batch_retry_selection <- function(run, backend, cut, audit, item_ids, selection 
   }
 }
 
-batch_partitioned_retry_identity <- function(identity, historical_role) {
-  backend_identity_matches(identity, read_backend_pin(historical_role)) ||
-    backend_identity_matches(identity, read_backend_pin(batch_retry_file_role))
+batch_partitioned_retry_identity <- function(identity, roles) {
+  any(vapply(c(roles, batch_retry_file_role), function(role) {
+    backend_identity_matches(identity, read_backend_pin(role))
+  }, logical(1)))
 }
 
 batch_retry_arguments <- function(run, backend, plan, config, progress) {

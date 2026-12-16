@@ -41,9 +41,10 @@ Use the \code{ordinary_openai_multi_job_backend},
 \code{openai_original_wave_wait_backend}, \code{openai_wave_retry_backend}, or
 \code{openai_partitioned_retry_backend} wheel in
 \code{compatibility.json} for Responses. For Messages, use
-\code{anthropic_expanded_original_wave_backend} or, for historical wave seals,
-\code{anthropic_original_wave_wait_backend}. Use the same key as submit. Resume uses the original
-store. It can reconcile retained receipts and admit at most one eligible
+\code{anthropic_verified_original_wave_wait_backend}. Earlier reviewed
+Messages wheels include \code{anthropic_expanded_original_wave_backend} and,
+for historical seals, \code{anthropic_original_wave_wait_backend}. Use the same
+key and store as submit. Resume can reconcile retained receipts and admit at most one eligible
 original job in seal order. An uncertain operation holds capacity.
 First call \code{\link[=submit_scoring_batch]{submit_scoring_batch()}} on the prepared run. Use
 \code{\link[=scoring_status]{scoring_status()}} for local status and \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} for
