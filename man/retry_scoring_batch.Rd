@@ -36,8 +36,8 @@ authorizing a retry. Inspection always reports every original request.}
 \item{progress}{Show redacted retry progress on POSIX. Defaults to
 the interactive setting on POSIX and \code{FALSE} elsewhere.}
 
-\item{bundle_id}{Optional original named cut returned by collection, for
-wave inspection only. Omit to inspect the saved settled original cut.}
+\item{bundle_id}{Optional original OpenAI named cut returned by collection,
+for wave inspection. Omit to inspect the saved settled original cut.}
 }
 \value{
 For inspection, a data frame with one row per original physical
@@ -61,11 +61,13 @@ single-job retry. See \code{compatibility.json}.
 Finish all original waves and save the original cut with
 \code{collect_scoring_batch(save_reference = TRUE)} before dispatch.
 A Responses wave expiration can already be eligible in a named partial cut.
-Direct Haiku 5.5 and Sonnet 5.5 Messages Batch use
-\code{anthropic_batch_retry_backend}, the original Anthropic key, and a saved
-settled original cut. Messages allows one follow-up job per run. Include
-every essay you intend to retry in that call. Review \code{reason} for requests
-that lack verified eligibility or whose retry slot has already been used.
+For direct Haiku 5.5 and Sonnet 5.5 Messages, use
+\code{anthropic_wave_retry_backend} for original waves and either that wheel
+or \code{anthropic_batch_retry_backend} for a single original job.
+Use the original Anthropic key and save the settled original cut.
+Messages allows one follow-up job per run, including requests from
+different original jobs. Include every essay you intend to retry in
+that call. Review \code{reason} for ineligible requests or a used retry slot.
 For Responses, use the original OpenAI key and keep the original store and inputs.
 
 Repeat the same call with the same essay selection after interruption,

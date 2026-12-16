@@ -188,11 +188,22 @@ recover_haiku_batch_acknowledgment <- function(run, backend, api_key, bounds) {
   bind_haiku_batch_jobs(run, backend, recovered = status)
 }
 
-anthropic_retry_backend_role <- "anthropic_batch_retry_backend"
+anthropic_retry_backend_role <- c("anthropic_batch_retry_backend", anthropic_wave_retry_backend_role)
+
+anthropic_retry_limit_refusals <- c(
+  "Anthropic Batch retry selection exceeds the sealed job request limit. Select fewer request UIDs.",
+  "Anthropic Batch retry must fit one sealed job. Select fewer request UIDs."
+)
 
 anthropic_retry_refusals <- c(
   "Haiku Batch requires its original ANTHROPIC_API_KEY" = "Configure the original Anthropic key and repeat the same retry call.",
   "Sonnet Batch requires its original ANTHROPIC_API_KEY" = "Configure the original Anthropic key and repeat the same retry call.",
+  "Collect and verify all original Anthropic Batch jobs before retrying" =
+    "Finish the original jobs and collect with save_reference = TRUE before retrying.",
+  "Anthropic Batch retry original create proofs do not match" =
+    "The original Anthropic receipts differ from the saved retry selection. Check the original store.",
+  stats::setNames(rep("Select fewer essays with `item_ids` so the retry fits in one saved Batch job.",
+                      length(anthropic_retry_limit_refusals)), anthropic_retry_limit_refusals),
   "Anthropic Batch retry slot already belongs to a different retry command" =
     "The single Anthropic retry slot is already used. Collect the accepted retry or repeat the original selection to recover it.",
   "Anthropic Batch retry requires verified expiration for every selected request" =
@@ -206,15 +217,20 @@ anthropic_retry_pending <- paste(
 )
 
 anthropic_retry_backend <- function(run, backend) {
+  waves <- batch_anthropic_waves(run)
   if (!identical(run$mode, "batch_native") || !batch_ordinary_anthropic(run) ||
-      is.null(run$batch) || !identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE), FALSE)) {
-    batch_unsupported("Anthropic retry requires one ordinary direct Haiku 5.5 or Sonnet 5.5 Messages Batch job.", run)
+      is.null(run$batch) ||
+      (!waves && !identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE), FALSE))) {
+    batch_unsupported("Anthropic retry requires one ordinary direct Haiku 5.5 or Sonnet 5.5 Messages Batch run.", run)
   }
-  if (!anthropic_create_receipt(run$batch$create_receipt) || length(run$batch$accepted_jobs) != 1L) {
+  if (waves) {
+    check_anthropic_wave_preparation(run)
+  } else if (!anthropic_create_receipt(run$batch$create_receipt) || length(run$batch$accepted_jobs) != 1L) {
     batch_result_reference_error("Retry requires the original verified Anthropic create receipt. Collect the original job first.", run)
   }
   backend <- scoring_run_backend(run, backend)
-  check_named_batch_audit_backend(backend, 3L, run, anthropic_retry_backend_role)
+  roles <- if (waves) anthropic_wave_retry_backend_role else anthropic_retry_backend_role
+  check_named_batch_audit_backend(backend, 3L, run, roles)
   if (!scoring_progress_capability(backend, "anthropic-messages-expiration-retry-v1")) {
     batch_unsupported("The reviewed JudgmentLLM console must advertise Anthropic expiration retry support.", run)
   }

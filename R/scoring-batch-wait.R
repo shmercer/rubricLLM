@@ -11,6 +11,7 @@
 #'   Use `ordinary_anthropic_batch_backend` for single-job Haiku and Sonnet
 #'   Messages, `anthropic_expanded_original_wave_backend` for expanded original
 #'   waves, or `anthropic_original_wave_wait_backend` for historical waves.
+#'   Use `anthropic_wave_retry_backend` for original waves and their retry.
 #'   `rubric_batch_schedule_backend` also supports these ordinary direct routes.
 #'   Use `gemini_batch_stream_backend` for configured Gemini Developer V19
 #'   and the compatible ordinary Gemini wheel for V16.

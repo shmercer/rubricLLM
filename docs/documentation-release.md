@@ -644,6 +644,33 @@ acknowledgment recovery, uncertain acceptance and missing results use the
 same saved run. Offline reopening checks original and combined score identity
 and physical usage, including reported zero and unavailable counts.
 
+#### Ordinary Anthropic Messages Batch wave retry
+
+The `anthropic_wave_retry_backend` role in
+[compatibility.json](../inst/compatibility.json) pins merged JudgmentLLM
+[#262](https://github.com/shmercer/judgmentllm/pull/262) at
+`2c817a01ca4b1c4a615fb25bd9e3ba794b55b0af` and tree
+`cec17fcfc84b88b8f216905c7fb9a93c6a51e3f3`. Build from that exact source with
+CPython 3.11.18 and Hatchling 1.33.0.
+
+```sh
+SOURCE_DATE_EPOCH=1767225600 python -m hatchling build -t wheel -d /path/to/dist
+uv --no-cache pip install --offline --no-deps --target /path/to/installed-python-target /path/to/wheel
+R CMD INSTALL -l /path/to/installed-r-library .
+TMPDIR=/path/to/local-scratch /path/to/python -B scripts/check-anthropic-wave-retry.py \
+  /path/to/exact/judgmentllm-source /path/to/wheel \
+  /path/to/installed-python-target /path/to/installed-r-library
+```
+
+Run the smoke with the installed Anthropic 2.3.0 dependencies available to
+Python. Supply the R dependency libraries via `R_LIBS_SITE` when they are
+outside the default site libraries. The launcher verifies the wheel and
+installed payload and uses JudgmentLLM's synthetic transport. The fresh R
+processes check the original account and receipts, retry eligibility and
+job size, retained acknowledgment recovery, uncertain acceptance, original
+and combined scores, and physical usage. Retry is bounded to one follow-up
+job within the saved request and encoded byte limits.
+
 #### OpenAI original wave wait pin
 
 The `openai_original_wave_wait_backend` entry in

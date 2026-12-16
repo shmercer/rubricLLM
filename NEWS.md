@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* Retry verified Anthropic Messages Batch expirations across settled original jobs
+  with one bounded selection. The saved run can reopen its original and combined
+  score and physical usage cuts. Use the reviewed `anthropic_wave_retry_backend`.
+
 * Walk through one saved native Decisions run in the Live and Bulk Scoring
   guide, from planning through recovery, scientific scores and physical usage.
 

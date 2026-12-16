@@ -262,6 +262,17 @@
     "wheel_sha256": "e05a034fc1d50c2c40c35195122549f42b2a987228ae27b977f45467d2725442",
     "package_payload_sha256": "17fc08a6bf37ccfceeadaa371e289d8ba50a7c570779445b105d8034ca33e4b8"
   },
+  "anthropic_wave_retry_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Ordinary direct Anthropic Messages Batch waves, one bounded expiration retry and combined V3 audits",
+    "commit": "2c817a01ca4b1c4a615fb25bd9e3ba794b55b0af",
+    "tree": "cec17fcfc84b88b8f216905c7fb9a93c6a51e3f3",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "add8645f6191a1224c95928a577f535d88522412cd976a593444ddd41ca2aa07",
+    "package_payload_sha256": "0414ed9fcd1bdd37793253b2e5d5cad0c1011d4caa3becc0e0499f78c8c96f5d"
+  },
   "anthropic_batch_retry_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
