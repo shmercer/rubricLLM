@@ -1,5 +1,6 @@
 openai_partitioned_retry_role <- "openai_partitioned_retry_backend"
-openai_wave_retry_backend_role <- c("openai_wave_retry_backend", openai_partitioned_retry_role)
+openai_wave_retry_backend_role <- c("openai_wave_retry_backend", openai_partitioned_retry_role,
+                                    batch_retry_file_role)
 openai_wave_wait_backend_role <- c("openai_original_wave_wait_backend", openai_wave_retry_backend_role)
 openai_wave_backend_role <- c("ordinary_openai_multi_job_backend", openai_wave_wait_backend_role)
 
@@ -192,7 +193,7 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
     if (batch_anthropic_waves(run)) {
       identity <- check_named_batch_audit_backend(backend, 3L, run, anthropic_wave_retry_backend_role)
       backend$anthropic_partitioned_retry <-
-        backend_identity_matches(identity, read_backend_pin(anthropic_partitioned_retry_role))
+        batch_partitioned_retry_identity(identity, anthropic_partitioned_retry_role)
       if (backend$anthropic_partitioned_retry) {
         response$next_action <- if (response$data$batch$unresolved_operations > 0L) {
           anthropic_retry_pending
@@ -207,7 +208,7 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
       }
     } else {
       identity <- check_named_batch_audit_backend(backend, 2L, run, openai_wave_retry_backend_role)
-      if (backend_identity_matches(identity, read_backend_pin(openai_partitioned_retry_role))) {
+      if (batch_partitioned_retry_identity(identity, openai_partitioned_retry_role)) {
         response$next_action <- if (response$status == "partial") {
           batch_retry_collect_next
         } else batch_retry_report_next

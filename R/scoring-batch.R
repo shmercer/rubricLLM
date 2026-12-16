@@ -368,7 +368,7 @@ scoring_batch_status <- function(run, backend, checked = FALSE) {
 }
 
 batch_call <- function(action, run, backend, extra = character(), api_key = NULL, env = NULL,
-                        timeout = 30, progress = NULL) {
+                        timeout = 30, progress = NULL, max_output_bytes = 1048576L) {
   refresh <- action == "haiku_refresh"
   command <- switch(action, provenance = c("results", "provenance"),
                     haiku_refresh = c("batch", "status"), c("batch", action))
@@ -396,11 +396,8 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
                                      stderr_callback = stderr_callback,
                                      check_configured = retry_dispatch || batch_original_waves(run))
     } else {
-      limit <- if (action == "retry" && !retry_dispatch && isTRUE(backend$anthropic_partitioned_retry)) {
-        max(1048576L, backend$anthropic_retry_inspection_bytes)
-      } else 1048576L
       run_backend_process(backend$executable, args, timeout = timeout,
-                          max_output_bytes = limit, stderr_callback = stderr_callback)
+                          max_output_bytes = max_output_bytes, stderr_callback = stderr_callback)
     }
   },
     rubricllm_backend_process_error = function(e) {

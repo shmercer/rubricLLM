@@ -295,6 +295,17 @@
     "wheel_sha256": "9fa4a39309566d77e55ea89cb956013b9e9e8685f966ad666aaffd74d0643d6c",
     "package_payload_sha256": "f1a21830634e18073b8466f9f6730a4a621cdeccaf5999397cb6c3058ce586d0"
   },
+  "batch_retry_uid_file_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Portable explicit request selection for ordinary OpenAI Responses and Anthropic Messages Batch retries",
+    "commit": "489d716044ab8d87b470f412defb08ad6f1455d3",
+    "tree": "48841b892764266fc3eab31c066a741d94956fde",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "9546be65d20530919465c70f112634aaf86491deb78ddeb7204459978cc1fdaa",
+    "package_payload_sha256": "b4260d818d8bcdc27f2b8b33cb44c5684bfd5ba2a7aebd17abe65ae6b6ea8887"
+  },
   "anthropic_batch_retry_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

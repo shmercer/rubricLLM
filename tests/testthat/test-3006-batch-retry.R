@@ -26,3 +26,66 @@ test_that("An empty verified selection leaves no Anthropic retry claim", {
                class = "rubricllm_batch_retry_selection_error")
   expect_false(dir.exists(batch_retry_directory(run)))
 })
+
+test_that("Batch retry transports the exact selection privately and cleans up after errors", {
+  run <- list(provider = "anthropic", store = withr::local_tempdir())
+  uids <- paste0("request-", sprintf("%064x", seq_len(16384L)))
+  plan <- list(original = list(bundle_id = strrep("a", 64L),
+                               create_proof_sha256 = strrep("b", 64L)),
+               retry_id = strrep("c", 64L), request_uids = as.list(uids))
+  args <- batch_retry_arguments(run, list(retry_uid_file = TRUE), plan, character(), FALSE)
+  expect_length(args$bytes, 16384L * 73L)
+  paths <- character()
+  for (fail in c(FALSE, TRUE)) {
+    result <- tryCatch(with_batch_retry_arguments(run, args, function(command) {
+      expect_length(command, 8L)
+      expect_identical(command[1:6], c("--bundle-id", plan$original$bundle_id,
+                                        "--expected-create-proof-sha256", plan$original$create_proof_sha256,
+                                        "--retry-id", plan$retry_id))
+      expect_identical(command[[7L]], "--request-uid-file")
+      path <- command[[8L]]
+      paths <<- c(paths, path)
+      expect_identical(readLines(path), uids)
+      if (.Platform$OS.type == "unix") {
+        expect_identical(as.integer(file.info(path)$mode), strtoi("600", base = 8L))
+        expect_identical(as.integer(file.info(dirname(path))$mode), strtoi("700", base = 8L))
+      }
+      if (fail) stop("synthetic dispatch failure")
+      "ok"
+    }), error = identity)
+    if (fail) expect_match(conditionMessage(result), "synthetic dispatch failure") else
+      expect_identical(result, "ok")
+    expect_false(dir.exists(dirname(tail(paths, 1L))))
+  }
+  expect_length(unique(paths), 2L)
+  for (invalid in list(character(), NA_character_, rep(uids[[1L]], 2L), toupper(uids[[1L]]),
+                       paste0(uids[[1L]], "\n"), "request-1", c(uids, paste0("request-", strrep("f", 64L))))) {
+    plan$request_uids <- as.list(invalid)
+    expect_error(batch_retry_arguments(run, list(retry_uid_file = TRUE), plan, character(), FALSE),
+                 class = "rubricllm_batch_retry_selection_error")
+  }
+})
+
+test_that("Legacy retry keeps small flags and refuses oversized arguments before claiming", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
+  run <- list(provider = "openai", store = store, run_id = strrep("a", 64L))
+  backend <- list(executable = "judgmentllm")
+  cut <- list(bundle_id = strrep("b", 64L))
+  uids <- paste0("request-", sprintf("%064x", seq_len(2048L)))
+  selection <- list(requests = data.frame(item_id = "007", eligible = TRUE), request_uids = uids[[1L]])
+  explicit <- batch_retry_selection(run, backend, cut, NULL, list("007"), selection)
+  omitted <- batch_retry_selection(run, backend, cut, NULL, list(), selection)
+  expect_identical(explicit$plan$request_uids, omitted$plan$request_uids)
+  expect_false(identical(explicit$plan$retry_id, omitted$plan$retry_id))
+  expect_null(explicit$arguments$bytes)
+  expect_identical(tail(explicit$arguments$args, 1L), paste0("--request-uid=", uids[[1L]]))
+  expect_true(batch_retry_legacy_fits(rep(tail(explicit$arguments$args, 1L), 300L), "windows"))
+  expect_false(batch_retry_legacy_fits(rep(tail(explicit$arguments$args, 1L), 400L), "windows"))
+
+  selection$requests <- data.frame(item_id = rep("021", length(uids)), eligible = TRUE)
+  selection$request_uids <- uids
+  before <- list.files(batch_retry_directory(run))
+  expect_error(batch_retry_selection(run, backend, cut, NULL, list("021"), selection),
+               "batch_retry_uid_file_backend", class = "rubricllm_batch_retry_selection_error")
+  expect_identical(list.files(batch_retry_directory(run)), before)
+})

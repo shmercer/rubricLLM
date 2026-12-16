@@ -1,4 +1,4 @@
-"""Check the installed R retry limits with the #264 CLI serializer and synthetic rows."""
+"""Check installed R retry limits with the #264 or #265 CLI and synthetic rows."""
 
 import json
 import os

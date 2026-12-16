@@ -58,9 +58,11 @@ available to this call. The named audit has each job's receipt.
 Retry verified expired requests from a saved Batch run
 }
 \details{
-Supports ordinary Luna and Terra Responses Batch. Use the
-reviewed \code{openai_partitioned_retry_backend} wheel for bounded follow-up
-jobs on wave runs. The historical \code{openai_wave_retry_backend} and
+Use the reviewed \code{batch_retry_uid_file_backend} wheel for large
+selections on supported Responses and Messages Batch runs. Pass essay IDs
+as usual. rubricLLM handles the temporary selector automatically.
+Supports ordinary Luna and Terra Responses Batch, including bounded follow-up
+jobs on wave runs with \code{openai_partitioned_retry_backend}. The historical \code{openai_wave_retry_backend} and
 \code{ordinary_openai_multi_job_backend} wheels retain their one-job retry
 support. See \code{compatibility.json}.
 Finish all original waves and save the original cut with

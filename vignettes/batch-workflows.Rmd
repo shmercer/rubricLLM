@@ -679,8 +679,11 @@ score-only Haiku uses its original receipt workflow and explicit ID.
 
 ## Retry verified expired Responses
 
-For ordinary Luna or Terra Responses waves, use the reviewed JudgmentLLM #263
-wheel recorded as `openai_partitioned_retry_backend` in `compatibility.json`.
+For ordinary Luna or Terra Responses waves, use the reviewed JudgmentLLM #265
+wheel recorded as `batch_retry_uid_file_backend` in `compatibility.json`.
+Pass essay IDs as usual. This wheel also supports large selections that
+would exceed older consoles' command-line limits. The #263
+`openai_partitioned_retry_backend` supports bounded follow-up jobs.
 The historical #251 `openai_wave_retry_backend` supports one follow-up job
 per selection. The #247 `ordinary_openai_multi_job_backend` supports the
 earlier single-original-job retry workflow.
@@ -769,8 +772,9 @@ See the [installed synthetic check](../docs/documentation-release.md#openai-resp
 
 ## Retry verified expired Messages requests
 
-Use the reviewed `anthropic_partitioned_retry_backend` console for ordinary
-direct Haiku 5.5 or Sonnet 5.5 Messages Batch with original waves. The
+Use the reviewed `batch_retry_uid_file_backend` console for ordinary direct
+Haiku 5.5 or Sonnet 5.5 Messages Batch with original waves and large retry
+selections. The `anthropic_partitioned_retry_backend` supports bounded follow-up jobs. The
 historical `anthropic_wave_retry_backend` and `anthropic_batch_retry_backend`
 consoles retain their one-job retry workflows. Keep the original run
 directory and inputs. Finish every original job and collect with
