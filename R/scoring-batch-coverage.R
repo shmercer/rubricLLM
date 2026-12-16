@@ -150,7 +150,7 @@ rubric_batch_schedule_backend_roles <- function(run) {
 }
 
 verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scratch, schema,
-                                            include_retries) {
+                                            include_retries = FALSE) {
   command <- "batch rubric-schedule"
   invalid <- function() batch_protocol_error(command, run)
   path <- batch_audit_manifest_path(run, bundle_id)

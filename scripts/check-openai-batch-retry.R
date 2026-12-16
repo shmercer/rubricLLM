@@ -162,6 +162,14 @@ switch(args[[1L]],
     named_original <- scoring_batch_provenance(store, before$manifest$bundle_id)
     combined <- scoring_batch_provenance(store, include_retries = TRUE)
     named_combined <- scoring_batch_provenance(store, readRDS("combined-id.rds"), include_retries = TRUE)
+    report <- retry_scoring_batch(store, inspect = TRUE)
+    expired_items <- c("007", "7")
+    retried_items <- if (n_retry == 1L) "007" else expired_items
+    stopifnot(nrow(report) == 3L,
+              identical(report$item_id[report$reason == "successful"], "021"),
+              identical(sort(report$item_id[report$reason == "superseded"]), retried_items),
+              identical(sort(report$item_id[report$eligible]), setdiff(expired_items, retried_items)),
+              all(lengths(report$trait_ids) == 2L))
     usage <- scoring_batch_usage(store, include_retries = TRUE)
     original_usage <- scoring_batch_usage(store)
     summary <- summary(combined)
