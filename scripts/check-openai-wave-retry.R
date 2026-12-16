@@ -4,7 +4,8 @@ phase <- args[[1L]]
 queue_refusal <- identical(args[[2L]], "queue-refusal")
 library(rubricLLM)
 store <- "store"
-essay_ids <- c("007", "7", "021", "21")
+partitioned <- identical(args[[2L]], "partitioned")
+essay_ids <- c("007", "7", "021", "21", if (partitioned) c("031", "31"))
 
 expect_error <- function(expr, class) {
   result <- tryCatch(force(expr), error = identity)
@@ -42,7 +43,8 @@ switch(phase,
     input <- rubric_responses(data.frame(
       ID = essay_ids,
       text = c("Put a bench by the path.", "A covered bench would keep visitors dry.",
-               "Add a bench in the garden.", "Shaded seats give walkers a place to rest.")
+               "Add a bench in the garden.", "Shaded seats give walkers a place to rest.",
+               if (partitioned) c("Put seats by the gate.", "A seat near the pond would suit walkers."))
     ))
     rubric <- rubric_spec("bench-rubric", "Bench proposal", list(
       rubric_trait("01", "Clarity", "Is the proposal clear?", c(low = 0, high = 5)),
@@ -54,7 +56,7 @@ switch(phase,
       prompt = prompt_spec(structured_output = "native",
                            native_mechanism = "openai.responses.text.format"))
     run <- prepare_scoring_batch(spec, store)
-    stopifnot(run$batch$summary$jobs == 2L, run$batch$summary$accepted_jobs == 0L)
+    stopifnot(run$batch$summary$jobs == (if (partitioned) 3L else 2L), run$batch$summary$accepted_jobs == 0L)
     writeLines(run$run_id, "run-id.txt")
   },
   submit = {
@@ -65,7 +67,8 @@ switch(phase,
     first <- collect()
     cut <- collect()
     stopifnot(first$status == "partial", cut$status == "partial",
-              identical(states(cut), c("accepted", "capacity_waiting")),
+              identical(states(cut), rep(c("accepted", "capacity_waiting"),
+                                         c(1L, if (partitioned) 2L else 1L))),
               is.null(attr(cut, "result_reference")))
     writeLines(attr(cut, "bundle_id"), "partial-id.txt")
     saveRDS(cut$data$original_jobs[[1L]]$acceptance, "first-receipt.rds")
@@ -86,7 +89,7 @@ switch(phase,
   },
   advance = {
     reply <- resume_scoring_batch(store)
-    stopifnot(reply$status == "partial", identical(states(reply), rep("accepted", 2L)),
+    stopifnot(reply$status == "partial", identical(states(reply), c(rep("accepted", 2L), if (partitioned) "capacity_waiting")),
               identical(reply$data$original_jobs[[1L]]$acceptance, readRDS("first-receipt.rds")))
   },
   original_collect = {
@@ -239,6 +242,111 @@ switch(phase,
               is.na(tokens$total[tokens$counter == "input_tokens"]),
               tokens$known_total[tokens$counter == "input_tokens"] == 80,
               tokens$known_total[tokens$counter == "output_tokens"] == 40)
+  },
+  partition_original_advance = {
+    reply <- resume_scoring_batch(store)
+    stopifnot(identical(states(reply), rep("accepted", 3L)))
+  },
+  partition_inspect = {
+    report <- retry_scoring_batch(store, inspect = TRUE)
+    stopifnot(setequal(report$item_id, essay_ids), sum(report$dispatch_ready) == 5L,
+              sum(report$reason == "successful") == 1L)
+    writeLines(report$item_id[report$dispatch_ready], "selected.txt")
+    original <- scoring_batch_provenance(store)
+    usage <- scoring_batch_usage(store)
+    stopifnot(!anyDuplicated(report$request_uid), setequal(report$request_uid, usage$request_uid))
+    saveRDS(original$results, "original-results.rds")
+    saveRDS(usage, "original-usage.rds")
+  },
+  partition_wrong_key = {
+    error <- expect_error(selected_retry(), "rubricllm_backend_command_error")
+    stopifnot(identical(error$category, "retry_account_unverified"))
+  },
+  partition_first = ,
+  partition_pending = ,
+  partition_lost = ,
+  partition_recover = ,
+  partition_recover_final = {
+    progress <- character()
+    reply <- withCallingHandlers(selected_retry(progress = TRUE), message = function(event) {
+      progress <<- c(progress, trimws(conditionMessage(event)))
+      invokeRestart("muffleMessage")
+    })
+    all_accepted <- phase == "partition_recover_final"
+    expected <- switch(phase, partition_recover = 4L, partition_recover_final = 5L, 2L)
+    successful <- if (phase %in% c("partition_lost", "partition_recover")) 1L else NULL
+    stopifnot(reply$status == (if (all_accepted) "ok" else "partial"),
+              identical(reply$run_id, readLines("run-id.txt")),
+              identical(reply$data$original_jobs, readRDS("original-jobs.rds")),
+              reply$data$eligible_requests == 5L, reply$data$selected_requests == 5L,
+              reply$data$retried_requests == expected,
+              is.null(successful) || reply$data$successful_requests == successful,
+              phase != "partition_lost" || reply$data$batch$unresolved_operations == 1L,
+              length(reply$data$retry_shard_ids) == 3L,
+              identical(reply$data$retry_shard_id, reply$data$retry_shard_ids[[1L]]),
+              identical(reply$data$create_receipt$remote_id, switch(as.character(expected),
+                        `2` = "batch_4", `4` = "batch_5", `5` = "batch_6")),
+              grepl("collect_scoring_batch", reply$next_action, fixed = TRUE),
+              identical(progress, c("Batch: Checking the saved retry.",
+                                    "Batch: Saved retry has an accepted receipt.")))
+    selection <- reply$data[c("retry_id", "bundle_id", "retry_shard_ids")]
+    if (phase == "partition_first") saveRDS(selection, "partition-selection.rds")
+    stopifnot(identical(selection, readRDS("partition-selection.rds")))
+  },
+  partition_settle_accepted = ,
+  partition_collect = {
+    # Verify both collection and resume leave retry dispatch to the caller.
+    cut <- collect()
+    stopifnot(cut$status == "partial", is.null(attr(cut, "result_reference")))
+    if (file.exists("partition-selection.rds")) {
+      stopifnot(grepl("same retry_scoring_batch", cut$next_action, fixed = TRUE))
+      audit <- scoring_batch_provenance(store, attr(cut, "bundle_id"), include_retries = TRUE)
+      stopifnot(length(audit$jobs) == 6L, length(audit$members) == 11L)
+    }
+    reply <- resume_scoring_batch(store)
+    stopifnot(reply$status == "partial")
+    if (phase == "partition_settle_accepted") {
+      # A completed job may have separate output and error Files; finish
+      # the second bounded pass before authorizing the next job.
+      reply <- resume_scoring_batch(store)
+      stopifnot(reply$status == "partial")
+    }
+  },
+  partition_interrupt = {
+    expect_error(selected_retry(), "rubricllm_backend_protocol_error")
+  },
+  partition_final = {
+    resume_scoring_batch(store)
+    resume_scoring_batch(store)
+    cut <- collect()
+    stopifnot(cut$status == "ok", !is.null(attr(cut, "result_reference")),
+              grepl("include_retries = TRUE", cut$next_action, fixed = TRUE))
+    reply <- selected_retry()
+    stopifnot(reply$data$successful_requests == 4L, reply$data$remaining_failed_requests == 1L,
+              identical(reply$data[c("retry_id", "bundle_id", "retry_shard_ids")],
+                        readRDS("partition-selection.rds")))
+  },
+  partition_reopen = {
+    stopifnot(Sys.getenv("OPENAI_API_KEY") == "")
+    original <- scoring_batch_provenance(store)
+    original_usage <- scoring_batch_usage(store)
+    final <- scoring_batch_provenance(store, include_retries = TRUE)
+    usage <- scoring_batch_usage(store, include_retries = TRUE)
+    stopifnot(identical(original$results, readRDS("original-results.rds")),
+              identical(original_usage, readRDS("original-usage.rds")),
+              identical(final$manifest$run_id, readLines("run-id.txt")),
+              identical(coverage(final), c(attempts = 11L, observed = 11L, scored = 10L)),
+              nrow(usage) == 11L, !anyDuplicated(usage$attempt_id),
+              !anyDuplicated(usage$observation_id), length(unique(usage$request_uid)) == 6L,
+              sum(!is.na(usage$parent_receipt_sha256)) == 5L,
+              all(is.na(usage$input_tokens[usage$member_state == "provider_error"])),
+              summary(final)$tokens$known_total[summary(final)$tokens$counter == "input_tokens"] == 100)
+    score <- as_score_table(final, layout = "wide", value = "primary_score")
+    stopifnot(setequal(score$item_id, essay_ids),
+              identical(score$trait_01, score$trait_02),
+              sum(score$trait_01 == 0, na.rm = TRUE) == 1L,
+              sum(score$trait_01 == 5, na.rm = TRUE) == 4L,
+              sum(is.na(score$trait_01)) == 1L)
   },
   stop("Unknown synthetic wave retry phase.", call. = FALSE)
 )

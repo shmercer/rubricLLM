@@ -688,9 +688,10 @@ if __name__ == "__main__":
         check = runpy.run_path(str(script))["check"]
         check(scripts, Path(sys.argv[1]), home, sys.argv[3], verify_scoped_wheel)
         sys.exit()
-    if sys.argv[2:3] == ["--openai-batch-wave-retry"]:
+    if sys.argv[2:3] in (["--openai-batch-wave-retry"], ["--openai-partitioned-retry"]):
         check = runpy.run_path(str(scripts / "check-openai-batch-retry.py"))["check"]
-        check(scripts, Path(sys.argv[1]), home, sys.argv[3], verify_scoped_wheel, waves=True)
+        check(scripts, Path(sys.argv[1]), home, sys.argv[3], verify_scoped_wheel, waves=True,
+              partitioned=sys.argv[2] == "--openai-partitioned-retry")
         sys.exit()
     if sys.argv[2:3] == ["--ordinary-anthropic-batch"]:
         check = runpy.run_path(str(scripts / "check-ordinary-sonnet-batch.py"))["check"]

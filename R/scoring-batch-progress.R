@@ -22,10 +22,13 @@ batch_progress_reader <- function(render = render_batch_progress) {
   }
 }
 
-render_batch_retry_progress <- function(bytes) {
+render_batch_retry_progress <- function(bytes, partitioned = FALSE) {
   event <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL)
-  labels <- c(checking = "Checking the saved retry", accepted = "Retry accepted",
-              pending = "Retry acceptance unresolved")
+  labels <- c(
+    checking = "Checking the saved retry",
+    accepted = if (partitioned) "Saved retry has an accepted receipt" else "Retry accepted",
+    pending = if (partitioned) "Saved retry needs another step" else "Retry acceptance unresolved"
+  )
   if (is.list(event) && identical(event[["schema_version"]], 1L) &&
       identical(event[["event"]], "progress") &&
       credential_choice(event[["category"]], names(labels))) {

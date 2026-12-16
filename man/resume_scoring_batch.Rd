@@ -38,7 +38,8 @@ Resume bounded original Responses or Messages Batch work
 }
 \details{
 Use the \code{ordinary_openai_multi_job_backend},
-\code{openai_original_wave_wait_backend} or \code{openai_wave_retry_backend} wheel in
+\code{openai_original_wave_wait_backend}, \code{openai_wave_retry_backend}, or
+\code{openai_partitioned_retry_backend} wheel in
 \code{compatibility.json} for Responses. For Messages, use
 \code{anthropic_expanded_original_wave_backend} or, for historical wave seals,
 \code{anthropic_original_wave_wait_backend}. Use the same key as submit. Resume uses the original

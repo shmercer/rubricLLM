@@ -507,25 +507,19 @@ wait may have only local status to show until settlement.
 ### Optional retry of verified expirations
 
 Finish collecting all original jobs first. **Inspect eligibility and save
-the essays to retry** reads the saved original results offline. This example
-sends one eligible request at a time. It selects the first ready essay by
-default. You can choose another ready essay with exactly one eligible
-request. A grouped request includes both traits. The example checks the
-proposed choice before saving it. If your choice fails that check, run the
-selection section again and choose one ready essay. If none are eligible,
-use the settled original report. A missing score alone does not authorize
-a retry.
+the essays to retry** reads the saved original results offline. The example
+selects the first ready essay by default. You can choose several ready essay
+IDs or save all eligible IDs. A grouped request includes both traits. If no
+essays are eligible, use the settled original report. A missing score alone
+does not authorize a retry.
 
-**Send or recover the saved retry** can incur charges. The script saves
-the chosen essay ID before you run this section. Keep that selection if
-the retry returns an error, R is interrupted, or acceptance is unresolved.
-To resume in fresh R, source the file and run this same section with the
-original account. It uses the same retry identity for recovery. Once accepted,
-**Collect the accepted retry** reads that work from the same run. If an
-original expiration keeps a wave wait partial, run the bounded advancement
-section and collect again. At that point all original jobs have settled.
-Wait for the combined results to be saved before reporting them or choosing
-another essay.
+**Send or recover the saved retry** can incur charges. Keep the saved
+selection if the retry returns an error, R is interrupted, or acceptance is
+unresolved. Reopen the same project in fresh R, source the script, and use the
+original account. Run **Collect the accepted retry** to collect the current
+jobs, then return to **Send or recover the saved retry** to reconcile or start
+the next eligible job. If an expiration stops a collection wait early, use
+the bounded advancement section and collect again.
 
 ### Interpret scores, coverage and usage
 
@@ -685,10 +679,11 @@ score-only Haiku uses its original receipt workflow and explicit ID.
 
 ## Retry verified expired Responses
 
-For ordinary Luna or Terra Responses waves, use the reviewed JudgmentLLM #251
-wheel recorded as `openai_wave_retry_backend` in `compatibility.json`.
-For the earlier single-job workflow, the reviewed #247
-`ordinary_openai_multi_job_backend` wheel also supports retry.
+For ordinary Luna or Terra Responses waves, use the reviewed JudgmentLLM #263
+wheel recorded as `openai_partitioned_retry_backend` in `compatibility.json`.
+The historical #251 `openai_wave_retry_backend` supports one follow-up job
+per selection. The #247 `ordinary_openai_multi_job_backend` supports the
+earlier single-original-job retry workflow.
 Keep the original store and inputs. Inspection works offline and reports
 the backend reason for each original physical request.
 
@@ -721,6 +716,7 @@ selected <- "essay_demo_002"
 retry <- retry_scoring_batch(store, item_ids = selected)
 retry$data[c("eligible_requests", "selected_requests", "retried_requests",
              "successful_requests", "remaining_failed_requests")]
+retry$next_action
 ```
 
 Omit `item_ids` to retry all verified eligible requests. Supplying an essay
@@ -733,16 +729,21 @@ or create stays unresolved until its acceptance can be verified.
 If JudgmentLLM refuses the key before the first dispatch, collection can
 still reopen the original settled cut. Once you configure the original
 key, inspect current eligibility before making a new selection.
-For waves, each retry selection must fit one job within the original sealed
-limits. Select fewer essays if needed. Reconcile and collect the current
-retry before sending a different selection. If a competing retry is refused
-and verified as unregistered, a later all-eligible call uses the failures
-that are still eligible. Each original physical request
-can have one retry attempt on this route.
+JudgmentLLM #263 partitions larger selections into ordered follow-up jobs
+using the original run's saved limits. One call advances at most one job.
+Collect accepted jobs on the same saved run, then repeat the exact
+`retry_scoring_batch()` call with the same essay IDs, or with `item_ids`
+omitted if that was the original call. The inspection table includes each
+physical `request_uid` for matching to the audit. This lets the backend reconcile
+uncertain acceptance or start the next eligible job once the prior job
+settles. The counts and retry ID follow the full selection. Use
+`retry$next_action` for guidance, and the named audit for individual job
+receipts. Reconcile and collect the current retry before changing the
+selection. Each original physical request can have one retry attempt.
 
-After acceptance, collect from the same store until the pass returns `"ok"`
-and supplies a combined result reference. Collection does not send retry
-POSTs. To inspect a named combined partial cut, pass the returned
+After the final job is accepted, collect until the pass returns `"ok"`
+and supplies a combined result reference. Collection never sends retry jobs.
+To inspect a named combined partial cut, pass the returned
 `bundle_id` with `include_retries = TRUE`.
 If an original expiration stops a plain wait before it polls an accepted
 retry job, use `resume_scoring_batch(store)` and then collect again. By
@@ -764,7 +765,7 @@ The combined audit retains the original failures and the linked attempts.
 `as_score_table()` selects the sole complete attempt for each task and
 retains unsuccessful attempts. Use one cut per run for usage. Grouped
 scores share one physical usage row, and unavailable counters stay as `NA`.
-See the [installed synthetic check](../docs/documentation-release.md#ordinary-openai-responses-batch-retry).
+See the [installed synthetic check](../docs/documentation-release.md#openai-responses-partitioned-retry-pin).
 
 ## Retry verified expired Messages requests
 

@@ -115,15 +115,10 @@ if (FALSE) {
     ready <- eligibility$eligible
     if (!is.null(eligibility$dispatch_ready)) ready <- ready & eligibility$dispatch_ready
     eligible_ids <- unique(eligibility$item_id[ready])
-    # To choose another essay, replace this with one ID from eligible_ids.
+    # Choose one or more IDs from eligible_ids. Use eligible_ids to choose all.
     selected <- head(eligible_ids, 1L)
     if (length(selected)) {
-      selected_requests <- eligibility$eligible & eligibility$item_id %in% selected
-      if (length(selected) != 1L || !all(selected %in% eligible_ids) ||
-          sum(selected_requests) != 1L) {
-        stop("Choose one ready essay with exactly one eligible request before saving a retry.",
-             call. = FALSE)
-      }
+      stopifnot(all(selected %in% eligible_ids))
       saved_selection <- tempfile(tmpdir = store)
       saveRDS(selected, saved_selection)
       if (!file.rename(saved_selection, selection_file)) stop("Could not save the retry selection.")
@@ -142,11 +137,14 @@ if (FALSE) {
   } else if (file.exists(selection_file)) {
     selected <- readRDS(selection_file)
     retry_result <- retry_scoring_batch(store, item_ids = selected, progress = show_progress)
-    print(retry_result$status)
+    print(retry_result$data[c("selected_requests", "retried_requests",
+                              "successful_requests", "remaining_failed_requests")])
     if (identical(retry_result$status, "ok")) {
       if (!file.rename(selection_file, accepted_file)) stop("Could not record retry acceptance.")
     } else {
-      message("Retry acceptance is unresolved. Continue with the same saved selection.")
+      if (is.null(retry_result$next_action)) {
+        message("Retry acceptance is unresolved. Continue with the same saved selection.")
+      } else message(retry_result$next_action)
     }
   } else {
     message("No saved selection. Use the settled original report.")
@@ -155,18 +153,20 @@ if (FALSE) {
 
 ## Optional: collect the accepted retry
 if (FALSE) {
-  if (file.exists(accepted_file)) {
+  if (file.exists(accepted_file) || file.exists(selection_file)) {
     retry_wait <- collect_garden(read_scoring_run(store))
     print(retry_wait$data$batch)
-    if (garden_settled(retry_wait)) {
+    if (file.exists(accepted_file) && garden_settled(retry_wait)) {
       collected_ids <- tempfile("collected-retry-", tmpdir = store, fileext = ".rds")
       if (!file.rename(accepted_file, collected_ids)) stop("Could not file the collected selection.")
       message("The combined results are settled and saved. Run the combined report.")
+    } else if (!is.null(retry_wait$next_action)) {
+      message(retry_wait$next_action)
     } else {
-      message("The combined results are still partial. Check status and collect again.")
+      message("Continue collecting or return to the saved retry section to check acceptance.")
     }
   } else {
-    message("No confirmed retry to collect. Use the saved retry section if acceptance is pending.")
+    message("Use the selection section to prepare an eligible retry.")
   }
   # If an original expiration stops a wave wait early, use the optional
   # advancement section for a bounded pass, then collect again. At this stage
