@@ -357,14 +357,14 @@ before using the Anthropic key. Publish the v3 bundle you want to read.
 [Direct Messages
 workflow](vignettes/batch-workflows.Rmd#submit-and-collect-a-sonnet-job)
 
-Use the reviewed `anthropic_wave_retry_backend` for a direct Messages
-run with original waves or `anthropic_batch_retry_backend` for a single
-original job. After the original jobs settle, use
-`retry_scoring_batch(saved, inspect = TRUE)` to review eligibility
-offline. One follow-up job can include verified expirations from
-different original jobs. Collect the retry and reopen either cut from
-the same store. See [Retry verified expired Messages
-requests](vignettes/batch-workflows.Rmd#retry-verified-expired-messages-requests).
+Use the reviewed `anthropic_partitioned_retry_backend` (JudgmentLLM
+\#264) for a direct Messages run with original waves. After the original
+jobs settle, use `retry_scoring_batch(saved, inspect = TRUE)` to review
+eligibility offline. One selection can span bounded follow-up jobs.
+Collect accepted jobs and repeat the same explicit retry call to
+advance. Reopen the original and combined cuts from the same store.
+[Saved-run Messages retry
+workflow](vignettes/batch-workflows.Rmd#retry-verified-expired-messages-requests)
 
 For the historical one-member independent score-only Haiku workflow,
 reopen the original store and use the bundle ID returned by collection.

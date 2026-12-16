@@ -301,8 +301,8 @@ if (finished$status == "ok") {
 ```
 
 Repeat collection as needed. A final saved reference can be reopened in a fresh
-session. Task-level plan coverage and Anthropic expiration retry require a
-single original job; multi-job retry is not covered here.
+session. Task-level plan coverage requires a single original job. For expiration
+retry across original waves, see [Retry verified expired Messages requests](#retry-verified-expired-messages-requests).
 
 ## Submit and collect an ordinary Responses job
 
@@ -769,9 +769,10 @@ See the [installed synthetic check](../docs/documentation-release.md#openai-resp
 
 ## Retry verified expired Messages requests
 
-Use the reviewed `anthropic_wave_retry_backend` console for ordinary direct
-Haiku 5.5 or Sonnet 5.5 Messages Batch with original waves. A single original
-job can also use `anthropic_batch_retry_backend`. Keep the original run
+Use the reviewed `anthropic_partitioned_retry_backend` console for ordinary
+direct Haiku 5.5 or Sonnet 5.5 Messages Batch with original waves. The
+historical `anthropic_wave_retry_backend` and `anthropic_batch_retry_backend`
+consoles retain their one-job retry workflows. Keep the original run
 directory and inputs. Finish every original job and collect with
 `save_reference = TRUE`, then inspect the saved cut without credentials.
 
@@ -789,19 +790,20 @@ with the original receipts. For a partial wave cut, use
 Retry inspection for Messages uses the saved settled original cut. This
 workflow covers ordinary direct Messages Batch with the native rubric schema.
 
-Choose the complete selection for the single follow-up job. This step can
+Choose the complete selection before the first retry call. This step can
 incur charges and requires the original Anthropic key. Omit `item_ids` for
 all verified expirations, or provide essay IDs for a subset. Each selected
 essay must have an eligible request. A grouped request keeps its traits
-together. The selection can span original jobs and must fit the saved
-per-job request and byte limits. If the selection is too large, choose
-fewer essays with `item_ids`.
+together. JudgmentLLM partitions the selection in original order under the
+saved per-job request and byte limits. Each retry call advances at most one
+job after the previous job's result stream has settled.
 
 ```{r, eval=FALSE}
 essays_to_retry <- unique(eligibility$item_id[eligibility$dispatch_ready])
 if (length(essays_to_retry)) {
   retry <- retry_scoring_batch(store, item_ids = essays_to_retry)
-  retry$data[c("eligible_requests", "selected_requests", "retried_requests")]
+  retry$next_action
+  retry$data[c("selected_requests", "retried_requests", "retry_shard_ids")]
 }
 ```
 
@@ -809,27 +811,33 @@ If R is interrupted or acceptance is unresolved, repeat the same call
 with the same selection and original key. JudgmentLLM can resume a
 registered retry before dispatch or recover a retained acknowledgment.
 If the create may have reached Anthropic and its acknowledgment is
-unavailable, acceptance remains unresolved. The slot cannot be reused for
-a second attempt or a different selection.
+unavailable, acceptance remains unresolved and holds subsequent jobs.
+The original selection owns the run's retry authorization.
 
-After acceptance, collect with the original key and save the combined cut.
-Collection also recovers a retained acceptance receipt when the retry
-process was interrupted after saving it. Then reopen either cut in a fresh
-R session without the key.
+After acceptance, collect on the same run with the original key. Collection
+can recover a retained receipt. If jobs still await dispatch, repeat the
+same explicit retry call and collect again. A partial collection can return
+a named bundle ID. Supply it with `include_retries = TRUE` to reopen that
+cut. Once collection settles the full selection, use the saved combined
+cut in a fresh R session without the key.
 
 ```{r, eval=FALSE}
-collect_scoring_batch(store, save_reference = TRUE)
+cut <- collect_scoring_batch(store, save_reference = TRUE)
+cut$next_action
+```
+
+```{r, eval=FALSE}
 original <- scoring_batch_provenance(store)
 combined <- scoring_batch_provenance(store, include_retries = TRUE)
 scores <- as_score_table(combined)
 usage <- scoring_batch_usage(store, include_retries = TRUE)
+summary(combined)
 ```
 
 The combined cut keeps original successes and failed attempts and links
 each follow-up to its original request. Usage has one row per physical
 attempt. Reported zero stays zero and unavailable counters stay `NA`.
-See the installed checks for [original waves](../docs/documentation-release.md#ordinary-anthropic-messages-batch-wave-retry)
-and [one original job](../docs/documentation-release.md#ordinary-anthropic-messages-batch-retry).
+See the [installed partitioned retry check](../docs/documentation-release.md#anthropic-messages-batch-partitioned-retry).
 
 ## Collect a streamed Gemini result File
 

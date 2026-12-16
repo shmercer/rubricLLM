@@ -79,7 +79,8 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   }
   jobs <- batch_audit_job_ids(audit$jobs, run, invalid)
   if (length(audit$jobs) <= length(original_audit$jobs) ||
-      (anthropic && length(audit$jobs) != length(original_audit$jobs) + 1L) ||
+      (anthropic && !isTRUE(backend$anthropic_partitioned_retry) &&
+       length(audit$jobs) != length(original_audit$jobs) + 1L) ||
       !all(audit$results$model %in% run$model) ||
       !all(audit$results$provider %in% run$provider) || !all(audit$results$endpoint %in% run$endpoint) ||
       !all(audit$results$mode %in% run$mode) ||
@@ -119,11 +120,26 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   }
   creates <- Filter(function(op) identical(op$intent$kind, "create") &&
                       identical(op$receipt$outcome, "accepted"), audit$operations)
-  if (length(creates) != length(jobs) ||
-      (anthropic && length(audit$operations) != length(creates))) invalid()
+  if (length(creates) != length(jobs)) invalid()
   original_shards <- vapply(original_jobs, `[[`, "", "shard_id")
   job_shards <- vapply(jobs, `[[`, "", "shard_id")
   if (!identical(jobs[match(original_shards, job_shards)], original_jobs)) invalid()
+  if (anthropic) {
+    prepared_shards <- vapply(audit$jobs, function(job) job$preparation$shard_id, "")
+    if (!setequal(children$shard_id, setdiff(prepared_shards, original_shards))) invalid()
+    pending <- Filter(function(op) is.null(op$receipt), audit$operations)
+    if (length(creates) + length(pending) != length(audit$operations) ||
+        length(pending) > 1L) invalid()
+    if (length(pending)) {
+      intent <- pending[[1L]]$intent
+      if (!isTRUE(backend$anthropic_partitioned_retry) || !identical(intent$kind, "create") ||
+          !identical(intent$run_id, run$run_id) ||
+          !identical(intent$manifest_sha256, run$batch$manifest_sha256) ||
+          !result_sha256(intent$instance_id) || !result_string(intent$shard_id) ||
+          intent$instance_id %in% vapply(jobs, `[[`, "", "submission_id") ||
+          !intent$shard_id %in% setdiff(prepared_shards, job_shards)) invalid()
+    }
+  }
   for (job in jobs) {
     operation <- Filter(function(op) identical(op$intent$shard_id, job$shard_id), creates)
     if (length(operation) != 1L) invalid()
@@ -133,12 +149,7 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
                                 original_audit$operations)
       if (!identical(operation, original_create)) invalid()
       receipt <- original_create[[1L]]$receipt
-    } else if (anthropic) {
-      # The pinned V3 verifier binds the follow-up job and each member
-      # to the retained retry registration and create receipt.
-      if (!nrow(children) || !all(children$shard_id == job$shard_id) || job$remote_id %in%
-          vapply(original_jobs, `[[`, "", "remote_id")) invalid()
-    } else {
+    } else if (!anthropic) {
       accepted <- Filter(function(record) identical(record$retry_shard_id, job$shard_id), receipts)
       # A wave audit is attested by JudgmentLLM using the retry journal and
       # per-job receipts. Collection can project an acknowledgment that R

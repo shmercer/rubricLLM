@@ -382,7 +382,9 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
     args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json",
               if (stream) "--progress-jsonl")
     stderr_callback <- if (stream) {
-      batch_progress_reader(if (retry_dispatch && isTRUE(backend$openai_partitioned_retry)) {
+      batch_progress_reader(if (retry_dispatch &&
+                                (isTRUE(backend$openai_partitioned_retry) ||
+                                 isTRUE(backend$anthropic_partitioned_retry))) {
         function(bytes) render_batch_retry_progress(bytes, partitioned = TRUE)
       } else if (retry_dispatch) render_batch_retry_progress else render_batch_progress)
     }
@@ -394,8 +396,11 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
                                      stderr_callback = stderr_callback,
                                      check_configured = retry_dispatch || batch_original_waves(run))
     } else {
+      limit <- if (action == "retry" && !retry_dispatch && isTRUE(backend$anthropic_partitioned_retry)) {
+        max(1048576L, backend$anthropic_retry_inspection_bytes)
+      } else 1048576L
       run_backend_process(backend$executable, args, timeout = timeout,
-                          stderr_callback = stderr_callback)
+                          max_output_bytes = limit, stderr_callback = stderr_callback)
     }
   },
     rubricllm_backend_process_error = function(e) {

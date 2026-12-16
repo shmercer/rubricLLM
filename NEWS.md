@@ -1,5 +1,11 @@
 # rubricLLM 0.0.0.9000
 
+* Use the reviewed JudgmentLLM #264 wheel to retry one verified selection
+  across bounded Anthropic Messages follow-up jobs on the original run.
+  Collect accepted jobs and repeat the same explicit retry call to advance.
+  Original, partial and cumulative named cuts retain grouped trait scores
+  and physical-attempt usage.
+
 * Retry verified OpenAI Responses Batch expirations across bounded follow-up
   jobs with the reviewed JudgmentLLM #263 wheel. Collect from the same saved
   run and repeat the same selection to advance one job or recover acceptance.
