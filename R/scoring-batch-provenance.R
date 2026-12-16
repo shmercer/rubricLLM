@@ -57,8 +57,9 @@
 #'   also use `anthropic_original_wave_wait_backend`. The named cut
 #'   verifies the original jobs and their retained acceptance evidence.
 #'   For combined wave retry cuts, use the `openai_wave_retry_backend` wheel
-#'   and `include_retries = TRUE`. Combined Messages cuts require
-#'   `anthropic_batch_retry_backend`.
+#'   and `include_retries = TRUE`. For combined Messages cuts use
+#'   `anthropic_wave_retry_backend` for waves and either that wheel or
+#'   `anthropic_batch_retry_backend` for a single original job.
 #'   The single-job reader matches the
 #'   saved create receipt to the verified audit. An accepted direct Haiku
 #'   cut also requires the original receipt, job identity and offline create

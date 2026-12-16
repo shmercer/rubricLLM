@@ -185,8 +185,17 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)
   attr(response, "run") <- batch_wave_run_view(run, response, "collected")
-  if (batch_openai_waves(run) && response$data$batch$jobs > length(run$batch$original_shards)) {
-    check_named_batch_audit_backend(backend, 2L, run, openai_wave_retry_backend_role)
+  originals <- length(run$batch$original_shards)
+  if (response$data$batch$jobs > originals) {
+    if (batch_anthropic_waves(run)) {
+      if (response$data$batch$accepted_jobs == originals) {
+        if (response$status != "partial") batch_protocol_error("batch collect", run)
+        response$error$message <- anthropic_retry_pending
+        return(response)
+      }
+    } else {
+      check_named_batch_audit_backend(backend, 2L, run, openai_wave_retry_backend_role)
+    }
     return(collect_batch_retry_audit(run, backend, response, save_reference))
   }
   # The CLI owns named publication and verifies the cut independently of the

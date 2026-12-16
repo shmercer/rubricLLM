@@ -1,0 +1,155 @@
+# Each phase runs the installed public API in a fresh R session.
+library(rubricLLM)
+args <- commandArgs(trailingOnly = TRUE)
+phase <- args[[1L]]
+case <- args[[2L]]
+store <- "store"
+single <- case == "single"
+original_jobs <- if (single) 1L else 2L
+essay_ids <- if (single) c("007", "7") else c("007", "7", "021", "010")
+selected <- if (case == "retained") c("021", "007")
+n_retry <- if (single) 1L else 2L
+retry <- function(...) retry_scoring_batch(store, item_ids = selected, ...)
+collect <- function(...) collect_scoring_batch(
+  store, save_reference = TRUE, wait_seconds = 8, poll_interval_seconds = 1,
+  deadline_seconds = 4, ...
+)
+failure <- function(expr, class, message = NULL) {
+  err <- tryCatch(force(expr), error = identity)
+  if (inherits(err, "error") && !inherits(err, class)) stop(err)
+  stopifnot(inherits(err, class))
+  if (!is.null(message)) stopifnot(grepl(message, conditionMessage(err), fixed = TRUE))
+  invisible(err)
+}
+
+switch(phase,
+  prepare = {
+    levels <- c(low = 0, middle = 2, high = 5)
+    rubric <- rubric_spec("001", "Synthetic", list(
+      rubric_trait("01", "Quality", "Assess clarity", levels),
+      rubric_trait("02", "Reasoning", "Assess reasoning", levels)
+    ))
+    input <- rubric_responses(data.frame(ID = essay_ids, text = paste("Synthetic essay", essay_ids)))
+    spec <- scoring_spec("anthropic", "messages",
+      if (case == "uncertain") "claude-sonnet-5-5" else "claude-haiku-5-5",
+      input, rubric, capture = "full",
+      generation = generation_spec(max_output_tokens = 4096L),
+      execution = execution_spec("batch_native", grouping = "grouped", cache_policy = "off"),
+      prompt = prompt_spec(structured_output = "native",
+                           native_mechanism = "anthropic.messages.output_config.format"))
+    run <- prepare_scoring_batch(spec, store)
+    stopifnot(run$outcome == "prepared", run$batch$summary$jobs == original_jobs)
+  },
+  submit = {
+    run <- submit_scoring_batch(store)
+    stopifnot(length(run$batch$accepted_jobs) == 1L)
+  },
+  pending_original = {
+    result <- collect()
+    stopifnot(result$status == "partial", is.null(attr(result, "result_reference")),
+              result$data$batch$accepted_jobs == 1L)
+    writeLines(attr(result, "bundle_id"), "partial.txt")
+    failure(retry_scoring_batch(store, inspect = TRUE), "rubricllm_result_reference_error")
+    failure(retry(), "rubricllm_result_reference_error")
+  },
+  original = {
+    result <- collect(advance_waves = !single)
+    stopifnot(result$status == "ok", result$data$batch$accepted_jobs == original_jobs)
+    audit <- scoring_batch_provenance(store)
+    stopifnot(nrow(audit$results) == 2L * length(essay_ids))
+    saveRDS(audit, "original.rds")
+    saveRDS(result$data$original_jobs, "original-jobs.rds")
+  },
+  inspect = {
+    report <- retry_scoring_batch(store, inspect = TRUE)
+    expected <- if (single) "007" else if (case == "retained") c("007", "7", "021") else c("007", "021")
+    stopifnot(nrow(report) == length(essay_ids), setequal(report$item_id[report$eligible], expected),
+              identical(report$eligible, report$dispatch_ready), all(lengths(report$task_ids) == 2L),
+              all(lengths(report$trait_ids) == 2L),
+              setequal(report$item_id[report$reason == "successful"], setdiff(essay_ids, expected)))
+    failure(retry_scoring_batch(store, item_ids = c("007", tail(essay_ids, 1L))),
+            "rubricllm_batch_retry_selection_error", "verified eligible request")
+  },
+  too_large = {
+    for (i in 1:2) {
+      failure(retry_scoring_batch(store), "rubricllm_backend_command_error", "Select fewer essays")
+    }
+  },
+  wrong_key = {
+    failure(retry(), "rubricllm_backend_command_error", "original Anthropic key")
+  },
+  interrupt = {
+    err <- failure(retry(progress = TRUE), "rubricllm_backend_protocol_error")
+    stopifnot(err$exit_status == 77L)
+  },
+  unresolved = {
+    result <- retry()
+    stopifnot(result$status == "partial", result$data$retried_requests == 0L,
+              result$data$selected_requests == n_retry, is.null(result$data$create_receipt),
+              grepl("acceptance is unresolved", result$error$message, fixed = TRUE))
+    failure(retry_scoring_batch(store, "007"), "rubricllm_batch_retry_selection_error", "slot is already used")
+  },
+  collect_pending_retry = {
+    result <- collect()
+    stopifnot(result$status == "partial", is.null(attr(result, "result_reference")),
+              grepl("acceptance is unresolved", result$error$message, fixed = TRUE))
+    failure(scoring_batch_provenance(store, include_retries = TRUE), "rubricllm_result_reference_error")
+  },
+  combined = {
+    result <- collect()
+    stopifnot(result$status == "ok", result$data$batch$accepted_jobs == original_jobs + 1L,
+              identical(result$data$original_jobs, readRDS("original-jobs.rds")),
+              !is.null(attr(result, "result_reference")))
+    writeLines(attr(result, "bundle_id"), "combined.txt")
+  },
+  replay = {
+    result <- retry()
+    stopifnot(result$status == "ok", result$data$selected_requests == n_retry,
+              result$data$successful_requests == n_retry, result$data$retried_requests == n_retry,
+              result$data$create_receipt$remote_id == paste0("msgbatch_", original_jobs + 1L))
+  },
+  reopen = {
+    run <- read_scoring_run(store)
+    original <- scoring_batch_provenance(run)
+    saved <- readRDS("original.rds")
+    stopifnot(identical(original$manifest, saved$manifest), identical(original$operations, saved$operations),
+              identical(original$members, saved$members), identical(original$results, saved$results))
+    if (!single) {
+      historical <- scoring_batch_usage(run, readLines("partial.txt"))
+      stopifnot(sum(is.na(historical$observation_id)) == 2L)
+    }
+    if (!file.exists("combined.txt")) quit(save = "no", status = 0L)
+    combined <- scoring_batch_provenance(run, include_retries = TRUE)
+    id <- readLines("combined.txt")
+    stopifnot(identical(combined$manifest$bundle_id, id),
+              identical(combined$results, scoring_batch_provenance(run, id, include_retries = TRUE)$results),
+              nrow(combined$results) == nrow(original$results) + 2L * n_retry)
+    retried <- if (single) "007" else selected
+    scores <- as_score_table(combined, layout = "wide", value = "primary_score")
+    original_successes <- original$results$item_id[original$results$status == "complete"]
+    baseline <- ifelse(scores$item_id %in% original_successes, 2, NA_real_)
+    stopifnot(setequal(scores$item_id, essay_ids), nrow(scores) == length(essay_ids),
+              identical(scores$trait_01, ifelse(scores$item_id %in% retried, 5, baseline)),
+              identical(scores$trait_02, ifelse(scores$item_id %in% retried, 0, baseline)))
+    attempts <- as_score_table(combined)
+    chosen <- attempts[attempts$selected_attempt, ]
+    stopifnot(!anyDuplicated(chosen$task_id),
+              sum(!attempts$selected_attempt) == sum(original$results$status != "complete"))
+    usage <- scoring_batch_usage(run, include_retries = TRUE)
+    base <- scoring_batch_usage(run)
+    is_retry <- !is.na(usage$parent_receipt_sha256)
+    report <- summary(combined)
+    input <- report$tokens[report$tokens$counter == "input_tokens", ]
+    stopifnot(sum(is_retry) == n_retry, nrow(usage) == nrow(base) + n_retry,
+              !anyNA(usage$observation_id), !anyDuplicated(usage$observation_id),
+              identical(usage$observation_id[!is_retry], base$observation_id),
+              setequal(usage$request_uid[is_retry], original$results$request_uid[original$results$item_id %in% retried]),
+              all(usage$n_results == 2L), all(usage$input_tokens[is_retry] == 0L),
+              all(usage$output_tokens[is_retry] == 3L), all(is.na(usage$reported_cost_amount)),
+              input$known_total == sum(usage$input_tokens, na.rm = TRUE), is.na(input$total),
+              report$n_observed_attempts == nrow(usage))
+    stopifnot(!any(retry_scoring_batch(run, inspect = TRUE)$eligible))
+  },
+  stop("Unknown smoke phase.")
+)
+cat("PASS", case, phase, "\n")

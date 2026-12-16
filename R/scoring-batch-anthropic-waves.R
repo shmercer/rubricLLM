@@ -1,4 +1,6 @@
-anthropic_expanded_wave_backend_role <- "anthropic_expanded_original_wave_backend"
+anthropic_wave_retry_backend_role <- "anthropic_wave_retry_backend"
+anthropic_expanded_wave_backend_role <- c("anthropic_expanded_original_wave_backend",
+                                         anthropic_wave_retry_backend_role)
 anthropic_wave_backend_role <- c("anthropic_original_wave_wait_backend",
                                  anthropic_expanded_wave_backend_role)
 
@@ -49,7 +51,6 @@ anthropic_wave_jobs <- function(response, run) {
   invalid <- function() batch_protocol_error(response$command, run, attr(response, "exit_status"))
   fields <- c("schema_version", "ordinal", "shard_id", "state", "acceptance", "create_proof_sha256")
   if (!is.list(jobs) || !is.null(names(jobs)) || !length(jobs) %in% 1:32 ||
-      length(jobs) != data$batch$jobs ||
       !identical(data$source_manifest_sha256, run$batch$manifest_sha256) ||
       !all(vapply(jobs, function(job) {
         result_has_fields(job, fields) && identical(job$schema_version, 1L) &&
@@ -60,6 +61,8 @@ anthropic_wave_jobs <- function(response, run) {
           } else is.null(job$acceptance) && is.null(job$create_proof_sha256)
       }, logical(1)))) invalid()
 
+  retry_jobs <- data$batch$jobs - length(jobs)
+  if (!retry_jobs %in% (if (batch_anthropic_waves(run)) 0:1 else 0L)) invalid()
   shards <- lapply(jobs, `[[`, "shard_id")
   if (!batch_wave_shards(shards) ||
       !identical(vapply(jobs, `[[`, 0L, "ordinal"), seq_along(jobs) - 1L) ||
@@ -78,7 +81,9 @@ anthropic_wave_jobs <- function(response, run) {
          remote_id = receipt$create_receipt$remote_id)
   })
   # A retained acknowledgment can precede projection into the Batch count.
-  if (!batch_job_identities(identities) || length(identities) < data$batch$accepted_jobs ||
+  if (!batch_job_identities(identities) ||
+      (retry_jobs == 1L && length(identities) != length(jobs)) ||
+      length(identities) + retry_jobs < data$batch$accepted_jobs ||
       anyDuplicated(vapply(accepted, `[[`, "", "create_proof_sha256"))) invalid()
   list(shards = shards, accepted = identities)
 }

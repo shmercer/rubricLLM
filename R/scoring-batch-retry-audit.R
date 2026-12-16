@@ -59,7 +59,7 @@ read_batch_retry_cut <- function(run) {
 
 read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   if (!result_sha256(bundle_id)) batch_result_reference_error("Invalid Batch retry audit ID.", run)
-  waves <- batch_openai_waves(run)
+  waves <- batch_original_waves(run)
   cut <- read_retry_original(run)
   original_audit <- if (waves) {
     read_batch_wave_audit(run, backend, cut$bundle_id, cut)
@@ -79,7 +79,7 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   }
   jobs <- batch_audit_job_ids(audit$jobs, run, invalid)
   if (length(audit$jobs) <= length(original_audit$jobs) ||
-      (anthropic && length(audit$jobs) != 2L) ||
+      (anthropic && length(audit$jobs) != length(original_audit$jobs) + 1L) ||
       !all(audit$results$model %in% run$model) ||
       !all(audit$results$provider %in% run$provider) || !all(audit$results$endpoint %in% run$endpoint) ||
       !all(audit$results$mode %in% run$mode) ||
