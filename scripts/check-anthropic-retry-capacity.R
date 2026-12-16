@@ -40,7 +40,11 @@ check_case <- function(count, subset = FALSE, oversize = FALSE) {
                         trait_id = rep(c("01", "02"), each = count),
                         task_id = paste0("task-", sprintf("%064x", seq_len(count * 2L))))
   run_process <- rubricLLM:::run_backend_process
+  portable <- rubricLLM:::scoring_progress_capability(list(executable = launcher),
+                                                      "batch-retry-request-uid-file-v1")
   inspection_bytes <- 0L
+  selectors <- character()
+  argv_bytes <- 0L
   testthat::local_mocked_bindings(
     scoring_saved_handle = function(...) run,
     scoring_run_backend = function(...) list(executable = launcher, version = "0.1.0a3"),
@@ -55,6 +59,18 @@ check_case <- function(count, subset = FALSE, oversize = FALSE) {
       reply
     },
     run_backend_credential_process = function(executable, args, ..., timeout) {
+      if (portable) {
+        index <- which(args == "--request-uid-file")
+        stopifnot(length(index) == 1L, !any(startsWith(args, "--request-uid=")),
+                  "--expected-create-proof-sha256" %in% args)
+        path <- args[[index + 1L]]
+        selectors <<- c(selectors, path)
+        stopifnot(identical(readLines(path), if (subset) requests[[1L]] else requests))
+        argv_bytes <<- sum(nchar(c(executable, args), type = "bytes") + 1L)
+        stopifnot(argv_bytes < 4096L)
+      } else {
+        stopifnot(sum(startsWith(args, "--request-uid=")) == 1L)
+      }
       rubricLLM:::run_backend_process(executable, args, timeout = timeout)
     },
     .package = "rubricLLM"
@@ -68,11 +84,13 @@ check_case <- function(count, subset = FALSE, oversize = FALSE) {
   retry_dir <- file.path(store, ".rubricllm-anthropic-retry")
   ledger <- file.path(store, "dispatch.jsonl")
   reply <- dispatch()
-  if (oversize) {
-    stopifnot(inherits(reply, "rubricllm_result_reference_error"),
-              grepl("document exceeds its size limit", conditionMessage(reply), fixed = TRUE),
+  if (oversize || (!portable && !subset)) {
+    message <- if (oversize) "distinct original request UIDs" else "batch_retry_uid_file_backend"
+    stopifnot(inherits(reply, "rubricllm_batch_retry_selection_error"),
+              grepl(message, conditionMessage(reply), fixed = TRUE),
               !length(list.files(retry_dir, all.files = TRUE, no.. = TRUE)), !file.exists(ledger))
-    cat("Oversize selection refused before publication or dispatch\n")
+    cat(sprintf("%s refused before publication or dispatch\n",
+                if (oversize) "Malformed UID" else "Oversized legacy selection"))
     return(invisible(NULL))
   }
   files <- list.files(retry_dir, pattern = "^selection-.*[.]json$", full.names = TRUE)
@@ -83,12 +101,14 @@ check_case <- function(count, subset = FALSE, oversize = FALSE) {
   stopifnot(identical(unlist(plan$request_uids), expected))
   if (!subset) stopifnot(size > 1048576L)
   stopifnot(inherits(dispatch(), "rubricllm_backend_command_error"))
+  if (portable) stopifnot(length(unique(selectors)) == 2L, !any(file.exists(dirname(selectors))))
   calls <- lapply(readLines(ledger), jsonlite::parse_json)
   stopifnot(length(calls) == 2L, identical(calls[[1L]], calls[[2L]]),
             identical(calls[[1L]][[1L]], plan$retry_id),
             identical(unlist(calls[[1L]][[2L]]), expected))
   cat(sprintf("%d inspected (%d bytes), %d selected, %d saved bytes, stable reentry\n",
               count, inspection_bytes, length(expected), as.integer(size)))
+  if (portable) cat(sprintf("%d argv bytes with a %d-byte selector\n", argv_bytes, 73L * length(expected)))
 }
 
 check_case(2560L, subset = TRUE)

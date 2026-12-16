@@ -1,3 +1,5 @@
+batch_retry_file_role <- "batch_retry_uid_file_backend"
+
 read_backend_pin <- function(role = "backend") {
   read_backend_compatibility()[[role]]
 }

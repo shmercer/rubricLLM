@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* Retry large Responses and Messages Batch selections with the reviewed
+  JudgmentLLM #265 wheel. `retry_scoring_batch()` passes the saved selection
+  automatically, so the same call works after an interruption.
+
 * Use the reviewed JudgmentLLM #264 wheel to retry one verified selection
   across bounded Anthropic Messages follow-up jobs on the original run.
   Collect accepted jobs and repeat the same explicit retry call to advance.

@@ -233,7 +233,7 @@ anthropic_retry_backend <- function(run, backend) {
   roles <- if (waves) anthropic_wave_retry_backend_role else anthropic_retry_backend_role
   identity <- check_named_batch_audit_backend(backend, 3L, run, roles)
   backend$anthropic_partitioned_retry <- waves &&
-    backend_identity_matches(identity, read_backend_pin(anthropic_partitioned_retry_role))
+    batch_partitioned_retry_identity(identity, anthropic_partitioned_retry_role)
   if (backend$anthropic_partitioned_retry) {
     groups <- manifest$trait_groups
     if (!is.list(groups) || !is.null(names(groups)) || !length(groups) || any(lengths(groups) == 0L)) {

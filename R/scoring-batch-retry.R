@@ -24,9 +24,11 @@
 #'   When the selection spans jobs, `data$retry_shard_ids` lists their IDs in
 #'   dispatch order and `data$create_receipt` is the latest verified acceptance
 #'   available to this call. The named audit has each job's receipt.
-#' @details Supports ordinary Luna and Terra Responses Batch. Use the
-#'   reviewed `openai_partitioned_retry_backend` wheel for bounded follow-up
-#'   jobs on wave runs. The historical `openai_wave_retry_backend` and
+#' @details Use the reviewed `batch_retry_uid_file_backend` wheel for large
+#'   selections on supported Responses and Messages Batch runs. Pass essay IDs
+#'   as usual. rubricLLM handles the temporary selector automatically.
+#'   Supports ordinary Luna and Terra Responses Batch, including bounded follow-up
+#'   jobs on wave runs with `openai_partitioned_retry_backend`. The historical `openai_wave_retry_backend` and
 #'   `ordinary_openai_multi_job_backend` wheels retain their one-job retry
 #'   support. See `compatibility.json`.
 #'   Finish all original waves and save the original cut with
@@ -125,13 +127,17 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
     }
     c("--config", path)
   }
+  provider_capability <- if (anthropic) "anthropic-messages-expiration-retry-v1" else
+    "openai-responses-wave-retry-v1"
+  backend$retry_uid_file <- scoring_progress_capability(backend, "batch-retry-request-uid-file-v1") &&
+    scoring_progress_capability(backend, provider_capability)
   env <- backend_credential_env(run$provider, api_key)
-  pending <- batch_retry_selection(run, backend, cut, audit, item_ids, selection)
+  pending <- batch_retry_selection(run, backend, cut, audit, item_ids, selection, config, progress)
   plan <- pending$plan
-  response <- batch_call("retry", run, backend,
-                         c(retry_original_args(run, plan$original), "--retry-id", plan$retry_id,
-                           paste0("--request-uid=", unlist(plan$request_uids)), config),
-                         api_key = api_key, env = env, timeout = timeout, progress = progress)
+  response <- with_batch_retry_arguments(run, pending$arguments, function(args) {
+    batch_call("retry", run, backend, args, api_key = api_key, env = env,
+               timeout = timeout, progress = progress)
+  })
   if (response$status == "error") {
     # A replay can already have registered the same retry ID.
     if (pending$first && identical(response$run_id, run$run_id) &&
@@ -183,15 +189,19 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   response
 }
 
-batch_retry_selection <- function(run, backend, cut, audit, item_ids, selection = NULL) {
+batch_retry_selection <- function(run, backend, cut, audit, item_ids, selection = NULL,
+                                  config = character(), progress = FALSE) {
   directory <- batch_retry_directory(run)
   key <- retry_digest(list(cut, item_ids))
-  limit <- if (isTRUE(backend$anthropic_partitioned_retry)) {
+  members <- if (isTRUE(backend$anthropic_partitioned_retry)) backend$anthropic_retry_members else
+    if (batch_openai_waves(run)) length(audit$members)
+  limit <- if (length(members)) {
     # Allow the sealed number of 72-byte request UIDs, JSON framing, and
     # the exact UTF-8 essay selection supplied on this call (including CRLF).
     item_bytes <- nchar(rubric_encode_json(item_ids, indent = 2L), type = "bytes")
-    min(.Machine$integer.max - 1L, 4096 + 81 * backend$anthropic_retry_members +
-          item_bytes + length(item_ids))
+    sealed_limit <- 4096 + 81 * members + item_bytes + length(item_ids)
+    if (batch_openai_waves(run)) sealed_limit <- max(1048576L, sealed_limit)
+    min(.Machine$integer.max - 1L, sealed_limit)
   } else 1048576L
   original <- cut
   if (batch_anthropic_waves(run)) original$create_proof_sha256 <- selection$create_proof_sha256
@@ -202,6 +212,7 @@ batch_retry_selection <- function(run, backend, cut, audit, item_ids, selection 
     decision_path <- paste0(path, ".decision")
     plan <- read_batch_retry_document(path, run, limit)
     first <- FALSE
+    arguments <- NULL
     if (is.null(plan)) {
       selection <- selection %||% batch_retry_inspect(run, backend, cut, audit, ready = TRUE)
       keep <- selection$requests$eligible
@@ -211,10 +222,12 @@ batch_retry_selection <- function(run, backend, cut, audit, item_ids, selection 
         requests <- as.list(sort(selection$request_uids[keep], method = "radix"))
         candidate <- list(schema_version = 1L, original = original, item_ids = item_ids,
                           request_uids = requests, retry_id = retry_digest(list(key, requests)))
+        candidate_arguments <- batch_retry_arguments(run, backend, candidate, config, progress)
         dir.create(directory, showWarnings = FALSE, mode = "0700")
         saved <- write_batch_retry_document(candidate, path, run, claim = TRUE, limit = limit)
         plan <- saved$document
         first <- saved$created
+        if (identical(plan, candidate)) arguments <- candidate_arguments
       } else {
         # A racing caller may already have saved this selection and claimed it.
         plan <- read_batch_retry_document(path, run, limit)
@@ -241,9 +254,14 @@ batch_retry_selection <- function(run, backend, cut, audit, item_ids, selection 
     # Reopening must commit to this selection before launching the backend.
     # If it races the first caller's refusal, both observe the same winner.
     preserve <- retry_decision(plan, "preserve")
-    decision <- if (first) preserve else write_batch_retry_document(preserve, decision_path, run)
+    decision <- if (first) preserve else read_batch_retry_document(decision_path, run)
+    if (is.null(decision)) {
+      arguments <- arguments %||% batch_retry_arguments(run, backend, plan, config, progress)
+      decision <- write_batch_retry_document(preserve, decision_path, run)
+    }
     if (identical(decision, preserve)) {
-      return(list(plan = plan, first = first, decision_path = decision_path))
+      return(list(plan = plan, first = first, decision_path = decision_path,
+                  arguments = arguments %||% batch_retry_arguments(run, backend, plan, config, progress)))
     }
     refused <- c("account_refused",
                  if (run$provider == "anthropic" || batch_openai_waves(run)) "selection_too_large",
@@ -254,6 +272,76 @@ batch_retry_selection <- function(run, backend, cut, audit, item_ids, selection 
     }
     slot <- slot + 1L
   }
+}
+
+batch_partitioned_retry_identity <- function(identity, historical_role) {
+  backend_identity_matches(identity, read_backend_pin(historical_role)) ||
+    backend_identity_matches(identity, read_backend_pin(batch_retry_file_role))
+}
+
+batch_retry_arguments <- function(run, backend, plan, config, progress) {
+  fail <- function(message) {
+    stop(errorCondition(message, class = "rubricllm_batch_retry_selection_error", run = run))
+  }
+  requests <- unlist(plan$request_uids, use.names = FALSE)
+  if (!is.character(requests) || !length(requests) || anyNA(requests) ||
+      anyDuplicated(requests) ||
+      !all(grepl("\\Arequest-[0-9a-f]{64}\\z", requests, perl = TRUE, useBytes = TRUE))) {
+    fail("Batch retry requires distinct original request UIDs from the verified audit.")
+  }
+  if (length(requests) > 16384L) fail("Select essays with at most 16,384 original requests per retry.")
+
+  args <- c(retry_original_args(run, plan$original), "--retry-id", plan$retry_id, config)
+  if (isTRUE(backend$retry_uid_file)) {
+    bytes <- charToRaw(paste0(paste(requests, collapse = "\n"), "\n"))
+    if (length(bytes) > 1212416L) fail("Batch retry selection exceeds the backend's file size limit.")
+    return(list(args = args, bytes = bytes))
+  }
+
+  args <- c(args, paste0("--request-uid=", requests))
+  command <- c(backend$executable, "batch", "retry", "--run", run$run_id, "--store", run$store,
+               args, "--json", if (progress) "--progress-jsonl")
+  if (!batch_retry_legacy_fits(command)) {
+    fail(paste("This selection is too large for the installed JudgmentLLM command line.",
+               "Use the reviewed `batch_retry_uid_file_backend` wheel on the same saved run,",
+               "or select fewer essays before dispatch."))
+  }
+  list(args = args)
+}
+
+batch_retry_legacy_fits <- function(args, os_type = .Platform$OS.type) {
+  bytes <- nchar(enc2utf8(args), type = "bytes")
+  if (os_type == "windows") {
+    # Allow for processx's quotes and escaped backslashes within the Windows
+    # command-line limit. UTF-8 byte lengths bound UTF-16 code-unit counts.
+    unescaped <- nchar(gsub('["\\\\]', "", enc2utf8(args), perl = TRUE), type = "bytes")
+    return(sum(bytes + (bytes - unescaped) + 3) < 30000L)
+  }
+  # Leave space for the launcher, environment and pointers under the common
+  # 128 KiB POSIX process budget.
+  sum(bytes + 9) < 96 * 1024L
+}
+
+with_batch_retry_arguments <- function(run, arguments, dispatch) {
+  if (is.null(arguments$bytes)) return(dispatch(arguments$args))
+  fail <- function() {
+    stop(errorCondition("Could not write a private Batch retry selector in the R temporary directory.",
+                        class = "rubricllm_batch_retry_selection_error", run = run))
+  }
+  scratch <- normalizePath(tempdir(), winslash = "/", mustWork = TRUE)
+  if (identical(scratch, run$store) || fs::path_has_parent(scratch, run$store)) fail()
+  directory <- tempfile("rubric-batch-retry-", tmpdir = scratch)
+  suspendInterrupts({
+    if (!dir.create(directory, showWarnings = FALSE, mode = "0700")) fail()
+    on.exit(unlink(directory, recursive = TRUE), add = TRUE)
+  })
+  path <- file.path(directory, "selected requests.txt")
+  tryCatch({
+    if (!file.create(path) || (.Platform$OS.type == "unix" && !Sys.chmod(path, "0600"))) fail()
+    writeBin(arguments$bytes, path)
+    if (!isTRUE(file.info(path)$size == length(arguments$bytes))) fail()
+  }, error = function(e) fail(), warning = function(w) fail())
+  dispatch(c(arguments$args, "--request-uid-file", path))
 }
 
 openai_wave_retry_guidance <- c(
@@ -315,7 +403,7 @@ openai_retry_backend <- function(run, backend) {
   roles <- if (waves) openai_wave_retry_backend_role else openai_wave_backend_role
   identity <- check_named_batch_audit_backend(backend, 2L, run, roles)
   backend$openai_partitioned_retry <- waves &&
-    backend_identity_matches(identity, read_backend_pin(openai_partitioned_retry_role))
+    batch_partitioned_retry_identity(identity, openai_partitioned_retry_role)
   if (waves && !scoring_progress_capability(backend, "openai-responses-wave-retry-v1")) {
     batch_unsupported("The reviewed JudgmentLLM console must advertise OpenAI wave retry support.", run)
   }
@@ -386,7 +474,14 @@ batch_retry_inspect <- function(run, backend, cut, audit, ready) {
     usage <- batch_usage_rows(schedule$audit)
     assessments <- rubric_batch_assessments(schedule$rows, schedule$audit, usage, run)
   }
-  response <- batch_call("retry", run, backend, c(retry_original_args(run, cut), "--inspect"))
+  limit <- max(1048576L, backend$anthropic_retry_inspection_bytes)
+  if (batch_openai_waves(run)) {
+    # Each reported member has fixed-width identities and its planned tasks.
+    limit <- min(.Machine$integer.max - 1L,
+                 max(limit, 4096 + 640 * nrow(usage) + 80 * nrow(assessments)))
+  }
+  response <- batch_call("retry", run, backend, c(retry_original_args(run, cut), "--inspect"),
+                         max_output_bytes = limit)
   if (response$status == "error") batch_command_error(response, run)
   data <- response$data
   invalid <- function() batch_protocol_error("batch retry", run, attr(response, "exit_status"))
