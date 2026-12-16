@@ -1,5 +1,8 @@
 # rubricLLM 0.0.0.9000
 
+* Walk through one saved native Decisions run in the Live and Bulk Scoring
+  guide, from planning through recovery, scientific scores and physical usage.
+
 * Use the reviewed JudgmentLLM #259 wheel for expanded original Anthropic
   Messages Batch jobs, including a single expanded job. Collection defaults
   follow the original seal, and the #258 wave wheel remains supported.
