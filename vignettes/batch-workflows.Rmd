@@ -11,6 +11,132 @@ Native Batch freezes a set of requests and submits them to a provider's
 asynchronous Batch service in a separate step. Managed bulk-live schedules
 ordinary live requests with the live service's pricing and controls.
 
+## Try an invented garden assessment
+
+The installed example scores four invented school garden proposals on
+clarity and reasoning. It includes one human-scored exemplar. Start in a
+private RStudio project on local storage. Copy the script there so you
+can edit the essays, rubric and optional reference example. Keep the project
+and run folder private. The saved run can contain writing and prompts.
+
+```{r, eval=FALSE}
+garden <- system.file("examples", "openai-batch-walkthrough.R",
+                      package = "rubricLLM", mustWork = TRUE)
+script <- "garden-batch-walkthrough.R"
+if (!file.exists(script)) stopifnot(file.copy(garden, script))
+file.edit(script)
+source(script)
+```
+
+Sourcing defines settings and helpers and makes no provider requests.
+To follow the example, run the lines **inside** each relevant section
+in the console. For setup, see
+[Backend Setup](backend-setup.html) and the
+[reviewed installation used for the garden walkthrough](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#openai-responses-wave-retry-pin).
+Keep that installation selected when you reopen the run.
+`rubricLLM::check_setup(provider = "openai")` checks your local setup and
+whether a credential is configured. Follow [credential setup](backend-setup.html#set-up-credentials-in-r)
+for the original OpenAI account before sending or collecting provider work.
+
+### Prepare, submit and collect one job
+
+1. In **Prepare and preview locally**, review the prompt for one proposal,
+   the rubric, and the planned work. This step is local, needs no OpenAI
+   credential, and saves the preparation in `garden-batch`. The script
+   shows the rendered prompt. For an example that also inspects the actual
+   prepared prompt and native response schema locally, see
+   [Exact prepared Responses Batch requests](prompt-templates-and-previews.html#exact-prepared-responses-batch-requests),
+   which uses a separate reviewed preview setup.
+2. Run **Submit once** when ready. This sends the assessment to OpenAI
+   and can incur charges. Keep the original `garden-batch` directory in
+   the project, including its saved inputs and results.
+3. Run **Collect the original results**. The example gives each collection
+   session up to 30 minutes and polls about once a minute. On supported
+   POSIX sessions, progress messages describe what has been collected
+   locally. Windows uses quiet collection. A partial return means more
+   work or evidence may still be outstanding. Repeat collection from the
+   same directory until the example says the original results are settled
+   and saved. An interrupted R wait can leave the provider job running.
+   In fresh R, return to the same project, source the file, check local
+   status with `scoring_status()` and collect from the original run. If
+   submit was interrupted or acceptance is uncertain, keep that original
+   run and check status and collection there. Leave the submit step alone.
+4. Run **Report the settled original results**. This works in fresh R
+   without provider credentials. Settlement covers the original jobs
+   and their recorded outcomes. Some proposals can still have missing
+   scores after a job has settled.
+
+To check local status after restarting R, open the same project and run:
+
+```{r garden-reopen, eval=FALSE}
+library(rubricLLM)
+saved <- read_scoring_run("garden-batch")
+scoring_status(saved)
+```
+
+Continue with the script's collection step when the original job has work
+outstanding. If acceptance remains uncertain, keep the original run for
+diagnosis.
+
+### Partial results and later waves
+
+A larger preparation can have later jobs waiting for capacity. Plain
+collection reads already accepted jobs. **Advance later original jobs or
+continue a wave wait after expiry** explicitly permits the backend to
+start the next eligible original job and can incur charges. Run it when
+local status shows a later job waiting for capacity, then collect again.
+Capacity can remain unavailable. When an expiration causes plain
+collection to return before checking other accepted jobs, the same
+bounded pass can continue the wave run.
+
+If collection saves a named partial snapshot, **Inspect a saved partial
+result** opens it offline, including after a restart. It shows the score
+rows recorded at that point and the status of physical attempts. A single-job
+wait may have only local status to show until settlement.
+
+### Optional retry of verified expirations
+
+Finish collecting all original jobs first. **Inspect eligibility and save
+the essays to retry** reads the saved original results offline. The example
+selects the first ready essay by default. You can choose several ready essay
+IDs or save all eligible IDs. A grouped request includes both traits. If no
+essays are eligible, use the settled original report. Eligibility requires
+a verified expiration. Collection reopens accepted work. Starting a retry
+requires its own explicit call.
+
+**Send or recover the saved retry** can incur charges. Keep the saved
+selection if the retry returns an error, R is interrupted, or acceptance is
+unresolved. Reopen the same project in fresh R, source the script, and use the
+original account. Run **Collect the accepted retry** to collect the current
+jobs, then return to **Send or recover the saved retry** to reconcile or start
+the next eligible job. If an expiration stops a collection wait early, use
+the bounded advancement section and collect again.
+
+### Interpret scores, coverage and usage
+
+Both settled reports show the available primary scores in the rubric's
+codes and retain detailed result rows, including recorded failures. The
+result rows carry the reported category label and code alongside any
+available modal category or expected score. See
+[Results and Reproducibility](results-and-reproducibility.html) for how to
+interpret each field.
+
+The plan counts eight judgments across the four essays and two traits.
+Grouping can put both judgments for an essay in one request. For the
+single-job path, the report compares planned and available original scores
+with `scoring_batch_coverage()`. Combined retry results and
+wave runs have result-row and physical-attempt summaries. Task-level
+coverage for those views is unavailable with this workflow.
+
+Use the usage from one report per run. The combined report already
+includes the original attempts. Each physical request contributes usage
+once even when it scores both traits, and each observed retry contributes
+its own usage. The report shows how many attempts supplied each counter
+and displays known subtotals where available. Unavailable counters or
+charges stay missing. See the installed help with
+`help("scoring_batch_usage", package = "rubricLLM")` and
+`help("retry_scoring_batch", package = "rubricLLM")`.
+
 ## Try the synthetic workflow
 
 Use the `backend` descriptor from the [Getting Started walkthrough](getting-started.html#use-one-reviewed-backend-for-the-offline-walkthrough).
@@ -177,7 +303,7 @@ request before collection. Windows defaults to quiet collection. The
 stream has no configurable reporting interval, provider completion
 percentage, ETA, usage, or cost. `poll_interval_seconds` controls the
 backend's polling cadence independently.
-[Batch progress wheel and verification](../docs/documentation-release.md#batch-progress-pin)
+[Batch progress wheel and verification](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#batch-progress-pin)
 
 Exit 3 returns a partial envelope with the original receipt in
 `attr(collected, "run")`. A bounded pass can return partial after saving
@@ -209,7 +335,7 @@ Vertex and Decisions have no native collector in this workflow.
 
 The ordinary Haiku and Sonnet workflow below uses the same steps for either
 model. The older independent, score-only Haiku receipt route is a separate
-legacy workflow; see the [technical notes](../docs/documentation-release.md#ordinary-messages-batch-pin).
+legacy workflow; see the [technical notes](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#ordinary-messages-batch-pin).
 
 ## Submit and collect a direct Haiku or Sonnet job {#submit-and-collect-a-sonnet-job}
 
@@ -269,7 +395,7 @@ collection can recover an acceptance already committed by the backend.
 
 The installed synthetic checks cover Haiku and Sonnet preparation and
 collection; they do not establish live provider qualification. The supported
-single-job envelope and backend evidence are in the [technical notes](../docs/documentation-release.md#ordinary-messages-batch-pin).
+single-job envelope and backend evidence are in the [technical notes](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#ordinary-messages-batch-pin).
 
 ## Collect original Messages waves
 
@@ -370,7 +496,7 @@ scoring_batch_usage("luna-batch", bundle_id)
 The installed synthetic check covers grouped Luna with explanations first
 and independent Terra with scores first, both with two scored exemplars.
 It verifies one upload and create per original store and accounts for usage
-once per physical member. [Installed check](../docs/documentation-release.md#ordinary-openai-responses-batch-pin)
+once per physical member. [Installed check](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#ordinary-openai-responses-batch-pin)
 
 ## Collect original Responses waves
 
@@ -439,110 +565,6 @@ through `scoring_batch_coverage()` for single-job runs. The multi-job workflow
 uses named audits for score rows and member coverage. The installed synthetic
 checks use reduced fixture limits. Use the [verified retry workflow](#retry-verified-expired-responses)
 for expired requests from original wave jobs.
-
-## Try an invented garden assessment
-
-The installed example scores four invented school garden proposals on
-clarity and reasoning. It includes one human-scored exemplar. Start in a
-private RStudio project and find the example in your installed package.
-
-```{r, eval=FALSE}
-garden <- system.file("examples", "openai-batch-walkthrough.R",
-                      package = "rubricLLM", mustWork = TRUE)
-file.edit(garden)
-source(garden)
-```
-
-You can also run these commands in an R console. Sourcing the file loads
-the settings and helpers. To follow the example, run the lines **inside**
-each relevant section in the console. Save a project copy if you want to
-edit the example. For setup, see [Backend Setup](backend-setup.html)
-or open it from R with `vignette("backend-setup", package = "rubricLLM")`.
-Use the reviewed [OpenAI Batch installation for waves and retry](#retry-verified-expired-responses).
-`rubricLLM::check_setup(provider = "openai")` checks your local setup and
-whether a credential is configured. Follow [credential setup](backend-setup.html#set-up-credentials-in-r)
-for the original OpenAI account before sending or collecting provider work.
-
-### Prepare, submit and collect one job
-
-1. In **Prepare and preview locally**, review the prompt for one proposal,
-   the rubric, and the planned work. This step is local, needs no OpenAI
-   credential, and saves the preparation in `garden-batch`.
-2. Run **Submit once** when ready. This sends the assessment to OpenAI
-   and can incur charges. Keep the original `garden-batch` directory in
-   the project, including its saved inputs and results.
-3. Run **Collect the original results**. The example gives each collection
-   session up to 30 minutes and polls about once a minute. On supported
-   POSIX sessions, progress messages describe what has been collected
-   locally. Windows uses quiet collection. A partial return means more
-   work or evidence may still be outstanding. Repeat collection from the
-   same directory until the example says the original results are settled
-   and saved. An interrupted R wait can leave the provider job running.
-   In fresh R, return to the same project, source the file, check local
-   status with `scoring_status()` and collect from the original run. If
-   submit was interrupted or acceptance is uncertain, keep that original
-   run and check status and collection there. The saved run enforces a
-   single original submission attempt.
-4. Run **Report the settled original results**. This works in fresh R
-   without provider credentials. Settlement covers the original jobs
-   and their recorded outcomes. Some proposals can still have missing
-   scores after a job has settled.
-
-### Partial results and later waves
-
-A larger preparation can have later jobs waiting for capacity. Plain
-collection reads already accepted jobs. **Advance later original jobs or
-continue a wave wait after expiry** explicitly permits the backend to
-start the next eligible original job and can incur charges. Run it when
-local status shows a later job waiting for capacity, then collect again.
-Capacity can remain unavailable. When an expiration causes plain
-collection to return before checking other accepted jobs, the same
-bounded pass can continue the wave run.
-
-If collection saves a named partial snapshot, **Inspect a saved partial
-result** opens it offline, including after a restart. It shows the score
-rows recorded at that point and the status of physical attempts. A single-job
-wait may have only local status to show until settlement.
-
-### Optional retry of verified expirations
-
-Finish collecting all original jobs first. **Inspect eligibility and save
-the essays to retry** reads the saved original results offline. The example
-selects the first ready essay by default. You can choose several ready essay
-IDs or save all eligible IDs. A grouped request includes both traits. If no
-essays are eligible, use the settled original report. A missing score alone
-does not authorize a retry.
-
-**Send or recover the saved retry** can incur charges. Keep the saved
-selection if the retry returns an error, R is interrupted, or acceptance is
-unresolved. Reopen the same project in fresh R, source the script, and use the
-original account. Run **Collect the accepted retry** to collect the current
-jobs, then return to **Send or recover the saved retry** to reconcile or start
-the next eligible job. If an expiration stops a collection wait early, use
-the bounded advancement section and collect again.
-
-### Interpret scores, coverage and usage
-
-Both settled reports show the available primary scores in the rubric's
-codes and retain detailed result rows, including recorded failures. The
-result rows carry the reported category label and code alongside any
-available modal category or expected score. See
-[Results and Reproducibility](results-and-reproducibility.html) for how to
-interpret each field.
-
-For the single-job path, the report compares planned and available scores
-at the task level for the original results. Combined retry results and
-wave runs have result-row and physical-attempt summaries. Task-level
-coverage for those views is unavailable with this workflow.
-
-Use the usage from one report per run. The combined report already
-includes the original attempts. Each physical request contributes usage
-once even when it scores both traits, and each observed retry contributes
-its own usage. The report shows how many attempts supplied each counter
-and displays known subtotals where available. Unavailable counters or
-charges stay missing. See the installed help with
-`help("scoring_batch_usage", package = "rubricLLM")` and
-`help("retry_scoring_batch", package = "rubricLLM")`.
 
 ## Reopen a saved settled cut
 
@@ -660,7 +682,7 @@ inspect recorded failures. Explicit retry is available for verified
 expirations on [ordinary Responses](#retry-verified-expired-responses) and
 [direct Messages](#retry-verified-expired-messages-requests).
 
-The existing [installed synthetic checks](../docs/documentation-release.md#settled-direct-rubric-batch-pin)
+The existing [installed synthetic checks](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#settled-direct-rubric-batch-pin)
 demonstrate partial collection followed by verified settlement and
 credential-free reopening in fresh R for Responses and Messages.
 
@@ -768,7 +790,7 @@ The combined audit retains the original failures and the linked attempts.
 `as_score_table()` selects the sole complete attempt for each task and
 retains unsuccessful attempts. Use one cut per run for usage. Grouped
 scores share one physical usage row, and unavailable counters stay as `NA`.
-See the [installed synthetic check](../docs/documentation-release.md#openai-responses-partitioned-retry-pin).
+See the [installed synthetic check](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#openai-responses-partitioned-retry-pin).
 
 ## Retry verified expired Messages requests
 
@@ -841,7 +863,7 @@ summary(combined)
 The combined cut keeps original successes and failed attempts and links
 each follow-up to its original request. Usage has one row per physical
 attempt. Reported zero stays zero and unavailable counters stay `NA`.
-See the [installed partitioned retry check](../docs/documentation-release.md#anthropic-messages-batch-partitioned-retry).
+See the [installed partitioned retry check](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#anthropic-messages-batch-partitioned-retry).
 
 ## Collect a streamed Gemini result File
 
@@ -895,7 +917,7 @@ usage <- scoring_batch_usage(store)
 summary(audit)
 ```
 
-[Installed verification](../docs/documentation-release.md#streamed-gemini-batch-pin) ·
+[Installed verification](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#streamed-gemini-batch-pin) ·
 [JudgmentLLM V19 contract](https://github.com/shmercer/judgmentllm/blob/e628ca279eff69a99ec1e6107bfb108884ba16ba/docs/native-batch.md#configured-credential-execution)
 
 ## Inspect a saved Batch audit
