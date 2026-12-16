@@ -78,7 +78,8 @@ by collection to reopen a partial cut. For expanded Messages seals use
 \code{anthropic_expanded_original_wave_backend}. Historical Messages waves can
 also use \code{anthropic_original_wave_wait_backend}. The named cut
 verifies the original jobs and their retained acceptance evidence.
-For combined wave retry cuts, use the \code{openai_wave_retry_backend} wheel
+For combined OpenAI wave retry cuts, use the \code{openai_partitioned_retry_backend}
+or historical \code{openai_wave_retry_backend} wheel
 and \code{include_retries = TRUE}. For combined Messages cuts use
 \code{anthropic_wave_retry_backend} for waves and either that wheel or
 \code{anthropic_batch_retry_backend} for a single original job.

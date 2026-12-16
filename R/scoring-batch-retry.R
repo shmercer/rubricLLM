@@ -15,15 +15,20 @@
 #'   request, its essay and traits, eligibility and the backend reason.
 #'   For Messages and wave runs, `task_ids` identifies the planned tasks. Essay and trait
 #'   labels come from results at that cut and may be missing on partial cuts.
+#'   The partitioned OpenAI backend also reports the stable `request_uid`.
 #'   `dispatch_ready` identifies eligible rows in the saved settled original
 #'   cut. JudgmentLLM still checks current evidence and account at dispatch.
 #'   For dispatch or recovery, the backend response with counts for eligible,
-#'   selected, retried, successful and remaining requests. A partial response
-#'   means that acceptance still needs reconciliation.
+#'   selected, retried, successful and remaining physical requests. On the
+#'   partitioned OpenAI backend, `next_action` gives guidance for the saved run.
+#'   When the selection spans jobs, `data$retry_shard_ids` lists their IDs in
+#'   dispatch order and `data$create_receipt` is the latest verified acceptance
+#'   available to this call. The named audit has each job's receipt.
 #' @details Supports ordinary Luna and Terra Responses Batch. Use the
-#'   reviewed `openai_wave_retry_backend` wheel for wave runs. The earlier
-#'   `ordinary_openai_multi_job_backend` wheel still supports the legacy
-#'   single-job retry. See `compatibility.json`.
+#'   reviewed `openai_partitioned_retry_backend` wheel for bounded follow-up
+#'   jobs on wave runs. The historical `openai_wave_retry_backend` and
+#'   `ordinary_openai_multi_job_backend` wheels retain their one-job retry
+#'   support. See `compatibility.json`.
 #'   Finish all original waves and save the original cut with
 #'   `collect_scoring_batch(save_reference = TRUE)` before dispatch.
 #'   A Responses wave expiration can already be eligible in a named partial cut.
@@ -47,12 +52,15 @@
 #'   recovery leaves the saved selection available for the original key.
 #'   A verified expiration is the evidence for replay. Pending, disputed
 #'   and successful requests have no retry authority.
-#'   A wave retry must fit in one job within the sealed limits. Select fewer
-#'   essays if needed. Reconcile and collect an existing retry before
+#'   On the partitioned OpenAI backend, a larger selection is split using
+#'   the original run's saved limits. Each call advances at most one job.
+#'   Collect accepted jobs from the same saved run, then repeat the exact
+#'   retry call to advance when the prior job has settled or to reconcile
+#'   uncertain acceptance. Reconcile and collect an existing retry before
 #'   starting a different selection. If a competing retry was refused and
 #'   verified as unregistered, a later call checks current eligibility again.
 #'
-#'   Once the retry is accepted, collect from the original saved run.
+#'   Collection never dispatches a follow-up retry job.
 #'   `collect_scoring_batch(save_reference = TRUE)` saves a combined cut
 #'   after collection settles. Reopen it with
 #'   `scoring_batch_provenance(include_retries = TRUE)`.
@@ -153,7 +161,19 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
     }
     batch_command_error(response, run)
   }
-  check_batch_retry_dispatch(response, run, plan)
+  partitioned <- isTRUE(backend$openai_partitioned_retry)
+  check_batch_retry_dispatch(response, run, plan, partitioned = partitioned)
+  if (partitioned) {
+    if (response$status == "partial") {
+      response$next_action <- if (response$data$retried_requests == 0L) {
+        "Repeat the same retry_scoring_batch() call to reconcile or advance the saved selection."
+      } else openai_retry_collect_next
+      response$error$message <- response$next_action
+    } else {
+      response$next_action <- paste("All jobs in this selection were accepted.",
+                                    "Use collect_scoring_batch(save_reference = TRUE).")
+    }
+  }
   if (anthropic && response$status == "partial") response$error$message <- anthropic_retry_pending
   response
 }
@@ -230,6 +250,16 @@ openai_wave_retry_guidance <- c(
   job_limit = "Select fewer request UIDs to fit the retry within one sealed OpenAI Batch job"
 )
 
+openai_retry_collect_next <- paste(
+  "Collect accepted jobs with collect_scoring_batch(save_reference = TRUE).",
+  "Repeat the same retry_scoring_batch() call to reconcile or advance the saved selection."
+)
+
+openai_retry_report_next <- paste(
+  "Read combined scores and usage with scoring_batch_provenance() and",
+  "scoring_batch_usage(), using include_retries = TRUE and the returned bundle ID."
+)
+
 retry_decision <- function(plan, decision) {
   list(schema_version = 1L, retry_id = plan$retry_id, decision = decision)
 }
@@ -271,7 +301,9 @@ openai_retry_backend <- function(run, backend) {
   }
   backend <- scoring_run_backend(run, backend)
   roles <- if (waves) openai_wave_retry_backend_role else openai_wave_backend_role
-  check_named_batch_audit_backend(backend, 2L, run, roles)
+  identity <- check_named_batch_audit_backend(backend, 2L, run, roles)
+  backend$openai_partitioned_retry <- waves &&
+    backend_identity_matches(identity, read_backend_pin(openai_partitioned_retry_role))
   if (waves && !scoring_progress_capability(backend, "openai-responses-wave-retry-v1")) {
     batch_unsupported("The reviewed JudgmentLLM console must advertise OpenAI wave retry support.", run)
   }
@@ -399,6 +431,7 @@ batch_retry_inspect <- function(run, backend, cut, audit, ready) {
   }, character(1))
   report <- data.frame(item_id = items, eligible = eligible, reason = reason)
   report$trait_ids <- unname(lapply(tasks, function(task) task$trait_id %||% character()))
+  if (isTRUE(backend$openai_partitioned_retry)) report$request_uid <- requests
   if (waves || anthropic) {
     report$task_ids <- lapply(rows, function(row) unlist(row$task_ids, use.names = FALSE))
     report$dispatch_ready <- eligible & ready
@@ -406,7 +439,7 @@ batch_retry_inspect <- function(run, backend, cut, audit, ready) {
   list(requests = report, request_uids = requests, create_proof_sha256 = data$create_proof_sha256)
 }
 
-check_batch_retry_dispatch <- function(response, run, plan) {
+check_batch_retry_dispatch <- function(response, run, plan, partitioned = FALSE) {
   invalid <- function() batch_protocol_error("batch retry", run, attr(response, "exit_status"))
   data <- response$data
   counts <- c("eligible_requests", "selected_requests", "retried_requests",
@@ -427,8 +460,28 @@ check_batch_retry_dispatch <- function(response, run, plan) {
       !result_string(data$retry_shard_id) || !nzchar(data$retry_shard_id) ||
       !all(vapply(data[counts], result_count, logical(1))) ||
       data$selected_requests != length(plan$request_uids) ||
-      data$eligible_requests < data$selected_requests ||
-      data$retried_requests != retried) invalid()
+      data$eligible_requests < data$selected_requests) invalid()
+
+  if (!is.null(data$retry_shard_ids)) {
+    shards <- data$retry_shard_ids
+    if (!partitioned || !retry_identity_list(shards) || length(shards) < 2L ||
+        length(shards) > data$selected_requests || !identical(shards[[1L]], data$retry_shard_id) ||
+        any(unlist(shards, use.names = FALSE) %in% unlist(run$batch$original_shards, use.names = FALSE)) ||
+        length(originals) != length(run$batch$original_shards) ||
+        data$batch$jobs < length(originals) + length(shards) ||
+        data$successful_requests > data$retried_requests ||
+        data$successful_requests + data$remaining_failed_requests != data$selected_requests ||
+        data$retried_requests > data$selected_requests ||
+        accepted != (!is.null(receipt) && data$retried_requests == data$selected_requests) ||
+        (!is.null(receipt) && (!valid_receipt(receipt) || data$retried_requests == 0L ||
+          data$batch$accepted_jobs <= length(originals) ||
+          receipt$instance_id %in% vapply(originals, `[[`, "", "submission_id") ||
+          receipt$remote_id %in% vapply(originals, `[[`, "", "remote_id")))) invalid()
+    # The verified named audit binds each job to its own registered members
+    # and receipt, including acknowledgments R never received.
+    return(invisible(NULL))
+  }
+  if (data$retried_requests != retried) invalid()
   if (data$successful_requests + data$remaining_failed_requests != data$selected_requests ||
       (accepted && (!valid_receipt(receipt) ||
                     data$batch$accepted_jobs <= length(originals) ||

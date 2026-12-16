@@ -1,4 +1,5 @@
-openai_wave_retry_backend_role <- "openai_wave_retry_backend"
+openai_partitioned_retry_role <- "openai_partitioned_retry_backend"
+openai_wave_retry_backend_role <- c("openai_wave_retry_backend", openai_partitioned_retry_role)
 openai_wave_wait_backend_role <- c("openai_original_wave_wait_backend", openai_wave_retry_backend_role)
 openai_wave_backend_role <- c("ordinary_openai_multi_job_backend", openai_wave_wait_backend_role)
 
@@ -78,7 +79,8 @@ batch_wave_run_view <- function(run, response, success) {
 #' @return The JudgmentLLM response envelope, with an updated run view in
 #'   the `run` attribute. Exit 3 carries the current partial state.
 #' @details Use the `ordinary_openai_multi_job_backend`,
-#'   `openai_original_wave_wait_backend` or `openai_wave_retry_backend` wheel in
+#'   `openai_original_wave_wait_backend`, `openai_wave_retry_backend`, or
+#'   `openai_partitioned_retry_backend` wheel in
 #'   `compatibility.json` for Responses. For Messages, use
 #'   `anthropic_expanded_original_wave_backend` or, for historical wave seals,
 #'   `anthropic_original_wave_wait_backend`. Use the same key as submit. Resume uses the original
@@ -194,7 +196,12 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
         return(response)
       }
     } else {
-      check_named_batch_audit_backend(backend, 2L, run, openai_wave_retry_backend_role)
+      identity <- check_named_batch_audit_backend(backend, 2L, run, openai_wave_retry_backend_role)
+      if (backend_identity_matches(identity, read_backend_pin(openai_partitioned_retry_role))) {
+        response$next_action <- if (response$status == "partial") {
+          openai_retry_collect_next
+        } else openai_retry_report_next
+      }
     }
     return(collect_batch_retry_audit(run, backend, response, save_reference))
   }

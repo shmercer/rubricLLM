@@ -332,7 +332,10 @@ workflow](vignettes/batch-workflows.Rmd#submit-and-collect-an-ordinary-responses
 With the reviewed JudgmentLLM \#247 wheel, `retry_scoring_batch()` can
 inspect and explicitly retry verified expired requests from the saved
 original single-job Responses run. Use the same store and essay
-selection to recover an interrupted retry. [Saved-run retry
+selection to recover an interrupted retry. For OpenAI Responses wave
+runs, the reviewed JudgmentLLM \#263 wheel supports larger selections
+across bounded follow-up jobs. Collect accepted jobs and repeat the same
+explicit retry call to advance. [Saved-run retry
 workflow](vignettes/batch-workflows.Rmd#retry-verified-expired-responses)
 
 For a full-capture ordinary native Responses run that spans several

@@ -73,7 +73,8 @@
 #'   starts of eligible original jobs during the wait. Use the original
 #'   configured credential and the reviewed wheel in `compatibility.json`.
 #'   For Messages use the reviewed original-wave wheel for the run. For Responses
-#'   use `openai_original_wave_wait_backend` or `openai_wave_retry_backend`.
+#'   use `openai_original_wave_wait_backend`, `openai_wave_retry_backend`,
+#'   or `openai_partitioned_retry_backend`.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   when collection can continue on the same store. The `run` attribute
@@ -94,6 +95,8 @@
 #'   For original waves, collection returns a verified named Responses v2
 #'   or Messages v3 bundle ID in `attr(result, "bundle_id")`, including on partial cuts.
 #'   The final saved named reference is in `attr(result, "result_reference")`.
+#'   OpenAI retry collection on the partitioned backend also gives
+#'   `next_action` guidance.
 #' @details The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
 #'   and Sonnet Messages routes, and configured Gemini Developer V16 and V19.
@@ -152,7 +155,9 @@
 #'   continue collecting from the original run. Collection reads accepted
 #'   receipts. A Messages retry with unresolved acceptance leaves collection
 #'   partial. Repeat the same explicit retry call to recover its registration
-#'   or retained acknowledgment.
+#'   or retained acknowledgment. For partitioned OpenAI retry, collection
+#'   can remain partial while follow-up jobs await dispatch. Repeat the same
+#'   explicit retry call after collecting accepted jobs.
 #'   On the reviewed wave backend, a terminal expiration can end a plain
 #'   wait before it polls later accepted jobs. Use [resume_scoring_batch()]
 #'   for a bounded pass, then collect again to save the reference.

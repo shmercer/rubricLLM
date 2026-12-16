@@ -1,5 +1,10 @@
 # rubricLLM 0.0.0.9000
 
+* Retry verified OpenAI Responses Batch expirations across bounded follow-up
+  jobs with the reviewed JudgmentLLM #263 wheel. Collect from the same saved
+  run and repeat the same selection to advance one job or recover acceptance.
+  The original and combined scores and physical usage remain available.
+
 * Retry verified Anthropic Messages Batch expirations across settled original jobs
   with one bounded selection. The saved run can reopen its original and combined
   score and physical usage cuts. Use the reviewed `anthropic_wave_retry_backend`.

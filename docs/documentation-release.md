@@ -619,6 +619,26 @@ the remaining failures across both original jobs. It reopens the original
 and combined cuts without credentials and reconciles scores, historical
 member coverage and usage once per physical attempt.
 
+#### OpenAI Responses partitioned retry pin
+
+The `openai_partitioned_retry_backend` role pins merged JudgmentLLM
+[#263](https://github.com/shmercer/judgmentllm/pull/263). The pin records the
+source commit and tree, wheel hash, and installed payload fingerprint. Use
+the exact wheel and the locked OpenAI extra.
+
+```sh
+R_LIBS=/path/to/installed-r-library bash scripts/check-installed-backend.sh \
+  /path/to/reviewed-wheel /path/to/venv --openai-partitioned-retry /path/to/JudgmentLLM
+```
+
+The Linux check blocks IP sockets and verifies the installed wheel and fixture
+tree. Fresh installed R sessions use the public saved-run API for three
+original jobs and three follow-up jobs. The synthetic ledger checks one
+explicit advancement at a time, a lost later acknowledgment, a retained
+acknowledgment after interruption, and the absence of replayed sends. Offline
+reopening checks scores and physical usage on both the original and combined
+cuts. Use the historical wave check above for the #251 pin.
+
 #### Ordinary Anthropic Messages Batch retry
 
 The `anthropic_batch_retry_backend` pin uses merged JudgmentLLM

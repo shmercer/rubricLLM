@@ -34,7 +34,21 @@ def fixture_cli(backend, root, console, args):
     fixture.Service = ScoredService
     os.environ["JUDGMENTLLM_TEST_OPENAI_STUDY"] = "1"
     if (root / "cut").exists():
-        os.environ["JUDGMENTLLM_TEST_OPENAI_CUT"] = (root / "cut").read_text()
+        cut = (root / "cut").read_text()
+        if cut == "after-sixth-create-receipt":
+            from judgmentllm.execution.openai_batch import OpenAIBatchSession
+
+            checkpoint = OpenAIBatchSession.checkpoint
+
+            def interrupt(session, stage, identity):
+                if (stage == "after_batch_operation_receipt" and
+                        ScoredService(root / "service.sqlite").events().count(POSTS[1]) == 6):
+                    os._exit(77)
+                checkpoint(session, stage, identity)
+
+            OpenAIBatchSession.checkpoint = interrupt
+        else:
+            os.environ["JUDGMENTLLM_TEST_OPENAI_CUT"] = cut
     sys.argv = [fixture.__file__, "cli", str(root), str(console), *args]
     fixture.main()
 
@@ -301,8 +315,92 @@ def check_wave_case(root, case, backend, console):
           "and read-only R inspection", flush=True)
 
 
-def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, waves=False):
-    role = "openai_wave_retry_backend" if waves else "ordinary_openai_multi_job_backend"
+def check_partitioned_case(root, backend, console):
+    service, run, posts = retry_fixture(root, "partitioned", backend, console, waves=True)
+    service.set("original_wave_members", 2)
+    service.set("initial_status", "expired")
+    run("prepare", None)
+    assert service.events() == []
+    run("submit")
+    failed = set(expire(service, 1, successes=1))
+    run("partial_collect")
+    assert posts() == POSTS
+    run("advance")
+    failed.update(expire(service, 2, successes=0))
+    run("partition_collect")
+    assert posts() == POSTS * 2
+    run("partition_original_advance")
+    failed.update(expire(service, 3, successes=0))
+    run("original_collect")
+    original_ref = root / "store/rubricllm-batch-result-reference.json"
+    original_bytes = original_ref.read_bytes()
+    before = service.events()
+    run("partition_inspect", None)
+    assert service.events() == before
+    run("partition_wrong_key", "synthetic-replacement-key")
+    assert service.events() == before + [("LOOKUP", "openai")]
+
+    service.set("category_label", "high")
+    service.set("initial_status", "in_progress")
+    run("partition_first")
+    run("partition_pending")
+    run("partition_collect")
+    assert posts() == POSTS * 4
+    expire(service, 4, successes=1)
+    run("partition_settle_accepted")
+    assert posts() == POSTS * 4
+
+    service.set("initial_status", "completed")
+    service.set("lose_create_ack", True)
+    run("partition_lost")
+    assert posts() == POSTS * 5, posts()
+    service.set("lose_create_ack", False)
+    service.set("incomplete_batch_listing", True)
+    run("partition_wrong_key", "synthetic-replacement-key")
+    run("partition_lost")
+    run("partition_collect")
+    assert posts() == POSTS * 5
+    service.set("incomplete_batch_listing", False)
+    run("partition_recover")
+    assert posts() == POSTS * 5
+    run("partition_settle_accepted")
+    assert posts() == POSTS * 5
+
+    fault = root / "cut"
+    fault.write_text("after-sixth-create-receipt", encoding="utf-8")
+    run("partition_interrupt")
+    fault.unlink()
+    assert posts() == POSTS * 6
+    run("partition_recover_final")
+    run("partition_final")
+    assert posts() == POSTS * 6 and original_ref.read_bytes() == original_bytes
+    before = service.events()
+    run("partition_reopen", None)
+    assert service.events() == before
+
+    def members(index):
+        return {row["custom_id"]: row for row in map(
+            json.loads, service.file(f"file-input_{index}")[0].splitlines()
+        )}
+
+    originals = members(1) | members(2) | members(3)
+    seen = set(originals)
+    for index, size in enumerate((2, 2, 1), 4):
+        wave = members(index)
+        assert len(wave) == size and not wave.keys() & seen
+        seen.update(wave)
+        for key, row in wave.items():
+            original = next(parent for parent in failed
+                            if {**originals[parent], "custom_id": key} == row)
+            failed.remove(original)
+    assert not failed
+    print("PASS partitioned: three bounded follow-ups and exactly six upload/create pairs",
+          flush=True)
+
+
+def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, waves=False, partitioned=False):
+    role = ("openai_partitioned_retry_backend" if partitioned else
+            "openai_wave_retry_backend" if waves else "ordinary_openai_multi_job_backend")
     pin = verify_scoped_wheel(scripts, wheel, role)
     git = ["git", "--no-replace-objects", "-C", checkout]
     tree = subprocess.check_output([*git, "rev-parse", f"{pin['commit']}^{{tree}}"], text=True).strip()
@@ -314,6 +412,11 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, waves=False):
     fixture.write_bytes(subprocess.check_output([*git, "show", f"{tree}:scripts/openai_batch_fixture.py"]))
     print(f"Verified JudgmentLLM {pin['commit']} and synthetic fixture tree {tree}.", flush=True)
     console = Path(sys.executable).with_name("judgmentllm")
+    if partitioned:
+        root = home / "partitioned"
+        root.mkdir()
+        check_partitioned_case(root, backend, console)
+        return
     for case in (("waves", "queue-refusal") if waves else ("selected", "all", "sequence")):
         root = home / case
         root.mkdir()

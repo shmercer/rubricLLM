@@ -56,7 +56,8 @@
 #'   `anthropic_expanded_original_wave_backend`. Historical Messages waves can
 #'   also use `anthropic_original_wave_wait_backend`. The named cut
 #'   verifies the original jobs and their retained acceptance evidence.
-#'   For combined wave retry cuts, use the `openai_wave_retry_backend` wheel
+#'   For combined OpenAI wave retry cuts, use the `openai_partitioned_retry_backend`
+#'   or historical `openai_wave_retry_backend` wheel
 #'   and `include_retries = TRUE`. For combined Messages cuts use
 #'   `anthropic_wave_retry_backend` for waves and either that wheel or
 #'   `anthropic_batch_retry_backend` for a single original job.
@@ -300,4 +301,5 @@ check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
       anyDuplicated(schemas) || !any(vapply(schemas, identical, logical(1), audit_schema))) {
     schema_error()
   }
+  invisible(identity)
 }
