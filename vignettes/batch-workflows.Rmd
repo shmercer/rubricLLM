@@ -124,9 +124,22 @@ interpret each field.
 The plan counts eight judgments across the four essays and two traits.
 Grouping can put both judgments for an essay in one request. For the
 single-job path, the report compares planned and available original scores
-with `scoring_batch_coverage()`. Combined retry results and
-wave runs have result-row and physical-attempt summaries. Task-level
-coverage for those views is unavailable with this workflow.
+with `scoring_batch_coverage()`. For wave runs, use the reviewed
+[JudgmentLLM #268 schedule reader](https://github.com/shmercer/judgmentllm/pull/268)
+to open task-level coverage separately. Set `coverage_backend` to the result
+of `rubricllm_backend(executable = ...)` for that installation. Run the call
+for the cut you have saved. Each call uses the original plan and reopens the
+cut offline, without provider credentials.
+
+```{r garden-coverage, eval=FALSE}
+original_coverage <- scoring_batch_coverage(store, backend = coverage_backend)
+partial_coverage <- scoring_batch_coverage(
+  store, bundle_id = readRDS(partial_file), backend = coverage_backend
+)
+combined_coverage <- scoring_batch_coverage(
+  store, backend = coverage_backend, include_retries = TRUE
+)
+```
 
 Use the usage from one report per run. The combined report already
 includes the original attempts. Each physical request contributes usage

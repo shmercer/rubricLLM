@@ -361,6 +361,17 @@
     "wheel_sha256": "a12d6296531a95026fa7268d5464e283a1ed275c03455fcea61a43f1d0e27723",
     "package_payload_sha256": "39a7717b6475fbe83365585a711b33c4716e8d0029a4898d588515cd506c01d7"
   },
+  "openai_wave_rubric_schedule_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Verified original rubric schedules for named OpenAI Responses wave and cumulative retry cuts",
+    "commit": "d52bbe137dc59296cbb6ecf75013a60e45fda032",
+    "tree": "1ae35379985fbd7c1eb38da11c578b9f0431eb88",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "cc8681ebc528529d6d61504568e9c7fe2da9e16a6ab77f4822b41cdbe601ab02",
+    "package_payload_sha256": "7ff26ac050aadc5f5943c09b3ed7f7edb2b39d529e7374aa73932e50150573c8"
+  },
   "gemini_rubric_batch_schedule_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

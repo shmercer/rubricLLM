@@ -35,6 +35,26 @@ test_that("coverage joins reordered cut rows to the original plan by identity", 
   audit$results$request_uid[[1L]] <- usage$request_uid[[1L]]
   expect_error(rubric_batch_assessments(plan, audit, usage, run),
                class = "rubricllm_backend_protocol_error")
+
+  original_failure <- results[2L, ]
+  original_failure$status <- "errored"
+  original_failure$primary_score <- NA_real_
+  retry <- results[2L, ]
+  retry$attempt_id <- "retry1"
+  retry$explanation <- "Verified explanation"
+  audit$results <- rbind(retry, results[3L, ], original_failure, results[1L, ])
+  attempts <- rbind(usage, transform(usage[1L, ], attempt_id = "retry1",
+                                    member_key = strrep("3", 64L),
+                                    parent_receipt_sha256 = strrep("a", 64L)))
+  combined <- rubric_batch_assessments(plan, audit, attempts, run, include_retries = TRUE)
+  expect_identical(combined$result_status, rows$result_status)
+  expect_identical(combined$primary_score, rows$primary_score)
+  expect_identical(combined$explanation_available, c(FALSE, TRUE, FALSE, FALSE))
+  expect_error(rubric_batch_assessments(plan, audit, attempts, run),
+               class = "rubricllm_backend_protocol_error")
+  audit$results <- rbind(audit$results, results[2L, ])
+  expect_error(rubric_batch_assessments(plan, audit, attempts, run, include_retries = TRUE),
+               class = "rubricllm_backend_protocol_error")
 })
 
 test_that("the Batch usage summary preserves reported zero and partial coverage", {
@@ -95,6 +115,11 @@ test_that("only Responses coverage accepts the earlier schedule console", {
   expect_no_error(check_named_batch_audit_backend(
     backend, batch_audit_schema(run), run, rubric_batch_schedule_backend_roles(run)
   ))
+  run$batch <- list(original_shards = list("first", "second"))
+  expect_error(check_named_batch_audit_backend(
+    backend, batch_audit_schema(run), run, rubric_batch_schedule_backend_roles(run)
+  ), "package payload fingerprint", class = "rubricllm_scoring_batch_unsupported")
+  run$batch <- NULL
   run$provider <- "anthropic"
   run$endpoint <- "messages"
   run$model <- "claude-sonnet-5-5"
