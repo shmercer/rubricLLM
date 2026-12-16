@@ -10,19 +10,27 @@
 #'   `rubric_batch_schedule_backend` build in `compatibility.json`. With
 #'   `NULL`, use [rubricllm_backend()] to discover that console. The earlier
 #'   `openai_rubric_batch_schedule_backend` build still supports OpenAI.
+#'   For OpenAI waves, select the `openai_wave_rubric_schedule_backend` build.
 #'   For Gemini, select the `gemini_rubric_batch_schedule_backend` build.
+#' @param include_retries For OpenAI Responses wave runs, read a cumulative
+#'   original-and-retry cut. Omit `bundle_id` to reopen the saved settled
+#'   combined reference. For a historical combined cut, supply both its ID
+#'   and `include_retries = TRUE`.
 #' @return A `rubric_batch_coverage` list with:
 #'   * `cut`: run, preparation, audit and schedule identities, result
 #'     high-water mark, and selection (`"saved_settled"` or `"named"`).
 #'     Gemini also includes the verified original create receipt SHA-256.
+#'     OpenAI wave cuts include `cut_kind` and the cut's verified
+#'     `disposition` (partial, settled, or unknown).
 #'   * `overall`, `by_essay`, `by_trait` and `by_model`: counts of
 #'     planned, admitted and missing scores, requested, available and
 #'     missing explanations, assessments without an explanation request,
 #'     and assessments with or without result rows.
 #'   * `assessments`: one row per original plan entry, with request flags,
 #'     result status, evidence availability and admitted `primary_score`.
-#'     A missing status means no row at this cut. `results` contains the
-#'     exact normalized audit rows, including failures.
+#'     A missing status means no row at this cut. With retries, the status
+#'     describes the admitted score's row or the last attempt with a result.
+#'     `results` contains the exact normalized audit rows, including failures.
 #'   * `planned_requests`: number of original physical requests.
 #'     `usage` uses the physical-attempt row format of [scoring_batch_usage()].
 #'     `usage_summary` uses [summary()][summary.rubric_batch_audit], with
@@ -33,6 +41,9 @@
 #'   original accepted receipt and a verifiable committed create binding.
 #'   Historical Haiku runs using the earlier study binding support audit
 #'   inspection through [scoring_batch_provenance()].
+#'   OpenAI Responses wave runs support named original partial cuts, settled
+#'   original cuts, and cumulative retry cuts. Every cut uses the same
+#'   original plan, and cumulative usage includes the original attempts once.
 #'   The reviewed schedule backend can also prepare, submit and collect the
 #'   supported ordinary OpenAI or Anthropic run and save its settled reference.
 #'   Gemini coverage verifies accepted one-job configured Developer native
@@ -53,32 +64,37 @@
 #'   retain their reported amounts, currency, source and coverage. The
 #'   verified usage source supplies no cost estimate. Use one cut per run
 #'   when reporting usage. Missing scores provide no retry eligibility evidence.
-#'   The task-level schedule requires a single-job create proof. For
-#'   original Responses or Messages waves, use [scoring_batch_provenance()] and
-#'   `summary()` to inspect committed scores and physical-member coverage.
+#'   For Messages waves, use [scoring_batch_provenance()] and `summary()`
+#'   to inspect committed scores and physical-member coverage.
 #' @examples
 #' \dontrun{
 #' coverage <- scoring_batch_coverage("my-batch-run")
 #' coverage$by_essay
 #' coverage$usage_summary$tokens
+#' combined <- scoring_batch_coverage("my-openai-wave-run", include_retries = TRUE)
 #' }
 #' @seealso [scoring_batch_provenance()], [scoring_batch_usage()],
 #'   `vignette("study-workflow")`
 #' @export
-scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
+scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retries = FALSE) {
+  if (!live_flag(include_retries)) stop("`include_retries` must be TRUE or FALSE.", call. = FALSE)
   run <- scoring_saved_handle(run)
-  if (batch_original_waves(run)) {
-    batch_unsupported(paste("The backend's task-level rubric schedule requires a single-job create proof.",
+  openai <- batch_direct_responses(run)
+  waves <- openai && batch_openai_waves(run)
+  if (include_retries && !waves) {
+    batch_unsupported("Combined task-level coverage requires an OpenAI Responses wave run.", run)
+  }
+  if (batch_original_waves(run) && !waves) {
+    batch_unsupported(paste("Task-level coverage for this multi-job route is unavailable.",
                             "Use scoring_batch_provenance() and summary() for multi-job results and member coverage."), run)
   }
-  openai <- batch_direct_responses(run)
   anthropic <- identical(run$mode, "batch_native") && batch_ordinary_anthropic(run)
   gemini <- batch_gemini_route(run)
   accepted <- if (gemini) length(run$batch$accepted_jobs) == 1L else
     (openai || anthropic) && !is.null(run$batch$create_receipt)
-  if (!accepted) {
+  if (!waves && !accepted) {
     batch_unsupported(
-      paste("Coverage requires the original accepted single-job direct OpenAI Responses,",
+      paste("Coverage requires an accepted direct OpenAI Responses,",
             "Anthropic Messages or configured Gemini Developer Batch run."),
       run
     )
@@ -98,15 +114,18 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
   backend <- scoring_run_backend(run, backend)
   schema <- batch_audit_schema(run)
   check_named_batch_audit_backend(backend, schema, run, rubric_batch_schedule_backend_roles(run))
-  if (!gemini && missing(bundle_id)) settled <- read_batch_result_reference(run)
+  if (!gemini && missing(bundle_id)) {
+    settled <- if (include_retries) read_batch_retry_cut(run) else read_batch_result_reference(run)
+  }
   if (!is.null(settled)) bundle_id <- settled$bundle_id
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
   }
-  schedule <- verified_rubric_batch_schedule(run, backend, bundle_id, settled, scratch, schema)
+  schedule <- verified_rubric_batch_schedule(run, backend, bundle_id, settled, scratch, schema,
+                                             include_retries)
   audit <- schedule$audit
   usage <- batch_usage_rows(audit)
-  assessments <- rubric_batch_assessments(schedule$rows, audit, usage, run)
+  assessments <- rubric_batch_assessments(schedule$rows, audit, usage, run, include_retries)
 
   structure(list(
     cut = schedule$cut,
@@ -123,13 +142,15 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL) {
 }
 
 rubric_batch_schedule_backend_roles <- function(run) {
+  if (batch_openai_waves(run)) return("openai_wave_rubric_schedule_backend")
   if (batch_gemini_route(run)) return("gemini_rubric_batch_schedule_backend")
   c("rubric_batch_schedule_backend",
     if (batch_direct_responses(run)) "openai_rubric_batch_schedule_backend",
     if (batch_ordinary_anthropic(run)) anthropic_retry_backend_role)
 }
 
-verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scratch, schema) {
+verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scratch, schema,
+                                            include_retries = FALSE) {
   command <- "batch rubric-schedule"
   invalid <- function() batch_protocol_error(command, run)
   path <- batch_audit_manifest_path(run, bundle_id)
@@ -140,8 +161,9 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
                                  run)
   }
   gemini <- batch_gemini_route(run)
-  if (is.null(settled) || gemini) {
-    # Gemini verifies both the named audit and finality in the schedule call.
+  waves <- batch_openai_waves(run)
+  if (is.null(settled) || gemini || waves) {
+    # The Gemini and OpenAI wave schedule readers also verify the named cut.
     bytes <- read_audit_manifest_bytes(path)
     audit_sha256 <- digest::digest(bytes, algo = "sha256", serialize = FALSE)
     manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
@@ -149,7 +171,7 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
         !identical(manifest[["run_id"]], run$run_id) ||
         !identical(manifest[["schema_version"]], schema)) invalid()
     if (!is.null(settled) && !identical(audit_sha256, settled$audit_manifest_sha256)) {
-      batch_result_reference_error("The final Gemini cut differs from the saved reference.", run)
+      batch_result_reference_error("The named Batch cut differs from the saved reference.", run)
     }
   } else {
     # The schedule descriptor does not echo the full saved store and create proof.
@@ -165,16 +187,18 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
   reply <- batch_call("rubric-schedule", run, backend, c(
     "--source-manifest-sha256", run$batch$manifest_sha256,
     "--bundle-id", bundle_id, "--audit-manifest-sha256", audit_sha256,
-    "--destination", destination, if (!is.null(settled)) "--require-settled"
+    "--destination", destination, if (!is.null(settled)) "--require-settled",
+    if (include_retries) "--include-retries"
   ))
   if (reply$status == "error") batch_command_error(reply, run)
   data <- reply$data
   fields <- c("rubric_schedule_version", "row_schema",
               "requested_model", "row_count", "file", "audit",
-              if (gemini) c("audit_manifest", "create_receipt_sha256"))
+              if (gemini) c("audit_manifest", "create_receipt_sha256"),
+              if (waves) c("audit_manifest", "cut_kind", "disposition"))
   cut <- data[["audit"]]
   if (!identical(reply$run_id, run$run_id) || !result_has_fields(data, fields) ||
-      !identical(data$rubric_schedule_version, 1L) ||
+      !identical(data$rubric_schedule_version, if (waves) 2L else 1L) ||
       !identical(data$row_schema, "batch-rubric-task-v1") ||
       !identical(data$requested_model, run$model) || !result_count(data$row_count) ||
       !result_has_fields(cut, c("schema_version", "bundle_id", "manifest_sha256", "cut")) ||
@@ -185,8 +209,11 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
       !identical(cut$cut[names(manifest$cut)], manifest$cut) ||
       !result_has_fields(reply$artifacts, c("rubric_schedule", "audit_manifest")) ||
       !identical(batch_path(reply$artifacts$audit_manifest), path)) invalid()
-  if (gemini && (!result_sha256(data[["create_receipt_sha256"]]) ||
-                 !same_audit_manifest(data[["audit_manifest"]], manifest))) invalid()
+  if ((gemini || waves) && !same_audit_manifest(data[["audit_manifest"]], manifest)) invalid()
+  if (gemini && !result_sha256(data[["create_receipt_sha256"]])) invalid()
+  if (waves && (!identical(data$cut_kind, if (include_retries) "combined" else "original") ||
+                !credential_choice(data$disposition, c("partial", "settled", "unknown")) ||
+                (!is.null(settled) && !identical(data$disposition, "settled")))) invalid()
 
   file <- data$file
   relative <- file[["relative_path"]]
@@ -199,11 +226,16 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
     destination, max_bytes = .Machine$integer.max - 2
   )
   audit <- read_audit_bundle(manifest, path)
-  check_batch_audit_receipt(
-    audit, run, backend, openai = batch_direct_responses(run),
-    direct_haiku = batch_ordinary_haiku(run), sonnet = batch_ordinary_sonnet(run),
-    invalid = invalid, verified_settled_cut = settled
-  )
+  if (include_retries && !is.null(settled) && !identical(settled, batch_retry_cut(audit, run))) {
+    batch_result_reference_error("The named Batch cut differs from the saved combined reference.", run)
+  }
+  if (!waves) {
+    check_batch_audit_receipt(
+      audit, run, backend, openai = batch_direct_responses(run),
+      direct_haiku = batch_ordinary_haiku(run), sonnet = batch_ordinary_sonnet(run),
+      invalid = invalid, verified_settled_cut = settled
+    )
+  }
   if (gemini) {
     submission <- run$batch$accepted_jobs[[1L]]$submission_id
     create <- Filter(function(row) {
@@ -221,10 +253,14 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
     selection = if (is.null(settled)) "named" else "saved_settled"
   )
   if (gemini) identity$create_receipt_sha256 <- data$create_receipt_sha256
+  if (waves) {
+    identity$cut_kind <- data$cut_kind
+    identity$disposition <- data$disposition
+  }
   list(rows = records, audit = audit, cut = identity)
 }
 
-rubric_batch_assessments <- function(records, audit, usage, run) {
+rubric_batch_assessments <- function(records, audit, usage, run, include_retries = FALSE) {
   invalid <- function() batch_protocol_error("batch rubric-schedule identities", run)
   ids <- c("task_id", "item_id", "trait_id", "request_uid", "shard_id", "member_key")
   flags <- c("score_requested", "explanation_requested")
@@ -241,28 +277,40 @@ rubric_batch_assessments <- function(records, audit, usage, run) {
   for (flag in flags) assessments[[flag]] <- vapply(records, `[[`, logical(1), flag)
   assessments$requested_model <- rep(run$model, nrow(assessments))
 
-  member <- match(assessments$member_key, usage$member_key)
+  original_usage <- if (include_retries) {
+    usage[is.na(usage$parent_receipt_sha256), , drop = FALSE]
+  } else usage
+  member <- match(assessments$member_key, original_usage$member_key)
   member_fields <- c("request_uid", "shard_id")
   if (anyNA(member) || !all(vapply(member_fields, function(field) {
-        identical(assessments[[field]], usage[[field]][member])
+        identical(assessments[[field]], original_usage[[field]][member])
       }, logical(1))) ||
-      !setequal(assessments$member_key, usage$member_key) ||
-      any(!is.na(usage$parent_receipt_sha256)) || anyDuplicated(usage$request_uid) ||
+      !setequal(assessments$member_key, original_usage$member_key) ||
+      (!include_retries && any(!is.na(usage$parent_receipt_sha256))) ||
+      anyDuplicated(original_usage$request_uid) ||
       anyDuplicated(assessments$task_id) || anyDuplicated(assessments[c("item_id", "trait_id")])) {
     invalid()
   }
 
   results <- audit$results
   task <- match(results$task_id, assessments$task_id)
+  attempt <- match(results$attempt_id, usage$attempt_id)
+  admitted <- results$status %in% "complete" & !is.na(results$primary_score)
   result_fields <- c("item_id", "trait_id", "request_uid")
-  if (anyNA(task) || anyDuplicated(task) ||
+  if (anyNA(task) || anyNA(attempt) || anyDuplicated(task[admitted]) ||
+      (!include_retries && (anyDuplicated(task) ||
+                            !identical(results$attempt_id, original_usage$attempt_id[member[task]]))) ||
       !all(results$manifest_sha256 %in% run$batch$manifest_sha256) ||
-      !identical(results$attempt_id, usage$attempt_id[member[task]]) ||
+      !identical(results$request_uid, usage$request_uid[attempt]) ||
       !all(vapply(result_fields, function(field) {
         identical(results[[field]], assessments[[field]][task])
       }, logical(1)))) invalid()
 
-  position <- match(assessments$task_id, results$task_id)
+  position <- if (include_retries) {
+    # Audit members are in preparation order, with subsequent attempts appended.
+    preference <- order(!admitted, -attempt)
+    preference[match(assessments$task_id, results$task_id[preference])]
+  } else match(assessments$task_id, results$task_id)
   assessments$result_status <- results$status[position]
   score <- results$primary_score[position]
   assessments$score_admitted <- assessments$result_status %in% "complete" & !is.na(score)

@@ -4,7 +4,7 @@
 \alias{scoring_batch_coverage}
 \title{Compare planned and admitted scores for a saved rubric Batch cut}
 \usage{
-scoring_batch_coverage(run, bundle_id, backend = NULL)
+scoring_batch_coverage(run, bundle_id, backend = NULL, include_retries = FALSE)
 }
 \arguments{
 \item{run}{The original accepted direct rubric Batch handle, or its
@@ -19,7 +19,13 @@ supply the named cut ID for both partial and final results.}
 \code{rubric_batch_schedule_backend} build in \code{compatibility.json}. With
 \code{NULL}, use \code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover that console. The earlier
 \code{openai_rubric_batch_schedule_backend} build still supports OpenAI.
+For OpenAI waves, select the \code{openai_wave_rubric_schedule_backend} build.
 For Gemini, select the \code{gemini_rubric_batch_schedule_backend} build.}
+
+\item{include_retries}{For OpenAI Responses wave runs, read a cumulative
+original-and-retry cut. Omit \code{bundle_id} to reopen the saved settled
+combined reference. For a historical combined cut, supply both its ID
+and \code{include_retries = TRUE}.}
 }
 \value{
 A \code{rubric_batch_coverage} list with:
@@ -27,14 +33,17 @@ A \code{rubric_batch_coverage} list with:
 \item \code{cut}: run, preparation, audit and schedule identities, result
 high-water mark, and selection (\code{"saved_settled"} or \code{"named"}).
 Gemini also includes the verified original create receipt SHA-256.
+OpenAI wave cuts include \code{cut_kind} and the cut's verified
+\code{disposition} (partial, settled, or unknown).
 \item \code{overall}, \code{by_essay}, \code{by_trait} and \code{by_model}: counts of
 planned, admitted and missing scores, requested, available and
 missing explanations, assessments without an explanation request,
 and assessments with or without result rows.
 \item \code{assessments}: one row per original plan entry, with request flags,
 result status, evidence availability and admitted \code{primary_score}.
-A missing status means no row at this cut. \code{results} contains the
-exact normalized audit rows, including failures.
+A missing status means no row at this cut. With retries, the status
+describes the admitted score's row or the last attempt with a result.
+\code{results} contains the exact normalized audit rows, including failures.
 \item \code{planned_requests}: number of original physical requests.
 \code{usage} uses the physical-attempt row format of \code{\link[=scoring_batch_usage]{scoring_batch_usage()}}.
 \code{usage_summary} uses \link[=summary.rubric_batch_audit]{summary()}, with
@@ -51,6 +60,9 @@ rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage requires the
 original accepted receipt and a verifiable committed create binding.
 Historical Haiku runs using the earlier study binding support audit
 inspection through \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}}.
+OpenAI Responses wave runs support named original partial cuts, settled
+original cuts, and cumulative retry cuts. Every cut uses the same
+original plan, and cumulative usage includes the original attempts once.
 The reviewed schedule backend can also prepare, submit and collect the
 supported ordinary OpenAI or Anthropic run and save its settled reference.
 Gemini coverage verifies accepted one-job configured Developer native
@@ -71,15 +83,15 @@ A reported zero stays zero and unavailable evidence is \code{NA}. Charges
 retain their reported amounts, currency, source and coverage. The
 verified usage source supplies no cost estimate. Use one cut per run
 when reporting usage. Missing scores provide no retry eligibility evidence.
-The task-level schedule requires a single-job create proof. For
-original Responses or Messages waves, use \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and
-\code{summary()} to inspect committed scores and physical-member coverage.
+For Messages waves, use \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and \code{summary()}
+to inspect committed scores and physical-member coverage.
 }
 \examples{
 \dontrun{
 coverage <- scoring_batch_coverage("my-batch-run")
 coverage$by_essay
 coverage$usage_summary$tokens
+combined <- scoring_batch_coverage("my-openai-wave-run", include_retries = TRUE)
 }
 }
 \seealso{
