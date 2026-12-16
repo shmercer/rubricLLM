@@ -53,12 +53,14 @@
 #'   cuts independently of the saved reference. For original Responses and
 #'   Messages waves, use a reviewed wave wheel and the bundle ID returned
 #'   by collection to reopen a partial cut. For expanded Messages seals use
+#'   `anthropic_verified_original_wave_wait_backend` or the earlier
 #'   `anthropic_expanded_original_wave_backend`. Historical Messages waves can
 #'   also use `anthropic_original_wave_wait_backend`. The named cut
 #'   verifies the original jobs and their retained acceptance evidence.
 #'   For combined OpenAI wave retry cuts, use the `openai_partitioned_retry_backend`
 #'   or historical `openai_wave_retry_backend` wheel
 #'   and `include_retries = TRUE`. For combined Messages cuts use
+#'   `anthropic_verified_original_wave_wait_backend` or
 #'   `anthropic_partitioned_retry_backend` for partitioned retries or the
 #'   historical `anthropic_wave_retry_backend` and
 #'   `anthropic_batch_retry_backend` wheels for their original retry scopes.

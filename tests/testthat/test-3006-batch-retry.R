@@ -1,3 +1,20 @@
+test_that("The verified Messages wave wheel keeps partitioned retry scoped to Anthropic", {
+  identity_from_pin <- function(role) {
+    pin <- read_backend_pin(role)
+    list(package_version = pin$version, package_payload_sha256 = pin$package_payload_sha256)
+  }
+  role <- "anthropic_verified_original_wave_wait_backend"
+  expect_true(role %in% anthropic_expanded_wave_backend_role)
+  expect_true(role %in% anthropic_direct_batch_roles("claude-haiku-5-5"))
+  for (pin in c(role, "anthropic_partitioned_retry_backend", batch_retry_file_role)) {
+    expect_true(batch_partitioned_retry_identity(identity_from_pin(pin), anthropic_partitioned_retry_roles))
+  }
+  expect_false(batch_partitioned_retry_identity(identity_from_pin(role), openai_partitioned_retry_role))
+  expect_false(batch_partitioned_retry_identity(
+    identity_from_pin("anthropic_wave_retry_backend"), anthropic_partitioned_retry_roles
+  ))
+})
+
 test_that("Batch retry rejects live and unsupported providers before backend selection", {
   run <- list(provider = "anthropic", endpoint = "messages",
               model = "claude-haiku-5-5", mode = "live")

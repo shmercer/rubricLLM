@@ -59,8 +59,10 @@ Retry verified expired requests from a saved Batch run
 }
 \details{
 Use the reviewed \code{batch_retry_uid_file_backend} wheel for large
-selections on supported Responses and Messages Batch runs. Pass essay IDs
-as usual. rubricLLM handles the temporary selector automatically.
+selections on supported Responses and Messages Batch runs. The
+\code{anthropic_verified_original_wave_wait_backend} wheel also supports
+large Messages selections. Pass essay IDs as usual. rubricLLM handles
+the temporary selector automatically.
 Supports ordinary Luna and Terra Responses Batch, including bounded follow-up
 jobs on wave runs with \code{openai_partitioned_retry_backend}. The historical \code{openai_wave_retry_backend} and
 \code{ordinary_openai_multi_job_backend} wheels retain their one-job retry
@@ -69,6 +71,7 @@ Finish all original waves and save the original cut with
 \code{collect_scoring_batch(save_reference = TRUE)} before dispatch.
 A Responses wave expiration can already be eligible in a named partial cut.
 For direct Haiku 5.5 and Sonnet 5.5 Messages original waves, use
+\code{anthropic_verified_original_wave_wait_backend} or
 \code{anthropic_partitioned_retry_backend} for bounded follow-up jobs.
 The historical \code{anthropic_wave_retry_backend} and
 \code{anthropic_batch_retry_backend} wheels retain their one-job retry support.

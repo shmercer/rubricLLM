@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 
-def check_case(root, case, source, installed, library, inputs, service_factory):
+def check_case(root, case, source, installed, library, inputs, service_factory, verified_release):
     root.mkdir()
     service = service_factory(root / "service.sqlite")
     if case != "single":
@@ -94,7 +94,8 @@ with patch.object(runpy, "run_path", synthetic_scores):
         if key:
             environment["ANTHROPIC_API_KEY"] = f"synthetic-anthropic-{key}-key"
         try:
-            subprocess.run(["Rscript", "--vanilla", inputs, name, case], check=True,
+            subprocess.run(["Rscript", "--vanilla", inputs, name, case,
+                            "retry-supported" if verified_release else "legacy"], check=True,
                            cwd=root, env=environment, timeout=60)
         finally:
             (root / "fault").unlink(missing_ok=True)
@@ -115,8 +116,17 @@ with patch.object(runpy, "run_path", synthetic_scores):
     assert posts() == [create]
     if case == "single":
         phase("single_collect", key)
+        assert posts() == [create]
         before = service.events()
         phase("single_reopen")
+        assert service.events() == before
+        return
+    if case == "release-held":
+        service.set("missing", True)
+        phase("release_held", key)
+        assert posts() == [create]
+        before = service.events()
+        phase("release_held_reopen")
         assert service.events() == before
         return
     phase("partial", key)
@@ -156,12 +166,19 @@ def main():
     source, wheel, installed, library = (Path(arg).resolve() for arg in sys.argv[1:5])
     inputs = Path(__file__).with_suffix(".R").resolve()
     pin_path = inputs.parents[1] / "inst/compatibility.json"
-    pin = json.loads(pin_path.read_text())["anthropic_original_wave_wait_backend"]
-    assert hashlib.sha256(wheel.read_bytes()).hexdigest() == pin["wheel_sha256"]
+    policy = json.loads(pin_path.read_text())
+    roles = ("anthropic_original_wave_wait_backend", "anthropic_expanded_original_wave_backend",
+             "anthropic_verified_original_wave_wait_backend")
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    matches = [role for role in roles if policy[role]["wheel_sha256"] == digest]
+    assert len(matches) == 1, "Use a pinned Anthropic original-wave wheel"
+    role = matches[0]
+    pin = policy[role]
     with ZipFile(wheel) as archive:
         for name in archive.namelist():
             if name.startswith("judgmentllm/") and not name.endswith("/"):
                 assert archive.read(name) == (source / "src" / name).read_bytes(), name
+                assert archive.read(name) == (installed / name).read_bytes(), name
     probe = subprocess.check_output(
         [sys.executable, "-B", installed / "bin/judgmentllm", "installed-identity", "--json"],
         env={"PATH": os.defpath, "PYTHONPATH": str(installed)},
@@ -172,10 +189,17 @@ def main():
     sys.path.insert(0, str(installed))
     factory = runpy.run_path(str(source / "scripts/anthropic_batch_fixture.py"))["Service"]
     cases = sys.argv[5:] or ["advance", "retained", "uncertain", "single"]
-    assert set(cases) <= {"advance", "retained", "uncertain", "single"}
+    available = {"advance", "retained", "uncertain", "single"}
+    verified_release = role == "anthropic_verified_original_wave_wait_backend"
+    if verified_release:
+        available.add("release-held")
+        if not sys.argv[5:]:
+            cases.append("release-held")
+    assert set(cases) <= available
     with TemporaryDirectory(prefix="rubric-anthropic-waves-") as scratch:
         for case in cases:
-            check_case(Path(scratch) / case, case, source, installed, library, inputs, factory)
+            check_case(Path(scratch) / case, case, source, installed, library, inputs, factory,
+                       verified_release)
     print("PASS installed R Anthropic Batch and synthetic transport ledger", flush=True)
 
 

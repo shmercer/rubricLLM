@@ -74,7 +74,9 @@
 #'   OpenAI Responses or Anthropic Messages wave run to authorize billable
 #'   starts of eligible original jobs during the wait. Use the original
 #'   configured credential and the reviewed wheel in `compatibility.json`.
-#'   For Messages use the reviewed original-wave wheel for the run. For Responses
+#'   For verified Messages wave release, use
+#'   `anthropic_verified_original_wave_wait_backend` (JudgmentLLM #266).
+#'   Earlier reviewed Messages wheels retain their original scope. For Responses
 #'   use `openai_original_wave_wait_backend`, `openai_wave_retry_backend`,
 #'   or `openai_partitioned_retry_backend`.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
@@ -106,6 +108,14 @@
 #'   With `advance_waves = TRUE`, JudgmentLLM verifies and saves results and
 #'   usage before freeing capacity for the next original job. Missing or
 #'   conflicting evidence and uncertain submissions hold their slots.
+#'   For Messages on the #266 wheel, inspect `data$collection$codes` after a
+#'   partial result. `original_wave_release_unverified` means the backend
+#'   could not verify the evidence needed to advance. Inspect local
+#'   [scoring_status()] and the available original job proofs.
+#'   `collection_budget_unfit` means the supplied collection limits could
+#'   not admit the sealed result source. For expanded seals, leave the
+#'   I/O and row limits unset to use the backend's defaults.
+#'   Use [retry_scoring_batch()] separately for eligible expirations.
 #'   After a partial result or interruption, reopen the same store and
 #'   continue with the same account. [resume_scoring_batch()] also supports
 #'   advancing one eligible original job in a separate call.
