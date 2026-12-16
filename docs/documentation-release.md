@@ -4,11 +4,43 @@ Reference: pairwiseLLM 1.6.0 development source, its README.Rmd, README.md, _pkg
 
 ## Documentation deliverables
 
-README.Rmd is authoritative; generated README.md is committed. In order: short nontechnical purpose, honest development/CRAN badges only when applicable, R and optional Python setup, executable no-key/no-Python offline example, expected output and its interpretation, five-step workflow, provider/mode table, guide chooser, citation, support and privacy/cost caveats. Later add a distinctive companion banner with clear ownership; not required for development. Do not show CRAN status/installation as available before publication.
+README.Rmd is authoritative. Commit the generated README.md. Lead with the
+package's purpose and an executable offline example. Show character IDs,
+rubric codes and editable formats, then guide readers through their own
+study from inputs and settings to preview, execution, recovery and analysis.
+Link setup, compatibility and task guides. Add CRAN installation and status
+only after acceptance.
 
-Use Roxygen2 Markdown and generated NAMESPACE/man pages, package help, documented S3 methods, datasets, parameters, return types, examples and error conditions. `NEWS.md`, MIT LICENSE and LICENSE.md, `inst/CITATION` (verified author/year; no invented DOI), `_pkgdown.yml` organized reference and articles, GitHub Pages site, `cran-comments.md`, `.Rbuildignore`, `.gitignore`, `.gitattributes`, RStudio project. `data-raw/` builds synthetic example data deterministically; include compact data or extdata with documented provenance and no student essays. All examples in the archive are licensed and synthetic. Use an R-native offline example that demonstrates actual package behavior without JudgmentLLM installed. Do not simply print canned results as though produced by a live model.
+### Essential installed study guides
 
-Vignettes (add as milestones land; knitr/rmarkdown; short executable offline portions and explicitly nonexecuted paid snippets):
+[#19](https://github.com/shmercer/rubricLLM/issues/19) requires an accessible,
+reviewed documentation set on the frozen study artifacts. Verify installed
+package help, offline examples, setup and supported provider/mode guidance.
+Cover study-essential authoring and import/export, templates and previews,
+scored exemplars, applicable controls, execution modes, progress and safe
+recovery, results, physical usage, analysis, privacy and troubleshooting.
+Use the fresh researcher walkthrough (#89) and the R pilot (#17) to verify
+the path from setup to analysis. The shared installation and freeze are
+tracked in [JudgmentLLM #222](https://github.com/shmercer/judgmentllm/issues/222).
+
+Guide code should use documented public R entry points and synthetic inputs.
+Keep backend roles, protocol details, fixture construction and historical
+artifact identities in the technical references or exact study handoff.
+Keep provider calls explicit and unevaluated during rendering and checks.
+Use Roxygen2 Markdown and generated NAMESPACE and Rd files for installed help.
+
+### Guide catalog and public-release documentation
+
+The catalog below includes work beyond the essential study guides. Broader
+controls (#30) and general parity (#31) have their own acceptance criteria.
+Use local pkgdown builds when useful to check navigation and links. Public
+publication follows separate approval and does not gate the study guides or
+study release.
+
+Maintain `NEWS.md`, license files, verified citation metadata, categorized
+reference and articles, and the release archive and check notes. Include
+compact, licensed synthetic data with documented provenance. Use short
+executable offline vignette chunks and leave paid snippets unevaluated.
 
 1. `getting-started.Rmd`: bundled synthetic rubric/results, score interpretation, first own-data workflow and setup.
 2. `creating-and-editing-rubrics.Rmd`: holistic/analytic rubrics, wide/long tables, spreadsheet templates, CSV/TSV, optional Excel, YAML/JSON, required Markdown dialect and round trips, explicit codes and trait IDs.
@@ -45,14 +77,18 @@ not imply equal spacing. Record any weighting or missingness rules in the
 analysis. The views leave unavailable values missing and preserve attempts
 without averaging or imputation.
 
-Group pkgdown reference by setup, prepare rubric/data, rubric editing, prompt templates/preview, typed configuration/provider controls, score/recover, results/audit; guide menu by first steps, providers/execution, interpretation. Build docs on PR when relevant and deploy only from trusted main. Link check README and vignette chunks; no stale rendered output. Review site on desktop and narrow width, spelling and accessibility.
+Group the reference by researcher task and check that readers can find
+setup, execution and interpretation guidance. Check README and vignette
+links, render reproducibly, and review any local site build on desktop and
+narrow screens. For a separately approved public Pages release, deploy
+only through a trusted main job with minimal Pages permissions.
 
 ## Verification policy (modeled on pairwiseLLM, intentionally lighter)
 
 - Standard: Run R-release R CMD check on Linux, macOS and Windows for non-draft PRs. Linux and macOS are required throughout the rollout. Make Windows a required check only after the Windows R-release lane passes on `main`. Test R-only mode with no Python or credentials. Linux real offline backend integration job required when integration contracts change (initially required once established). Install dependency versions from DESCRIPTION and explicit pinned Python artifact; no runtime installer in tests. Use read-only workflow permissions, cancel superseded PR runs, pin Actions to reviewed SHAs before release. No privileged pull_request_target execution.
 - Extended: manual, scheduled weekly and release-tag candidate checks on Linux release/oldrel-1/devel, Windows release, macOS release; include actual minimum R 4.4 (not necessarily oldrel-1), real backend integration on all three OSes and relevant Python min/current versions before release. R-devel may be advisory on routine PRs but release findings must be resolved. Isolate long scale/paid tests. Do not add pairwiseLLM's Stan repository or macOS workaround unless it is needed and reproduced.
 - Coverage: manual/weekly covr report, optionally Codecov (no token on untrusted PR). Report real aggregate line coverage; use one modest floor only when meaningful, no changed-line gating. Tests of error paths and public behavior matter more than arbitrary 100%.
-- Docs: deterministic README/Rd/vignette rendering, pkgdown build and link check; publish only main/trusted job with minimal Pages permissions.
+- Docs: verify deterministic README/Rd/vignette rendering, installed help and links. Use a local pkgdown build for site review where applicable. Publication is separately authorized.
 - Release: R-hub and Winbuilder with current R-devel, `R CMD build` (build vignettes), `R CMD check --as-cran` on exact tarball, `R CMD INSTALL` outside checkout and a fresh R session. Test with Python absent, and separately with supported backend installed. All tests/examples/vignettes offline and no credentials. Check minimum R, Windows/macOS/Linux. No unresolved errors, warnings or significant notes. Explain justified environmental notes. Check archive includes only intended files; no build caches, project data, credentials, executable backend or Git metadata.
 
 ### Installed backend integration
@@ -536,7 +572,7 @@ committed acknowledgment interruption before projection, receipt and job ID
 mismatches before credentialed dispatch, and an owned-session mismatch before
 provider reads. It also checks unresolved lost acceptance, one create per
 store, and same-version payload refusal. See the
-[Sonnet study evidence](study-integration.md#ordinary-sonnet-messages-batch)
+[Sonnet study evidence](study-integration.md#ordinary-direct-haiku-and-sonnet-messages-batch)
 
 #### Ordinary OpenAI Responses Batch pin
 

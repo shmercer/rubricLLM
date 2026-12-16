@@ -33,24 +33,17 @@ add human scores and rationales to your reference examples.
 
 ## Use one reviewed backend for the offline walkthrough
 
-With R 4.4 or later and the package dependencies available, install an
-approved local rubricLLM source tarball with
-`R CMD INSTALL /path/to/rubricLLM_0.0.0.9000.tar.gz`. The walkthrough
-was verified on Pop!_OS with rubricLLM at
-`b4c18a0fe273a2cc0d7c5561e474471e60db82f0` and an existing JudgmentLLM
-installation. Obtaining the artifacts from an external repository was
-outside that verification.
+Use R 4.4 or later and an approved local rubricLLM source tarball. With
+the R dependencies available, install it from a terminal with
+`R CMD INSTALL /path/to/rubricLLM_0.0.0.9000.tar.gz`. The example above
+works with the R package alone.
 
-Use the approved `openai_direct_batch_backend` wheel from JudgmentLLM
-[#180](https://github.com/shmercer/judgmentllm/pull/180), commit
-`359dcfc496618fccdb1fa192e0d57bbb1ff4a856`, with the locked OpenAI extra.
-Verify the wheel SHA-256 before installation against the
-[compatibility record](https://github.com/shmercer/rubricLLM/blob/b4c18a0fe273a2cc0d7c5561e474471e60db82f0/inst/compatibility.json).
-See the [#180 wheel procedure](https://github.com/shmercer/rubricLLM/blob/b4c18a0fe273a2cc0d7c5561e474471e60db82f0/docs/documentation-release.md#direct-openai-responses-batch-pin)
-for the exact artifact and [Backend Setup](backend-setup.html) for virtual
-environments and executable selection. Several wheels report version 0.1.0a3. Use the
-verified artifact and put its installed console on `PATH` before starting
-R, or select its absolute path with the `rubricllm.backend` option.
+For the mock Batch walkthrough and the exact Luna preview, use the reviewed
+[#180 JudgmentLLM installation](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#direct-openai-responses-batch-pin).
+Follow [Backend Setup](backend-setup.html) to select the installation in R.
+The [shared study installation work](https://github.com/shmercer/judgmentllm/issues/222)
+tracks a common install for the study. Current guides still identify the
+reviewed build for each workflow.
 
 ```{r, eval=FALSE}
 backend <- rubricllm_backend()
