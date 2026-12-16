@@ -190,7 +190,17 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
   originals <- length(run$batch$original_shards)
   if (response$data$batch$jobs > originals) {
     if (batch_anthropic_waves(run)) {
-      if (response$data$batch$accepted_jobs == originals) {
+      identity <- check_named_batch_audit_backend(backend, 3L, run, anthropic_wave_retry_backend_role)
+      backend$anthropic_partitioned_retry <-
+        backend_identity_matches(identity, read_backend_pin(anthropic_partitioned_retry_role))
+      if (backend$anthropic_partitioned_retry) {
+        response$next_action <- if (response$data$batch$unresolved_operations > 0L) {
+          anthropic_retry_pending
+        } else if (response$status == "partial") {
+          batch_retry_collect_next
+        } else batch_retry_report_next
+        if (response$status == "partial") response$error$message <- response$next_action
+      } else if (response$data$batch$accepted_jobs == originals) {
         if (response$status != "partial") batch_protocol_error("batch collect", run)
         response$error$message <- anthropic_retry_pending
         return(response)
@@ -199,8 +209,8 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
       identity <- check_named_batch_audit_backend(backend, 2L, run, openai_wave_retry_backend_role)
       if (backend_identity_matches(identity, read_backend_pin(openai_partitioned_retry_role))) {
         response$next_action <- if (response$status == "partial") {
-          openai_retry_collect_next
-        } else openai_retry_report_next
+          batch_retry_collect_next
+        } else batch_retry_report_next
       }
     }
     return(collect_batch_retry_audit(run, backend, response, save_reference))

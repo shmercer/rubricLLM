@@ -1,4 +1,5 @@
-anthropic_wave_retry_backend_role <- "anthropic_wave_retry_backend"
+anthropic_partitioned_retry_role <- "anthropic_partitioned_retry_backend"
+anthropic_wave_retry_backend_role <- c("anthropic_wave_retry_backend", anthropic_partitioned_retry_role)
 anthropic_expanded_wave_backend_role <- c("anthropic_expanded_original_wave_backend",
                                          anthropic_wave_retry_backend_role)
 anthropic_wave_backend_role <- c("anthropic_original_wave_wait_backend",
@@ -15,8 +16,7 @@ check_anthropic_wave_backend <- function(run, backend) {
   }
 }
 
-check_anthropic_wave_preparation <- function(run) {
-  manifest <- read_anthropic_batch_preparation(run)
+check_anthropic_wave_preparation <- function(run, manifest = read_anthropic_batch_preparation(run)) {
   partition <- manifest[["ordinary_partition"]]
   count <- manifest[["batch_shard_count"]]
   members <- manifest[["batch_member_count"]]
@@ -62,7 +62,7 @@ anthropic_wave_jobs <- function(response, run) {
       }, logical(1)))) invalid()
 
   retry_jobs <- data$batch$jobs - length(jobs)
-  if (!retry_jobs %in% (if (batch_anthropic_waves(run)) 0:1 else 0L)) invalid()
+  if (retry_jobs < 0L || (retry_jobs > 0L && !batch_anthropic_waves(run))) invalid()
   shards <- lapply(jobs, `[[`, "shard_id")
   if (!batch_wave_shards(shards) ||
       !identical(vapply(jobs, `[[`, 0L, "ordinal"), seq_along(jobs) - 1L) ||
@@ -82,7 +82,7 @@ anthropic_wave_jobs <- function(response, run) {
   })
   # A retained acknowledgment can precede projection into the Batch count.
   if (!batch_job_identities(identities) ||
-      (retry_jobs == 1L && length(identities) != length(jobs)) ||
+      (retry_jobs > 0L && length(identities) != length(jobs)) ||
       length(identities) + retry_jobs < data$batch$accepted_jobs ||
       anyDuplicated(vapply(accepted, `[[`, "", "create_proof_sha256"))) invalid()
   list(shards = shards, accepted = identities)

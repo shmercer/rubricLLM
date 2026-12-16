@@ -691,6 +691,32 @@ job size, retained acknowledgment recovery, uncertain acceptance, original
 and combined scores, and physical usage. Retry is bounded to one follow-up
 job within the saved request and encoded byte limits.
 
+#### Anthropic Messages Batch partitioned retry
+
+The `anthropic_partitioned_retry_backend` entry pins merged JudgmentLLM
+#264. Use the reviewed wheel with its locked Anthropic dependencies and
+source exported from the pinned commit. Install rubricLLM in a fresh R
+library, then run the existing Messages harness with the partitioned cases.
+
+```bash
+TMPDIR=/path/to/local-scratch /path/to/python -B scripts/check-anthropic-wave-retry.py \
+  /path/to/merged-source /path/to/reviewed-wheel /path/to/installed-package-root \
+  /path/to/r-library partitioned-retained partitioned-uncertain
+```
+
+The harness checks installed R calls in fresh sessions with a socket-isolated
+synthetic provider. It covers one selection across three original jobs,
+bounded advancement, a later retained or unresolved acknowledgment, and
+credential-free reopening with grouped scores and physical usage.
+
+The capacity check uses the installed #264 serializer with synthetic audit
+rows and records dispatch arguments without contacting a provider.
+
+```bash
+/path/to/python -B scripts/check-anthropic-retry-capacity.py \
+  /path/to/installed-package-root /path/to/r-library
+```
+
 #### OpenAI original wave wait pin
 
 The `openai_original_wave_wait_backend` entry in

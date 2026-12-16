@@ -19,10 +19,13 @@ def check_case(root, case, source, installed, library, r_script, factory):
     root.mkdir()
     service = factory(root / "service.sqlite")
     single = case == "single"
+    partitioned = case.startswith("partitioned-")
+    n_originals = 3 if partitioned else 1 if single else 2
     if not single:
         service.set("original_wave_requests", 2)
-    service.set("expire_positions_by_job",
-                {"1": [0, 1] if case == "retained" else [0], "2": [] if single else [0]})
+    expired = ({"1": [0, 1], "2": [0, 1], "3": [0]} if partitioned else
+               {"1": [0, 1] if case == "retained" else [0], "2": [] if single else [0]})
+    service.set("expire_positions_by_job", expired)
     launcher = root / "judgmentllm"
     launcher.write_text(f"""#!{sys.executable} -IB
 import importlib.util
@@ -38,7 +41,7 @@ assert Path(importlib.util.find_spec("judgmentllm").origin).is_relative_to({str(
 os.chdir({str(root)!r})
 command = sys.argv[1:3]
 remote = "--help" not in sys.argv and "--inspect" not in sys.argv and command in (
-    ["batch", "submit"], ["batch", "collect"], ["batch", "retry"])
+    ["batch", "submit"], ["batch", "collect"], ["batch", "resume"], ["batch", "retry"])
 key = os.environ.get("ANTHROPIC_API_KEY")
 assert (remote and key is not None) or (not remote and key is None)
 assert "OPENAI_API_KEY" not in os.environ
@@ -60,7 +63,7 @@ def synthetic_scores(path, *args, **kwargs):
         class ScoresAndUsage(service):
             def result(self, ordinal, model, position, canceled):
                 row = super().result(ordinal, model, position, canceled)
-                if ordinal == {2 if single else 3} and row["type"] == "succeeded":
+                if ordinal > {n_originals} and row["type"] == "succeeded":
                     message = row["message"]
                     message["usage"]["input_tokens"] = 0
                     scores = [dict(trait_id="01", category_label="high"),
@@ -115,35 +118,69 @@ with patch.object(runpy, "run_path", synthetic_scores):
         phase("pending_original", key)
         assert posts() == [create]
     phase("original", key)
-    n_originals = 1 if single else 2
     assert posts() == [create] * n_originals
     original_paths = [root / "store" / name for name in (
         "run-handle.json", "rubricllm-batch-result-reference.json")]
     original_bytes = [path.read_bytes() for path in original_paths]
     unchanged("inspect")
     unchanged("wrong_key", "replacement")
-    if case == "retained":
+    n_retries = 1
+    if partitioned:
+        phase("first_retry", key)
+        assert posts() == [create] * 4
+        unchanged("pending_first", key)
+        phase("first_cut", key)
+        assert posts() == [create] * 4
+        unchanged("stale_selection", key)
+        uncertain = case == "partitioned-uncertain"
+        fault = "after_batch_forward" if uncertain else "after_ordinary_create_binding"
+        phase("interrupt", key, fault)
+        assert posts() == [create] * 5
+        unchanged("wrong_key", "replacement")
+        unchanged("stale_selection", key)
+        phase("second_cut", key)
+        assert posts() == [create] * 5
+        if uncertain:
+            unchanged("still_held", key)
+            phase("resume_held", key)
+            assert posts() == [create] * 5
+            n_retries = 2
+        else:
+            phase("last_retry", key)
+            assert posts() == [create] * 6
+            phase("combined", key)
+            unchanged("replay", key)
+            n_retries = 3
+    elif case == "retained":
         unchanged("too_large", key)
         unchanged("interrupt", key, "after_anthropic_retry_attempts")
         unchanged("collect_pending_retry", key)
-    fault = "after_batch_forward" if case == "uncertain" else "after_ordinary_create_binding"
-    phase("interrupt", key, fault)
-    assert posts() == [create] * (n_originals + 1)
-    unchanged("wrong_key", "replacement")
-    if case == "uncertain":
-        unchanged("unresolved", key)
-        unchanged("collect_pending_retry", key)
-    else:
-        phase("combined", key)
-        unchanged("replay", key)
+    if not partitioned:
+        fault = "after_batch_forward" if case == "uncertain" else "after_ordinary_create_binding"
+        phase("interrupt", key, fault)
+        assert posts() == [create] * (n_originals + 1)
+        unchanged("wrong_key", "replacement")
+        if case == "uncertain":
+            unchanged("unresolved", key)
+            unchanged("collect_pending_retry", key)
+        else:
+            phase("combined", key)
+            unchanged("replay", key)
     unchanged("reopen")
 
-    rows = [json.loads(service.body(index))["requests"] for index in range(1, n_originals + 2)]
-    expected = [row[0]["params"] for row in rows[:-1]]
-    assert [row["params"] for row in rows[-1]] == expected
+    rows = [json.loads(service.body(index))["requests"]
+            for index in range(1, n_originals + n_retries + 1)]
+    if partitioned:
+        expected = [rows[int(ordinal) - 1][position]["params"]
+                    for ordinal, positions in expired.items() for position in positions]
+        assert [len(job) for job in rows[n_originals:]] == [2, 2, 1][:n_retries]
+        assert [row["params"] for job in rows[n_originals:] for row in job] == expected[:2 * n_retries]
+    else:
+        expected = [row[0]["params"] for row in rows[:-1]]
+        assert [row["params"] for row in rows[-1]] == expected
     ids = [request["custom_id"] for job in rows for request in job]
     assert len(ids) == len(set(ids))
-    assert posts() == [create] * (n_originals + 1)
+    assert posts() == [create] * (n_originals + n_retries)
     assert [path.read_bytes() for path in original_paths] == original_bytes
     for path in (root / "store").rglob("*"):
         if path.is_file():
@@ -154,7 +191,10 @@ def main():
     source, wheel, installed, library = (Path(arg).resolve() for arg in sys.argv[1:5])
     r_script = Path(__file__).with_suffix(".R").resolve()
     policy = json.loads((r_script.parents[1] / "inst/compatibility.json").read_text())
-    pin = policy["anthropic_wave_retry_backend"]
+    cases = sys.argv[5:] or ("retained", "uncertain", "single")
+    partitioned = all(case.startswith("partitioned-") for case in cases)
+    assert partitioned or not any(case.startswith("partitioned-") for case in cases)
+    pin = policy["anthropic_partitioned_retry_backend" if partitioned else "anthropic_wave_retry_backend"]
     assert hashlib.sha256(wheel.read_bytes()).hexdigest() == pin["wheel_sha256"]
     with ZipFile(wheel) as archive:
         for name in archive.namelist():
@@ -170,7 +210,7 @@ def main():
     sys.path.insert(0, str(installed))
     factory = runpy.run_path(str(source / "scripts/anthropic_batch_fixture.py"))["Service"]
     with TemporaryDirectory(prefix="rubric-anthropic-wave-retry-") as scratch:
-        for case in sys.argv[5:] or ("retained", "uncertain", "single"):
+        for case in cases:
             check_case(Path(scratch) / case, case, source, installed, library, r_script, factory)
     print("PASS installed R Anthropic Batch retry and synthetic transport ledger", flush=True)
 

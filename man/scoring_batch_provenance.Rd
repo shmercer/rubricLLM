@@ -81,8 +81,9 @@ verifies the original jobs and their retained acceptance evidence.
 For combined OpenAI wave retry cuts, use the \code{openai_partitioned_retry_backend}
 or historical \code{openai_wave_retry_backend} wheel
 and \code{include_retries = TRUE}. For combined Messages cuts use
-\code{anthropic_wave_retry_backend} for waves and either that wheel or
-\code{anthropic_batch_retry_backend} for a single original job.
+\code{anthropic_partitioned_retry_backend} for partitioned retries or the
+historical \code{anthropic_wave_retry_backend} and
+\code{anthropic_batch_retry_backend} wheels for their original retry scopes.
 The single-job reader matches the
 saved create receipt to the verified audit. An accepted direct Haiku
 cut also requires the original receipt, job identity and offline create

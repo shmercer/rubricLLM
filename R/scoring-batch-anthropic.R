@@ -224,13 +224,30 @@ anthropic_retry_backend <- function(run, backend) {
     batch_unsupported("Anthropic retry requires one ordinary direct Haiku 5.5 or Sonnet 5.5 Messages Batch run.", run)
   }
   if (waves) {
-    check_anthropic_wave_preparation(run)
+    manifest <- read_anthropic_batch_preparation(run)
+    check_anthropic_wave_preparation(run, manifest)
   } else if (!anthropic_create_receipt(run$batch$create_receipt) || length(run$batch$accepted_jobs) != 1L) {
     batch_result_reference_error("Retry requires the original verified Anthropic create receipt. Collect the original job first.", run)
   }
   backend <- scoring_run_backend(run, backend)
   roles <- if (waves) anthropic_wave_retry_backend_role else anthropic_retry_backend_role
-  check_named_batch_audit_backend(backend, 3L, run, roles)
+  identity <- check_named_batch_audit_backend(backend, 3L, run, roles)
+  backend$anthropic_partitioned_retry <- waves &&
+    backend_identity_matches(identity, read_backend_pin(anthropic_partitioned_retry_role))
+  if (backend$anthropic_partitioned_retry) {
+    groups <- manifest$trait_groups
+    if (!is.list(groups) || !is.null(names(groups)) || !length(groups) || any(lengths(groups) == 0L)) {
+      batch_protocol_error("Batch manifest", run)
+    }
+    members <- manifest$batch_member_count
+    # The V14 rubric plan emits one request per sealed group for each essay.
+    # Bound the compact inspection envelope by its hash IDs, keys and reason
+    # per member, plus the task IDs committed by the groups.
+    tasks <- ceiling(members / length(groups)) * sum(lengths(groups))
+    backend$anthropic_retry_members <- members
+    backend$anthropic_retry_inspection_bytes <- min(.Machine$integer.max - 1L,
+                                                    4096 + 384 * members + 80 * tasks)
+  }
   if (!scoring_progress_capability(backend, "anthropic-messages-expiration-retry-v1")) {
     batch_unsupported("The reviewed JudgmentLLM console must advertise Anthropic expiration retry support.", run)
   }

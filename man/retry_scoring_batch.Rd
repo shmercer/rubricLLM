@@ -44,12 +44,12 @@ For inspection, a data frame with one row per original physical
 request, its essay and traits, eligibility and the backend reason.
 For Messages and wave runs, \code{task_ids} identifies the planned tasks. Essay and trait
 labels come from results at that cut and may be missing on partial cuts.
-The partitioned OpenAI backend also reports the stable \code{request_uid}.
+The partitioned retry backends also report the stable \code{request_uid}.
 \code{dispatch_ready} identifies eligible rows in the saved settled original
 cut. JudgmentLLM still checks current evidence and account at dispatch.
 For dispatch or recovery, the backend response with counts for eligible,
 selected, retried, successful and remaining physical requests. On the
-partitioned OpenAI backend, \code{next_action} gives guidance for the saved run.
+partitioned retry backends, \code{next_action} gives guidance for the saved run.
 When the selection spans jobs, \code{data$retry_shard_ids} lists their IDs in
 dispatch order and \code{data$create_receipt} is the latest verified acceptance
 available to this call. The named audit has each job's receipt.
@@ -66,13 +66,14 @@ support. See \code{compatibility.json}.
 Finish all original waves and save the original cut with
 \code{collect_scoring_batch(save_reference = TRUE)} before dispatch.
 A Responses wave expiration can already be eligible in a named partial cut.
-For direct Haiku 5.5 and Sonnet 5.5 Messages, use
-\code{anthropic_wave_retry_backend} for original waves and either that wheel
-or \code{anthropic_batch_retry_backend} for a single original job.
+For direct Haiku 5.5 and Sonnet 5.5 Messages original waves, use
+\code{anthropic_partitioned_retry_backend} for bounded follow-up jobs.
+The historical \code{anthropic_wave_retry_backend} and
+\code{anthropic_batch_retry_backend} wheels retain their one-job retry support.
 Use the original Anthropic key and save the settled original cut.
-Messages allows one follow-up job per run, including requests from
-different original jobs. Include every essay you intend to retry in
-that call. Review \code{reason} for ineligible requests or a used retry slot.
+Submit the complete intended essay selection on the first call. A Messages
+run has one retry authorization for that selection, including its follow-up jobs.
+Review \code{reason} for ineligible requests or a used retry slot.
 For Responses, use the original OpenAI key and keep the original store and inputs.
 
 Repeat the same call with the same essay selection after interruption,
@@ -86,15 +87,16 @@ a later call can check eligibility again. A credential refusal during
 recovery leaves the saved selection available for the original key.
 A verified expiration is the evidence for replay. Pending, disputed
 and successful requests have no retry authority.
-On the partitioned OpenAI backend, a larger selection is split using
-the original run's saved limits. Each call advances at most one job.
+The partitioned retry backends split a larger selection using the original
+run's saved limits. Each explicit retry call advances at most one job.
 Collect accepted jobs from the same saved run, then repeat the exact
 retry call to advance when the prior job has settled or to reconcile
-uncertain acceptance. Reconcile and collect an existing retry before
-starting a different selection. If a competing retry was refused and
+uncertain acceptance. On Responses, reconcile and collect an existing
+retry before starting a different selection. If a competing retry was refused and
 verified as unregistered, a later call checks current eligibility again.
 
-Collection never dispatches a follow-up retry job.
+Collection only recovers and collects accepted follow-up jobs. Reopen a
+partial combined cut with \code{include_retries = TRUE} and its returned bundle ID.
 \code{collect_scoring_batch(save_reference = TRUE)} saves a combined cut
 after collection settles. Reopen it with
 \code{scoring_batch_provenance(include_retries = TRUE)}.

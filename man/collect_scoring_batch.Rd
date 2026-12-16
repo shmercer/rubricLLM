@@ -35,7 +35,9 @@ and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
 Use \code{ordinary_anthropic_batch_backend} for single-job Haiku and Sonnet
 Messages, \code{anthropic_expanded_original_wave_backend} for expanded original
 waves, or \code{anthropic_original_wave_wait_backend} for historical waves.
-Use \code{anthropic_wave_retry_backend} for original waves and their retry.
+Use \code{anthropic_partitioned_retry_backend} for original waves and bounded
+follow-up jobs. The historical \code{anthropic_wave_retry_backend} supports one
+follow-up job.
 \code{rubric_batch_schedule_backend} also supports these ordinary direct routes.
 Use \code{gemini_batch_stream_backend} for configured Gemini Developer V19
 and the compatible ordinary Gemini wheel for V16.

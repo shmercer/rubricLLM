@@ -15,12 +15,12 @@
 #'   request, its essay and traits, eligibility and the backend reason.
 #'   For Messages and wave runs, `task_ids` identifies the planned tasks. Essay and trait
 #'   labels come from results at that cut and may be missing on partial cuts.
-#'   The partitioned OpenAI backend also reports the stable `request_uid`.
+#'   The partitioned retry backends also report the stable `request_uid`.
 #'   `dispatch_ready` identifies eligible rows in the saved settled original
 #'   cut. JudgmentLLM still checks current evidence and account at dispatch.
 #'   For dispatch or recovery, the backend response with counts for eligible,
 #'   selected, retried, successful and remaining physical requests. On the
-#'   partitioned OpenAI backend, `next_action` gives guidance for the saved run.
+#'   partitioned retry backends, `next_action` gives guidance for the saved run.
 #'   When the selection spans jobs, `data$retry_shard_ids` lists their IDs in
 #'   dispatch order and `data$create_receipt` is the latest verified acceptance
 #'   available to this call. The named audit has each job's receipt.
@@ -32,13 +32,14 @@
 #'   Finish all original waves and save the original cut with
 #'   `collect_scoring_batch(save_reference = TRUE)` before dispatch.
 #'   A Responses wave expiration can already be eligible in a named partial cut.
-#'   For direct Haiku 5.5 and Sonnet 5.5 Messages, use
-#'   `anthropic_wave_retry_backend` for original waves and either that wheel
-#'   or `anthropic_batch_retry_backend` for a single original job.
+#'   For direct Haiku 5.5 and Sonnet 5.5 Messages original waves, use
+#'   `anthropic_partitioned_retry_backend` for bounded follow-up jobs.
+#'   The historical `anthropic_wave_retry_backend` and
+#'   `anthropic_batch_retry_backend` wheels retain their one-job retry support.
 #'   Use the original Anthropic key and save the settled original cut.
-#'   Messages allows one follow-up job per run, including requests from
-#'   different original jobs. Include every essay you intend to retry in
-#'   that call. Review `reason` for ineligible requests or a used retry slot.
+#'   Submit the complete intended essay selection on the first call. A Messages
+#'   run has one retry authorization for that selection, including its follow-up jobs.
+#'   Review `reason` for ineligible requests or a used retry slot.
 #'   For Responses, use the original OpenAI key and keep the original store and inputs.
 #'
 #'   Repeat the same call with the same essay selection after interruption,
@@ -52,15 +53,16 @@
 #'   recovery leaves the saved selection available for the original key.
 #'   A verified expiration is the evidence for replay. Pending, disputed
 #'   and successful requests have no retry authority.
-#'   On the partitioned OpenAI backend, a larger selection is split using
-#'   the original run's saved limits. Each call advances at most one job.
+#'   The partitioned retry backends split a larger selection using the original
+#'   run's saved limits. Each explicit retry call advances at most one job.
 #'   Collect accepted jobs from the same saved run, then repeat the exact
 #'   retry call to advance when the prior job has settled or to reconcile
-#'   uncertain acceptance. Reconcile and collect an existing retry before
-#'   starting a different selection. If a competing retry was refused and
+#'   uncertain acceptance. On Responses, reconcile and collect an existing
+#'   retry before starting a different selection. If a competing retry was refused and
 #'   verified as unregistered, a later call checks current eligibility again.
 #'
-#'   Collection never dispatches a follow-up retry job.
+#'   Collection only recovers and collects accepted follow-up jobs. Reopen a
+#'   partial combined cut with `include_retries = TRUE` and its returned bundle ID.
 #'   `collect_scoring_batch(save_reference = TRUE)` saves a combined cut
 #'   after collection settles. Reopen it with
 #'   `scoring_batch_provenance(include_retries = TRUE)`.
@@ -161,26 +163,36 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
     }
     batch_command_error(response, run)
   }
-  partitioned <- isTRUE(backend$openai_partitioned_retry)
+  anthropic_partitioned <- isTRUE(backend$anthropic_partitioned_retry)
+  partitioned <- isTRUE(backend$openai_partitioned_retry) || anthropic_partitioned
   check_batch_retry_dispatch(response, run, plan, partitioned = partitioned)
   if (partitioned) {
     if (response$status == "partial") {
-      response$next_action <- if (response$data$retried_requests == 0L) {
+      response$next_action <- if (anthropic_partitioned && response$data$batch$unresolved_operations > 0L) {
+        anthropic_retry_pending
+      } else if (response$data$retried_requests == 0L) {
         "Repeat the same retry_scoring_batch() call to reconcile or advance the saved selection."
-      } else openai_retry_collect_next
+      } else batch_retry_collect_next
       response$error$message <- response$next_action
     } else {
       response$next_action <- paste("All jobs in this selection were accepted.",
                                     "Use collect_scoring_batch(save_reference = TRUE).")
     }
   }
-  if (anthropic && response$status == "partial") response$error$message <- anthropic_retry_pending
+  if (anthropic && !partitioned && response$status == "partial") response$error$message <- anthropic_retry_pending
   response
 }
 
 batch_retry_selection <- function(run, backend, cut, audit, item_ids, selection = NULL) {
   directory <- batch_retry_directory(run)
   key <- retry_digest(list(cut, item_ids))
+  limit <- if (isTRUE(backend$anthropic_partitioned_retry)) {
+    # Allow the sealed number of 72-byte request UIDs, JSON framing, and
+    # the exact UTF-8 essay selection supplied on this call (including CRLF).
+    item_bytes <- nchar(rubric_encode_json(item_ids, indent = 2L), type = "bytes")
+    min(.Machine$integer.max - 1L, 4096 + 81 * backend$anthropic_retry_members +
+          item_bytes + length(item_ids))
+  } else 1048576L
   original <- cut
   if (batch_anthropic_waves(run)) original$create_proof_sha256 <- selection$create_proof_sha256
   slot <- 1L
@@ -188,7 +200,7 @@ batch_retry_selection <- function(run, backend, cut, audit, item_ids, selection 
     suffix <- if (slot == 1L) "" else paste0("-", slot)
     path <- file.path(directory, paste0("selection-", key, suffix, ".json"))
     decision_path <- paste0(path, ".decision")
-    plan <- read_batch_retry_document(path, run)
+    plan <- read_batch_retry_document(path, run, limit)
     first <- FALSE
     if (is.null(plan)) {
       selection <- selection %||% batch_retry_inspect(run, backend, cut, audit, ready = TRUE)
@@ -200,12 +212,12 @@ batch_retry_selection <- function(run, backend, cut, audit, item_ids, selection 
         candidate <- list(schema_version = 1L, original = original, item_ids = item_ids,
                           request_uids = requests, retry_id = retry_digest(list(key, requests)))
         dir.create(directory, showWarnings = FALSE, mode = "0700")
-        saved <- write_batch_retry_document(candidate, path, run, claim = TRUE)
+        saved <- write_batch_retry_document(candidate, path, run, claim = TRUE, limit = limit)
         plan <- saved$document
         first <- saved$created
       } else {
         # A racing caller may already have saved this selection and claimed it.
-        plan <- read_batch_retry_document(path, run)
+        plan <- read_batch_retry_document(path, run, limit)
         if (is.null(plan)) {
           reason <- if (length(item_ids)) "Every selected essay must have a verified eligible request." else
             "No original requests have a verified eligible failure."
@@ -250,12 +262,12 @@ openai_wave_retry_guidance <- c(
   job_limit = "Select fewer request UIDs to fit the retry within one sealed OpenAI Batch job"
 )
 
-openai_retry_collect_next <- paste(
+batch_retry_collect_next <- paste(
   "Collect accepted jobs with collect_scoring_batch(save_reference = TRUE).",
   "Repeat the same retry_scoring_batch() call to reconcile or advance the saved selection."
 )
 
-openai_retry_report_next <- paste(
+batch_retry_report_next <- paste(
   "Read combined scores and usage with scoring_batch_provenance() and",
   "scoring_batch_usage(), using include_retries = TRUE and the returned bundle ID."
 )
@@ -319,16 +331,15 @@ retry_identity_list <- function(value) {
     !anyDuplicated(value)
 }
 
-read_batch_retry_document <- function(path, run) {
+read_batch_retry_document <- function(path, run, limit = 1048576L) {
   directory <- dirname(path)
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
   if (is.na(info$type)) return(NULL)
   invalid <- function() batch_result_reference_error("Invalid saved Batch retry document.", run)
-  limit <- 1048576L
   if (!identical(normalizePath(directory, winslash = "/", mustWork = FALSE), directory) ||
       !isTRUE(info$type == "file") || !result_count(info$size) || info$size > limit) invalid()
   document <- tryCatch({
-    bytes <- readBin(path, "raw", n = limit + 1L)
+    bytes <- readBin(path, "raw", n = info$size + 1)
     if (length(bytes) != info$size) invalid()
     jsonlite::parse_json(rawToChar(bytes))
   }, error = function(e) invalid(), warning = function(w) invalid())
@@ -336,7 +347,7 @@ read_batch_retry_document <- function(path, run) {
   document
 }
 
-write_batch_retry_document <- function(document, path, run, claim = FALSE) {
+write_batch_retry_document <- function(document, path, run, claim = FALSE, limit = 1048576L) {
   directory <- dirname(path)
   if (!identical(normalizePath(directory, winslash = "/", mustWork = FALSE), directory) ||
       !isTRUE(fs::file_info(directory, follow = FALSE, fail = FALSE)$type == "directory")) {
@@ -346,12 +357,16 @@ write_batch_retry_document <- function(document, path, run, claim = FALSE) {
   # written selection or receipt can replace an earlier one.
   created <- FALSE
   if (is.na(fs::file_info(path, follow = FALSE, fail = FALSE)$type)) {
+    too_large <- function() batch_result_reference_error("The Batch retry document exceeds its size limit.", run)
+    json <- enc2utf8(rubric_encode_json(document))
+    if (nchar(json, type = "bytes") + 1 > limit) too_large()
     staged <- tempfile(".new-", tmpdir = directory)
     on.exit(unlink(staged))
-    write_live_document(rubric_encode_json(document), staged, run)
+    write_live_document(json, staged, run)
+    if (!isTRUE(file.info(staged)$size <= limit)) too_large()
     created <- isTRUE(suppressWarnings(file.link(staged, path)))
   }
-  saved <- read_batch_retry_document(path, run)
+  saved <- read_batch_retry_document(path, run, limit)
   if (is.null(saved)) batch_result_reference_error("Could not save the Batch retry document.", run)
   if (claim) list(document = saved, created = created) else saved
 }
@@ -431,7 +446,9 @@ batch_retry_inspect <- function(run, backend, cut, audit, ready) {
   }, character(1))
   report <- data.frame(item_id = items, eligible = eligible, reason = reason)
   report$trait_ids <- unname(lapply(tasks, function(task) task$trait_id %||% character()))
-  if (isTRUE(backend$openai_partitioned_retry)) report$request_uid <- requests
+  if (isTRUE(backend$openai_partitioned_retry) || isTRUE(backend$anthropic_partitioned_retry)) {
+    report$request_uid <- requests
+  }
   if (waves || anthropic) {
     report$task_ids <- lapply(rows, function(row) unlist(row$task_ids, use.names = FALSE))
     report$dispatch_ready <- eligible & ready
@@ -464,11 +481,16 @@ check_batch_retry_dispatch <- function(response, run, plan, partitioned = FALSE)
 
   if (!is.null(data$retry_shard_ids)) {
     shards <- data$retry_shard_ids
+    accepted_retries <- data$batch$accepted_jobs - length(originals)
     if (!partitioned || !retry_identity_list(shards) || length(shards) < 2L ||
         length(shards) > data$selected_requests || !identical(shards[[1L]], data$retry_shard_id) ||
         any(unlist(shards, use.names = FALSE) %in% unlist(run$batch$original_shards, use.names = FALSE)) ||
         length(originals) != length(run$batch$original_shards) ||
         data$batch$jobs < length(originals) + length(shards) ||
+        (anthropic && (data$batch$jobs != length(originals) + length(shards) ||
+          accepted_retries < 0L || accepted_retries > data$retried_requests ||
+          (accepted_retries == 0L) != (data$retried_requests == 0L) ||
+          (accepted_retries == length(shards)) != (data$retried_requests == data$selected_requests))) ||
         data$successful_requests > data$retried_requests ||
         data$successful_requests + data$remaining_failed_requests != data$selected_requests ||
         data$retried_requests > data$selected_requests ||

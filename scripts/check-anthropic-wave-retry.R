@@ -5,10 +5,13 @@ phase <- args[[1L]]
 case <- args[[2L]]
 store <- "store"
 single <- case == "single"
-original_jobs <- if (single) 1L else 2L
-essay_ids <- if (single) c("007", "7") else c("007", "7", "021", "010")
-selected <- if (case == "retained") c("021", "007")
-n_retry <- if (single) 1L else 2L
+partitioned <- startsWith(case, "partitioned-")
+uncertain <- case %in% c("uncertain", "partitioned-uncertain")
+original_jobs <- if (partitioned) 3L else if (single) 1L else 2L
+n_retry_jobs <- if (partitioned) 3L else 1L
+essay_ids <- c("007", "7", "021", "010", "003", "3")[seq_len(2L * original_jobs)]
+selected <- if (partitioned) rev(head(essay_ids, 5L)) else if (case == "retained") c("021", "007")
+n_retry <- if (partitioned) 5L else if (single) 1L else 2L
 retry <- function(...) retry_scoring_batch(store, item_ids = selected, ...)
 collect <- function(...) collect_scoring_batch(
   store, save_reference = TRUE, wait_seconds = 8, poll_interval_seconds = 1,
@@ -21,6 +24,40 @@ failure <- function(expr, class, message = NULL) {
   if (!is.null(message)) stopifnot(grepl(message, conditionMessage(err), fixed = TRUE))
   invisible(err)
 }
+check_partition <- function(reply, accepted, successful, complete = FALSE) {
+  ids <- reply$data$retry_shard_ids
+  stopifnot(reply$status == (if (complete) "ok" else "partial"),
+            reply$data$selected_requests == 5L, reply$data$retried_requests == accepted,
+            reply$data$successful_requests == successful,
+            reply$data$remaining_failed_requests == 5L - successful,
+            length(ids) == 3L, !anyDuplicated(ids),
+            identical(reply$data$retry_shard_id, ids[[1L]]))
+  if (file.exists("retry-plan.rds")) {
+    stopifnot(identical(list(reply$data$retry_id, ids), readRDS("retry-plan.rds")))
+  } else saveRDS(list(reply$data$retry_id, ids), "retry-plan.rds")
+}
+check_partial <- function(id, accepted, observed, unresolved = FALSE) {
+  audit <- scoring_batch_provenance(store, id, include_retries = TRUE)
+  usage <- scoring_batch_usage(store, id, include_retries = TRUE)
+  report <- summary(audit)
+  child <- !is.na(usage$parent_receipt_sha256)
+  pending_creates <- Filter(function(op) is.null(op$receipt), audit$operations)
+  stopifnot(length(audit$jobs) == 6L, nrow(usage) == 11L,
+            sum(child) == 5L, sum(!is.na(usage$submission_id[child])) == accepted,
+            sum(!is.na(usage$observation_id[child])) == observed,
+            all(usage$n_results[child & is.na(usage$observation_id)] == 0L),
+            nrow(audit$results) == 12L + 2L * observed,
+            report$n_observed_attempts == 6L + observed,
+            report$members[["no_accepted_job"]] == 5L - accepted,
+            all(report$scores$n_scores == 1L + observed),
+            length(pending_creates) == as.integer(unresolved))
+  if (unresolved) {
+    shard <- pending_creates[[1L]]$intent$shard_id
+    stopifnot(identical(shard, readRDS("retry-plan.rds")[[2L]][[2L]]),
+              sum(usage$shard_id == shard) == 2L,
+              all(is.na(usage$submission_id[usage$shard_id == shard])))
+  }
+}
 
 switch(phase,
   prepare = {
@@ -31,7 +68,7 @@ switch(phase,
     ))
     input <- rubric_responses(data.frame(ID = essay_ids, text = paste("Synthetic essay", essay_ids)))
     spec <- scoring_spec("anthropic", "messages",
-      if (case == "uncertain") "claude-sonnet-5-5" else "claude-haiku-5-5",
+      if (uncertain) "claude-sonnet-5-5" else "claude-haiku-5-5",
       input, rubric, capture = "full",
       generation = generation_spec(max_output_tokens = 4096L),
       execution = execution_spec("batch_native", grouping = "grouped", cache_policy = "off"),
@@ -62,11 +99,18 @@ switch(phase,
   },
   inspect = {
     report <- retry_scoring_batch(store, inspect = TRUE)
-    expected <- if (single) "007" else if (case == "retained") c("007", "7", "021") else c("007", "021")
+    expected <- if (partitioned) selected else if (single) "007" else if (case == "retained") {
+      c("007", "7", "021")
+    } else c("007", "021")
     stopifnot(nrow(report) == length(essay_ids), setequal(report$item_id[report$eligible], expected),
               identical(report$eligible, report$dispatch_ready), all(lengths(report$task_ids) == 2L),
               all(lengths(report$trait_ids) == 2L),
               setequal(report$item_id[report$reason == "successful"], setdiff(essay_ids, expected)))
+    if (partitioned) {
+      original <- readRDS("original.rds")
+      stopifnot(!anyDuplicated(report$request_uid),
+                setequal(report$request_uid, original$results$request_uid))
+    }
     failure(retry_scoring_batch(store, item_ids = c("007", tail(essay_ids, 1L))),
             "rubricllm_batch_retry_selection_error", "verified eligible request")
   },
@@ -78,9 +122,51 @@ switch(phase,
   wrong_key = {
     failure(retry(), "rubricllm_backend_command_error", "original Anthropic key")
   },
+  first_retry = {
+    result <- retry()
+    check_partition(result, 2L, 0L)
+    stopifnot(result$data$create_receipt$remote_id == "msgbatch_4")
+  },
+  pending_first = {
+    result <- retry_scoring_batch(store, item_ids = rev(selected))
+    check_partition(result, 2L, 0L)
+    stopifnot(result$data$create_receipt$remote_id == "msgbatch_4")
+  },
+  first_cut = {
+    result <- collect(advance_waves = TRUE)
+    stopifnot(result$status == "partial", is.null(attr(result, "result_reference")),
+              grepl("same retry_scoring_batch", result$next_action, fixed = TRUE))
+    id <- attr(result, "bundle_id")
+    check_partial(id, 2L, 2L)
+    writeLines(id, "first-cut.txt")
+  },
+  stale_selection = {
+    failure(retry_scoring_batch(store, "007"), "rubricllm_batch_retry_selection_error", "slot is already used")
+  },
   interrupt = {
     err <- failure(retry(progress = TRUE), "rubricllm_backend_protocol_error")
     stopifnot(err$exit_status == 77L)
+  },
+  second_cut = {
+    result <- collect()
+    stopifnot(result$status == "partial", is.null(attr(result, "result_reference")))
+    id <- attr(result, "bundle_id")
+    check_partial(id, if (uncertain) 2L else 4L, if (uncertain) 2L else 4L, unresolved = uncertain)
+    writeLines(id, "second-cut.txt")
+  },
+  still_held = {
+    result <- retry()
+    check_partition(result, 2L, 2L)
+    stopifnot(grepl("acceptance is unresolved", result$next_action, fixed = TRUE))
+  },
+  resume_held = {
+    result <- resume_scoring_batch(store)
+    stopifnot(result$status == "partial", result$data$batch$accepted_jobs == 4L)
+  },
+  last_retry = {
+    result <- retry()
+    check_partition(result, 5L, 4L, complete = TRUE)
+    stopifnot(result$data$create_receipt$remote_id == "msgbatch_6")
   },
   unresolved = {
     result <- retry()
@@ -97,7 +183,7 @@ switch(phase,
   },
   combined = {
     result <- collect()
-    stopifnot(result$status == "ok", result$data$batch$accepted_jobs == original_jobs + 1L,
+    stopifnot(result$status == "ok", result$data$batch$accepted_jobs == original_jobs + n_retry_jobs,
               identical(result$data$original_jobs, readRDS("original-jobs.rds")),
               !is.null(attr(result, "result_reference")))
     writeLines(attr(result, "bundle_id"), "combined.txt")
@@ -106,7 +192,8 @@ switch(phase,
     result <- retry()
     stopifnot(result$status == "ok", result$data$selected_requests == n_retry,
               result$data$successful_requests == n_retry, result$data$retried_requests == n_retry,
-              result$data$create_receipt$remote_id == paste0("msgbatch_", original_jobs + 1L))
+              result$data$create_receipt$remote_id == paste0("msgbatch_", original_jobs + n_retry_jobs))
+    if (partitioned) check_partition(result, 5L, 5L, complete = TRUE)
   },
   reopen = {
     run <- read_scoring_run(store)
@@ -116,7 +203,12 @@ switch(phase,
               identical(original$members, saved$members), identical(original$results, saved$results))
     if (!single) {
       historical <- scoring_batch_usage(run, readLines("partial.txt"))
-      stopifnot(sum(is.na(historical$observation_id)) == 2L)
+      stopifnot(sum(is.na(historical$observation_id)) == length(essay_ids) - 2L)
+    }
+    if (partitioned) {
+      check_partial(readLines("first-cut.txt"), 2L, 2L)
+      check_partial(readLines("second-cut.txt"), if (uncertain) 2L else 4L,
+                    if (uncertain) 2L else 4L, unresolved = uncertain)
     }
     if (!file.exists("combined.txt")) quit(save = "no", status = 0L)
     combined <- scoring_batch_provenance(run, include_retries = TRUE)
@@ -135,6 +227,13 @@ switch(phase,
     chosen <- attempts[attempts$selected_attempt, ]
     stopifnot(!anyDuplicated(chosen$task_id),
               sum(!attempts$selected_attempt) == sum(original$results$status != "complete"))
+    if (partitioned) {
+      tasks <- original$results$task_id[original$results$item_id %in% selected]
+      repeated <- attempts[attempts$task_id %in% tasks, ]
+      stopifnot(setequal(chosen$task_id, original$results$task_id),
+                all(table(repeated$task_id) == 2L),
+                all(is.na(as_probability_table(combined)$probability)))
+    }
     usage <- scoring_batch_usage(run, include_retries = TRUE)
     base <- scoring_batch_usage(run)
     is_retry <- !is.na(usage$parent_receipt_sha256)
