@@ -207,125 +207,102 @@ Vertex and Decisions have no native collector in this workflow.
 
 ## Submit and collect one Haiku job
 
-This is the historical independent score-only workflow. For grouped scoring,
-explanations or explicit reasoning, see the
-[direct Messages workflow](#submit-and-collect-a-sonnet-job).
-Use the verified `ordinary_haiku_batch_backend` console for preparation,
-submission and collection. The Linux installed check exercised a one-row, one-criterion
-projection of the synthetic JudgmentLLM #39 rubric using the native schema
-and a 2,048-token cap. For your own input, provide a one-row CSV with
-`item_id` and `text` columns and a one-criterion rubric. Use a
-workspace-scoped `ANTHROPIC_API_KEY` configured in R. Explicit submission
-can send the text to Anthropic and incur charges.
-
-```{r, eval=FALSE}
-backend <- rubricllm_backend("/path/to/verified-haiku-venv/bin/judgmentllm")
-spec <- scoring_spec(
-  "anthropic", "messages", "claude-haiku-5-5",
-  input = "one-response.csv", rubric = "one-criterion.yaml",
-  generation = generation_spec(max_output_tokens = 2048L),
-  execution = execution_spec("batch_native", grouping = "independent",
-                             explanations = FALSE, cache_policy = "off"),
-  prompt = prompt_spec(structured_output = "native",
-                       native_mechanism = "anthropic.messages.output_config.format")
-)
-run_dir <- "haiku-batch"
-prepared <- prepare_scoring_batch(spec, run_dir, backend = backend)
-submitted <- submit_scoring_batch(prepared, backend = backend)
-submitted$batch$create_receipt
-```
-
-In a fresh R session, discover the same verified console and configure the key
-used for submission. Preserve the original store and inputs. Collect again
-from the same store if the result is partial. The original receipt stays in
-the run handle. If R stopped before saving the acknowledgment, collection
-can recover acceptance already committed by JudgmentLLM. It reads the
-verified v3 audit and, when needed, refreshes status for the original job
-with the original key. Use `scoring_status()` to inspect the store if
-acceptance remains unresolved.
-
-```{r, eval=FALSE}
-backend <- rubricllm_backend("/path/to/verified-haiku-venv/bin/judgmentllm")
-saved <- read_scoring_run("haiku-batch")
-collected <- collect_scoring_batch(saved, backend = backend)
-bundle_id <- attr(collected, "bundle_id")
-```
-
-Use the reviewed `named_batch_audit_backend` console described below to read
-the registered collection cut offline. Open the run directory so the reader
-uses the latest saved receipt even if collection recovered the acknowledgment.
-
-```{r, eval=FALSE}
-options(rubricllm.backend = "/path/to/verified-audit-venv/bin/judgmentllm")
-audit <- scoring_batch_provenance("haiku-batch", bundle_id)
-audit$results
-scoring_batch_usage("haiku-batch", bundle_id)
-```
+The ordinary Haiku and Sonnet workflow below uses the same steps for either
+model. The older independent, score-only Haiku receipt route is a separate
+legacy workflow; see the [technical notes](../docs/documentation-release.md#ordinary-messages-batch-pin).
 
 ## Submit and collect a direct Haiku or Sonnet job {#submit-and-collect-a-sonnet-job}
 
-Use the verified `ordinary_anthropic_batch_backend` wheel (JudgmentLLM #214) in
-`compatibility.json` for the entire workflow. The grouped example uses an
-authored rubric, a CSV with `item_id` and `text`, and a
-[rubric exemplar set](reference-examples-and-exemplars.Rmd). Include `{{ exemplars }}` in the prompt
-where you want the scored exemplars and their human rationale rendered.
-Set `grouping = "independent"` for one request per trait. When explanations
-are enabled, choose `"together"`, `"scores_first"` or `"explanations_first"`.
-Haiku supports `low`, `medium`, `high`, `xhigh` and `max` effort and
-`adaptive` mode. Set either control independently or omit both for the baseline.
-An independent Haiku run with one score-only member, omitted reasoning and
-a cap up to 2,048 tokens uses the historical receipt workflow above.
-
-Direct Messages Batch accepts a single original V14 shard with up to
-128 members, a 100,000-byte request body and up to 8,192 output tokens per
-member. Prepare locally, then submit once with a workspace-scoped Anthropic
-key. In fresh R, configure the same key and console and collect from the
-original store. Collection checks the saved receipt and exact job IDs
-with the offline create proof before using the key. If R stopped before
-saving an acknowledgment, the proof can recover a committed receipt.
-Use `scoring_status()` to inspect unresolved acceptance. Keep the store and sources for subsequent reads of the original
-job.
-
-```{r, eval=FALSE}
-options(rubricllm.backend = "/path/to/verified-messages-venv/bin/judgmentllm")
-spec <- scoring_spec(
-  "anthropic", "messages", "claude-haiku-5-5", # or "claude-sonnet-5-5"
-  input = "responses.csv", rubric = rubric, exemplars = exemplars,
-  generation = generation_spec(max_output_tokens = 8192L, effort = "high", mode = "adaptive"),
-  execution = execution_spec("batch_native", grouping = "grouped",
-                             explanations = TRUE, cache_policy = "off"),
-  prompt = prompt_spec(file = "rubric-prompt.txt", structured_output = "native",
-                       native_mechanism = "anthropic.messages.output_config.format",
-                       output_order = "explanations_first")
-)
-preview_scoring(spec, item_id = "essay_demo_001")
-prepared <- prepare_scoring_batch(spec, "messages-batch")
-submitted <- submit_scoring_batch(prepared)
-```
+Score your own essays against your authored rubric. Set up the supported
+JudgmentLLM backend and configure `ANTHROPIC_API_KEY` in your R session before
+submitting. rubricLLM discovers a backend on your PATH, or you can configure
+`options(rubricllm.backend = ...)` when needed. Keep the run directory and
+its input sources so you can reopen the job later.
 
 ```{r, eval=FALSE}
 library(rubricLLM)
-options(rubricllm.backend = "/path/to/verified-messages-venv/bin/judgmentllm")
-saved <- read_scoring_run("messages-batch")
-collected <- collect_scoring_batch(saved)
+essays <- data.frame(
+  essay_id = c("essay_001", "essay_002"),
+  text = c("Our park needs benches.", "A wider path would help visitors.")
+)
+responses <- rubric_responses(essays, id = "essay_id", text = "text")
+rubric <- read_rubric("my-rubric.md")
+spec <- scoring_spec(
+  "anthropic", "messages", "claude-haiku-5-5", # or "claude-sonnet-5-5"
+  input = responses, rubric = rubric, capture = "full",
+  generation = generation_spec(max_output_tokens = 4096L),
+  execution = execution_spec("batch_native", grouping = "grouped", cache_policy = "off"),
+  prompt = prompt_spec(structured_output = "native",
+                       native_mechanism = "anthropic.messages.output_config.format")
+)
+print_scoring_preflight(plan_scoring(spec))
+prepared <- prepare_scoring_batch(spec, "messages-batch")
 ```
 
-Once you have the results you want to inspect, publish a v3 audit through
-that same console using `results provenance --run RUN_ID --store STORE --json`.
-Save its `data.manifest.bundle_id` and pass it to both R readers.
+Preparation is local. **Submitting sends the essays to Anthropic and may
+incur charges.** Submit once, then collect the accepted job. Collection can
+wait; if it is still partial, collect again later. On supported POSIX
+sessions, add `progress = TRUE` to show progress.
 
 ```{r, eval=FALSE}
-audit <- scoring_batch_provenance("messages-batch", bundle_id)
-audit$results
-scoring_batch_usage("messages-batch", bundle_id)
+submitted <- submit_scoring_batch(prepared) # potentially billable
+collected <- collect_scoring_batch("messages-batch", wait_seconds = 30,
+                                   save_reference = TRUE)
+scoring_status("messages-batch")
 ```
 
-The installed synthetic check verifies exact Haiku previews and preparation
-for both grouping modes and all explanation orders. One grouped Haiku and
-the Sonnet fixtures exercise original-job collection and once-per-member usage.
-Live provider qualification and the result acceptance handoff remain
-tracked separately. [Installed check](../docs/documentation-release.md#ordinary-messages-batch-pin) ·
-[Result acceptance dependency](https://github.com/shmercer/rubricLLM/issues/89)
+Once collection returns `status == "ok"`, the saved reference lets you reopen
+verified results and usage, including in a fresh R session. Usage is counted
+once per physical request, even when grouped traits share that request.
+
+```{r, eval=FALSE}
+saved <- read_scoring_run("messages-batch")
+audit <- scoring_batch_provenance(saved)
+audit$results[c("item_id", "trait_id", "primary_score")]
+scoring_batch_usage(saved)
+```
+
+If the reference has not been saved yet, continue collecting with
+`save_reference = TRUE`. Keep the original key configured for collection.
+If submission was interrupted, inspect `scoring_status()` before acting;
+collection can recover an acceptance already committed by the backend.
+
+The installed synthetic checks cover Haiku and Sonnet preparation and
+collection; they do not establish live provider qualification. The supported
+single-job envelope and backend evidence are in the [technical notes](../docs/documentation-release.md#ordinary-messages-batch-pin).
+
+## Collect original Messages waves
+
+For a larger ordinary Haiku or Sonnet run, the supported backend can split
+requests into original jobs. Use the same specification above and a new run
+directory. The supported envelope is up to 32 jobs, each with up to 128
+physical requests and 100,000 encoded input bytes. Haiku wave preparation
+uses together output order and omits reasoning.
+
+Plain collection reads already accepted jobs and does not start another job.
+Advancing can submit another job to Anthropic and **may incur charges**. Use
+the original key and store. Inspect status after an interruption, especially
+if acceptance is uncertain.
+
+```{r, eval=FALSE}
+prepared <- prepare_scoring_batch(spec, "messages-waves")
+submitted <- submit_scoring_batch(prepared) # potentially billable
+pending <- collect_scoring_batch("messages-waves", wait_seconds = 30)
+scoring_status("messages-waves")$data$original_jobs
+# Explicitly allow further eligible jobs to start; potentially billable.
+finished <- collect_scoring_batch("messages-waves", advance_waves = TRUE,
+                                  wait_seconds = 1800,
+                                  save_reference = TRUE)
+if (finished$status == "ok") {
+  audit <- scoring_batch_provenance("messages-waves")
+  audit$results[c("item_id", "trait_id", "primary_score")]
+  scoring_batch_usage("messages-waves")
+}
+```
+
+Repeat collection as needed. A final saved reference can be reopened in a fresh
+session. Task-level plan coverage and Anthropic expiration retry require a
+single original job; multi-job retry is not covered here.
 
 ## Submit and collect an ordinary Responses job
 
@@ -394,67 +371,6 @@ The installed synthetic check covers grouped Luna with explanations first
 and independent Terra with scores first, both with two scored exemplars.
 It verifies one upload and create per original store and accounts for usage
 once per physical member. [Installed check](../docs/documentation-release.md#ordinary-openai-responses-batch-pin)
-
-## Collect original Messages waves
-
-Use the shared `anthropic_original_wave_wait_backend` wheel (JudgmentLLM
-#258) with ordinary Haiku 5.5 or Sonnet 5.5 rubric scoring. Set
-`capture = "full"`, native Messages output, cache off, and an explicit
-output cap of up to 8,192 tokens. Haiku wave preparation uses together
-output order and omits reasoning. JudgmentLLM partitions physical requests
-in order and starts one outstanding job at a time. The verified envelope
-is 128 physical requests and 100,000 encoded input bytes per job, up to
-32 original jobs. The result reader allows 64 KiB per record and 8 MiB per
-job. Each collection pass allows up to 30 seconds, 1,024 I/O steps and
-128 result rows.
-
-Use the verified console and your rubric and response data frame.
-
-```{r, eval=FALSE}
-store <- "messages-batch"
-spec <- scoring_spec(
-  "anthropic", "messages", "claude-haiku-5-5",
-  input = rubric_responses(responses), rubric = rubric, capture = "full",
-  generation = generation_spec(max_output_tokens = 4096L),
-  execution = execution_spec("batch_native", grouping = "grouped", cache_policy = "off"),
-  prompt = prompt_spec(structured_output = "native",
-                       native_mechanism = "anthropic.messages.output_config.format")
-)
-prepared <- prepare_scoring_batch(spec, store)
-prepared
-submitted <- submit_scoring_batch(prepared)
-submitted
-pending <- collect_scoring_batch(store, wait_seconds = 30, progress = TRUE)
-scoring_status(store)$data$original_jobs
-audit <- scoring_batch_provenance(store, attr(pending, "bundle_id"))
-audit$results[c("item_id", "trait_id", "primary_score")]
-```
-
-Keep the original store. Plain collection reads accepted jobs. Use the
-same configured Anthropic key to authorize further eligible starts.
-`resume_scoring_batch(store)` advances at most one eligible original job.
-In local status, `capacity_waiting` denotes a queued original job.
-`acceptance_uncertain` denotes a create whose acknowledgment is missing.
-It retains the slot. After an interruption, reopen the original store with
-`read_scoring_run()` and inspect `scoring_status()` before continuing.
-
-```{r, eval=FALSE}
-finished <- collect_scoring_batch(store, advance_waves = TRUE,
-                                  wait_seconds = 1800, save_reference = TRUE)
-if (finished$status == "ok") {
-  final <- scoring_batch_provenance(store)
-  final$results[c("item_id", "trait_id", "primary_score")]
-  scoring_batch_usage(store)
-  summary(final)
-}
-```
-
-In a fresh R session, status and named audit reopening work without a key.
-Use a collection response's bundle ID for a partial cut and omit it after
-saving a final reference. Grouped traits share one usage row per physical
-request. A reported zero stays zero and an unavailable counter is `NA`.
-Task-level plan coverage and Anthropic expiration retry require a single
-original job.
 
 ## Collect original Responses waves
 
