@@ -67,7 +67,8 @@ test_that("Batch retry transports the exact selection privately and cleans up af
 })
 
 test_that("Legacy retry keeps small flags and refuses oversized arguments before claiming", {
-  run <- list(provider = "openai", store = withr::local_tempdir(), run_id = strrep("a", 64L))
+  store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
+  run <- list(provider = "openai", store = store, run_id = strrep("a", 64L))
   backend <- list(executable = "judgmentllm")
   cut <- list(bundle_id = strrep("b", 64L))
   uids <- paste0("request-", sprintf("%064x", seq_len(2048L)))
