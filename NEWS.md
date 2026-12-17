@@ -1,5 +1,8 @@
 # rubricLLM 0.0.0.9000
 
+* Follow the Study Workflow guide to reopen saved OpenAI Responses waves,
+  inspect verified retry eligibility, and export the chosen research cut.
+
 * Export saved OpenAI Responses Batch cuts across jobs with the direct study
   handoff script. The default reads original results. Use `--include-retries`
   to read a combined cut against the original plan, with usage from both scopes.

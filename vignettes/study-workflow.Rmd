@@ -119,16 +119,156 @@ compatible backend to inspect progress. For a supported pending Batch job,
 continue collection from the original handle. Reopening and collecting follow
 the original work. Retry requires a supported recovery step and verified
 eligibility, which cannot be inferred from a missing score or a status in a
-result table. Multi-job Batch adoption and the general safe-retry workflow
-are tracked separately.
+result table. For the supported OpenAI multi-job route, follow the saved-run
+walkthrough below. Broader multi-job Batch adoption and safe retry are
+tracked separately.
 [Multi-job Batch (#115)](https://github.com/shmercer/rubricLLM/issues/115) ·
 [Safe retry (JudgmentLLM #134)](https://github.com/shmercer/judgmentLLM/issues/134)
 
-## Check which scores came back
+## Review a saved OpenAI Responses wave run
+
+Use this walkthrough for one ordinary direct Luna or Terra Responses
+native Batch run split across jobs. Keep the original run directory and
+inputs at their recorded paths. Use the reviewed JudgmentLLM #268 console
+from `openai_wave_rubric_schedule_backend` in the compatibility manifest.
+Follow Backend Setup to match the wheel SHA-256. The execution guide shows
+how to collect the original waves, save a settled reference with
+`save_reference = TRUE`, and keep an earlier partial cut's ID from
+`attr(collected, "bundle_id")`.
+[Backend Setup](backend-setup.html) ·
+[Compatibility manifest](https://github.com/shmercer/rubricLLM/blob/main/inst/compatibility.json) ·
+[Collect original Responses waves](batch-workflows.html#collect-original-responses-waves)
+
+### Reopen the original and an earlier partial cut
+
+In a fresh R or RStudio session, open your study project. Replace the paths
+and use the exact partial bundle ID you saved from collection. These
+readers work offline without a provider key. If you kept only a named
+original cut, run the named call and use that cut until the original jobs
+settle.
+
+```{r wave-original-cuts, eval=FALSE}
+library(rubricLLM)
+backend <- rubricllm_backend("/path/to/reviewed-268/bin/judgmentllm")
+run_dir <- "/path/to/original-openai-wave-run"
+run <- read_scoring_run(run_dir)
+partial_id <- "PASTE_SAVED_ORIGINAL_PARTIAL_BUNDLE_ID"
+
+original <- scoring_batch_coverage(run, backend = backend)
+partial <- scoring_batch_coverage(run, bundle_id = partial_id, backend = backend)
+original$overall
+partial$overall
+partial$by_essay
+```
+
+The settled original cut shows the outcomes of the original jobs, including
+any gaps after settlement. The named partial cut stays at the point you
+saved it, even after the run settles. Both use the full original essay
+and trait plan, including essays with no results. For example, the
+synthetic run used to verify this workflow has 12 planned scores, with
+2 admitted in the earlier partial cut, 2 in the settled original, and
+10 in the settled combined cut after retry. The first two counts can agree
+even when more original outcomes have been verified.
+
+### Check which requests are ready for retry
+
+Inspect the saved settled original cut with the reviewed JudgmentLLM #265
+console from `batch_retry_uid_file_backend`. Use this console for retry
+inspection and dispatch, and keep the #268 console selected above for
+coverage and export. Each eligibility row describes an original physical
+request. A missing score alone gives no eligibility evidence.
+`verified_expiration` means the backend verified expiration in the
+original job's ended results. Use `dispatch_ready` to select essays from
+that settled cut. An earlier named original partial cut may show verified
+expirations with `dispatch_ready` still false. If the original requests
+already have linked retries, inspection can report them as `superseded`.
+
+```{r wave-retry-inspect, eval=FALSE}
+retry_backend <- rubricllm_backend("/path/to/reviewed-265/bin/judgmentllm")
+eligibility <- retry_scoring_batch(run, backend = retry_backend, inspect = TRUE)
+eligibility[c("item_id", "reason", "dispatch_ready")]
+ready_essays <- unique(eligibility$item_id[eligibility$dispatch_ready])
+ready_essays
+```
+
+If you are ready to send a new retry and have approval for the essay text
+and charges, configure the original OpenAI account. This example selects
+all essays shown as ready. Review the list before running it. Each selected
+essay contributes all its eligible requests, and grouped traits travel
+together.
+
+```{r wave-retry-send, eval=FALSE}
+if (length(ready_essays)) {
+  retry <- retry_scoring_batch(run, item_ids = ready_essays, backend = retry_backend)
+  retry$next_action
+}
+```
+
+Keep the exact selection if retry is interrupted. Follow the verified retry
+workflow to collect accepted jobs on the same run and repeat the same
+selection when a follow-up job needs to advance or acceptance needs to be
+reconciled. Collect with `save_reference = TRUE` to save the combined
+reference after settlement.
+[Verified OpenAI retry and recovery](batch-workflows.html#retry-verified-expired-responses)
+
+### Inspect one cut for analysis and export
+
+With a saved settled combined reference, reopen it offline. For a named
+combined cut, also pass its saved `bundle_id` with
+`include_retries = TRUE`. When only original work is in scope, use
+`coverage <- original` or `coverage <- partial` for the same table checks.
+
+```{r wave-analysis, eval=FALSE}
+coverage <- scoring_batch_coverage(run, backend = backend, include_retries = TRUE)
+coverage[["cut"]][c("bundle_id", "cut_kind", "disposition")]
+coverage[c("overall", "by_trait")]
+
+scores <- subset(coverage[["results"]], status == "complete" & !is.na(primary_score),
+                 select = c(item_id, trait_id, primary_score, primary_score_kind,
+                            explanation))
+explanations <- coverage[["assessments"]][c("item_id", "trait_id",
+                                           "explanation_requested", "explanation_available")]
+head(scores)
+head(explanations)
+head(coverage[["usage"]][c("member_state", "input_tokens", "output_tokens")])
+coverage[["usage_summary"]][c("n_observed_attempts", "tokens", "reported_charges")]
+```
+
+The combined cut keeps the original denominator and admits verified scores
+from successful retries. The original failures remain in `coverage$results`.
+The explanation flags include every planned assessment, so you can distinguish
+missing requested explanations from explanations you never requested. Each
+grouped request contributes one usage record per physical attempt. Read
+known token subtotals with their reporting counts and keep reported charges
+separate from estimates. Use one cut per run for usage. Adding attempt
+counts across these cuts would double-count original attempts.
+
+For analysis files, follow the merged #153 research export. Open a terminal
+in the script's `docs/study-handoff` directory. Replace the console path
+with your reviewed #268 executable, and supply the original run path, your
+study condition label and a new output directory outside the run. The
+command sets `RUBRICLLM_BACKEND` for this export process only. This selects
+#268 even if your terminal has the #265 retry console configured.
+
+The script writes score, assessment, coverage and usage tables and a
+typed RDS with the verified run and cut identities. For an original
+export omit `--include-retries`. For a named cut put its saved bundle ID
+after the output directory and before the flag, if used.
+[Research export instructions](https://github.com/shmercer/rubricLLM/blob/main/docs/study-handoff/README.md#openai-responses-runs-split-across-jobs) ·
+[Research export (#153)](https://github.com/shmercer/rubricLLM/pull/153)
+
+```sh
+# Linux or macOS
+RUBRICLLM_BACKEND="/path/to/reviewed-268/bin/judgmentllm" \
+  Rscript --vanilla export-direct.R "/path/to/original-openai-wave-run" \
+  my_condition combined-export --include-retries
+```
+
+## Check which scores came back on supported single-job runs
 
 Reopen the original directory for an ordinary direct OpenAI Responses,
 Anthropic Messages (Haiku 5.5 or Sonnet 5.5), or configured Gemini Developer
-rubric Batch run. For Gemini, select the console from
+rubric Batch run with one original job. For Gemini, select the console from
 `gemini_rubric_batch_schedule_backend`. For OpenAI or Anthropic, use the
 reviewed schedule console for that route. `scoring_batch_coverage()` verifies
 the original plan and result cut locally without provider credentials.
@@ -220,6 +360,10 @@ For other routes, use the results and usage readers documented for your
 workflow. Keep the study plan for tracking intended assessments. Run the
 applicable block after loading rubricLLM and selecting the compatible
 JudgmentLLM console as `backend`.
+
+For Anthropic Messages waves, use `scoring_batch_provenance()` and
+`summary()` to inspect committed scores and physical member coverage.
+[Native Batch Workflows](batch-workflows.html#inspect-a-saved-batch-audit)
 
 For a supported Decisions run, reopen the verified results and read the
 usage table. The summary shows token totals where available and how many

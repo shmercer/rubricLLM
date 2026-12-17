@@ -573,11 +573,16 @@ summary(scoring_batch_provenance(store, partial_id))
 
 A grouped response contributes one physical usage record, regardless of trait
 count. The audit summary shows receipt coverage and observed token subtotals
-alongside complete totals. The current backend exposes task-level coverage
-through `scoring_batch_coverage()` for single-job runs. The multi-job workflow
-uses named audits for score rows and member coverage. The installed synthetic
-checks use reduced fixture limits. Use the [verified retry workflow](#retry-verified-expired-responses)
-for expired requests from original wave jobs.
+alongside complete totals. This older execution example uses the #248
+console and named audits for multi-job score rows and member coverage.
+The earlier schedule reader covers single-job runs. For task-level
+coverage of original and combined OpenAI Responses wave cuts, use the
+reviewed #268 schedule console with `scoring_batch_coverage()`.
+Use one cut per run for usage. Adding attempt counts across overlapping
+cuts would double-count attempts. The installed synthetic checks use
+reduced fixture limits.
+[Study Workflow for #268](study-workflow.html#review-a-saved-openai-responses-wave-run) ·
+[Verified retry workflow](#retry-verified-expired-responses)
 
 ## Reopen a saved settled cut
 
