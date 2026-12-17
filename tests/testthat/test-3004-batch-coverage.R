@@ -128,20 +128,74 @@ test_that("only Responses coverage accepts the earlier schedule console", {
   ), "package payload fingerprint", class = "rubricllm_scoring_batch_unsupported")
 })
 
-test_that("Anthropic wave coverage requires its reviewed console and named retry cut", {
+test_that("Anthropic wave coverage binds its backend role to the verified input seal", {
   run <- list(mode = "batch_native", provider = "anthropic", endpoint = "messages",
-              model = "claude-haiku-5-5", batch = list(original_shards = list("first", "second")))
+              model = "claude-haiku-5-5", run_id = strrep("c", 64L),
+              store = withr::local_tempdir())
+  run$batch <- list(original_shards = list("first", "second"),
+                    manifest = file.path(run$store, "manifest.json"))
+  manifest <- list(schema_version = 14L, run_id = run$run_id, task_kind = "rubric",
+                   capture = "full", execution = list(mode = run$mode, cache_policy = "off"),
+                   generation = run[c("provider", "endpoint", "model")],
+                   batch_context = run[c("endpoint", "model")],
+                   batch_shard_count = 2L, batch_member_count = 4L,
+                   ordinary_partition = list(max_requests = 512L, max_input_bytes = 4194304L,
+                                             max_result_source_bytes = 33554432L))
+  seal <- function() {
+    bytes <- charToRaw(rubric_encode_json(manifest))
+    writeBin(bytes, run$batch$manifest)
+    digest::digest(bytes, algo = "sha256", serialize = FALSE)
+  }
+  run$batch$manifest_sha256 <- seal()
+
+  pin <- NULL
+  dispatches <- character()
   testthat::local_mocked_bindings(
     scoring_saved_handle = identity,
-    scoring_run_backend = function(...) stop("Unexpected backend command"),
+    scoring_run_backend = function(...) {
+      dispatches <<- c(dispatches, "discover")
+      list(version = pin$version)
+    },
+    probe_backend_identity = function(backend) {
+      dispatches <<- c(dispatches, "identity")
+      info <- list(installed_identity_version = 1L, package_version = pin$version,
+                   package_payload_sha256 = pin$package_payload_sha256,
+                   named_batch_audit_verification =
+                     list(schema_version = 1L, audit_schema_versions = list(3L)))
+      response <- list(schema_version = 1L, command = "installed-identity", status = "ok",
+                       run_id = NULL, run_status = NULL, artifacts = structure(list(), names = character()),
+                       data = info, error = NULL)
+      list(status = 0L, stdout = rubric_encode_json(response))
+    },
+    verified_rubric_batch_schedule = function(...) stop("Unexpected rubric schedule dispatch"),
     .package = "rubricLLM"
   )
-  roles <- rubric_batch_schedule_backend_roles(run)
-  expect_identical(roles, c("anthropic_wave_rubric_schedule_backend", anthropic_retry_wait_role))
-  for (role in roles) expect_true(result_sha256(read_backend_pin(role)$package_payload_sha256))
+  old_roles <- c("anthropic_wave_rubric_schedule_backend", anthropic_retry_wait_role)
+  expect_identical(rubric_batch_schedule_backend_roles(run), old_roles)
+  expect_identical(rubric_batch_schedule_backend_roles(run, include_retries = TRUE), old_roles)
   expect_error(scoring_batch_coverage(run, include_retries = TRUE),
                "published combined Anthropic Batch bundle_id",
                class = "rubricllm_result_reference_error")
+
+  bundle_id <- strrep("b", 64L)
+  manifest$ordinary_partition$max_input_bytes <- 33554432L
+  changed_digest <- seal()
+  expect_error(scoring_batch_coverage(run, bundle_id), class = "rubricllm_backend_protocol_error")
+  run$batch$manifest_sha256 <- changed_digest
+  expect_identical(rubric_batch_schedule_backend_roles(run), anthropic_large_input_wave_role)
+  expect_error(scoring_batch_coverage(run, bundle_id, include_retries = TRUE),
+               "Combined coverage for the 32 MiB", class = "rubricllm_scoring_batch_unsupported")
+  expect_error(scoring_batch_coverage(run, include_retries = TRUE),
+               "Combined coverage for the 32 MiB", class = "rubricllm_scoring_batch_unsupported")
+  expect_length(dispatches, 0L)
+
+  for (role in old_roles) {
+    pin <- read_backend_pin(role)
+    dispatches <- character()
+    expect_error(scoring_batch_coverage(run, bundle_id), "package payload fingerprint",
+                 class = "rubricllm_scoring_batch_unsupported")
+    expect_identical(dispatches, c("discover", "identity"))
+  }
 })
 
 test_that("the exact schedule build is accepted for the direct lifecycle", {

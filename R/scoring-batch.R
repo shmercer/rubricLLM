@@ -135,7 +135,11 @@
 #'   Select `anthropic_verified_original_wave_wait_backend` for the verified
 #'   Messages wave release workflow or `anthropic_retry_wait_backend` to
 #'   wait and advance an already registered multi-job Messages retry.
-#'   These wheels and the earlier
+#'   Select `anthropic_large_input_original_wave_backend` (JudgmentLLM #276)
+#'   for original waves with up to 512 physical requests and 32 MiB of encoded
+#'   create input per job. This role supports original collection, advancement
+#'   and coverage. Use the earlier retry roles with their supported seals.
+#'   The earlier verified release and retry wait wheels and the
 #'   `anthropic_expanded_original_wave_backend` wheel support up to 512
 #'   physical requests and 4 MiB of encoded input per job, including runs with
 #'   one expanded job. Results stream with a 64 KiB record limit and a

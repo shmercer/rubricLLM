@@ -74,8 +74,9 @@ audit digest. Reopening verifies these against the original store
 without credentials or publication. Explicit IDs select historical
 cuts independently of the saved reference. For original Responses and
 Messages waves, use a reviewed wave wheel and the bundle ID returned
-by collection to reopen a partial cut. For expanded Messages seals use
-\code{anthropic_verified_original_wave_wait_backend} or the earlier
+by collection to reopen a partial cut. For 32 MiB original Messages
+waves, use \code{anthropic_large_input_original_wave_backend}. For earlier
+expanded Messages seals use \code{anthropic_verified_original_wave_wait_backend} or the
 \code{anthropic_expanded_original_wave_backend}. Historical Messages waves can
 also use \code{anthropic_original_wave_wait_backend}. The named cut
 verifies the original jobs and their retained acceptance evidence.

@@ -135,12 +135,12 @@ with patch.object(runpy, "run_path", synthetic_scores):
     phase("wrong_key", "replacement")
     assert service.events() == before
 
-    if case in ("retained", "uncertain"):
-        fault = "after_ordinary_create_binding" if case == "retained" else "after_batch_forward"
+    if case in ("retained", "capacity", "uncertain"):
+        fault = "after_batch_forward" if case == "uncertain" else "after_ordinary_create_binding"
         phase("interrupt", key, fault)
         assert posts() == [create, create]
         before = service.events()
-        phase("retained" if case == "retained" else "uncertain_status")
+        phase("uncertain_status" if case == "uncertain" else "retained")
         assert service.events() == before
     if case == "uncertain":
         phase("uncertain_again", key)
@@ -154,8 +154,14 @@ with patch.object(runpy, "run_path", synthetic_scores):
     assert service.events() == before
     phase("replay", key)
     assert posts() == [create, create]
-    requests = [request["custom_id"] for index in (1, 2)
-                for request in json.loads(service.body(index))["requests"]]
+    bodies = [service.body(index) for index in (1, 2)]
+    if case == "capacity":
+        assert all(4 * 1024**2 < len(body) <= 32 * 1024**2 for body in bodies)
+        for ordinal, body in enumerate(bodies, 1):
+            print(f"Original job {ordinal}: {len(body)} POST bytes, "
+                  f"sha256={hashlib.sha256(body).hexdigest()}", flush=True)
+    requests = [request["custom_id"] for body in bodies
+                for request in json.loads(body)["requests"]]
     assert len(requests) == len(set(requests)) == 4
     for path in (root / "store").rglob("*"):
         if path.is_file():
@@ -168,6 +174,7 @@ def main():
     pin_path = inputs.parents[1] / "inst/compatibility.json"
     policy = json.loads(pin_path.read_text())
     roles = ("anthropic_original_wave_wait_backend", "anthropic_expanded_original_wave_backend",
+             "anthropic_large_input_original_wave_backend",
              "anthropic_verified_original_wave_wait_backend")
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
     matches = [role for role in roles if policy[role]["wheel_sha256"] == digest]
@@ -188,14 +195,19 @@ def main():
 
     sys.path.insert(0, str(installed))
     factory = runpy.run_path(str(source / "scripts/anthropic_batch_fixture.py"))["Service"]
-    cases = sys.argv[5:] or ["advance", "retained", "uncertain", "single"]
-    available = {"advance", "retained", "uncertain", "single"}
+    if role == "anthropic_large_input_original_wave_backend":
+        available = {"capacity"}
+        cases = sys.argv[5:] or ["capacity"]
+    else:
+        available = {"advance", "retained", "uncertain", "single"}
+        cases = sys.argv[5:] or ["advance", "retained", "uncertain", "single"]
     verified_release = role == "anthropic_verified_original_wave_wait_backend"
     if verified_release:
         available.add("release-held")
         if not sys.argv[5:]:
             cases.append("release-held")
     assert set(cases) <= available
+    runpy.run_path(str(inputs.with_name("check-installed-backend.py")))["block_sockets"]()
     with TemporaryDirectory(prefix="rubric-anthropic-waves-") as scratch:
         for case in cases:
             check_case(Path(scratch) / case, case, source, installed, library, inputs, factory,

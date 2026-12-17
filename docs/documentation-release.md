@@ -801,6 +801,17 @@ physical usage across the partial and final named cuts.
 
 #### Anthropic original wave wait pin
 
+The `anthropic_large_input_original_wave_backend` role in
+[compatibility.json](../inst/compatibility.json) uses the shared JudgmentLLM
+[#276](https://github.com/shmercer/judgmentLLM/pull/276) wheel for ordinary direct
+Messages original waves. The backend seals up to 512 physical requests and
+32 MiB of exact encoded create input per job. Use the ordinary prepare, submit,
+collect and resume functions. Fresh R sessions can reopen named partial or
+settled original cuts with `scoring_batch_coverage()` and
+`scoring_batch_usage()` without provider credentials. The earlier retry pins
+apply to their reviewed seals. The installed harness below defaults to the
+large-input original-run case when given the #276 wheel.
+
 The `anthropic_expanded_original_wave_backend` role in
 [compatibility.json](../inst/compatibility.json) uses the shared JudgmentLLM
 [#259](https://github.com/shmercer/judgmentLLM/pull/259) wheel. Verify the wheel

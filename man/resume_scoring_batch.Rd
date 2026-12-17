@@ -43,8 +43,9 @@ for expanded Responses jobs. Earlier Responses pins include
 \code{openai_original_wave_wait_backend}, \code{openai_wave_retry_backend}, or
 \code{openai_partitioned_retry_backend} wheel in
 \code{compatibility.json} for Responses. For Messages, use
-\code{anthropic_verified_original_wave_wait_backend}. Earlier reviewed
-Messages wheels include \code{anthropic_expanded_original_wave_backend} and,
+\code{anthropic_large_input_original_wave_backend} for 32 MiB original waves
+or \code{anthropic_verified_original_wave_wait_backend} for earlier seals.
+Earlier reviewed Messages wheels include \code{anthropic_expanded_original_wave_backend} and,
 for historical seals, \code{anthropic_original_wave_wait_backend}. Use the same
 key and store as submit. Resume can reconcile retained receipts and admit at most one eligible
 original job in seal order. An uncertain operation holds capacity.

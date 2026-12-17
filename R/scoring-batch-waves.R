@@ -89,8 +89,9 @@ batch_wave_run_view <- function(run, response, success) {
 #'   `openai_original_wave_wait_backend`, `openai_wave_retry_backend`, or
 #'   `openai_partitioned_retry_backend` wheel in
 #'   `compatibility.json` for Responses. For Messages, use
-#'   `anthropic_verified_original_wave_wait_backend`. Earlier reviewed
-#'   Messages wheels include `anthropic_expanded_original_wave_backend` and,
+#'   `anthropic_large_input_original_wave_backend` for 32 MiB original waves
+#'   or `anthropic_verified_original_wave_wait_backend` for earlier seals.
+#'   Earlier reviewed Messages wheels include `anthropic_expanded_original_wave_backend` and,
 #'   for historical seals, `anthropic_original_wave_wait_backend`. Use the same
 #'   key and store as submit. Resume can reconcile retained receipts and admit at most one eligible
 #'   original job in seal order. An uncertain operation holds capacity.

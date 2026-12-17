@@ -33,8 +33,9 @@ wheel in \code{compatibility.json} for the sealed GPT-6 Luna study workflow
 and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
 \code{batch_progress_backend} for the general progress-enabled workflow.
 Use \code{ordinary_anthropic_batch_backend} for single-job Haiku and Sonnet
-Messages, \code{anthropic_expanded_original_wave_backend} for expanded original
-waves, or \code{anthropic_original_wave_wait_backend} for historical waves.
+Messages, \code{anthropic_large_input_original_wave_backend} for 32 MiB
+original waves, \code{anthropic_expanded_original_wave_backend} for earlier
+expanded waves, or \code{anthropic_original_wave_wait_backend} for historical waves.
 Use \code{anthropic_partitioned_retry_backend} for original waves and bounded
 follow-up jobs. The historical \code{anthropic_wave_retry_backend} supports one
 follow-up job.
