@@ -6,7 +6,7 @@ test_that("The verified Messages wave wheel keeps partitioned retry scoped to An
   role <- "anthropic_verified_original_wave_wait_backend"
   expect_true(role %in% anthropic_expanded_wave_backend_role)
   expect_true(role %in% anthropic_direct_batch_roles("claude-haiku-5-5"))
-  for (pin in c(role, "anthropic_partitioned_retry_backend", batch_retry_file_role)) {
+  for (pin in c(role, anthropic_retry_wait_role, "anthropic_partitioned_retry_backend", batch_retry_file_role)) {
     expect_true(batch_partitioned_retry_identity(identity_from_pin(pin), anthropic_partitioned_retry_roles))
   }
   expect_false(batch_partitioned_retry_identity(identity_from_pin(role), openai_partitioned_retry_role))
@@ -40,7 +40,7 @@ test_that("Retry wait validates its duration and rejects inspection and single-j
   }
   expect_error(retry_scoring_batch("store", inspect = TRUE, wait_seconds = 1),
                "Omit `wait_seconds`")
-  expect_error(retry_scoring_batch("store", wait_seconds = 1), "OpenAI Responses Batch wave run",
+  expect_error(retry_scoring_batch("store", wait_seconds = 1), "Responses or Anthropic Messages Batch wave run",
                class = "rubricllm_scoring_batch_unsupported")
 })
 
@@ -67,6 +67,26 @@ test_that("Waiting reopens only a matching, non-refused saved selection", {
                             original$decision_path, run)
   expect_error(reopen(items), class = "rubricllm_batch_retry_selection_error")
   expect_length(list.files(batch_retry_directory(run)), 2L)
+})
+
+test_that("The Anthropic retry wait pin must also advertise the wait capability", {
+  run <- list(provider = "anthropic", endpoint = "messages", model = "claude-haiku-5-5",
+              mode = "batch_native", batch = list(original_shards = list("job")))
+  pin <- read_backend_pin(anthropic_retry_wait_role)
+  local_mocked_bindings(
+    read_anthropic_batch_preparation = function(...) list(trait_groups = list("trait"), batch_member_count = 3L),
+    check_anthropic_wave_preparation = function(...) NULL,
+    scoring_run_backend = function(...) list(executable = "judgmentllm"),
+    check_named_batch_audit_backend = function(backend, schema, run, roles) {
+      expect_identical(roles, anthropic_retry_wait_role)
+      list(package_version = pin$version, package_payload_sha256 = pin$package_payload_sha256)
+    },
+    scoring_progress_capability = function(backend, capability) {
+      identical(capability, "anthropic-messages-expiration-retry-v1")
+    }
+  )
+  expect_error(anthropic_retry_backend(run, NULL, waiting = TRUE), "advertise Anthropic retry wait",
+               class = "rubricllm_scoring_batch_unsupported")
 })
 
 test_that("An empty verified selection leaves no Anthropic retry claim", {

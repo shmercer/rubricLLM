@@ -14,9 +14,10 @@
 #' @param progress Show redacted retry progress on POSIX. Defaults to
 #'   the interactive setting on POSIX and `FALSE` elsewhere.
 #' @param wait_seconds Optional positive wait of up to 86,400 seconds. With
-#'   the reviewed `openai_retry_wait_backend` console, collect and advance an
-#'   already registered multi-job OpenAI Responses retry. Use the same essay
-#'   IDs, or omit them again if the original call omitted them.
+#'   the reviewed `openai_retry_wait_backend` or `anthropic_retry_wait_backend`
+#'   console, collect and advance an already registered multi-job retry.
+#'   Use the same saved original cut and essay IDs, or omit the IDs again
+#'   if the original call omitted them.
 #' @return For inspection, a data frame with one row per original physical
 #'   request, its essay and traits, eligibility and the backend reason.
 #'   For Messages and wave runs, `task_ids` identifies the planned tasks. Essay and trait
@@ -31,8 +32,9 @@
 #'   dispatch order and `data$create_receipt` is the latest verified acceptance
 #'   available to this call. The named audit has each job's receipt.
 #'   With `wait_seconds`, `status = "ok"` means all jobs in this selection
-#'   have verified terminal collection. A partial response can already have
-#'   accepted receipts for every job.
+#'   have verified terminal collection. Some requests may still have ended
+#'   in failure. A partial response can already have accepted receipts for
+#'   every job while results are pending.
 #' @details Use the reviewed `batch_retry_uid_file_backend` wheel for large
 #'   selections on supported Responses and Messages Batch runs. The
 #'   `anthropic_verified_original_wave_wait_backend` wheel also supports
@@ -47,7 +49,8 @@
 #'   A Responses wave expiration can already be eligible in a named partial cut.
 #'   For direct Haiku 5.5 and Sonnet 5.5 Messages original waves, use
 #'   `anthropic_verified_original_wave_wait_backend` or
-#'   `anthropic_partitioned_retry_backend` for bounded follow-up jobs.
+#'   `anthropic_partitioned_retry_backend` for bounded follow-up jobs, or
+#'   `anthropic_retry_wait_backend` (JudgmentLLM #273) for timed recovery.
 #'   The historical `anthropic_wave_retry_backend` and
 #'   `anthropic_batch_retry_backend` wheels retain their one-job retry support.
 #'   Use the original Anthropic key and save the settled original cut.
@@ -74,8 +77,8 @@
 #'   uncertain acceptance. On Responses, reconcile and collect an existing
 #'   retry before starting a different selection. If a competing retry was refused and
 #'   verified as unregistered, a later call checks current eligibility again.
-#'   To wait and advance an already registered multi-job Responses selection,
-#'   repeat the exact call with `wait_seconds` and the original OpenAI key.
+#'   To wait and advance an already registered multi-job Responses or Messages
+#'   selection, repeat the exact call with `wait_seconds` and the original key.
 #'   JudgmentLLM collects accepted jobs and verifies the preceding jobs before
 #'   it can dispatch a follow-up. An unresolved acknowledgment can end the
 #'   wait early. Repeat the same timed call to continue. If the original call
@@ -115,14 +118,14 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   run <- scoring_saved_handle(run)
   waves <- batch_original_waves(run)
   openai_waves <- batch_openai_waves(run)
-  if (waiting && !openai_waves) {
-    batch_unsupported("Retry wait requires an ordinary OpenAI Responses Batch wave run.", run)
+  if (waiting && !(openai_waves || batch_anthropic_waves(run))) {
+    batch_unsupported("Retry wait requires an ordinary OpenAI Responses or Anthropic Messages Batch wave run.", run)
   }
   if (!is.null(bundle_id) && !(openai_waves && inspect && result_sha256(bundle_id))) {
     stop("`bundle_id` is available for inspection of original OpenAI wave cuts. For Anthropic, save the settled original cut first.", call. = FALSE)
   }
   anthropic <- identical(run$provider, "anthropic")
-  backend <- if (anthropic) anthropic_retry_backend(run, backend) else
+  backend <- if (anthropic) anthropic_retry_backend(run, backend, waiting = waiting) else
     openai_retry_backend(run, backend, waiting = waiting)
   if (!is.null(bundle_id)) {
     audit <- read_batch_wave_audit(run, backend, bundle_id)
@@ -204,6 +207,8 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   if (waiting) {
     response$next_action <- if (response$status == "ok") {
       "Collection for this selection settled. Use collect_scoring_batch(save_reference = TRUE)."
+    } else if (anthropic_partitioned && response$data$batch$unresolved_operations > 0L) {
+      anthropic_retry_pending
     } else {
       paste("Repeat the same retry_scoring_batch() call with wait_seconds to continue the saved selection.",
             "Use collect_scoring_batch() to read accepted jobs without advancing the retry.")

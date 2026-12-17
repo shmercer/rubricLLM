@@ -13,6 +13,7 @@
 #'   For OpenAI waves, select the `openai_wave_rubric_schedule_backend` build.
 #'   The `openai_retry_wait_backend` build also reads these named cuts.
 #'   For Anthropic waves, select the `anthropic_wave_rubric_schedule_backend` build.
+#'   The `anthropic_retry_wait_backend` build also reads these named cuts.
 #'   For Gemini, select the `gemini_rubric_batch_schedule_backend` build.
 #' @param include_retries Read a cumulative original-and-retry wave cut.
 #'   For Anthropic Messages, supply the combined cut's `bundle_id` and
@@ -150,7 +151,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
 
 rubric_batch_schedule_backend_roles <- function(run) {
   if (batch_openai_waves(run)) return(c("openai_wave_rubric_schedule_backend", openai_retry_wait_role))
-  if (batch_anthropic_waves(run)) return("anthropic_wave_rubric_schedule_backend")
+  if (batch_anthropic_waves(run)) return(c("anthropic_wave_rubric_schedule_backend", anthropic_retry_wait_role))
   if (batch_gemini_route(run)) return("gemini_rubric_batch_schedule_backend")
   c("rubric_batch_schedule_backend",
     if (batch_direct_responses(run)) "openai_rubric_batch_schedule_backend",

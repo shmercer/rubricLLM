@@ -1,6 +1,7 @@
 """Run installed R Batch retry with the pinned JudgmentLLM synthetic service.
 
-Usage: python -B scripts/check-anthropic-wave-retry.py SOURCE WHEEL INSTALLED R_LIBRARY
+Usage: python -B scripts/check-anthropic-wave-retry.py SOURCE WHEEL INSTALLED R_LIBRARY [CASE ...]
+For JudgmentLLM #273 use timed-settled timed-uncertain.
 Use the interpreter supplying the wheel's offline dependencies.
 """
 
@@ -19,12 +20,15 @@ def check_case(root, case, source, installed, library, r_script, factory):
     root.mkdir()
     service = factory(root / "service.sqlite")
     single = case == "single"
-    partitioned = case.startswith("partitioned-")
+    timed = case.startswith("timed-")
+    partitioned = timed or case.startswith("partitioned-")
     n_originals = 3 if partitioned else 1 if single else 2
     if not single:
         service.set("original_wave_requests", 2)
     expired = ({"1": [0, 1], "2": [0, 1], "3": [0]} if partitioned else
                {"1": [0, 1] if case == "retained" else [0], "2": [] if single else [0]})
+    if case == "timed-settled":
+        expired["6"] = [0]
     service.set("expire_positions_by_job", expired)
     launcher = root / "judgmentllm"
     launcher.write_text(f"""#!{sys.executable} -IB
@@ -123,9 +127,46 @@ with patch.object(runpy, "run_path", synthetic_scores):
         "run-handle.json", "rubricllm-batch-result-reference.json")]
     original_bytes = [path.read_bytes() for path in original_paths]
     unchanged("inspect")
+    if timed:
+        unchanged("timed_no_selection", key)
     unchanged("wrong_key", "replacement")
     n_retries = 1
-    if partitioned:
+    if timed:
+        unchanged("timed_unregistered", key)
+        phase("interrupt", key, "after_ordinary_create_binding")
+        assert posts() == [create] * 4
+        selection_paths = list((root / "store").rglob("selection-*.json"))
+        assert len(selection_paths) == 1
+        selection_bytes = selection_paths[0].read_bytes()
+        unchanged("timed_wrong_key", "replacement")
+        unchanged("timed_no_selection", key)
+        service.set("status_by_job", {"4": "in_progress"})
+        phase("timed_pending_first", key)
+        assert posts() == [create] * 4
+        service.set("status_by_job", {})
+        phase("first_cut", key)
+        assert posts() == [create] * 4
+        if case == "timed-uncertain":
+            phase("timed_interrupt", key, "after_batch_forward")
+            assert posts() == [create] * 5
+            phase("second_cut", key)
+            unchanged("timed_held", key)
+            phase("resume_held", key)
+            n_retries = 2
+        else:
+            service.set("status_by_job", {"6": "in_progress"})
+            phase("timed_pending_last", key)
+            assert posts() == [create] * 6
+            phase("timed_pending_last_cut", key)
+            assert posts() == [create] * 6
+            service.set("status_by_job", {})
+            phase("timed_settled", key)
+            phase("combined", key)
+            unchanged("replay", key)
+            n_retries = 3
+        assert selection_paths[0].read_bytes() == selection_bytes
+    elif partitioned:
+        unchanged("legacy_no_wait", key)
         phase("first_retry", key)
         assert posts() == [create] * 4
         unchanged("pending_first", key)
@@ -172,7 +213,8 @@ with patch.object(runpy, "run_path", synthetic_scores):
             for index in range(1, n_originals + n_retries + 1)]
     if partitioned:
         expected = [rows[int(ordinal) - 1][position]["params"]
-                    for ordinal, positions in expired.items() for position in positions]
+                    for ordinal, positions in expired.items() if int(ordinal) <= n_originals
+                    for position in positions]
         assert [len(job) for job in rows[n_originals:]] == [2, 2, 1][:n_retries]
         assert [row["params"] for job in rows[n_originals:] for row in job] == expected[:2 * n_retries]
     else:
@@ -192,24 +234,41 @@ def main():
     r_script = Path(__file__).with_suffix(".R").resolve()
     policy = json.loads((r_script.parents[1] / "inst/compatibility.json").read_text())
     cases = sys.argv[5:] or ("retained", "uncertain", "single")
-    partitioned = all(case.startswith("partitioned-") for case in cases)
-    assert partitioned or not any(case.startswith("partitioned-") for case in cases)
-    roles = (("anthropic_partitioned_retry_backend", "anthropic_verified_original_wave_wait_backend")
-             if partitioned else ("anthropic_wave_retry_backend",))
+    families = (
+        ({"timed-settled", "timed-uncertain"}, ("anthropic_retry_wait_backend",)),
+        ({"partitioned-retained", "partitioned-uncertain"},
+         ("anthropic_partitioned_retry_backend", "anthropic_verified_original_wave_wait_backend")),
+        ({"retained", "uncertain", "single"}, ("anthropic_wave_retry_backend",)),
+    )
+    roles, = (roles for names, roles in families if set(cases) <= names)
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
     pins = [policy[role] for role in roles if policy[role]["wheel_sha256"] == digest]
     assert len(pins) == 1, "Use a pinned Anthropic wave retry wheel for these cases"
     pin = pins[0]
+    timed = "anthropic_retry_wait_backend" in roles
+    if timed:
+        fixtures = {
+            "scripts/anthropic_batch_fixture.py": "dc94b857c379c5516c69b9b0b933e1733e4da3a75b4ad87d2d4ca247a5b4bfc7",
+            "tests/fixtures/anthropic_study_batch_cli.py": "3cc5c4e828dbb6ec139b8e6f12cb827a0847a0716fe47eb03539286f9363624a",
+        }
+        for name, expected in fixtures.items():
+            assert hashlib.sha256((source / name).read_bytes()).hexdigest() == expected, name
     with ZipFile(wheel) as archive:
         for name in archive.namelist():
             if name.startswith("judgmentllm/") and not name.endswith("/"):
                 assert archive.read(name) == (source / "src" / name).read_bytes(), name
                 assert archive.read(name) == (installed / name).read_bytes(), name
+    runpy.run_path(str(r_script.with_name("check-installed-backend.py")))["block_sockets"]()
+    console = [sys.executable, "-B", installed / "bin/judgmentllm"]
+    env = {"PATH": os.defpath, "PYTHONPATH": str(installed)}
     probe = subprocess.check_output(
-        [sys.executable, "-B", installed / "bin/judgmentllm", "installed-identity", "--json"],
-        env={"PATH": os.defpath, "PYTHONPATH": str(installed)},
+        [*console, "installed-identity", "--json"], env=env,
     )
     assert json.loads(probe)["data"]["package_payload_sha256"] == pin["package_payload_sha256"]
+    if timed:
+        capability = "anthropic-messages-wave-retry-wait-v1"
+        assert capability in json.loads(subprocess.check_output([*console, "--capabilities"], env=env))
+        print(f"Verified installed capability {capability}", flush=True)
     print(f"Verified wheel, source and installed payload {pin['package_payload_sha256']}", flush=True)
     sys.path.insert(0, str(installed))
     factory = runpy.run_path(str(source / "scripts/anthropic_batch_fixture.py"))["Service"]

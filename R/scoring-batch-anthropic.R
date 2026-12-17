@@ -206,6 +206,8 @@ anthropic_retry_refusals <- c(
                       length(anthropic_retry_limit_refusals)), anthropic_retry_limit_refusals),
   "Anthropic Batch retry slot already belongs to a different retry command" =
     "The single Anthropic retry slot is already used. Collect the accepted retry or repeat the original selection to recover it.",
+  "Retry wait requires a registered multi-job retry selection" =
+    "Retry wait requires a registered multi-job selection. Register it first with the same retry_scoring_batch() call without wait_seconds. Use an untimed retry for a single follow-up job.",
   "Anthropic Batch retry requires verified expiration for every selected request" =
     "Inspect the original run with retry_scoring_batch(inspect = TRUE) and select essays with verified expirations."
 )
@@ -216,7 +218,7 @@ anthropic_retry_pending <- paste(
   "If the acknowledgment is unavailable, the retry remains unresolved."
 )
 
-anthropic_retry_backend <- function(run, backend) {
+anthropic_retry_backend <- function(run, backend, waiting = FALSE) {
   waves <- batch_anthropic_waves(run)
   if (!identical(run$mode, "batch_native") || !batch_ordinary_anthropic(run) ||
       is.null(run$batch) ||
@@ -230,7 +232,8 @@ anthropic_retry_backend <- function(run, backend) {
     batch_result_reference_error("Retry requires the original verified Anthropic create receipt. Collect the original job first.", run)
   }
   backend <- scoring_run_backend(run, backend)
-  roles <- if (waves) anthropic_wave_retry_backend_role else anthropic_retry_backend_role
+  roles <- if (waiting) anthropic_retry_wait_role else if (waves) anthropic_wave_retry_backend_role else
+    anthropic_retry_backend_role
   identity <- check_named_batch_audit_backend(backend, 3L, run, roles)
   backend$anthropic_partitioned_retry <- waves &&
     batch_partitioned_retry_identity(identity, anthropic_partitioned_retry_roles)
@@ -250,6 +253,9 @@ anthropic_retry_backend <- function(run, backend) {
   }
   if (!scoring_progress_capability(backend, "anthropic-messages-expiration-retry-v1")) {
     batch_unsupported("The reviewed JudgmentLLM console must advertise Anthropic expiration retry support.", run)
+  }
+  if (waiting && !scoring_progress_capability(backend, "anthropic-messages-wave-retry-wait-v1")) {
+    batch_unsupported("The reviewed JudgmentLLM console must advertise Anthropic retry wait support.", run)
   }
   backend
 }

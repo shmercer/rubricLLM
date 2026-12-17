@@ -170,7 +170,9 @@ native Haiku 5.5 and Sonnet 5.5 Messages rubric runs use the same
 workflow. JudgmentLLM automatically seals up to 32 original jobs.
 Use cache off and an explicit output cap of at most 8,192 tokens.
 Select \code{anthropic_verified_original_wave_wait_backend} for the verified
-Messages wave release workflow. This wheel and the earlier
+Messages wave release workflow or \code{anthropic_retry_wait_backend} to
+wait and advance an already registered multi-job Messages retry.
+These wheels and the earlier
 \code{anthropic_expanded_original_wave_backend} wheel support up to 512
 physical requests and 4 MiB of encoded input per job, including runs with
 one expanded job. Results stream with a 64 KiB record limit and a

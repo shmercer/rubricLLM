@@ -136,9 +136,9 @@ test_that("Anthropic wave coverage requires its reviewed console and named retry
     scoring_run_backend = function(...) stop("Unexpected backend command"),
     .package = "rubricLLM"
   )
-  role <- rubric_batch_schedule_backend_roles(run)
-  expect_identical(role, "anthropic_wave_rubric_schedule_backend")
-  expect_true(result_sha256(read_backend_pin(role)$package_payload_sha256))
+  roles <- rubric_batch_schedule_backend_roles(run)
+  expect_identical(roles, c("anthropic_wave_rubric_schedule_backend", anthropic_retry_wait_role))
+  for (role in roles) expect_true(result_sha256(read_backend_pin(role)$package_payload_sha256))
   expect_error(scoring_batch_coverage(run, include_retries = TRUE),
                "published combined Anthropic Batch bundle_id",
                class = "rubricllm_result_reference_error")
