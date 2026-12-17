@@ -1,7 +1,10 @@
 args <- commandArgs(trailingOnly = TRUE)
-if (!(length(args) %in% c(3L, 4L))) {
+include_retries <- identical(tail(args, 1L), "--include-retries")
+if (include_retries) args <- head(args, -1L)
+if (!(length(args) %in% c(3L, 4L)) || any(startsWith(args[-(1:3)], "--"))) {
   stop(paste("Usage: Rscript --vanilla export-direct.R ORIGINAL_STORE",
-             "CONDITION_ID NEW_OUTPUT_DIR [EXACT_BUNDLE_ID]"), call. = FALSE)
+             "CONDITION_ID NEW_OUTPUT_DIR [EXACT_BUNDLE_ID] [--include-retries]"),
+       call. = FALSE)
 }
 condition <- args[[2L]]
 if (!nzchar(trimws(condition)) || grepl("[[:cntrl:]]", condition)) {
@@ -11,11 +14,23 @@ library(rubricLLM)
 
 run <- read_scoring_run(args[[1L]])
 # Coverage binds the original schedule, admission, and physical usage to one
-# verified cut. Omitting the bundle ID selects the saved settled reference.
+# verified cut. Omitting the bundle ID uses the settled reference for the scope.
 coverage <- if (length(args) == 4L) {
-  scoring_batch_coverage(run, bundle_id = args[[4L]])
+  tryCatch(
+    scoring_batch_coverage(run, bundle_id = args[[4L]], include_retries = include_retries),
+    rubricllm_backend_command_error = function(error) {
+      if (identical(error$command, "batch rubric-schedule") &&
+          identical(error$category, "validation")) {
+        stop(paste(conditionMessage(error),
+                   "Check the bundle ID and retry scope.",
+                   "Use --include-retries for a combined cut and omit it for an original cut."),
+             call. = FALSE)
+      }
+      stop(error)
+    }
+  )
 } else {
-  scoring_batch_coverage(run)
+  scoring_batch_coverage(run, include_retries = include_retries)
 }
 
 out <- args[[3L]]
@@ -40,8 +55,11 @@ write_table <- function(table, name) {
 
 planned <- coverage$assessments
 results <- coverage$results
-admitted <- results[match(planned$task_id[planned$score_admitted], results$task_id),
+# A combined cut retains failed attempts as well as the admitted retry result.
+admitted <- results[results$status %in% "complete" & !is.na(results$primary_score),
                     , drop = FALSE]
+admitted <- admitted[match(planned$task_id[planned$score_admitted], admitted$task_id),
+                     , drop = FALSE]
 score_columns <- c("item_id", "trait_id", "task_id", "request_uid", "attempt_id",
                    "primary_score", "primary_score_kind",
                    "category_label", "numeric_category_value",
