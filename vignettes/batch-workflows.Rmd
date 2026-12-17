@@ -43,10 +43,8 @@ for the original OpenAI account before sending or collecting provider work.
 1. In **Prepare and preview locally**, review the prompt for one proposal,
    the rubric, and the planned work. This step is local, needs no OpenAI
    credential, and saves the preparation in `garden-batch`. The script
-   shows the rendered prompt. For an example that also inspects the actual
-   prepared prompt and native response schema locally, see
-   [Exact prepared Responses Batch requests](prompt-templates-and-previews.html#exact-prepared-responses-batch-requests),
-   which uses a separate reviewed preview setup.
+   shows the rendered prompt so you can review the assessment text. You can
+   also [inspect one exact prepared request](#optional-inspection-before-submission).
 2. Run **Submit once** when ready. This sends the assessment to OpenAI
    and can incur charges. Keep the original `garden-batch` directory in
    the project, including its saved inputs and results.
@@ -77,6 +75,25 @@ scoring_status(saved)
 Continue with the script's collection step when the original job has work
 outstanding. If acceptance remains uncertain, keep the original run for
 diagnosis.
+
+### Optional inspection before submission
+
+After **Prepare and preview locally**, run **Optional: inspect one exact
+prepared request** for proposal `g01`. Use the same unchanged `spec` in R and
+the same reviewed garden installation. Both traits are in one grouped
+request. The earlier rendered preview shows the assessment text. The exact
+prepared view uses the backend's sealed-request preview to show the
+provider-visible instructions and the native JSON Schema for the answer.
+It runs locally from the current settings and inputs, with no credential or
+submission. To review an older run, keep its original saved evidence.
+
+The script shows these fields only when the backend reports `exact`. The
+preview has limits on the size of the full plan. If your setup or
+configuration is unsupported, check the reviewed garden installation above
+and the Luna requirements in
+[Exact prepared Responses Batch requests](prompt-templates-and-previews.html#exact-prepared-responses-batch-requests).
+With minimal capture or withheld content, skip this section and use the
+rendered preview where available. Keep displayed writing and instructions private.
 
 ### Partial results and later waves
 
