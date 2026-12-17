@@ -12,7 +12,8 @@ retry_scoring_batch(
   inspect = FALSE,
   timeout = 60,
   progress = NULL,
-  bundle_id = NULL
+  bundle_id = NULL,
+  wait_seconds = NULL
 )
 }
 \arguments{
@@ -31,13 +32,20 @@ the selected route's child environment.}
 \item{inspect}{Return a credential-free eligibility table instead of
 authorizing a retry. Inspection always reports every original request.}
 
-\item{timeout}{Maximum time in seconds to wait for the retry subprocess.}
+\item{timeout}{Maximum time in seconds to wait for the retry subprocess.
+With \code{wait_seconds}, the default allows at least 30 seconds beyond the
+backend wait for startup and reporting.}
 
 \item{progress}{Show redacted retry progress on POSIX. Defaults to
 the interactive setting on POSIX and \code{FALSE} elsewhere.}
 
 \item{bundle_id}{Optional original OpenAI named cut returned by collection,
 for wave inspection. Omit to inspect the saved settled original cut.}
+
+\item{wait_seconds}{Optional positive wait of up to 86,400 seconds. With
+the reviewed \code{openai_retry_wait_backend} console, collect and advance an
+already registered multi-job OpenAI Responses retry. Use the same essay
+IDs, or omit them again if the original call omitted them.}
 }
 \value{
 For inspection, a data frame with one row per original physical
@@ -53,6 +61,9 @@ partitioned retry backends, \code{next_action} gives guidance for the saved run.
 When the selection spans jobs, \code{data$retry_shard_ids} lists their IDs in
 dispatch order and \code{data$create_receipt} is the latest verified acceptance
 available to this call. The named audit has each job's receipt.
+With \code{wait_seconds}, \code{status = "ok"} means all jobs in this selection
+have verified terminal collection. A partial response can already have
+accepted receipts for every job.
 }
 \description{
 Retry verified expired requests from a saved Batch run
@@ -99,6 +110,13 @@ retry call to advance when the prior job has settled or to reconcile
 uncertain acceptance. On Responses, reconcile and collect an existing
 retry before starting a different selection. If a competing retry was refused and
 verified as unregistered, a later call checks current eligibility again.
+To wait and advance an already registered multi-job Responses selection,
+repeat the exact call with \code{wait_seconds} and the original OpenAI key.
+JudgmentLLM collects accepted jobs and verifies the preceding jobs before
+it can dispatch a follow-up. An unresolved acknowledgment can end the
+wait early. Repeat the same timed call to continue. If the original call
+was interrupted before registration, repeat it without \code{wait_seconds}
+to complete registration.
 
 Collection only recovers and collects accepted follow-up jobs. Reopen a
 partial combined cut with \code{include_retries = TRUE} and its returned bundle ID.

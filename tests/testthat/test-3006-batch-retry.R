@@ -30,6 +30,45 @@ test_that("Batch retry rejects live and unsupported providers before backend sel
                class = "rubricllm_scoring_batch_unsupported")
 })
 
+test_that("Retry wait validates its duration and rejects inspection and single-job runs", {
+  local_mocked_bindings(
+    scoring_saved_handle = function(...) list(provider = "openai", mode = "batch_native"),
+    scoring_run_backend = function(...) stop("unexpected backend selection")
+  )
+  for (duration in list(0, NA_real_, Inf, 86401, c(1, 2))) {
+    expect_error(retry_scoring_batch("store", wait_seconds = duration), "positive finite")
+  }
+  expect_error(retry_scoring_batch("store", inspect = TRUE, wait_seconds = 1),
+               "Omit `wait_seconds`")
+  expect_error(retry_scoring_batch("store", wait_seconds = 1), "OpenAI Responses Batch wave run",
+               class = "rubricllm_scoring_batch_unsupported")
+})
+
+test_that("Waiting reopens only a matching, non-refused saved selection", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
+  run <- list(provider = "openai", store = store, run_id = strrep("a", 64L))
+  backend <- list(executable = "judgmentllm", retry_uid_file = TRUE)
+  cut <- list(bundle_id = strrep("b", 64L))
+  items <- list("007")
+  selection <- list(requests = data.frame(item_id = "007", eligible = TRUE),
+                    request_uids = paste0("request-", strrep("c", 64L)))
+  local_mocked_bindings(batch_retry_inspect = function(...) stop("unexpected eligibility inspection"))
+  reopen <- function(ids) batch_retry_selection(run, backend, cut, NULL, ids, saved_only = TRUE)
+  expect_error(reopen(items), class = "rubricllm_batch_retry_selection_error")
+  expect_false(dir.exists(batch_retry_directory(run)))
+
+  original <- batch_retry_selection(run, backend, cut, NULL, items, selection)
+  expect_error(reopen(list()), class = "rubricllm_batch_retry_selection_error")
+  expect_identical(reopen(items)$plan, original$plan)
+  expect_identical(reopen(items)$arguments, original$arguments)
+  expect_false(file.exists(original$decision_path))
+
+  write_batch_retry_document(retry_decision(original$plan, "account_refused"),
+                            original$decision_path, run)
+  expect_error(reopen(items), class = "rubricllm_batch_retry_selection_error")
+  expect_length(list.files(batch_retry_directory(run)), 2L)
+})
+
 test_that("An empty verified selection leaves no Anthropic retry claim", {
   run <- list(provider = "anthropic", store = withr::local_tempdir())
   local_mocked_bindings(

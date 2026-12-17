@@ -1,5 +1,10 @@
 # rubricLLM 0.0.0.9000
 
+* Use `retry_scoring_batch(wait_seconds = ...)` with the reviewed JudgmentLLM
+  #272 wheel to collect and advance a saved multi-job OpenAI Responses retry.
+  The timed call reopens the original selection and reports verified collection
+  progress.
+
 * Follow the editable Haiku Messages Batch study in R or RStudio, from a
   local prompt preview to verified saved-run coverage and physical usage.
 

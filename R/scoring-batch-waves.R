@@ -1,4 +1,5 @@
-openai_partitioned_retry_role <- "openai_partitioned_retry_backend"
+openai_retry_wait_role <- "openai_retry_wait_backend"
+openai_partitioned_retry_role <- c("openai_partitioned_retry_backend", openai_retry_wait_role)
 openai_wave_retry_backend_role <- c("openai_wave_retry_backend", openai_partitioned_retry_role,
                                     batch_retry_file_role)
 openai_wave_wait_backend_role <- c("openai_original_wave_wait_backend", openai_wave_retry_backend_role)

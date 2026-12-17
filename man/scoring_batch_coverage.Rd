@@ -20,6 +20,7 @@ supply the named cut ID for both partial and final results.}
 \code{NULL}, use \code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover that console. The earlier
 \code{openai_rubric_batch_schedule_backend} build still supports OpenAI.
 For OpenAI waves, select the \code{openai_wave_rubric_schedule_backend} build.
+The \code{openai_retry_wait_backend} build also reads these named cuts.
 For Anthropic waves, select the \code{anthropic_wave_rubric_schedule_backend} build.
 For Gemini, select the \code{gemini_rubric_batch_schedule_backend} build.}
 

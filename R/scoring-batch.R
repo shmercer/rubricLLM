@@ -583,6 +583,9 @@ batch_command_error <- function(response, run) {
   guidance <- if (response$command != "batch retry") "Inspect the original store." else if (
     error$category == "retry_account_unverified"
   ) "Configure the original OpenAI key and repeat the same retry call." else if (
+    batch_openai_waves(run) && identical(error$message, openai_wave_retry_guidance[["wait_unregistered"]])
+  ) paste("Retry wait requires a registered multi-job selection.",
+          "Register it first with the same retry_scoring_batch() call without wait_seconds.") else if (
     identical(run$provider, "anthropic") && error$message %in% names(anthropic_retry_refusals)
   ) unname(anthropic_retry_refusals[[error$message]]) else if (
     batch_openai_waves(run) && identical(error$message, openai_wave_retry_guidance[["job_limit"]])
