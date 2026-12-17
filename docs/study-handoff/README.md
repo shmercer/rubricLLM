@@ -100,12 +100,7 @@ Successful settlement returns `"ok"` with `data$settled_cut` and saves
 pass saves no settled reference. Once settlement succeeds, run this command
 with the same #239 console discoverable on `PATH`. Omitting a bundle ID tells
 the export to verify and read the registered settled reference in the store.
-This export needs no credential. `export-direct.R` uses task-level
-`scoring_batch_coverage()`, currently supported for a single original job;
-it reports the original settled cut and does not reconcile retries or provide
-multi-job coverage. For the separately verified Responses
-wave workflow and its member-level audit summaries, see the installed garden
-example linked from the [Batch guide](../../vignettes/batch-workflows.Rmd#try-an-invented-garden-assessment).
+This export needs no credential and reads the original settled cut.
 
 ```sh
 Rscript --vanilla export-direct.R prepared-sonnet/batch-store all_12_score_only sonnet-study-export
@@ -123,14 +118,49 @@ store is a separate prerequisite for running the command below.
 Rscript --vanilla export-direct.R /path/to/original-synthetic-store all_12_score_explanation sonnet-export
 ```
 
-Use the original store at its original location, with its accepted receipt
-and a saved settled reference. Give the condition ID from that run's study
-records. The script adds this label to the backend-verified identities.
-For a previously published cut with a verified accepted receipt, pass its
-exact bundle ID as the fourth argument. That snapshot can have gaps even
-after the original run settles. This export reads the original store without collecting or
-submitting anything. The retained Sonnet fixture used in the walkthrough
-has 12 admitted scores, 12 available explanations and one physical receipt.
+Use the original store at its original location and choose a new output
+directory outside it. Give the condition ID from your study records. The
+script adds this label to the verified identities. It reads the saved cut
+without credentials, submission, collection or changes to the store. The
+retained Sonnet fixture has 12 admitted scores, 12 available explanations
+and one physical receipt.
+
+### OpenAI Responses runs split across jobs
+
+Use rubricLLM with [#152][r152] and the reviewed [JudgmentLLM #268][j268]
+console on `PATH`. Match the `openai_wave_rubric_schedule_backend` entry in
+the [compatibility manifest](../../inst/compatibility.json). Use the same
+store and condition for each command below, and supply bundle IDs from
+the saved cut you want to inspect.
+
+```sh
+store=/path/to/original-openai-store
+condition=my_condition
+# Saved settled original cut
+Rscript --vanilla export-direct.R "$store" "$condition" original-export
+# Earlier original cut. Replace the placeholder with its exact bundle ID.
+Rscript --vanilla export-direct.R "$store" "$condition" partial-export ORIGINAL_BUNDLE_ID
+# Saved settled original-and-retry cut
+Rscript --vanilla export-direct.R "$store" "$condition" combined-export --include-retries
+# Specific original-and-retry cut. Replace the placeholder with its exact bundle ID.
+Rscript --vanilla export-direct.R "$store" "$condition" named-combined-export COMBINED_BUNDLE_ID --include-retries
+```
+
+An earlier partial cut keeps its gaps after the run settles. If the export
+reports that the cut has the wrong kind, check its bundle ID. Use
+`--include-retries` with a combined cut and omit it for an original cut.
+If a settled reference is unavailable, supply the exact ID of an available
+cut for that scope. See the [garden walkthrough][garden] for obtaining and
+keeping the IDs.
+
+| Saved run | Task-level export |
+| --- | --- |
+| OpenAI Responses across jobs | Original and combined cuts, using the explicit flag for combined |
+| Previously supported direct single-job OpenAI Responses or ordinary Anthropic Messages | Original cuts with the route's reviewed coverage console |
+| Previously supported single-job configured Gemini Developer Batch | Original cuts with the Gemini coverage console. Use the exact bundle ID for V16 or V18. |
+| Other multi-job routes or live and bulk runs | See the route-specific readers in the [Study Workflow guide][workflow]. |
+
+### Read the export
 
 - `scores.csv` has one row per admitted assessment in schedule order.
   Join by condition, model, run, essay and trait, retaining the bundle ID.
@@ -139,9 +169,11 @@ has 12 admitted scores, 12 available explanations and one physical receipt.
   keep their own columns. Read identity and category columns as character
   to retain leading zeros.
 - `assessments.csv`, `coverage.csv` and the per-essay and per-trait tables
-  include planned slots with no result rows. Check coverage before fitting
-  a model or joining ratings. A missing score gives no retry eligibility
-  information.
+  include planned slots with no result rows, including wholly missing
+  essays. Original and combined cuts keep the same planned denominator.
+  Check admitted scores and available explanations separately. An
+  explanation can be missing even when a score is admitted. A missing
+  score gives no retry eligibility information.
 - `usage-by-member.csv` tracks planned requests and their physical attempts.
   Count receipts using `attempts_with_receipts` in `coverage.csv`. Grouped
   traits share an attempt. Read `known_total` in `usage-tokens.csv` with
@@ -151,14 +183,13 @@ has 12 admitted scores, 12 available explanations and one physical receipt.
   reported. Keep estimates and charges in separate reports.
 - `verified-cut.rds` preserves the exact cut identity plus the full typed
   tables, including failed result rows and nested fields omitted from CSV.
-  Select one cut per run for usage totals.
+  Combined usage already includes original attempts once. Use one cut per
+  run for usage totals.
 
 See the [Study Workflow guide][workflow] for authoring, other routes and
-score interpretation. This handoff exercises one prepared configuration and
-existing verified result cuts. Multi-job adoption and safe retry depend on
-[rubricLLM #115][multi] and [JudgmentLLM #134][retry]. Gemini Batch lifecycle
-and exact prepared-preview coverage are tracked in [JudgmentLLM #114][gemini]
-and [#141][preview]. The
+score interpretation. Safe retry is tracked in [JudgmentLLM #134][retry].
+Gemini Batch lifecycle and exact prepared-preview coverage are tracked in
+[JudgmentLLM #114][gemini] and [#141][preview]. The
 [coordinated researcher handoff][handoff] tracks the remaining freeze and
 go/no-go.
 
@@ -169,7 +200,9 @@ go/no-go.
 [setup]: https://github.com/shmercer/rubricLLM/blob/b8aaf1d13f3bbffd36040b3b95cb39f2e1674764/vignettes/backend-setup.Rmd
 [batch]: https://github.com/shmercer/rubricLLM/blob/cda6fafd41de569291e37de1035d0dc50b258b78/vignettes/batch-workflows.Rmd#continue-an-interrupted-or-partial-wait
 [workflow]: https://github.com/shmercer/rubricLLM/blob/b8aaf1d13f3bbffd36040b3b95cb39f2e1674764/vignettes/study-workflow.Rmd
-[multi]: https://github.com/shmercer/rubricLLM/issues/115
+[r152]: https://github.com/shmercer/rubricLLM/pull/152
+[j268]: https://github.com/shmercer/judgmentllm/pull/268
+[garden]: ../../vignettes/batch-workflows.Rmd#try-an-invented-garden-assessment
 [retry]: https://github.com/shmercer/judgmentllm/issues/134
 [gemini]: https://github.com/shmercer/judgmentllm/issues/114
 [preview]: https://github.com/shmercer/judgmentllm/issues/141

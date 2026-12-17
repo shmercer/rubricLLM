@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* Export saved OpenAI Responses Batch cuts across jobs with the direct study
+  handoff script. The default reads original results. Use `--include-retries`
+  to read a combined cut against the original plan, with usage from both scopes.
+
 * Retry large Responses and Messages Batch selections with the reviewed
   JudgmentLLM #265 wheel. `retry_scoring_batch()` passes the saved selection
   automatically, so the same call works after an interruption.
