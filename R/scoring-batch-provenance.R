@@ -128,7 +128,9 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
     batch_result_reference_error("A saved settled Batch reference requires the original direct Batch receipt.",
                                  run)
   }
-  roles <- if (waves) openai_original_wave_backend_role else if (gemini_stream) gemini_batch_stream_role else if (
+  roles <- if (waves) {
+    c(openai_original_wave_backend_role, openai_original_replay_role(run))
+  } else if (gemini_stream) gemini_batch_stream_role else if (
     !is.null(settled_cut)) {
     c(batch_settled_backend_role, if (sonnet || direct_haiku) anthropic_wave_backend_role)
   } else if (openai) {

@@ -46,7 +46,12 @@ Reopen historical score-only Haiku stores with their original reviewed
 console. Ordinary native Luna, Terra, Haiku and Sonnet use
 \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery when \code{backend} is \code{NULL}. Proof-bound
 routes verify the installed payload fingerprint. Verify the wheel
-SHA-256 at installation.}
+SHA-256 at installation. Use \code{openai_original_output_replay_backend}
+(JudgmentLLM #278) to collect accepted original jobs from a saved ordinary
+Responses V2 multi-job run. Use the original OpenAI account, supply
+\code{wait_seconds} above 60 and leave \code{deadline_seconds} unset. With a saved
+output prefix, the backend can use up to 90 seconds of the total wait
+to reread and verify that output. This collect-only call starts no jobs.}
 
 \item{wait_seconds}{Optional positive finite total wait in seconds, up
 to 86,400. \code{NULL} uses the backend's short wait (30 seconds), or 24 hours

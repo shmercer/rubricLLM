@@ -156,7 +156,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
 rubric_batch_schedule_backend_roles <- function(run, include_retries = FALSE) {
   if (batch_openai_waves(run)) {
     return(c("openai_wave_rubric_schedule_backend", openai_retry_wait_role,
-             if (!include_retries) openai_expanded_wave_role))
+             if (!include_retries) c(openai_expanded_wave_role, openai_original_replay_role(run))))
   }
   if (batch_anthropic_waves(run)) {
     manifest <- read_anthropic_batch_preparation(run)

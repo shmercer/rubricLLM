@@ -3,6 +3,7 @@ openai_partitioned_retry_role <- c("openai_partitioned_retry_backend", openai_re
 openai_wave_retry_backend_role <- c("openai_wave_retry_backend", openai_partitioned_retry_role,
                                     batch_retry_file_role)
 openai_expanded_wave_role <- "openai_expanded_original_wave_backend"
+openai_original_output_replay_role <- "openai_original_output_replay_backend"
 openai_wave_wait_backend_role <- c("openai_original_wave_wait_backend", openai_wave_retry_backend_role)
 # Keep the historical roles used by single-job retry separate from original wave admission.
 openai_wave_backend_role <- c("ordinary_openai_multi_job_backend", openai_wave_wait_backend_role)
@@ -11,6 +12,28 @@ openai_original_wave_backend_role <- c(openai_wave_backend_role, openai_expanded
 batch_original_waves <- function(run) !is.null(run$batch[["original_shards"]])
 
 batch_openai_waves <- function(run) batch_original_waves(run) && identical(run$provider, "openai")
+
+openai_original_replay_role <- function(run) {
+  if (!isTRUE(batch_direct_responses(run)) || length(run$batch$original_shards) < 2L ||
+      !result_string(run$batch$manifest) || !result_string(run$store) ||
+      !dir.exists(batch_submit_claim(run)) || dir.exists(openai_retry_directory(run))) return(NULL)
+  path <- run$batch$manifest
+  # Read the envelope version from the exact preparation sealed by the saved run.
+  # Match JudgmentLLM's Batch metadata limit.
+  max_metadata_bytes <- 4L * 1024L * 1024L
+  info <- fs::file_info(path, follow = FALSE, fail = FALSE)
+  if (!isTRUE(info$type == "file") || !isTRUE(info$size <= max_metadata_bytes) ||
+      !identical(tryCatch(normalizePath(path, winslash = "/", mustWork = TRUE),
+                          error = function(e) NULL), path)) return(NULL)
+  bytes <- tryCatch(readBin(path, "raw", n = max_metadata_bytes + 1L),
+                    error = function(e) NULL)
+  if (is.null(bytes) || length(bytes) != info$size ||
+      !identical(digest::digest(bytes, algo = "sha256", serialize = FALSE),
+                 run$batch$manifest_sha256)) return(NULL)
+  manifest <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL)
+  if (live_object(manifest) && live_object(manifest$ordinary_partition) &&
+      identical(manifest$ordinary_partition$envelope_version, 2L)) openai_original_output_replay_role
+}
 
 batch_wave_shards <- function(shards) {
   is.list(shards) && is.null(names(shards)) && length(shards) %in% 1:32 &&
@@ -182,7 +205,8 @@ check_batch_wave_complete <- function(run, audit) {
   }
 }
 
-collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, save_reference) {
+collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, save_reference,
+                                replay = FALSE) {
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   backend <- scoring_run_backend(run, backend)
   if (batch_openai_waves(run) && "--advance-waves" %in% args) {
@@ -192,7 +216,7 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
       batch_unsupported("The installed JudgmentLLM console must advertise original OpenAI wave advancement.", run)
     }
   }
-  scoring_batch_status(run, backend, checked = TRUE)
+  scoring_batch_status(run, backend, checked = TRUE, replay = replay)
   response <- batch_call("collect", run, backend, args, api_key = api_key,
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)
