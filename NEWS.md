@@ -1,5 +1,8 @@
 # rubricLLM 0.0.0.9000
 
+* In the garden Batch walkthrough, optionally inspect one Luna request's exact
+  prepared instructions and native response schema with the reviewed setup.
+
 * The editable garden Batch example saves an explicit retry selection and
   shows how to continue waiting for it after restarting R.
 
