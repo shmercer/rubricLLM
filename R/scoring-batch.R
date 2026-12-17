@@ -119,7 +119,10 @@
 #'   Backend errors after staging include the run handle.
 #'
 #'   For ordinary multi-job Responses, use the pinned
-#'   `ordinary_openai_multi_job_backend` wheel. Preparation seals the jobs in
+#'   `openai_expanded_original_wave_backend` wheel (JudgmentLLM #274) for
+#'   expanded original jobs. The backend seals up to 512 physical requests
+#'   or 32 MiB of encoded input per job, subject to its token budget. Earlier
+#'   pins include `ordinary_openai_multi_job_backend`. Preparation seals the jobs in
 #'   order. Submit starts one wave. The returned handle includes
 #'   `batch$original_jobs` and the verified receipts available at that point.
 #'   The original R store retains the preparation and submit claim. After
@@ -358,7 +361,7 @@ scoring_batch_status <- function(run, backend, checked = FALSE) {
   }
   if (batch_openai_waves(run)) {
     roles <- if (dir.exists(openai_retry_directory(run))) openai_wave_retry_backend_role else
-      openai_wave_backend_role
+      openai_original_wave_backend_role
     check_named_batch_audit_backend(backend, 2L, run, roles)
   }
   if (batch_anthropic_waves(run)) check_anthropic_wave_backend(run, backend)
@@ -624,7 +627,7 @@ save_batch_preparation <- function(run, response, backend) {
     if (batch_ordinary_anthropic(run)) {
       check_anthropic_wave_backend(run, backend)
     } else {
-      check_named_batch_audit_backend(backend, 2L, run, openai_wave_backend_role)
+      check_named_batch_audit_backend(backend, 2L, run, openai_original_wave_backend_role)
     }
     jobs <- batch_wave_jobs(response, run)
     if (length(jobs$accepted)) batch_protocol_error(response$command, run)

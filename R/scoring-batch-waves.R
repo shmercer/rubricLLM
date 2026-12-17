@@ -2,8 +2,11 @@ openai_retry_wait_role <- "openai_retry_wait_backend"
 openai_partitioned_retry_role <- c("openai_partitioned_retry_backend", openai_retry_wait_role)
 openai_wave_retry_backend_role <- c("openai_wave_retry_backend", openai_partitioned_retry_role,
                                     batch_retry_file_role)
+openai_expanded_wave_role <- "openai_expanded_original_wave_backend"
 openai_wave_wait_backend_role <- c("openai_original_wave_wait_backend", openai_wave_retry_backend_role)
+# Keep the historical roles used by single-job retry separate from original wave admission.
 openai_wave_backend_role <- c("ordinary_openai_multi_job_backend", openai_wave_wait_backend_role)
+openai_original_wave_backend_role <- c(openai_wave_backend_role, openai_expanded_wave_role)
 
 batch_original_waves <- function(run) !is.null(run$batch[["original_shards"]])
 
@@ -80,7 +83,9 @@ batch_wave_run_view <- function(run, response, success) {
 #' @param max_io_steps Positive whole-number limit for the pass, up to 1,024.
 #' @return The JudgmentLLM response envelope, with an updated run view in
 #'   the `run` attribute. Exit 3 carries the current partial state.
-#' @details Use the `ordinary_openai_multi_job_backend`,
+#' @details Use the `openai_expanded_original_wave_backend` wheel
+#'   for expanded Responses jobs. Earlier Responses pins include
+#'   `ordinary_openai_multi_job_backend`,
 #'   `openai_original_wave_wait_backend`, `openai_wave_retry_backend`, or
 #'   `openai_partitioned_retry_backend` wheel in
 #'   `compatibility.json` for Responses. For Messages, use
@@ -180,7 +185,8 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   backend <- scoring_run_backend(run, backend)
   if (batch_openai_waves(run) && "--advance-waves" %in% args) {
-    check_named_batch_audit_backend(backend, 2L, run, openai_wave_wait_backend_role)
+    roles <- c(openai_wave_wait_backend_role, openai_expanded_wave_role)
+    check_named_batch_audit_backend(backend, 2L, run, roles)
     if (!scoring_progress_capability(backend, "openai-responses-original-wave-wait-v1")) {
       batch_unsupported("The installed JudgmentLLM console must advertise original OpenAI wave advancement.", run)
     }

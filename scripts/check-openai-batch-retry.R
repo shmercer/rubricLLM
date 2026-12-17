@@ -67,6 +67,22 @@ switch(args[[1L]],
     expect_error(retry_scoring_batch(store, c("007", "021")), "rubricllm_batch_retry_selection_error")
     expect_error(retry_scoring_batch(store, "missing"), "rubricllm_batch_retry_selection_error")
   },
+  expanded_gate = {
+    original <- read_scoring_run(store)$batch
+    stopifnot(is.null(original$original_shards), length(original$accepted_jobs) == 1L,
+              !is.null(original$create_receipt), !is.null(original$create_proof_sha256))
+    expanded <- normalizePath("expanded-judgmentllm", mustWork = TRUE)
+    for (inspect in c(TRUE, FALSE)) {
+      err <- expect_error(
+        retry_scoring_batch(store, item_ids = if (!inspect) "007", backend = expanded,
+                            inspect = inspect, progress = FALSE),
+        "rubricllm_scoring_batch_unsupported"
+      )
+      stopifnot(identical(err$category, "unsupported_capability"),
+                grepl("package payload fingerprint", conditionMessage(err), fixed = TRUE),
+                !grepl("openai_expanded_original_wave_backend", conditionMessage(err), fixed = TRUE))
+    }
+  },
   wrong_key = {
     err <- expect_error(retry(), "rubricllm_backend_command_error")
     stopifnot(identical(err$category, "retry_account_unverified"), !err$retryable)

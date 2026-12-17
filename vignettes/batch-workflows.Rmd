@@ -698,15 +698,17 @@ once per physical member. [Installed check](https://github.com/shmercer/rubricLL
 
 ## Collect original Responses waves
 
-Use the reviewed `openai_original_wave_wait_backend` wheel
-(JudgmentLLM #248) from `compatibility.json`. With your essays and rubric,
-set up an ordinary Responses Batch scoring specification as above. Use
-full capture, strict native Responses output, cache off, an explicit
-output-token cap and omitted sampling. Preparation partitions requests
-automatically. The current backend limits each newly sealed job to 48
-requests and 2 MiB of encoded input, with a separate estimated token limit
-and at most 32 jobs. Actual OpenAI account capacity can differ from the
-local admission estimates.
+Use the reviewed `openai_expanded_original_wave_backend` wheel
+(JudgmentLLM #274) from `compatibility.json` for expanded original jobs.
+With your essays and rubric, set up an ordinary Responses Batch scoring
+specification as above. Use full capture, strict native Responses output,
+cache off, an explicit output-token cap and omitted sampling. JudgmentLLM
+partitions automatically into jobs of up to 512 physical requests or
+32 MiB of encoded input each, subject to its token budget. Leave
+`max_result_rows` and `max_io_steps` unset to use the sealed defaults.
+The earlier `openai_original_wave_wait_backend` remains available for
+historical seals with up to 48 requests and 2 MiB per job. Actual OpenAI
+account capacity can differ from local admission estimates.
 
 With a configured key for the original OpenAI account, prepare and explicitly
 submit. Keep the original store and inputs. Use the saved directory for all

@@ -79,7 +79,9 @@ up to 30. An extended wait uses at most one round per pass.}
 
 \item{max_io_steps, max_result_rows}{Optional positive whole-number limits
 on I/O steps and result rows per pass. \code{NULL} leaves each bound to
-JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.
+JudgmentLLM. For expanded original Responses jobs with the reviewed
+\code{openai_expanded_original_wave_backend} wheel, omitted bounds follow the seal.
+Historical collection defaults are 1,024 steps and 128 rows.
 For sealed collection these are also per-pass ceilings, with or without
 an extended wait. For expanded Anthropic waves, JudgmentLLM derives
 defaults and ceilings from the original seal.}
@@ -107,8 +109,9 @@ configured credential and the reviewed wheel in \code{compatibility.json}.
 For verified Messages wave release, use
 \code{anthropic_verified_original_wave_wait_backend} (JudgmentLLM #266).
 Earlier reviewed Messages wheels retain their original scope. For Responses
-use \code{openai_original_wave_wait_backend}, \code{openai_wave_retry_backend},
-or \code{openai_partitioned_retry_backend}.}
+use \code{openai_expanded_original_wave_backend} for expanded originals. Earlier
+pins include \code{openai_original_wave_wait_backend}, \code{openai_wave_retry_backend},
+and \code{openai_partitioned_retry_backend}.}
 
 \item{gemini_retry_download}{Logical. After V19 reports
 \code{collection_retry_download_required}, authorize one bounded download

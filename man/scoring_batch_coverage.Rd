@@ -21,6 +21,7 @@ supply the named cut ID for both partial and final results.}
 \code{openai_rubric_batch_schedule_backend} build still supports OpenAI.
 For OpenAI waves, select the \code{openai_wave_rubric_schedule_backend} build.
 The \code{openai_retry_wait_backend} build also reads these named cuts.
+Use \code{openai_expanded_original_wave_backend} for original expanded OpenAI cuts.
 For Anthropic waves, select the \code{anthropic_wave_rubric_schedule_backend} build.
 The \code{anthropic_retry_wait_backend} build also reads these named cuts.
 For Gemini, select the \code{gemini_rubric_batch_schedule_backend} build.}

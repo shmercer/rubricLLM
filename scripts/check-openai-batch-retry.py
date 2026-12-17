@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shlex
 import subprocess
 import sys
@@ -494,7 +495,52 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, waves=False, p
             check_case(root, case, backend, console)
 
 
+def check_expanded_original_gate(backend, expanded, root):
+    # Run in the reviewed historical wheel's environment to create a real
+    # single-job receipt and settled cut via the existing synthetic fixture.
+    guard = Path(__file__).with_name("check-installed-backend.py")
+    runpy.run_path(str(guard))["block_sockets"]()
+    policy = json.loads((Path(__file__).resolve().parents[1] / "inst/compatibility.json").read_text())
+    console = Path(sys.executable).absolute().with_name("judgmentllm")
+    for executable, role in [(console, "ordinary_openai_multi_job_backend"),
+                             (expanded, "openai_expanded_original_wave_backend")]:
+        identity = json.loads(subprocess.check_output([executable, "installed-identity", "--json"]))
+        assert identity["data"]["package_payload_sha256"] == policy[role]["package_payload_sha256"]
+
+    root.mkdir()
+    service, run, posts = retry_fixture(root, "selected", backend, console)
+    run("prepare", None)
+    service.set("initial_status", "in_progress")
+    run("submit")
+    expire(service, 1, successes=1)
+    run("original")
+    assert posts() == POSTS
+    before = service.events()
+    run("inspect", None)
+    assert service.events() == before
+
+    probe = root / "expanded-judgmentllm"
+    calls = root / "expanded-commands"
+    probe.write_text(
+        "#!/bin/sh\n"
+        f"printf '%s\\n' \"$1\" >> {shlex.quote(str(calls))}\n"
+        f'exec {shlex.quote(str(expanded))} "$@"\n',
+        encoding="utf-8",
+    )
+    probe.chmod(0o700)
+    run("expanded_gate")
+    commands = calls.read_text().splitlines()
+    assert set(commands) == {"--version", "installed-identity"}, commands
+    assert service.events() == before
+    assert not (root / "store/.rubricllm-openai-retry").exists()
+    print("PASS historical pin inspected its single job; #274 inspection and retry stopped at identity", flush=True)
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--expanded-original-gate"]:
+        # Arguments: historical backend source, exact #274 console, new scratch directory.
+        check_expanded_original_gate(*(Path(arg).resolve() for arg in sys.argv[2:]))
+        raise SystemExit(0)
     if sys.argv[1:2] != ["cli"]:
         raise SystemExit("Use check-installed-backend.sh --openai-batch-retry.")
     fixture_cli(*map(Path, sys.argv[2:5]), sys.argv[5:])
