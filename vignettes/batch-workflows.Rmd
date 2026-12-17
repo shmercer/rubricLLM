@@ -32,7 +32,7 @@ Sourcing defines settings and helpers and makes no provider requests.
 To follow the example, run the lines **inside** each relevant section
 in the console. For setup, see
 [Backend Setup](backend-setup.html) and the
-[reviewed installation used for the garden walkthrough](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#openai-responses-wave-retry-pin).
+[reviewed installation used for the garden walkthrough](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#openai-responses-retry-wait-pin).
 Keep that installation selected when you reopen the run.
 `rubricLLM::check_setup(provider = "openai")` checks your local setup and
 whether a credential is configured. Follow [credential setup](backend-setup.html#set-up-credentials-in-r)
@@ -96,21 +96,50 @@ wait may have only local status to show until settlement.
 
 ### Optional retry of verified expirations
 
-Finish collecting all original jobs first. **Inspect eligibility and save
-the essays to retry** reads the saved original results offline. The example
-selects the first ready essay by default. You can choose several ready essay
-IDs or save all eligible IDs. A grouped request includes both traits. If no
-essays are eligible, use the settled original report. Eligibility requires
-a verified expiration. Collection reopens accepted work. Starting a retry
-requires its own explicit call.
+Skip this section if the original report has everything you need. For a
+retry, first collect and save the settled original results. Keep the
+original run folder. **Inspect retry eligibility** verifies the original
+results offline and displays the ready essay IDs. Inspection saves no
+choice. Only verified expirations are eligible. A grouped request includes
+both traits.
 
-**Send or recover the saved retry** can incur charges. Keep the saved
-selection if the retry returns an error, R is interrupted, or acceptance is
-unresolved. Reopen the same project in fresh R, source the script, and use the
-original account. Run **Collect the accepted retry** to collect the current
-jobs, then return to **Send or recover the saved retry** to reconcile or start
-the next eligible job. If an expiration stops a collection wait early, use
-the bounded advancement section and collect again.
+1. In **Choose and save the essays to retry**, replace `NULL` with the
+   exact ready IDs you want, `eligible_ids` for all ready essays, or
+   `character(0)` to skip retry. Then run **Review the saved retry choice**
+   and check the displayed essay IDs and original reference. If you chose
+   the wrong essays and have never run **Register the reviewed retry**,
+   move `garden-retry-choice.rds` out of the run folder and save and review
+   a new choice. Review the new save even if you return to the same essay
+   IDs. Keep the original results in place.
+2. Run **Register the reviewed retry** when ready to send. This can incur
+   charges. It records the choice before contacting OpenAI. Once you run
+   this step, keep that choice through errors or interruptions. If the
+   script asks you to repeat registration, review the same saved choice
+   in the current R session, then register it again.
+3. Run **Wait for the saved retry**. In fresh R, reopen the same project,
+   source the script and use the original OpenAI account. For a selection
+   that spans several retry jobs, the timed call reuses the saved essays
+   and can start later jobs as earlier ones settle. It can incur charges.
+   When it reports pending, repeat the same wait. A provider can accept
+   every job while some results are still pending. The timed call reports
+   verified terminal results only when collection has settled. A one-job
+   retry uses plain collection after acceptance. If an original expiration
+   keeps collection from checking that retry, run **Advance later original
+   jobs or continue a wave wait after expiry**, then wait again. With the
+   originals settled, this checks accepted work without starting a retry.
+4. When the script says the combined results are settled and saved, run
+   **Report settled original and retry results together**. The original
+   report is still available. Plain collection reads accepted work without
+   starting a retry. Use **Inspect a saved partial result** to reopen a
+   saved original or cumulative snapshot.
+
+If an earlier copy already saved a selection or started a retry, keep the
+original folder and finish with that copy and its saved selection. The
+[earlier untimed script](https://github.com/shmercer/rubricLLM/blob/bf0a2c16b59efd9b90e9f74a730fd78eabbacb54/inst/examples/openai-batch-walkthrough.R)
+used `retry-selection.rds`. If you tested the earlier timed script, use
+the copy that saved `garden-retry-selection.rds`.
+For an installation that supports only untimed retry, use
+[Retry verified expired Responses](#retry-verified-expired-responses).
 
 ### Interpret scores, coverage and usage
 
@@ -122,24 +151,11 @@ available modal category or expected score. See
 interpret each field.
 
 The plan counts eight judgments across the four essays and two traits.
-Grouping can put both judgments for an essay in one request. For the
-single-job path, the report compares planned and available original scores
-with `scoring_batch_coverage()`. For wave runs, use the reviewed
-[JudgmentLLM #268 schedule reader](https://github.com/shmercer/judgmentllm/pull/268)
-to open task-level coverage separately. Set `coverage_backend` to the result
-of `rubricllm_backend(executable = ...)` for that installation. Run the call
-for the cut you have saved. Each call uses the original plan and reopens the
-cut offline, without provider credentials.
-
-```{r garden-coverage, eval=FALSE}
-original_coverage <- scoring_batch_coverage(store, backend = coverage_backend)
-partial_coverage <- scoring_batch_coverage(
-  store, bundle_id = readRDS(partial_file), backend = coverage_backend
-)
-combined_coverage <- scoring_batch_coverage(
-  store, backend = coverage_backend, include_retries = TRUE
-)
-```
+Grouping can put both judgments for an essay in one request. With the
+reviewed installation, the original report compares available scores with
+the original plan. For wave runs, saved partial and combined reports can
+also show task-level coverage against that same plan. You can reopen the
+reports after a restart without provider credentials.
 
 Use the usage from one report per run. The combined report already
 includes the original attempts. Each physical request contributes usage
