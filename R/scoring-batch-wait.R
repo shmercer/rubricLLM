@@ -9,8 +9,9 @@
 #'   and `batch_wait_backend` for the general waiter. For POSIX progress, use
 #'   `batch_progress_backend` for the general progress-enabled workflow.
 #'   Use `ordinary_anthropic_batch_backend` for single-job Haiku and Sonnet
-#'   Messages, `anthropic_expanded_original_wave_backend` for expanded original
-#'   waves, or `anthropic_original_wave_wait_backend` for historical waves.
+#'   Messages, `anthropic_large_input_original_wave_backend` for 32 MiB
+#'   original waves, `anthropic_expanded_original_wave_backend` for earlier
+#'   expanded waves, or `anthropic_original_wave_wait_backend` for historical waves.
 #'   Use `anthropic_partitioned_retry_backend` for original waves and bounded
 #'   follow-up jobs. The historical `anthropic_wave_retry_backend` supports one
 #'   follow-up job.
@@ -471,8 +472,9 @@ batch_wait_backend <- function(run, backend, args, progress) {
              if (sealed) c("--config", "--openai-study-seal"),
              if ("--gemini-developer-seal" %in% args) c("--config", "--gemini-developer-seal"))
   required <- function() {
-    pin <- if (batch_anthropic_waves(run)) paste(anthropic_wave_backend_role, collapse = "` or `") else if (
-      "--advance-waves" %in% flags) {
+    pin <- if (batch_anthropic_waves(run)) {
+      paste(c(anthropic_large_input_wave_role, anthropic_wave_backend_role), collapse = "` or `")
+    } else if ("--advance-waves" %in% flags) {
       paste(c(openai_wave_wait_backend_role, openai_expanded_wave_role), collapse = "` or `")
     } else if ("--gemini-retry-download" %in% flags) gemini_batch_stream_role else if (
       "--gemini-developer-seal" %in% flags) "ordinary_gemini_batch_backend" else if (

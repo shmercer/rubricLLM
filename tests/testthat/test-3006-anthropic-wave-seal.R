@@ -10,9 +10,11 @@ test_that("Anthropic original wave limits follow the sealed partition", {
 
   expect_true(check_anthropic_wave_preparation(run))
   expanded <- manifest$ordinary_partition
+  manifest$ordinary_partition$max_input_bytes <- 33554432L
+  expect_true(check_anthropic_wave_preparation(run))
   for (partition in list(
     modifyList(expanded, list(max_requests = 513L)),
-    modifyList(expanded, list(max_input_bytes = 4194305L)),
+    modifyList(expanded, list(max_input_bytes = 33554433L)),
     modifyList(expanded, list(max_result_source_bytes = 33554431L)),
     modifyList(expanded, list(max_result_source_bytes = 33554433L)),
     list(max_requests = 128L, max_input_bytes = 100000L)

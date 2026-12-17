@@ -74,7 +74,10 @@ test_that("The Anthropic retry wait pin must also advertise the wait capability"
               mode = "batch_native", batch = list(original_shards = list("job")))
   pin <- read_backend_pin(anthropic_retry_wait_role)
   local_mocked_bindings(
-    read_anthropic_batch_preparation = function(...) list(trait_groups = list("trait"), batch_member_count = 3L),
+    read_anthropic_batch_preparation = function(...) {
+      list(trait_groups = list("trait"), batch_member_count = 3L,
+           ordinary_partition = list(max_input_bytes = 4194304L))
+    },
     check_anthropic_wave_preparation = function(...) NULL,
     scoring_run_backend = function(...) list(executable = "judgmentllm"),
     check_named_batch_audit_backend = function(backend, schema, run, roles) {

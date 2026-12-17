@@ -228,6 +228,9 @@ anthropic_retry_backend <- function(run, backend, waiting = FALSE) {
   if (waves) {
     manifest <- read_anthropic_batch_preparation(run)
     check_anthropic_wave_preparation(run, manifest)
+    if (manifest$ordinary_partition$max_input_bytes > anthropic_historical_wave_input_bytes) {
+      batch_unsupported("Anthropic retry for the 32 MiB original wave envelope is unavailable.", run)
+    }
   } else if (!anthropic_create_receipt(run$batch$create_receipt) || length(run$batch$accepted_jobs) != 1L) {
     batch_result_reference_error("Retry requires the original verified Anthropic create receipt. Collect the original job first.", run)
   }

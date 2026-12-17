@@ -87,6 +87,7 @@ For direct Haiku 5.5 and Sonnet 5.5 Messages original waves, use
 \code{anthropic_verified_original_wave_wait_backend} or
 \code{anthropic_partitioned_retry_backend} for bounded follow-up jobs, or
 \code{anthropic_retry_wait_backend} (JudgmentLLM #273) for timed recovery.
+Retry is unavailable for Anthropic original waves with the 32 MiB input seal.
 The historical \code{anthropic_wave_retry_backend} and
 \code{anthropic_batch_retry_backend} wheels retain their one-job retry support.
 Use the original Anthropic key and save the settled original cut.

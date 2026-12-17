@@ -4,6 +4,7 @@ args <- commandArgs(trailingOnly = TRUE)
 phase <- args[[1L]]
 case <- args[[2L]]
 retry_supported <- identical(args[3L], "retry-supported")
+capacity <- identical(case, "capacity")
 store <- "store"
 essays <- c("007", "7", "021", "010")
 status <- function() scoring_status(store)$data
@@ -28,7 +29,12 @@ switch(phase,
       rubric_trait("01", "Quality", "Assess clarity", levels),
       rubric_trait("02", "Reasoning", "Assess reasoning", levels)
     ))
-    input <- rubric_responses(data.frame(ID = essays, text = paste("Synthetic essay", essays)))
+    text <- paste("Synthetic essay", essays)
+    if (capacity) {
+      passage <- 'The writer claims "clarity" and cites an example from Montréal. '
+      text <- paste(text, strrep(passage, 36000L))
+    }
+    input <- rubric_responses(data.frame(ID = essays, text = text))
     spec <- scoring_spec("anthropic", "messages",
       if (case == "retained") "claude-sonnet-5-5" else "claude-haiku-5-5",
       input, rubric, capture = "full",
@@ -38,6 +44,10 @@ switch(phase,
                            native_mechanism = "anthropic.messages.output_config.format"))
     run <- prepare_scoring_batch(spec, store)
     stopifnot(run$outcome == "prepared", run$batch$summary$jobs == if (case == "single") 1L else 2L)
+    if (capacity) {
+      partition <- jsonlite::read_json(run$batch$manifest)$ordinary_partition
+      stopifnot(partition$max_input_bytes == 33554432L, partition$max_requests == 2L)
+    }
     if (case != "single") {
       stopifnot(length(run$batch$original_shards) == 2L,
                 identical(states(status()), c("ready", "capacity_waiting")))
@@ -96,7 +106,7 @@ switch(phase,
     stopifnot(sum(!is.na(usage$observation_id)) == 1L)
   },
   interrupt = {
-    error <- fails_as(if (case == "retained") collect(advance_waves = TRUE) else
+    error <- fails_as(if (case %in% c("retained", "capacity")) collect(advance_waves = TRUE) else
       resume_scoring_batch(store), "rubricllm_backend_protocol_error")
     stopifnot(error$exit_status == 77L)
   },
@@ -132,7 +142,9 @@ switch(phase,
               any(grepl("Collection settled", messages)),
               answer$status == "ok", answer$data$batch$accepted_jobs == 2L,
               answer$data$batch$missing_members == 0L, !is.null(attr(answer, "result_reference")))
-    if (case == "retained") stopifnot(identical(answer$data$original_jobs, readRDS("retained.rds")))
+    if (case %in% c("retained", "capacity")) {
+      stopifnot(identical(answer$data$original_jobs, readRDS("retained.rds")))
+    }
     saveRDS(answer$data$original_jobs, "final-jobs.rds")
     writeLines(attr(answer, "bundle_id"), "final.txt")
   },
@@ -165,7 +177,26 @@ switch(phase,
     } else {
       fails_as(retry_scoring_batch(run, inspect = TRUE), "rubricllm_scoring_batch_unsupported")
     }
-    fails_as(scoring_batch_coverage(run), "rubricllm_scoring_batch_unsupported")
+    if (capacity) {
+      partial <- readLines("partial.txt")
+      early <- scoring_batch_coverage(run, partial)
+      settled <- scoring_batch_coverage(run)
+      for (cut in list(early, settled)) {
+        stopifnot(cut$overall$planned_scores == 8L, cut$planned_requests == 4L,
+                  !anyDuplicated(stats::na.omit(cut$usage$observation_id)))
+      }
+      stopifnot(early$overall$admitted_scores == 2L, early$overall$missing_scores == 6L,
+                early$usage_summary$n_observed_attempts == 2L,
+                settled$overall$admitted_scores == 6L, settled$overall$missing_scores == 2L,
+                settled$usage_summary$n_observed_attempts == 4L,
+                all(settled$by_trait$admitted_scores == 3L),
+                identical(settled$usage, usage),
+                identical(settled$results, audit$results))
+      fails_as(scoring_batch_coverage(run, final, include_retries = TRUE),
+               "rubricllm_scoring_batch_unsupported")
+    } else {
+      fails_as(scoring_batch_coverage(run), "rubricllm_scoring_batch_unsupported")
+    }
   },
   replay = {
     fails_as(submit_scoring_batch(store), "rubricllm_batch_submission_state_error")

@@ -15,6 +15,8 @@
 #'   Use `openai_expanded_original_wave_backend` for original expanded OpenAI cuts.
 #'   For Anthropic waves, select the `anthropic_wave_rubric_schedule_backend` build.
 #'   The `anthropic_retry_wait_backend` build also reads these named cuts.
+#'   Use `anthropic_large_input_original_wave_backend` for original Anthropic
+#'   cuts sealed with the 32 MiB input envelope.
 #'   For Gemini, select the `gemini_rubric_batch_schedule_backend` build.
 #' @param include_retries Read a cumulative original-and-retry wave cut.
 #'   For Anthropic Messages, supply the combined cut's `bundle_id` and
@@ -91,9 +93,6 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   if (include_retries && !waves) {
     batch_unsupported("Combined task-level coverage requires an OpenAI Responses or Anthropic Messages wave run.", run)
   }
-  if (anthropic_waves && include_retries && missing(bundle_id)) {
-    batch_result_reference_error("Supply the published combined Anthropic Batch bundle_id.", run)
-  }
   if (batch_original_waves(run) && !waves) {
     batch_unsupported(paste("Task-level coverage for this multi-job route is unavailable.",
                             "Use scoring_batch_provenance() and summary() for multi-job results and member coverage."), run)
@@ -115,6 +114,10 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
                             "Use scoring_batch_provenance() with a named cut to inspect a historical audit."),
                       run)
   }
+  roles <- rubric_batch_schedule_backend_roles(run, include_retries)
+  if (anthropic_waves && include_retries && missing(bundle_id)) {
+    batch_result_reference_error("Supply the published combined Anthropic Batch bundle_id.", run)
+  }
   settled <- if (gemini && missing(bundle_id)) read_batch_result_reference(run)
   scratch <- normalizePath(tempdir(), winslash = "/", mustWork = TRUE)
   if (identical(scratch, run$store) || fs::path_has_parent(scratch, run$store)) {
@@ -122,8 +125,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   }
   backend <- scoring_run_backend(run, backend)
   schema <- batch_audit_schema(run)
-  check_named_batch_audit_backend(backend, schema, run,
-                                  rubric_batch_schedule_backend_roles(run, include_retries))
+  check_named_batch_audit_backend(backend, schema, run, roles)
   if (!gemini && missing(bundle_id)) {
     settled <- if (include_retries) read_batch_retry_cut(run) else read_batch_result_reference(run)
   }
@@ -156,7 +158,17 @@ rubric_batch_schedule_backend_roles <- function(run, include_retries = FALSE) {
     return(c("openai_wave_rubric_schedule_backend", openai_retry_wait_role,
              if (!include_retries) openai_expanded_wave_role))
   }
-  if (batch_anthropic_waves(run)) return(c("anthropic_wave_rubric_schedule_backend", anthropic_retry_wait_role))
+  if (batch_anthropic_waves(run)) {
+    manifest <- read_anthropic_batch_preparation(run)
+    check_anthropic_wave_preparation(run, manifest)
+    if (manifest$ordinary_partition$max_input_bytes > anthropic_historical_wave_input_bytes) {
+      if (include_retries) {
+        batch_unsupported("Combined coverage for the 32 MiB Anthropic original wave envelope is unavailable.", run)
+      }
+      return(anthropic_large_input_wave_role)
+    }
+    return(c("anthropic_wave_rubric_schedule_backend", anthropic_retry_wait_role))
+  }
   if (batch_gemini_route(run)) return("gemini_rubric_batch_schedule_backend")
   c("rubric_batch_schedule_backend",
     if (batch_direct_responses(run)) "openai_rubric_batch_schedule_backend",
