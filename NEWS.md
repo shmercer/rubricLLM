@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* The Study Workflow guide joins scores from a named original Batch cut to
+  the original essay data frame, preserving character IDs, row order, and
+  essays with missing results.
+
 * Use the reviewed JudgmentLLM #274 wheel for expanded original OpenAI
   Responses Batch jobs. Collect accepted work, explicitly advance later jobs,
   and reopen verified scores, explanations and physical usage from the saved run.
