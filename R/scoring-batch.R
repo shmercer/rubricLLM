@@ -352,7 +352,8 @@ batch_submission_state_error <- function(run) {
                       class = "rubricllm_batch_submission_state_error", run = run))
 }
 
-scoring_batch_status <- function(run, backend, checked = FALSE) {
+scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE) {
+  replay_backend <- FALSE
   if (is.null(run$run_id)) {
     stop(errorCondition("Batch status requires the original run ID in the saved receipt.",
                         class = "rubricllm_run_identity_error", run = run))
@@ -364,13 +365,19 @@ scoring_batch_status <- function(run, backend, checked = FALSE) {
     }
   }
   if (batch_openai_waves(run)) {
+    replay_role <- if (replay) openai_original_replay_role(run)
     roles <- if (dir.exists(openai_retry_directory(run))) openai_wave_retry_backend_role else
-      openai_original_wave_backend_role
-    check_named_batch_audit_backend(backend, 2L, run, roles)
+      c(openai_original_wave_backend_role, replay_role)
+    identity <- check_named_batch_audit_backend(backend, 2L, run, roles)
+    replay_backend <- length(replay_role) && backend_identity_matches(identity, read_backend_pin(replay_role))
   }
   if (batch_anthropic_waves(run)) check_anthropic_wave_backend(run, backend)
   response <- batch_call("status", run, backend)
   if (response$status == "error") batch_command_error(response, run)
+  if (replay_backend && (response$data$batch$accepted_jobs < 1L ||
+                         response$data$batch$jobs != length(run$batch$original_shards))) {
+    batch_unsupported("Slow output replay requires an accepted original multi-job Batch without follow-up jobs.", run)
+  }
   if (is.null(run$batch) && !file.exists(batch_submit_claim(run)) &&
       batch_without_submissions(response$data$batch)) {
     save_batch_preparation(run, response, backend)

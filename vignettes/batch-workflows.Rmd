@@ -739,6 +739,25 @@ a partial cut or you interrupt it, check local status with
 OpenAI account. The same bounded call can pick up retained receipts and
 continue eligible original work.
 
+If an accepted job's output is slow to reopen, restart R if needed and use the
+same saved store and OpenAI account. With the reviewed slow-output console
+(JudgmentLLM #278), give collection a longer wait.
+
+```{r, eval=FALSE}
+recovered <- collect_scoring_batch(store, backend = replay_console,
+                                   wait_seconds = 1800)
+usage <- scoring_batch_usage(store, attr(recovered, "bundle_id"),
+                             backend = replay_console)
+```
+
+Here `replay_console` is the path to the installed console for
+`openai_original_output_replay_backend` in the
+[compatibility registry](../inst/compatibility.json). Leave the per-pass
+deadline unset. The console can spend up to 90 seconds of the overall wait
+rereading an already partly collected output from an accepted original job
+in a Responses V2 multi-job run. Other jobs stay queued until you explicitly
+start them. Use the original lifecycle console for submission and advancement.
+
 `capacity_waiting` marks a later sealed job. Missing or conflicting result
 evidence and `acceptance_uncertain` hold their slots. A retained create receipt
 can appear in local status before the accepted-job count updates. On POSIX,

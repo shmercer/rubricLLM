@@ -22,7 +22,12 @@
 #'   console. Ordinary native Luna, Terra, Haiku and Sonnet use
 #'   [rubricllm_backend()] discovery when `backend` is `NULL`. Proof-bound
 #'   routes verify the installed payload fingerprint. Verify the wheel
-#'   SHA-256 at installation.
+#'   SHA-256 at installation. Use `openai_original_output_replay_backend`
+#'   (JudgmentLLM #278) to collect accepted original jobs from a saved ordinary
+#'   Responses V2 multi-job run. Use the original OpenAI account, supply
+#'   `wait_seconds` above 60 and leave `deadline_seconds` unset. With a saved
+#'   output prefix, the backend can use up to 90 seconds of the total wait
+#'   to reread and verify that output. This collect-only call starts no jobs.
 #' @param wait_seconds Optional positive finite total wait in seconds, up
 #'   to 86,400. `NULL` uses the backend's short wait (30 seconds), or 24 hours
 #'   with `advance_waves = TRUE`. Historical Haiku
@@ -260,7 +265,9 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     return(collect_batch_waves(
       run, backend, api_key, c("--wait", if (advance_waves) "--advance-waves",
                               duration, interval, bounds),
-      wait + 30, progress, save_reference
+      wait + 30, progress, save_reference,
+      replay = !advance_waves && !is.null(wait_seconds) && wait_seconds > 60 &&
+        is.null(deadline_seconds)
     ))
   }
   openai <- batch_ordinary_openai(run)

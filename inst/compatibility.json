@@ -229,6 +229,17 @@
     "wheel_sha256": "eb60f93255d7ed57a5ff94f1949123957840050a247b2dfa300a709800a4b60b",
     "package_payload_sha256": "08462e25394267dc96d3a382f6a07d2e2b33247d3461d440e0bbd5fb4d759656"
   },
+  "openai_original_output_replay_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Explicit collect-only replay of accepted ordinary OpenAI Responses V2 original multi-job output and reopening original named cuts",
+    "commit": "63636995e2932e488808df118b85fe988f6d2520",
+    "tree": "10313f54e06ad9b624a1ba95b95fbd42033abc18",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "f0e81fe9da97cc45f1bb191f3b027392256734bb2b791661ece60b211b8097bd",
+    "package_payload_sha256": "2bb13f5354a7bbb570521a2ede21fee6486b60d6ecdefa670611b866976200ab"
+  },
   "openai_original_wave_wait_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

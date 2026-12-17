@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* An explicit longer collect-only wait can recover slow output from an accepted
+  original Responses V2 multi-job run using the reviewed JudgmentLLM #278
+  wheel. Reopen the same saved store to continue collecting.
+
 * The Study Workflow guide joins scores from a named original Batch cut to
   the original essay data frame, preserving character IDs, row order, and
   essays with missing results.
