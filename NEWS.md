@@ -1,5 +1,8 @@
 # rubricLLM 0.0.0.9000
 
+* The editable garden Batch example saves an explicit retry selection and
+  shows how to continue waiting for it after restarting R.
+
 * Use `retry_scoring_batch(wait_seconds = ...)` with the reviewed JudgmentLLM
   #272 wheel to collect and advance a saved multi-job OpenAI Responses retry.
   The timed call reopens the original selection and reports verified collection
