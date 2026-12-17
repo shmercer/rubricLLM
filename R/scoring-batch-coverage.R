@@ -11,16 +11,18 @@
 #'   `NULL`, use [rubricllm_backend()] to discover that console. The earlier
 #'   `openai_rubric_batch_schedule_backend` build still supports OpenAI.
 #'   For OpenAI waves, select the `openai_wave_rubric_schedule_backend` build.
+#'   For Anthropic waves, select the `anthropic_wave_rubric_schedule_backend` build.
 #'   For Gemini, select the `gemini_rubric_batch_schedule_backend` build.
-#' @param include_retries For OpenAI Responses wave runs, read a cumulative
-#'   original-and-retry cut. Omit `bundle_id` to reopen the saved settled
-#'   combined reference. For a historical combined cut, supply both its ID
-#'   and `include_retries = TRUE`.
+#' @param include_retries Read a cumulative original-and-retry wave cut.
+#'   For Anthropic Messages, supply the combined cut's `bundle_id` and
+#'   `include_retries = TRUE`. For OpenAI Responses, omit `bundle_id` to
+#'   reopen the saved settled combined reference or supply the ID of a
+#'   named combined cut.
 #' @return A `rubric_batch_coverage` list with:
 #'   * `cut`: run, preparation, audit and schedule identities, result
 #'     high-water mark, and selection (`"saved_settled"` or `"named"`).
 #'     Gemini also includes the verified original create receipt SHA-256.
-#'     OpenAI wave cuts include `cut_kind` and the cut's verified
+#'     OpenAI and Anthropic wave cuts include `cut_kind` and the cut's verified
 #'     `disposition` (partial, settled, or unknown).
 #'   * `overall`, `by_essay`, `by_trait` and `by_model`: counts of
 #'     planned, admitted and missing scores, requested, available and
@@ -37,13 +39,15 @@
 #'     a `known_total` for each token counter alongside the reporting
 #'     attempt count and the full total when available.
 #' @details Supports ordinary direct OpenAI Responses and Anthropic Messages
-#'   rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage requires the
-#'   original accepted receipt and a verifiable committed create binding.
+#'   rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage verifies
+#'   the committed create bindings for accepted jobs.
 #'   Historical Haiku runs using the earlier study binding support audit
 #'   inspection through [scoring_batch_provenance()].
-#'   OpenAI Responses wave runs support named original partial cuts, settled
-#'   original cuts, and cumulative retry cuts. Every cut uses the same
-#'   original plan, and cumulative usage includes the original attempts once.
+#'   OpenAI Responses and Anthropic Messages wave runs support named
+#'   original cuts, saved settled original cuts, and named cumulative retry
+#'   cuts. Every cut uses the same original plan. A withheld Anthropic
+#'   result contributes no score. Cumulative usage includes each original
+#'   and retry attempt once.
 #'   The reviewed schedule backend can also prepare, submit and collect the
 #'   supported ordinary OpenAI or Anthropic run and save its settled reference.
 #'   Gemini coverage verifies accepted one-job configured Developer native
@@ -64,8 +68,6 @@
 #'   retain their reported amounts, currency, source and coverage. The
 #'   verified usage source supplies no cost estimate. Use one cut per run
 #'   when reporting usage. Missing scores provide no retry eligibility evidence.
-#'   For Messages waves, use [scoring_batch_provenance()] and `summary()`
-#'   to inspect committed scores and physical-member coverage.
 #' @examples
 #' \dontrun{
 #' coverage <- scoring_batch_coverage("my-batch-run")
@@ -80,15 +82,19 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   if (!live_flag(include_retries)) stop("`include_retries` must be TRUE or FALSE.", call. = FALSE)
   run <- scoring_saved_handle(run)
   openai <- batch_direct_responses(run)
-  waves <- openai && batch_openai_waves(run)
+  anthropic <- identical(run$mode, "batch_native") && batch_ordinary_anthropic(run)
+  anthropic_waves <- anthropic && batch_anthropic_waves(run)
+  waves <- (openai && batch_openai_waves(run)) || anthropic_waves
   if (include_retries && !waves) {
-    batch_unsupported("Combined task-level coverage requires an OpenAI Responses wave run.", run)
+    batch_unsupported("Combined task-level coverage requires an OpenAI Responses or Anthropic Messages wave run.", run)
+  }
+  if (anthropic_waves && include_retries && missing(bundle_id)) {
+    batch_result_reference_error("Supply the published combined Anthropic Batch bundle_id.", run)
   }
   if (batch_original_waves(run) && !waves) {
     batch_unsupported(paste("Task-level coverage for this multi-job route is unavailable.",
                             "Use scoring_batch_provenance() and summary() for multi-job results and member coverage."), run)
   }
-  anthropic <- identical(run$mode, "batch_native") && batch_ordinary_anthropic(run)
   gemini <- batch_gemini_route(run)
   accepted <- if (gemini) length(run$batch$accepted_jobs) == 1L else
     (openai || anthropic) && !is.null(run$batch$create_receipt)
@@ -99,7 +105,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
       run
     )
   }
-  if (anthropic &&
+  if (anthropic && !anthropic_waves &&
       (!identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE), FALSE) ||
        (batch_ordinary_haiku(run) && !result_sha256(run$batch$create_proof_sha256)))) {
     batch_unsupported(paste("Coverage requires a verifiable ordinary Anthropic Batch create binding.",
@@ -143,6 +149,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
 
 rubric_batch_schedule_backend_roles <- function(run) {
   if (batch_openai_waves(run)) return("openai_wave_rubric_schedule_backend")
+  if (batch_anthropic_waves(run)) return("anthropic_wave_rubric_schedule_backend")
   if (batch_gemini_route(run)) return("gemini_rubric_batch_schedule_backend")
   c("rubric_batch_schedule_backend",
     if (batch_direct_responses(run)) "openai_rubric_batch_schedule_backend",
@@ -161,9 +168,9 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
                                  run)
   }
   gemini <- batch_gemini_route(run)
-  waves <- batch_openai_waves(run)
+  waves <- batch_openai_waves(run) || batch_anthropic_waves(run)
   if (is.null(settled) || gemini || waves) {
-    # The Gemini and OpenAI wave schedule readers also verify the named cut.
+    # Gemini and wave schedule readers also verify the named cut.
     bytes <- read_audit_manifest_bytes(path)
     audit_sha256 <- digest::digest(bytes, algo = "sha256", serialize = FALSE)
     manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")

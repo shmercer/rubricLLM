@@ -20,12 +20,14 @@ supply the named cut ID for both partial and final results.}
 \code{NULL}, use \code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover that console. The earlier
 \code{openai_rubric_batch_schedule_backend} build still supports OpenAI.
 For OpenAI waves, select the \code{openai_wave_rubric_schedule_backend} build.
+For Anthropic waves, select the \code{anthropic_wave_rubric_schedule_backend} build.
 For Gemini, select the \code{gemini_rubric_batch_schedule_backend} build.}
 
-\item{include_retries}{For OpenAI Responses wave runs, read a cumulative
-original-and-retry cut. Omit \code{bundle_id} to reopen the saved settled
-combined reference. For a historical combined cut, supply both its ID
-and \code{include_retries = TRUE}.}
+\item{include_retries}{Read a cumulative original-and-retry wave cut.
+For Anthropic Messages, supply the combined cut's \code{bundle_id} and
+\code{include_retries = TRUE}. For OpenAI Responses, omit \code{bundle_id} to
+reopen the saved settled combined reference or supply the ID of a
+named combined cut.}
 }
 \value{
 A \code{rubric_batch_coverage} list with:
@@ -33,7 +35,7 @@ A \code{rubric_batch_coverage} list with:
 \item \code{cut}: run, preparation, audit and schedule identities, result
 high-water mark, and selection (\code{"saved_settled"} or \code{"named"}).
 Gemini also includes the verified original create receipt SHA-256.
-OpenAI wave cuts include \code{cut_kind} and the cut's verified
+OpenAI and Anthropic wave cuts include \code{cut_kind} and the cut's verified
 \code{disposition} (partial, settled, or unknown).
 \item \code{overall}, \code{by_essay}, \code{by_trait} and \code{by_model}: counts of
 planned, admitted and missing scores, requested, available and
@@ -56,13 +58,15 @@ Compare planned and admitted scores for a saved rubric Batch cut
 }
 \details{
 Supports ordinary direct OpenAI Responses and Anthropic Messages
-rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage requires the
-original accepted receipt and a verifiable committed create binding.
+rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage verifies
+the committed create bindings for accepted jobs.
 Historical Haiku runs using the earlier study binding support audit
 inspection through \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}}.
-OpenAI Responses wave runs support named original partial cuts, settled
-original cuts, and cumulative retry cuts. Every cut uses the same
-original plan, and cumulative usage includes the original attempts once.
+OpenAI Responses and Anthropic Messages wave runs support named
+original cuts, saved settled original cuts, and named cumulative retry
+cuts. Every cut uses the same original plan. A withheld Anthropic
+result contributes no score. Cumulative usage includes each original
+and retry attempt once.
 The reviewed schedule backend can also prepare, submit and collect the
 supported ordinary OpenAI or Anthropic run and save its settled reference.
 Gemini coverage verifies accepted one-job configured Developer native
@@ -83,8 +87,6 @@ A reported zero stays zero and unavailable evidence is \code{NA}. Charges
 retain their reported amounts, currency, source and coverage. The
 verified usage source supplies no cost estimate. Use one cut per run
 when reporting usage. Missing scores provide no retry eligibility evidence.
-For Messages waves, use \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} and \code{summary()}
-to inspect committed scores and physical-member coverage.
 }
 \examples{
 \dontrun{

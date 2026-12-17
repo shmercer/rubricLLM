@@ -372,6 +372,17 @@
     "wheel_sha256": "cc8681ebc528529d6d61504568e9c7fe2da9e16a6ab77f4822b41cdbe601ab02",
     "package_payload_sha256": "7ff26ac050aadc5f5943c09b3ed7f7edb2b39d529e7374aa73932e50150573c8"
   },
+  "anthropic_wave_rubric_schedule_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Read-only coverage from verified original Anthropic Messages rubric wave schedules and named cumulative retry cuts",
+    "commit": "adcfd5b202a28458b07ad6eae96b827d159fe884",
+    "tree": "fff0a690ba79957ac6faaf6862045d81e5f73c17",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "9a6bb2f69a8b77701564f41e3236f3230480195254753745a88ab8e08c91d425",
+    "package_payload_sha256": "dca5a62ee8ce3c7a302a3a6489a594dae42a76529a9ba4ab1e8b478b0994d791"
+  },
   "gemini_rubric_batch_schedule_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
