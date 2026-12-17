@@ -22,6 +22,7 @@ supply the named cut ID for both partial and final results.}
 For OpenAI waves, select the \code{openai_wave_rubric_schedule_backend} build.
 The \code{openai_retry_wait_backend} build also reads these named cuts.
 For Anthropic waves, select the \code{anthropic_wave_rubric_schedule_backend} build.
+The \code{anthropic_retry_wait_backend} build also reads these named cuts.
 For Gemini, select the \code{gemini_rubric_batch_schedule_backend} build.}
 
 \item{include_retries}{Read a cumulative original-and-retry wave cut.

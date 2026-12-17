@@ -7,6 +7,7 @@ library(rubricLLM)
 
 store <- "schoolyard-messages-batch"
 coverage_backend <- NULL # One job uses the execution console. See the guide for waves.
+advance_original_waves <- FALSE # Set TRUE for a wave run if you intend to submit later original jobs.
 essays <- rubric_responses(data.frame(
   ID = c("001", "002", "003", "004"),
   text = c(
@@ -61,6 +62,7 @@ if (FALSE) {
   print(scoring_status(run)$data$batch)
   # Contacts Anthropic to collect existing jobs. Repeat if still pending.
   collected <- collect_scoring_batch(run, wait_seconds = 1800, poll_interval_seconds = 60,
+                                     advance_waves = advance_original_waves,
                                      save_reference = TRUE, progress = .Platform$OS.type == "unix")
   print(collected$data$batch)
   if (identical(collected$status, "partial")) {
@@ -79,4 +81,49 @@ if (FALSE) {
   print(data.frame(planned_requests = original$planned_requests,
                    observed_attempts = original$usage_summary$n_observed_attempts))
   print(original$usage_summary$tokens, na.print = "unavailable")
+}
+
+## Optional timed retry for a selection that spans several follow-up jobs
+# Use the JudgmentLLM #273 console listed as anthropic_retry_wait_backend in
+# compatibility.json. Finish the original jobs and save the settled original
+# cut before inspecting eligibility. Keep the store and original Anthropic key.
+if (FALSE) {
+  eligibility <- retry_scoring_batch(store, inspect = TRUE)
+  print(eligibility)
+  # Choose the intended eligible essays. This example selects all eligible essays.
+  retry_ids <- unique(eligibility$item_id[eligibility$dispatch_ready])
+  stopifnot(length(retry_ids) > 0L)
+  saveRDS(retry_ids, "schoolyard-retry-essays.rds")
+
+  # Authorizes new attempts that can incur charges. Run once to register.
+  started <- retry_scoring_batch(store, item_ids = retry_ids)
+  print(started$next_action)
+}
+
+if (FALSE) {
+  # Reopen the saved IDs after restarting R. Use this timed step if the
+  # registered selection spans several retry jobs. One job uses untimed retry.
+  retry_ids <- readRDS("schoolyard-retry-essays.rds")
+  waited <- retry_scoring_batch(store, item_ids = retry_ids, wait_seconds = 1800)
+  print(waited$next_action)
+  print(waited$data[c("selected_requests", "retried_requests", "successful_requests")])
+  # 'retried_requests' counts accepted requests. 'ok' means terminal collection,
+  # and 'successful_requests' can be lower than that accepted count.
+  # Repeat the same timed call after a partial wait to continue the selection.
+}
+
+if (FALSE) {
+  # Plain collection reads accepted jobs. Save the cut ID for offline reporting.
+  combined <- collect_scoring_batch(store, save_reference = TRUE)
+  combined_id <- attr(combined, "bundle_id")
+  if (!is.null(combined_id)) saveRDS(combined_id, "schoolyard-combined-cut.rds")
+}
+
+if (FALSE) {
+  original <- scoring_batch_coverage(store)
+  combined_id <- readRDS("schoolyard-combined-cut.rds")
+  cumulative <- scoring_batch_coverage(store, combined_id, include_retries = TRUE)
+  print(original$overall)
+  print(cumulative$overall)
+  print(cumulative$usage_summary$tokens, na.print = "unavailable")
 }

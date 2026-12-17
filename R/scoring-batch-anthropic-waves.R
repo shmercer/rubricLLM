@@ -1,5 +1,6 @@
+anthropic_retry_wait_role <- "anthropic_retry_wait_backend"
 anthropic_partitioned_retry_roles <- c("anthropic_verified_original_wave_wait_backend",
-                                       "anthropic_partitioned_retry_backend")
+                                       "anthropic_partitioned_retry_backend", anthropic_retry_wait_role)
 anthropic_wave_retry_backend_role <- c("anthropic_wave_retry_backend", anthropic_partitioned_retry_roles,
                                        batch_retry_file_role)
 anthropic_expanded_wave_backend_role <- c("anthropic_expanded_original_wave_backend",

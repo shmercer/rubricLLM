@@ -61,8 +61,9 @@
 #'   `openai_partitioned_retry_backend`
 #'   or historical `openai_wave_retry_backend` wheel
 #'   and `include_retries = TRUE`. For combined Messages cuts use
-#'   `anthropic_verified_original_wave_wait_backend` or
-#'   `anthropic_partitioned_retry_backend` for partitioned retries or the
+#'   `anthropic_verified_original_wave_wait_backend`,
+#'   `anthropic_partitioned_retry_backend`, or `anthropic_retry_wait_backend`
+#'   for partitioned retries. Use the
 #'   historical `anthropic_wave_retry_backend` and
 #'   `anthropic_batch_retry_backend` wheels for their original retry scopes.
 #'   The single-job reader matches the

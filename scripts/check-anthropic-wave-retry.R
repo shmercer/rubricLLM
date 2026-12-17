@@ -5,14 +5,16 @@ phase <- args[[1L]]
 case <- args[[2L]]
 store <- "store"
 single <- case == "single"
-partitioned <- startsWith(case, "partitioned-")
-uncertain <- case %in% c("uncertain", "partitioned-uncertain")
+timed <- startsWith(case, "timed-")
+partitioned <- timed || startsWith(case, "partitioned-")
+uncertain <- case %in% c("uncertain", "partitioned-uncertain", "timed-uncertain")
 original_jobs <- if (partitioned) 3L else if (single) 1L else 2L
 n_retry_jobs <- if (partitioned) 3L else 1L
 essay_ids <- c("007", "7", "021", "010", "003", "3")[seq_len(2L * original_jobs)]
 selected <- if (partitioned) rev(head(essay_ids, 5L)) else if (case == "retained") c("021", "007")
 n_retry <- if (partitioned) 5L else if (single) 1L else 2L
 retry <- function(...) retry_scoring_batch(store, item_ids = selected, ...)
+wait_retry <- function(...) retry(wait_seconds = 5, ...)
 collect <- function(...) collect_scoring_batch(
   store, save_reference = TRUE, wait_seconds = 8, poll_interval_seconds = 1,
   deadline_seconds = 4, ...
@@ -48,7 +50,7 @@ check_partial <- function(id, accepted, observed, unresolved = FALSE) {
             all(usage$n_results[child & is.na(usage$observation_id)] == 0L),
             nrow(audit$results) == 12L + 2L * observed,
             report$n_observed_attempts == 6L + observed,
-            report$members[["no_accepted_job"]] == 5L - accepted,
+            sum(report$members[names(report$members) == "no_accepted_job"]) == 5L - accepted,
             all(report$scores$n_scores == 1L + observed),
             length(pending_creates) == as.integer(unresolved))
   if (unresolved) {
@@ -57,6 +59,19 @@ check_partial <- function(id, accepted, observed, unresolved = FALSE) {
               sum(usage$shard_id == shard) == 2L,
               all(is.na(usage$submission_id[usage$shard_id == shard])))
   }
+}
+
+check_coverage <- function(admitted, observed, bundle_id = NULL) {
+  report <- if (is.null(bundle_id)) scoring_batch_coverage(store) else
+    scoring_batch_coverage(store, bundle_id, include_retries = TRUE)
+  stopifnot(report$overall$planned_scores == 12L,
+            report$overall$admitted_scores == admitted,
+            report$overall$missing_scores == 12L - admitted,
+            all(report$by_trait$admitted_scores == admitted / 2L),
+            report$planned_requests == 6L,
+            report$usage_summary$n_observed_attempts == observed,
+            !anyDuplicated(stats::na.omit(report$usage$observation_id)))
+  report
 }
 
 switch(phase,
@@ -122,6 +137,21 @@ switch(phase,
   wrong_key = {
     failure(retry(), "rubricllm_backend_command_error", "original Anthropic key")
   },
+  legacy_no_wait = {
+    failure(wait_retry(), "rubricllm_scoring_batch_unsupported", "anthropic_retry_wait_backend")
+  },
+  timed_no_selection = {
+    failure(retry_scoring_batch(store, wait_seconds = 1),
+            "rubricllm_batch_retry_selection_error", "same selection")
+    failure(retry_scoring_batch(store, item_ids = head(selected, 4L), wait_seconds = 1),
+            "rubricllm_batch_retry_selection_error", "same selection")
+  },
+  timed_unregistered = {
+    failure(wait_retry(), "rubricllm_backend_command_error", "requires a registered multi-job selection")
+  },
+  timed_wrong_key = {
+    failure(wait_retry(), "rubricllm_backend_command_error", "original Anthropic key")
+  },
   first_retry = {
     result <- retry()
     check_partition(result, 2L, 0L)
@@ -146,6 +176,43 @@ switch(phase,
   interrupt = {
     err <- failure(retry(progress = TRUE), "rubricllm_backend_protocol_error")
     stopifnot(err$exit_status == 77L)
+  },
+  timed_pending_first = {
+    result <- retry_scoring_batch(store, item_ids = rev(selected), wait_seconds = 5)
+    check_partition(result, 2L, 0L)
+    stopifnot(attr(result, "exit_status") == 3L,
+              result$data$create_receipt$remote_id == "msgbatch_4",
+              grepl("wait_seconds", result$next_action, fixed = TRUE))
+  },
+  timed_interrupt = {
+    err <- failure(wait_retry(progress = TRUE), "rubricllm_backend_protocol_error")
+    stopifnot(err$exit_status == 77L)
+  },
+  timed_held = {
+    result <- wait_retry()
+    check_partition(result, 2L, 2L)
+    stopifnot(result$data$batch$unresolved_operations == 1L,
+              grepl("acceptance is unresolved", result$next_action, fixed = TRUE))
+  },
+  timed_pending_last = {
+    result <- wait_retry()
+    check_partition(result, 5L, 4L)
+    stopifnot(attr(result, "exit_status") == 3L,
+              result$data$create_receipt$remote_id == "msgbatch_6")
+  },
+  timed_pending_last_cut = {
+    result <- collect()
+    stopifnot(result$status == "partial", is.null(attr(result, "result_reference")))
+    id <- attr(result, "bundle_id")
+    check_partial(id, 5L, 4L)
+    writeLines(id, "second-cut.txt")
+  },
+  timed_settled = {
+    result <- wait_retry()
+    check_partition(result, 5L, 4L, complete = TRUE)
+    stopifnot(attr(result, "exit_status") == 0L,
+              result$data$create_receipt$remote_id == "msgbatch_6",
+              grepl("settled", result$next_action, fixed = TRUE))
   },
   second_cut = {
     result <- collect()
@@ -189,11 +256,12 @@ switch(phase,
     writeLines(attr(result, "bundle_id"), "combined.txt")
   },
   replay = {
-    result <- retry()
+    result <- if (timed) wait_retry() else retry()
+    successful <- n_retry - as.integer(timed)
     stopifnot(result$status == "ok", result$data$selected_requests == n_retry,
-              result$data$successful_requests == n_retry, result$data$retried_requests == n_retry,
+              result$data$successful_requests == successful, result$data$retried_requests == n_retry,
               result$data$create_receipt$remote_id == paste0("msgbatch_", original_jobs + n_retry_jobs))
-    if (partitioned) check_partition(result, 5L, 5L, complete = TRUE)
+    if (partitioned) check_partition(result, 5L, successful, complete = TRUE)
   },
   reopen = {
     run <- read_scoring_run(store)
@@ -206,9 +274,16 @@ switch(phase,
       stopifnot(sum(is.na(historical$observation_id)) == length(essay_ids) - 2L)
     }
     if (partitioned) {
-      check_partial(readLines("first-cut.txt"), 2L, 2L)
-      check_partial(readLines("second-cut.txt"), if (uncertain) 2L else 4L,
+      first_id <- readLines("first-cut.txt")
+      second_id <- readLines("second-cut.txt")
+      check_partial(first_id, 2L, 2L)
+      check_partial(second_id, if (uncertain) 2L else if (timed) 5L else 4L,
                     if (uncertain) 2L else 4L, unresolved = uncertain)
+      if (timed) {
+        check_coverage(2L, 6L)
+        check_coverage(6L, 8L, first_id)
+        check_coverage(if (uncertain) 6L else 10L, if (uncertain) 8L else 10L, second_id)
+      }
     }
     if (!file.exists("combined.txt")) quit(save = "no", status = 0L)
     combined <- scoring_batch_provenance(run, include_retries = TRUE)
@@ -217,36 +292,48 @@ switch(phase,
               identical(combined$results, scoring_batch_provenance(run, id, include_retries = TRUE)$results),
               nrow(combined$results) == nrow(original$results) + 2L * n_retry)
     retried <- if (single) "007" else selected
+    recovered <- if (timed) setdiff(retried, "003") else retried
     scores <- as_score_table(combined, layout = "wide", value = "primary_score")
     original_successes <- original$results$item_id[original$results$status == "complete"]
     baseline <- ifelse(scores$item_id %in% original_successes, 2, NA_real_)
     stopifnot(setequal(scores$item_id, essay_ids), nrow(scores) == length(essay_ids),
-              identical(scores$trait_01, ifelse(scores$item_id %in% retried, 5, baseline)),
-              identical(scores$trait_02, ifelse(scores$item_id %in% retried, 0, baseline)))
+              identical(scores$trait_01, ifelse(scores$item_id %in% recovered, 5, baseline)),
+              identical(scores$trait_02, ifelse(scores$item_id %in% recovered, 0, baseline)))
     attempts <- as_score_table(combined)
     chosen <- attempts[attempts$selected_attempt, ]
     stopifnot(!anyDuplicated(chosen$task_id),
-              sum(!attempts$selected_attempt) == sum(original$results$status != "complete"))
+              sum(!attempts$selected_attempt) == sum(original$results$status != "complete") +
+                2L * length(setdiff(retried, recovered)))
     if (partitioned) {
       tasks <- original$results$task_id[original$results$item_id %in% selected]
       repeated <- attempts[attempts$task_id %in% tasks, ]
-      stopifnot(setequal(chosen$task_id, original$results$task_id),
+      expected <- original$results$task_id[original$results$item_id %in% c(original_successes, recovered)]
+      stopifnot(setequal(chosen$task_id, expected),
                 all(table(repeated$task_id) == 2L),
                 all(is.na(as_probability_table(combined)$probability)))
     }
     usage <- scoring_batch_usage(run, include_retries = TRUE)
     base <- scoring_batch_usage(run)
     is_retry <- !is.na(usage$parent_receipt_sha256)
+    retry_success <- is_retry & usage$request_uid %in%
+      original$results$request_uid[original$results$item_id %in% recovered]
     report <- summary(combined)
     input <- report$tokens[report$tokens$counter == "input_tokens", ]
     stopifnot(sum(is_retry) == n_retry, nrow(usage) == nrow(base) + n_retry,
               !anyNA(usage$observation_id), !anyDuplicated(usage$observation_id),
               identical(usage$observation_id[!is_retry], base$observation_id),
               setequal(usage$request_uid[is_retry], original$results$request_uid[original$results$item_id %in% retried]),
-              all(usage$n_results == 2L), all(usage$input_tokens[is_retry] == 0L),
-              all(usage$output_tokens[is_retry] == 3L), all(is.na(usage$reported_cost_amount)),
+              all(usage$n_results == 2L), all(usage$input_tokens[retry_success] == 0L),
+              all(usage$output_tokens[retry_success] == 3L),
+              all(is.na(usage$input_tokens[is_retry & !retry_success])),
+              all(is.na(usage$reported_cost_amount)),
               input$known_total == sum(usage$input_tokens, na.rm = TRUE), is.na(input$total),
               report$n_observed_attempts == nrow(usage))
+    if (timed) {
+      final <- check_coverage(10L, 11L, id)
+      stopifnot(final$cut$disposition == "settled", identical(final$usage, usage),
+                all(is.na(final$assessments$primary_score[final$assessments$item_id == "003"])))
+    }
     stopifnot(!any(retry_scoring_batch(run, inspect = TRUE)$eligible))
   },
   stop("Unknown smoke phase.")

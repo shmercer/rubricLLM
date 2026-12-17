@@ -210,11 +210,11 @@ After \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} accepts a Respon
 continue collecting from the original run. Collection reads accepted
 receipts. A Messages retry with unresolved acceptance leaves collection
 partial. Repeat the same explicit retry call to recover its registration
-or retained acknowledgment. For partitioned OpenAI retry, collection
+or retained acknowledgment. For partitioned retry, collection
 can remain partial while follow-up jobs await dispatch. Repeat the same
 explicit retry call after collecting accepted jobs, or use its
-\code{wait_seconds} option with the reviewed OpenAI retry wait console once
-the multi-job selection is registered.
+\code{wait_seconds} option with the reviewed OpenAI or Anthropic retry wait
+console once the multi-job selection is registered.
 On the reviewed wave backend, a terminal expiration can end a plain
 wait before it polls later accepted jobs. Use \code{\link[=resume_scoring_batch]{resume_scoring_batch()}}
 for a bounded pass, then collect again to save the reference.

@@ -43,9 +43,10 @@ the interactive setting on POSIX and \code{FALSE} elsewhere.}
 for wave inspection. Omit to inspect the saved settled original cut.}
 
 \item{wait_seconds}{Optional positive wait of up to 86,400 seconds. With
-the reviewed \code{openai_retry_wait_backend} console, collect and advance an
-already registered multi-job OpenAI Responses retry. Use the same essay
-IDs, or omit them again if the original call omitted them.}
+the reviewed \code{openai_retry_wait_backend} or \code{anthropic_retry_wait_backend}
+console, collect and advance an already registered multi-job retry.
+Use the same saved original cut and essay IDs, or omit the IDs again
+if the original call omitted them.}
 }
 \value{
 For inspection, a data frame with one row per original physical
@@ -62,8 +63,9 @@ When the selection spans jobs, \code{data$retry_shard_ids} lists their IDs in
 dispatch order and \code{data$create_receipt} is the latest verified acceptance
 available to this call. The named audit has each job's receipt.
 With \code{wait_seconds}, \code{status = "ok"} means all jobs in this selection
-have verified terminal collection. A partial response can already have
-accepted receipts for every job.
+have verified terminal collection. Some requests may still have ended
+in failure. A partial response can already have accepted receipts for
+every job while results are pending.
 }
 \description{
 Retry verified expired requests from a saved Batch run
@@ -83,7 +85,8 @@ Finish all original waves and save the original cut with
 A Responses wave expiration can already be eligible in a named partial cut.
 For direct Haiku 5.5 and Sonnet 5.5 Messages original waves, use
 \code{anthropic_verified_original_wave_wait_backend} or
-\code{anthropic_partitioned_retry_backend} for bounded follow-up jobs.
+\code{anthropic_partitioned_retry_backend} for bounded follow-up jobs, or
+\code{anthropic_retry_wait_backend} (JudgmentLLM #273) for timed recovery.
 The historical \code{anthropic_wave_retry_backend} and
 \code{anthropic_batch_retry_backend} wheels retain their one-job retry support.
 Use the original Anthropic key and save the settled original cut.
@@ -110,8 +113,8 @@ retry call to advance when the prior job has settled or to reconcile
 uncertain acceptance. On Responses, reconcile and collect an existing
 retry before starting a different selection. If a competing retry was refused and
 verified as unregistered, a later call checks current eligibility again.
-To wait and advance an already registered multi-job Responses selection,
-repeat the exact call with \code{wait_seconds} and the original OpenAI key.
+To wait and advance an already registered multi-job Responses or Messages
+selection, repeat the exact call with \code{wait_seconds} and the original key.
 JudgmentLLM collects accepted jobs and verifies the preceding jobs before
 it can dispatch a follow-up. An unresolved acknowledgment can end the
 wait early. Repeat the same timed call to continue. If the original call
