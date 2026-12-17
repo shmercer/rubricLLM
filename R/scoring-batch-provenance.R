@@ -57,7 +57,8 @@
 #'   `anthropic_expanded_original_wave_backend`. Historical Messages waves can
 #'   also use `anthropic_original_wave_wait_backend`. The named cut
 #'   verifies the original jobs and their retained acceptance evidence.
-#'   For combined OpenAI wave retry cuts, use the `openai_partitioned_retry_backend`
+#'   For combined OpenAI wave retry cuts, use the `openai_retry_wait_backend`,
+#'   `openai_partitioned_retry_backend`
 #'   or historical `openai_wave_retry_backend` wheel
 #'   and `include_retries = TRUE`. For combined Messages cuts use
 #'   `anthropic_verified_original_wave_wait_backend` or

@@ -675,6 +675,25 @@ acknowledgment after interruption, and the absence of replayed sends. Offline
 reopening checks scores and physical usage on both the original and combined
 cuts. Use the historical wave check above for the #251 pin.
 
+#### OpenAI Responses retry wait pin
+
+The `openai_retry_wait_backend` pin records merged JudgmentLLM
+[#272](https://github.com/shmercer/judgmentLLM/pull/272). Archive the pinned
+commit, build with CPython 3.11.18, Hatchling 1.33.0 and
+`SOURCE_DATE_EPOCH=1767225600`, and install with the locked OpenAI extra.
+The wheel hash and installed payload digest are in
+[compatibility.json](../inst/compatibility.json).
+
+```sh
+R_LIBS=/path/to/installed-r-library bash scripts/check-installed-backend.sh \
+  /path/to/reviewed-wheel /path/to/venv --openai-retry-wait /path/to/JudgmentLLM
+```
+
+The socket-isolated check uses fresh installed R sessions and the fixture
+from the pinned commit. It verifies a pending job, lost and retained
+acknowledgments, exact selection recovery, and credential-free reopening
+of the original and cumulative cuts.
+
 #### Ordinary Anthropic Messages Batch retry
 
 The `anthropic_batch_retry_backend` pin uses merged JudgmentLLM

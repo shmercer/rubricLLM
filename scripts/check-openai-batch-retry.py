@@ -315,7 +315,68 @@ def check_wave_case(root, case, backend, console):
           "and read-only R inspection", flush=True)
 
 
-def check_partitioned_case(root, backend, console):
+def check_retry_wait(root, service, run, posts):
+    fault = root / "cut"
+    selections = root / "store/.rubricllm-openai-retry"
+    before = service.events()
+    run("wait_unsaved")
+    assert service.events() == before and not selections.exists()
+    fault.write_text("after_openai_retry_attempts", encoding="utf-8")
+    run("partition_interrupt")
+    fault.unlink()
+    assert posts() == POSTS * 3
+    (saved_selection,) = selections.glob("selection-*.json")
+    selection_bytes = saved_selection.read_bytes()
+    before = service.events()
+    run("wait_mismatch")
+    assert service.events() == before
+    run("partition_collect")
+    assert posts() == POSTS * 3
+
+    service.set("initial_status", "in_progress")
+    fault.write_text("retry_wait_clock", encoding="utf-8")
+    run("wait_first")
+    fault.unlink()
+    assert posts() == POSTS * 4
+    expire(service, 4, successes=1)
+    run("partition_settle_accepted")
+    assert posts() == POSTS * 4
+
+    service.set("initial_status", "completed")
+    service.set("lose_create_ack", True)
+    run("wait_lost")
+    service.set("lose_create_ack", False)
+    service.set("incomplete_batch_listing", True)
+    run("wait_wrong_key", "synthetic-replacement-key")
+    run("wait_lost")
+    run("partition_collect")
+    assert posts() == POSTS * 5
+
+    service.set("incomplete_batch_listing", False)
+    service.set("initial_status", "in_progress")
+    fault.write_text("after-sixth-create-receipt", encoding="utf-8")
+    run("wait_interrupt")
+    fault.unlink()
+    assert posts() == POSTS * 6
+    fault.write_text("retry_wait_clock", encoding="utf-8")
+    run("wait_all_accepted")
+    fault.unlink()
+    assert posts() == POSTS * 6
+
+    with service.connect() as db:
+        db.execute("UPDATE jobs SET body=json_set(body, '$.status', 'completed') WHERE id='batch_6'")
+    run("wait_settled")
+    run("partition_final")
+    run("wait_settled")
+    assert posts() == POSTS * 6
+    assert list(selections.glob("selection-*.json")) == [saved_selection]
+    assert saved_selection.read_bytes() == selection_bytes
+    before = service.events()
+    run("wait_reopen", None)
+    assert service.events() == before
+
+
+def check_partitioned_case(root, backend, console, *, wait=False):
     service, run, posts = retry_fixture(root, "partitioned", backend, console, waves=True)
     service.set("original_wave_members", 2)
     service.set("initial_status", "expired")
@@ -337,10 +398,40 @@ def check_partitioned_case(root, backend, console):
     before = service.events()
     run("partition_inspect", None)
     assert service.events() == before
+    service.set("category_label", "high")
+    if wait:
+        check_retry_wait(root, service, run, posts)
+    else:
+        check_one_step_partition(service, run, posts, root, before)
+    assert posts() == POSTS * 6 and original_ref.read_bytes() == original_bytes
+    before = service.events()
+    run("partition_reopen", None)
+    assert service.events() == before
+
+    def members(index):
+        return {row["custom_id"]: row for row in map(
+            json.loads, service.file(f"file-input_{index}")[0].splitlines()
+        )}
+
+    originals = members(1) | members(2) | members(3)
+    seen = set(originals)
+    for index, size in enumerate((2, 2, 1), 4):
+        wave = members(index)
+        assert len(wave) == size and not wave.keys() & seen
+        seen.update(wave)
+        for key, row in wave.items():
+            original = next(parent for parent in failed
+                            if {**originals[parent], "custom_id": key} == row)
+            failed.remove(original)
+    assert not failed
+    print("PASS partitioned: three bounded follow-ups and exactly six upload/create pairs",
+          flush=True)
+
+
+def check_one_step_partition(service, run, posts, root, before):
     run("partition_wrong_key", "synthetic-replacement-key")
     assert service.events() == before + [("LOOKUP", "openai")]
 
-    service.set("category_label", "high")
     service.set("initial_status", "in_progress")
     run("partition_first")
     run("partition_pending")
@@ -373,33 +464,10 @@ def check_partitioned_case(root, backend, console):
     assert posts() == POSTS * 6
     run("partition_recover_final")
     run("partition_final")
-    assert posts() == POSTS * 6 and original_ref.read_bytes() == original_bytes
-    before = service.events()
-    run("partition_reopen", None)
-    assert service.events() == before
-
-    def members(index):
-        return {row["custom_id"]: row for row in map(
-            json.loads, service.file(f"file-input_{index}")[0].splitlines()
-        )}
-
-    originals = members(1) | members(2) | members(3)
-    seen = set(originals)
-    for index, size in enumerate((2, 2, 1), 4):
-        wave = members(index)
-        assert len(wave) == size and not wave.keys() & seen
-        seen.update(wave)
-        for key, row in wave.items():
-            original = next(parent for parent in failed
-                            if {**originals[parent], "custom_id": key} == row)
-            failed.remove(original)
-    assert not failed
-    print("PASS partitioned: three bounded follow-ups and exactly six upload/create pairs",
-          flush=True)
 
 
-def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, waves=False, partitioned=False):
-    role = ("openai_partitioned_retry_backend" if partitioned else
+def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, waves=False, partitioned=False, wait=False):
+    role = ("openai_retry_wait_backend" if wait else "openai_partitioned_retry_backend" if partitioned else
             "openai_wave_retry_backend" if waves else "ordinary_openai_multi_job_backend")
     pin = verify_scoped_wheel(scripts, wheel, role)
     git = ["git", "--no-replace-objects", "-C", checkout]
@@ -415,7 +483,7 @@ def check(scripts, wheel, home, checkout, verify_scoped_wheel, *, waves=False, p
     if partitioned:
         root = home / "partitioned"
         root.mkdir()
-        check_partitioned_case(root, backend, console)
+        check_partitioned_case(root, backend, console, wait=wait)
         return
     for case in (("waves", "queue-refusal") if waves else ("selected", "all", "sequence")):
         root = home / case

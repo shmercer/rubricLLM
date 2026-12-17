@@ -251,6 +251,17 @@
     "wheel_sha256": "4b5c39b54a3829602f329f1efbc2bf0d69d7c2fbe66e8888bc504541a9b67287",
     "package_payload_sha256": "646e6e615bc507aeceef46a538b51093e675c738d501c4ca1e62f674243af24b"
   },
+  "openai_retry_wait_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Ordinary OpenAI Responses Batch waves, wait and advance of registered partitioned retries, and named v2 coverage",
+    "commit": "16bae0e824c670d38ddfffba14ae4bde0bb60b4e",
+    "tree": "8788d501bed0ae2bcfec5ca8b8401df48066c626",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "3ce28108700162250c80f6a8745b5770df62fe660f0825c1279b779066f8efa0",
+    "package_payload_sha256": "359d4b5557a0a19dbe0f618c7b7807c2ac5e9e07092480c55974ff58e42e65e7"
+  },
   "anthropic_original_wave_wait_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

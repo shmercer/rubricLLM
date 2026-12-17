@@ -315,6 +315,55 @@ switch(phase,
   partition_interrupt = {
     expect_error(selected_retry(), "rubricllm_backend_protocol_error")
   },
+  wait_unsaved = ,
+  wait_mismatch = {
+    items <- readLines("selected.txt")
+    if (phase == "wait_mismatch") items <- items[-1L]
+    expect_error(retry_scoring_batch(store, item_ids = items, wait_seconds = 1),
+                 "rubricllm_batch_retry_selection_error")
+  },
+  wait_wrong_key = {
+    error <- expect_error(selected_retry(wait_seconds = 1), "rubricllm_backend_command_error")
+    stopifnot(identical(error$category, "retry_account_unverified"))
+  },
+  wait_interrupt = {
+    expect_error(selected_retry(wait_seconds = 20), "rubricllm_backend_protocol_error")
+  },
+  wait_first = ,
+  wait_lost = ,
+  wait_all_accepted = ,
+  wait_settled = {
+    settled <- phase == "wait_settled"
+    accepted <- switch(phase, wait_first = 2L, wait_lost = 2L, 5L)
+    successful <- switch(phase, wait_first = 0L, wait_lost = 1L, wait_all_accepted = 3L, 4L)
+    progress <- character()
+    reply <- withCallingHandlers(
+      selected_retry(wait_seconds = if (phase %in% c("wait_first", "wait_all_accepted")) 1 else 20,
+                     progress = TRUE),
+      message = function(event) {
+        progress <<- c(progress, trimws(conditionMessage(event)))
+        invokeRestart("muffleMessage")
+      })
+    stopifnot(reply$status == if (settled) "ok" else "partial",
+              identical(reply$data$original_jobs, readRDS("original-jobs.rds")),
+              reply$data$eligible_requests == 5L, reply$data$selected_requests == 5L,
+              reply$data$retried_requests == accepted, reply$data$successful_requests == successful,
+              reply$data$remaining_failed_requests == 5L - successful,
+              length(reply$data$retry_shard_ids) == 3L,
+              identical(reply$data$create_receipt$remote_id, if (accepted == 2L) "batch_4" else "batch_6"),
+              identical(progress, c("Batch: Checking the saved retry.",
+                                    "Batch: Saved retry has an accepted receipt.")))
+    selection <- reply$data[c("retry_id", "bundle_id", "retry_shard_ids")]
+    if (phase == "wait_first") saveRDS(selection, "partition-selection.rds")
+    stopifnot(identical(selection, readRDS("partition-selection.rds")))
+    if (phase == "wait_lost") stopifnot(reply$data$batch$unresolved_operations == 1L)
+    if (phase == "wait_all_accepted") {
+      stopifnot(grepl("wait_seconds", reply$next_action, fixed = TRUE))
+      cut <- collect()
+      stopifnot(cut$status == "partial", is.null(attr(cut, "result_reference")))
+      writeLines(attr(cut, "bundle_id"), "wait-partial-id.txt")
+    }
+  },
   partition_final = {
     resume_scoring_batch(store)
     resume_scoring_batch(store)
@@ -347,6 +396,29 @@ switch(phase,
               sum(score$trait_01 == 0, na.rm = TRUE) == 1L,
               sum(score$trait_01 == 5, na.rm = TRUE) == 4L,
               sum(is.na(score$trait_01)) == 1L)
+  },
+  wait_reopen = {
+    stopifnot(Sys.getenv("OPENAI_API_KEY") == "")
+    original <- scoring_batch_coverage(store)
+    combined <- scoring_batch_coverage(store, include_retries = TRUE)
+    named <- scoring_batch_coverage(store, combined$cut$bundle_id, include_retries = TRUE)
+    partial <- scoring_batch_coverage(store, readLines("wait-partial-id.txt"), include_retries = TRUE)
+    stopifnot(original$cut$cut_kind == "original", combined$cut$cut_kind == "combined",
+              partial$cut$disposition == "partial",
+              identical(original$cut$schedule_sha256, combined$cut$schedule_sha256),
+              identical(original$cut$schedule_sha256, partial$cut$schedule_sha256),
+              identical(original$results, readRDS("original-results.rds")),
+              identical(combined$assessments, named$assessments),
+              identical(combined$usage, named$usage),
+              nrow(original$assessments) == 12L, nrow(combined$assessments) == 12L,
+              sum(!is.na(original$assessments$primary_score)) == 2L,
+              sum(!is.na(partial$assessments$primary_score)) == 8L,
+              sum(!is.na(combined$assessments$primary_score)) == 10L,
+              combined$usage_summary$n_observed_attempts == 11L,
+              !anyDuplicated(combined$usage$observation_id),
+              identical(combined$usage, scoring_batch_usage(store, include_retries = TRUE)))
+    cat("Original, partial and final admitted scores 2/12, 8/12 and 10/12.",
+        "Final physical observations 11.\n")
   },
   stop("Unknown synthetic wave retry phase.", call. = FALSE)
 )

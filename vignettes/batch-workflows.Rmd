@@ -936,6 +936,32 @@ settles. The counts and retry ID follow the full selection. Use
 receipts. Reconcile and collect the current retry before changing the
 selection. Each original physical request can have one retry attempt.
 
+### Wait and advance an already registered retry
+
+Select the reviewed JudgmentLLM #272 console from the
+`openai_retry_wait_backend` entry in `compatibility.json`. First use
+`retry_scoring_batch()` as above to register a selection that spans jobs.
+Keep the essay IDs you passed in a variable such as `selected_for_retry`.
+To continue in a fresh R session, open the same store, configure the
+original OpenAI key, and repeat the same essay IDs. If the first call
+omitted `item_ids`, omit them again.
+
+```{r, eval=FALSE}
+retry <- retry_scoring_batch(store, item_ids = selected_for_retry, wait_seconds = 600)
+retry$status
+retry$data[c("retried_requests", "successful_requests", "remaining_failed_requests")]
+retry$next_action
+```
+
+This call can start a follow-up job for the registered selection and
+incur charges. JudgmentLLM verifies the preceding jobs before it advances.
+`"ok"` means all jobs in the selection have verified terminal collection.
+`"partial"` means collection or acceptance is still unresolved, even if all
+jobs already have accepted receipts. Repeat the timed call to continue.
+After an interruption before registration, repeat the original call
+without a wait to finish registering the selection. Call
+`collect_scoring_batch()` when you only want to collect accepted jobs.
+
 After the final job is accepted, collect until the pass returns `"ok"`
 and supplies a combined result reference. Collection never sends retry jobs.
 To inspect a named combined partial cut, pass the returned
@@ -955,6 +981,9 @@ scores <- as_score_table(combined)
 usage <- scoring_batch_usage(store, include_retries = TRUE)
 summary(combined)
 ```
+
+The #272 console also opens the original and cumulative named cuts with
+`scoring_batch_coverage()`.
 
 The combined audit retains the original failures and the linked attempts.
 `as_score_table()` selects the sole complete attempt for each task and
