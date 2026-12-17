@@ -1,6 +1,9 @@
 ---
 title: "Live and Bulk Scoring"
-output: rmarkdown::html_vignette
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    toc_depth: 2
 vignette: >
   %\VignetteIndexEntry{Live and Bulk Scoring}
   %\VignetteEngine{knitr::rmarkdown}
@@ -8,13 +11,11 @@ vignette: >
 ---
 
 Use this guide to score essays against your own rubric with native Decisions
-and keep one saved run for analysis. Both live modes run in the foreground.
-Choose `live` for a small run, or `bulk_live` to let JudgmentLLM manage
-concurrent live requests. Managed bulk-live uses live pricing. For
-provider-native Batch, use a route in the [Batch guide](batch-workflows.html).
-The Decisions routes below do not use provider-native Batch.
+and keep one saved run for analysis. First review your rubric and configure
+one small OpenAI run in R. This first section needs only the installed R
+package and can run without a backend, an API key or an internet connection.
 
-## Make a plan for one OpenAI Decisions run
+## Configure one OpenAI Decisions run in R
 
 Start with two invented responses and an authored rubric. Replace these with
 your own approved study inputs when ready. If you keep your rubric in
@@ -45,39 +46,56 @@ rubric <- rubric_spec("library-proposal", "Library proposal", list(
 ))
 ```
 
+Check the response IDs and rubric codes before configuring the run.
+
+```{r decisions-review-inputs}
+essays$item_id
+rubric_levels <- as_rubric_table(rubric)
+rubric_levels[c("trait_id", "label", "numeric_value")]
+```
+
+This example uses OpenAI Decisions in live mode, with one rubric question
+per request. Creating the configuration in R only checks its structure.
+
+```{r decisions-config}
+project_dir <- file.path(getwd(), "library-decisions-study")
+response_file <- file.path(project_dir, "responses.csv")
+
+spec <- scoring_spec(
+  provider = "openai", endpoint = "decisions", model = "gpt-6-luna",
+  input = response_file, rubric = rubric,
+  schema_version = 4L, capture = "full",
+  execution = execution_spec("live", request_grouping = list(mode = "single"))
+)
+
+nrow(essays) * length(unique(rubric_levels$trait_id))
+```
+
+Two essays and two traits give four judgments. With one question per
+request, expect four planned requests. The plan below checks the count
+using the actual inputs.
+
+## Save your inputs and preview the questions
+
 Use a new directory on persistent local storage. The response CSV is the
 source used by the recovery workflow. Keep it, the rubric and the saved run
 together. The setup stops if the directory already exists.
 
 ```{r decisions-save-inputs, eval=FALSE}
-project_dir <- file.path(getwd(), "library-decisions-study")
 if (!dir.create(project_dir, mode = "0700", showWarnings = FALSE)) {
   stop("Choose a new study directory with an existing parent.")
 }
-write.csv(essays, file.path(project_dir, "responses.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+write.csv(essays, response_file, row.names = FALSE, fileEncoding = "UTF-8")
 write_rubric(rubric, file.path(project_dir, "rubric.md"))
 ```
 
 Use a compatible JudgmentLLM installation from
 [Backend Setup](backend-setup.html). The
 [reviewed Decisions installation](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#bound-jev-decisions-pin)
-supports recovery-safe starts on Linux. `check_setup("openai")` checks
-local setup and key presence. Planning and preview run locally.
-
-```{r decisions-config}
-spec <- scoring_spec(
-  "openai", "decisions", "gpt-6-luna",
-  input = "library-decisions-study/responses.csv", rubric = rubric,
-  schema_version = 4L, capture = "full",
-  execution = execution_spec("live", request_grouping = list(mode = "single"))
-)
-```
-
-This configuration sends one rubric question per request. With two essays
-and two traits, expect four judgments and four planned requests.
+supports recovery-safe starts on Linux. Planning, validation and preview
+use the installed backend locally without a key.
 
 ```{r decisions-plan, eval=FALSE}
-check_setup("openai", quiet = FALSE)
 print_scoring_preflight(plan_scoring(spec))
 print_scoring_preflight(validate_scoring(spec, exhaustive_rendering = TRUE))
 claim <- preview_scoring(spec, item_id = "essay_01", trait = "claim")
@@ -85,20 +103,21 @@ support <- preview_scoring(spec, item_id = "essay_01", trait = "support")
 cat(claim$data$text, "\n\n", support$data$text, "\n", sep = "")
 ```
 
-Each preview shows one question about the same essay because this plan uses
-one question per request. Change `item_id` to review another essay. Use
-`summary(rubric)` to review the category codes. For supported exact prepared
-views, see
+Each preview shows one question about the same essay. Change `item_id` to
+review another essay. For supported exact prepared views, see
 [Prompt Templates and Previews](prompt-templates-and-previews.html#exact-prepared-decisions-requests).
 
 ## Start one run and keep its directory
 
+Check local setup and key presence with `check_setup("openai", quiet = FALSE)`.
 Starting or resuming execution can send essay text to the provider and incur
-charges. Use `recovery_safe = TRUE` so the run's original identity is saved
+charges. Run those steps explicitly after approving the inputs and preview.
+The page build and the extracted R script skip these steps.
+Use `recovery_safe = TRUE` so the run's original identity is saved
 before requests are sent. Keep the directory, including its contents, and the
 unchanged inputs in their original locations.
 
-```{r decisions-start, eval=FALSE}
+```{r decisions-start, eval=FALSE, purl=FALSE}
 run_dir <- file.path(project_dir, "decisions-run")
 run <- score_responses(spec, run_dir, recovery_safe = TRUE)
 run$outcome
@@ -139,7 +158,7 @@ Recovery can be blocked by missing or conflicting proof. This workflow does
 not offer an explicit production Decisions retry of selected tasks or
 managed bulk-live retry.
 
-```{r decisions-resume, eval=FALSE}
+```{r decisions-resume, eval=FALSE, purl=FALSE}
 resumed <- resume_scoring(saved)
 resumed$run_status
 ```
@@ -179,16 +198,19 @@ as_score_table(cut, layout = "wide", value = "expected_value")
 Read `provider_expected_index` as the reported expectation on the
 provider's zero-based category index when supplied. Confidence is a separate
 reported field. The probability table keeps the reported probability for each
-rubric level. The scientific `expected_value` weights each probability by
-the authored rubric code, such as 0, 2 or 7 for Support. It can differ from
-the provider's expected index. The reported selection and the most probable
-category are separate fields. Unavailable results stay missing.
+rubric level. The scientific score, `expected_value`, weights each
+probability by the authored rubric code. For example, Support probabilities of 0.10, 0.25 and
+0.65 give an expected index of 1.55 on indices 0, 1 and 2, and an expected
+score of 5.05 on codes 0, 2 and 7. `category_label` is the reported
+selection and `modal_category_label` is the most probable category.
+Unavailable results stay missing.
 
 ## Count physical requests and reported usage
 
 ```{r decisions-usage, eval=FALSE}
 usage <- scoring_usage(cut)
-usage
+usage[c("n_score_slots", "invocation_evidence", "total_tokens")]
+summary(cut)$tokens
 ```
 
 The plan counts intended requests. Usage counts recorded physical
@@ -199,31 +221,56 @@ lacks that counter. The report shows coverage, and charges retain their
 reported currency and evidence source. Unreported usage and charges stay
 missing. The cut provides no cost estimates.
 
-## Other Decisions routes and execution settings
+## Other Decisions routes
 
-| Provider | Endpoint | Model | Credential in R |
-| --- | --- | --- | --- |
-| OpenAI | `decisions` | `gpt-6-luna` | `OPENAI_API_KEY` |
-| Gemini Developer | `decisions` | `gemini-decision-1` | `GOOGLE_API_KEY` or `GEMINI_API_KEY` |
-| TypeSafe Jev | `systemone` | `jev-1.14.0` | `TYPESAFE_API_KEY` |
+To change providers, use the identifiers from one row in `scoring_spec()`.
 
-Gemini Developer and Jev starts and recovery are quiet. Cross-session
-account continuity is unverified on those routes. Keep using the original
-provider account. Jev requires `strict_capabilities = FALSE` to proceed
-with context fit checked by TypeSafe. See
-[Model Compatibility](model-compatibility.html) for the reviewed scope.
+| Provider | `provider` | `endpoint` | `model` | Credential in R |
+| --- | --- | --- | --- | --- |
+| OpenAI | `openai` | `decisions` | `gpt-6-luna` | `OPENAI_API_KEY` |
+| Gemini Developer | `gemini` | `decisions` | `gemini-decision-1` | `GOOGLE_API_KEY` or `GEMINI_API_KEY` |
+| TypeSafe Jev | `typesafe` | `systemone` | `jev-1.14.0` | `TYPESAFE_API_KEY` |
 
-### Grouping and managed bulk-live
+Gemini Developer and Jev starts and recovery are quiet. Keep using the
+original provider account for recovery. Cross-session account continuity
+is unverified on these routes. For Jev, also pass
+`strict_capabilities = FALSE` to `scoring_spec()`. TypeSafe checks
+whether the input fits its context window. For reviewed route and mode
+combinations, see [Model Compatibility](model-compatibility.html). For
+provider-native Batch routes, see [Batch Workflows](batch-workflows.html).
 
-Use `request_grouping = list(mode = "auto", max_questions_per_request = 2L)`
-to group eligible questions about the same essay. With the two essays
-above, either plan still schedules four judgments. Check the physical
-request count with `plan_scoring()` before starting. Rows with identical
-writing remain separate responses.
+## Advanced execution settings
 
-Use `execution_spec("bulk_live", concurrency = 2L,
-bulk_limits = list(requests_per_minute = 30L))` for managed concurrent
-scoring at live prices. Concurrency limits simultaneous requests. The
-rate limit caps request starts per minute. The reviewed Decisions routes
-do not support a token-per-minute cap. See
+### Group questions about the same essay
+
+For a compatible route, pass `execution = grouped_execution` when
+constructing the specification to let the plan group eligible questions.
+
+```{r decisions-grouped-execution}
+grouped_execution <- execution_spec(
+  "live", request_grouping = list(mode = "auto", max_questions_per_request = 2L)
+)
+```
+
+The OpenAI example can then plan two requests with two questions each.
+Both plans still schedule four judgments. Check the physical request
+count with `plan_scoring()` before starting. Rows with identical writing
+remain separate responses.
+
+### Limit concurrent requests and request rate
+
+Both live modes run in the foreground at live prices. Pass
+`execution = bulk_execution` to use managed concurrent scoring on a
+compatible route.
+
+```{r decisions-bulk-execution}
+bulk_execution <- execution_spec(
+  "bulk_live", request_grouping = list(mode = "single"),
+  concurrency = 2L, bulk_limits = list(requests_per_minute = 30L)
+)
+```
+
+Concurrency limits simultaneous requests. The rate limit caps request
+starts per minute. The reviewed Decisions routes do not support a
+token-per-minute cap. See
 [Generation and Provider Controls](generation-and-provider-controls.html).
