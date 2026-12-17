@@ -47,6 +47,31 @@ if (FALSE) {
   print(prepared$batch$summary)
 }
 
+## Optional: inspect one exact prepared request
+if (FALSE) {
+  # Use the same unchanged spec and reviewed installation as in Prepare and preview locally.
+  exact <- tryCatch(
+    preview_scoring(spec, item_id = "g01", backend = rubricllm_backend()$executable,
+                    prepared = TRUE)$data,
+    rubricllm_backend_command_error = function(e) {
+      if (!identical(e$category, "unsupported_capability")) stop(e)
+      message("Exact preview is unavailable. Check the reviewed Luna setup and configuration in the Batch guide.")
+      NULL
+    }
+  )
+  if (!is.null(exact)) {
+    if (identical(exact$availability, "exact")) {
+      request <- exact$requests[[1L]]  # The grouped request includes both traits.
+      cat("Exact provider-visible instructions:\n", request$prompt_text, "\n", sep = "")
+      cat("Native structured-output schema:\n")
+      print(request$body$text$format$schema)
+    } else {
+      message("Exact preview is unavailable (", exact$availability,
+              "). Check the capture and privacy settings in the Batch guide.")
+    }
+  }
+}
+
 ## Submit once
 if (FALSE) {
   # Sends the assessment to OpenAI and can incur charges.
