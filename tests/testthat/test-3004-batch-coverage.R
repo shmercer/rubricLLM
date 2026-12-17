@@ -131,7 +131,7 @@ test_that("only Responses coverage accepts the earlier schedule console", {
 test_that("Anthropic wave coverage binds its backend role to the verified input seal", {
   run <- list(mode = "batch_native", provider = "anthropic", endpoint = "messages",
               model = "claude-haiku-5-5", run_id = strrep("c", 64L),
-              store = withr::local_tempdir())
+              store = normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE))
   run$batch <- list(original_shards = list("first", "second"),
                     manifest = file.path(run$store, "manifest.json"))
   manifest <- list(schema_version = 14L, run_id = run$run_id, task_kind = "rubric",
