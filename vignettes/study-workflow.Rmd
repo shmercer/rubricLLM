@@ -11,7 +11,7 @@ vignette: >
 ---
 
 Use this guide to prepare a rubric study, check which scores came back, and
-build a table for analysis. The authoring examples use two invented essays
+build a table for analysis. The authoring examples use three invented essays
 and run with rubricLLM alone. The optional planning and saved-run examples
 use a compatible local JudgmentLLM console.
 
@@ -24,13 +24,23 @@ character so that IDs such as `"001"` keep their leading zeros.
 ```{r essays}
 library(rubricLLM)
 
-essays <- rubric_responses(data.frame(
-  essay_id = c("001", "002"),
+essays <- data.frame(
+  essay_id = c("007", "7", "021"),
   essay = c("The shaded part of the schoolyard dried more slowly. A puddle was still there at lunch.",
-            "More plants grew along the fence. The ground there stayed damp.")
-), id = "essay_id", text = "essay")
-essays$ID
+            "More plants grew along the fence. The ground there stayed damp.",
+            "The soil under the bench was still wet when the path had dried."),
+  local_group = c("class-map-A", "class-map-B", "class-map-A")
+)
+
+responses <- rubric_responses(essays[c("essay_id", "essay")],
+                              id = "essay_id", text = "essay")
+names(responses)
+responses$ID
 ```
+
+Keep `essays` for analysis. Only the ID and essay text enter `responses` and
+the scoring specification. The `local_group` column stays in your original
+data frame and is excluded from the backend input.
 
 Give each trait an ID, scoring instructions, and an ordered scale. Here each
 trait uses 0 for absent, 1 for emerging, and 2 for clear. Use
@@ -60,7 +70,7 @@ reference <- rubric_exemplar(
   "Water evaporated more slowly in the shade. The shaded puddle was still visible at noon.",
   scores = c(evidence = "2", organization = "2", clarity = "2")
 )
-exemplars <- rubric_exemplars(list(reference), rubric, responses = essays)
+exemplars <- rubric_exemplars(list(reference), rubric, responses = responses)
 ```
 
 ## Plan, preview, and run your study
@@ -68,8 +78,8 @@ exemplars <- rubric_exemplars(list(reference), rubric, responses = essays)
 Decide which essays, traits, and conditions you want to compare before you
 score. In this example, both conditions assess all three traits. One asks
 for scores only and the other also asks for explanations. Each condition
-groups the traits into one planned request per essay, for four planned
-requests and twelve planned scores across the study. Save the intended
+groups the traits into one planned request per essay, for six planned
+requests and eighteen planned scores across the study. Save the intended
 essays and traits alongside the configuration for each condition.
 
 Select a reviewed JudgmentLLM installation for your route and mode.
@@ -84,8 +94,10 @@ estimates, and the instructions sent with one essay before submitting a run.
 ```{r inspect-plan, eval=FALSE}
 backend <- rubricllm_backend()
 spec <- scoring_spec(
-  "openai", "responses", "gpt-6-luna", input = essays, rubric = rubric,
+  "openai", "responses", "gpt-6-luna", input = responses, rubric = rubric,
   exemplars = exemplars,
+  capture = "full",
+  generation = generation_spec(max_output_tokens = 1024L),
   execution = execution_spec("batch_native", grouping = "grouped",
                              explanations = FALSE, cache_policy = "off"),
   prompt = prompt_spec(structured_output = "native",
@@ -93,7 +105,7 @@ spec <- scoring_spec(
 )
 print_scoring_preflight(validate_scoring(spec, backend = backend))
 print_scoring_preflight(plan_scoring(spec, backend = backend))
-preview <- preview_scoring(spec, item_id = "001", backend = backend, prepared = TRUE)
+preview <- preview_scoring(spec, item_id = "007", backend = backend, prepared = TRUE)
 cat(preview$data$requests[[1]]$prompt_text)
 ```
 
@@ -128,6 +140,64 @@ walkthrough below. Broader multi-job Batch adoption and safe retry are
 tracked separately.
 [Multi-job Batch (#115)](https://github.com/shmercer/rubricLLM/issues/115) ·
 [Safe retry (JudgmentLLM #134)](https://github.com/shmercer/judgmentLLM/issues/134)
+
+## Attach scores to your original essays
+
+This example chooses the scores-only condition and the `clarity` trait.
+To reopen it, keep the original run directory and the saved original cut ID,
+and use a compatible installed JudgmentLLM console. The expanded-wave
+example was verified with JudgmentLLM #274. The
+[saved wave walkthrough below](#review-a-saved-openai-responses-wave-run)
+shows where to get the cut ID. Reopening reads and verifies saved results
+locally.
+
+```{r reopen-for-essay-join, eval=FALSE}
+condition <- "scores_only"
+run <- read_scoring_run("scores-only-run")
+cut_id <- "PASTE_SAVED_ORIGINAL_PARTIAL_BUNDLE_ID"
+coverage <- scoring_batch_coverage(run, bundle_id = cut_id, include_retries = FALSE)
+coverage$cut[c("run_id", "bundle_id", "cut_kind")]
+```
+
+The named original cut pins the original attempts at that point in the run.
+Keep its run and cut IDs with your condition label in the study records.
+If you intend to select among attempts in an export that includes retries, see
+[Choose an attempt and a score field](results-and-reproducibility.html#choose-an-attempt-and-a-score-field).
+
+Result rows can arrive in any order. The example sorts them in descending ID
+order to make this visible. Check for unknown or repeated IDs in the chosen
+trait before using `match()`, which would otherwise take the first match.
+
+The offline fixture limits each wave to two members. Its saved partial cut
+contains six of nine planned scores, covering essays `"007"` and `"7"`.
+Essay `"021"` stays in the original frame with `NA` for its score and attempt.
+An ordinary three-request workload may fit in one Batch job.
+
+```{r join-essay-scores, eval=FALSE}
+scores <- subset(coverage$results, trait_id == "clarity")
+if (anyNA(scores$item_id) || any(!scores$item_id %in% essays$essay_id)) {
+  stop("A result ID is missing or absent from the original essays.")
+}
+if (anyDuplicated(scores$item_id)) {
+  stop("More than one result per essay. Check the trait and attempt selection.")
+}
+
+scores <- subset(scores, status == "complete" & !is.na(primary_score))
+scores <- scores[order(scores$item_id, decreasing = TRUE, method = "radix"), ]
+scores$item_id
+
+row <- match(essays$essay_id, scores$item_id)
+analysis <- essays
+analysis$condition <- condition
+analysis$clarity_score <- scores$primary_score[row]
+analysis$attempt_id <- scores$attempt_id[row]
+analysis[c("essay_id", "local_group", "condition", "clarity_score", "attempt_id")]
+```
+
+The joined table follows the original essay order and keeps the local group
+for each essay. Keep IDs as character values, since `"007"` and `"7"` identify
+different essays. A missing score is a gap in this cut. Consult the original
+run separately for retry eligibility.
 
 ## Review a saved OpenAI Responses wave run
 

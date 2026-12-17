@@ -6,6 +6,12 @@ example used for export was collected earlier with explanations. It has its
 own essay, condition and run ID. Submission and collection are a separate,
 optional continuation for an authorized run.
 
+For an R analysis that attaches verified scores for one condition and original
+cut to your essay data frame, see
+[Attach scores to your original essays][essay-join].
+
+[essay-join]: ../../vignettes/study-workflow.Rmd#attach-scores-to-your-original-essays
+
 ## Set up
 
 Use installed [rubricLLM from merged #129][r129] and [JudgmentLLM from merged
