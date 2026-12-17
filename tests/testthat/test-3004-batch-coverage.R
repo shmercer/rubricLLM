@@ -128,6 +128,22 @@ test_that("only Responses coverage accepts the earlier schedule console", {
   ), "package payload fingerprint", class = "rubricllm_scoring_batch_unsupported")
 })
 
+test_that("Anthropic wave coverage requires its reviewed console and named retry cut", {
+  run <- list(mode = "batch_native", provider = "anthropic", endpoint = "messages",
+              model = "claude-haiku-5-5", batch = list(original_shards = list("first", "second")))
+  testthat::local_mocked_bindings(
+    scoring_saved_handle = identity,
+    scoring_run_backend = function(...) stop("Unexpected backend command"),
+    .package = "rubricLLM"
+  )
+  role <- rubric_batch_schedule_backend_roles(run)
+  expect_identical(role, "anthropic_wave_rubric_schedule_backend")
+  expect_true(result_sha256(read_backend_pin(role)$package_payload_sha256))
+  expect_error(scoring_batch_coverage(run, include_retries = TRUE),
+               "published combined Anthropic Batch bundle_id",
+               class = "rubricllm_result_reference_error")
+})
+
 test_that("the exact schedule build is accepted for the direct lifecycle", {
   pin <- read_backend_pin("rubric_batch_schedule_backend")
   backend <- list(version = pin$version)

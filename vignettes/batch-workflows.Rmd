@@ -440,8 +440,10 @@ if (finished$status == "ok") {
 ```
 
 Repeat collection as needed. A final saved reference can be reopened in a fresh
-session. Task-level plan coverage requires a single original job. For expiration
-retry across original waves, see [Retry verified expired Messages requests](#retry-verified-expired-messages-requests).
+session. To compare the original plan with a saved or named cut, see
+[Review coverage for Messages waves](#review-coverage-for-messages-waves).
+For expiration retry across original waves, see
+[Retry verified expired Messages requests](#retry-verified-expired-messages-requests).
 
 ## Submit and collect an ordinary Responses job
 
@@ -882,6 +884,34 @@ The combined cut keeps original successes and failed attempts and links
 each follow-up to its original request. Usage has one row per physical
 attempt. Reported zero stays zero and unavailable counters stay `NA`.
 See the [installed partitioned retry check](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#anthropic-messages-batch-partitioned-retry).
+
+### Review coverage for Messages waves
+
+Use `scoring_batch_coverage()` with the reviewed
+`anthropic_wave_rubric_schedule_backend` console from JudgmentLLM #271.
+Point `rubricllm_backend()` at that installed console and pass the result as
+`coverage_backend`. Read the original run offline. A collection's
+`bundle_id` attribute identifies its exact cut, including a partial
+original or cumulative retry cut.
+
+```{r, eval=FALSE}
+coverage_backend <- rubricllm_backend("path/to/judgmentllm")
+original_coverage <- scoring_batch_coverage(store, backend = coverage_backend)
+retry_coverage <- scoring_batch_coverage(
+  store, bundle_id = attr(cut, "bundle_id"),
+  backend = coverage_backend, include_retries = TRUE
+)
+retry_coverage$cut$disposition
+retry_coverage$by_trait
+retry_coverage$usage_summary$tokens
+```
+
+The default reads the saved settled original cut. For a named original cut,
+pass its `bundle_id` and leave `include_retries` at its default. Every cut
+uses the same sealed assessment plan, including assessments whose results
+were withheld. Score and requested-explanation counts are reported separately.
+Use one cut for usage reporting because cumulative cuts already include
+original attempts.
 
 ## Collect a streamed Gemini result File
 

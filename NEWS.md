@@ -1,5 +1,10 @@
 # rubricLLM 0.0.0.9000
 
+* Use `scoring_batch_coverage()` with the reviewed JudgmentLLM #271 wheel
+  to compare planned and admitted scores and explanations for Anthropic
+  Messages waves. Named original and cumulative retry cuts share the same
+  plan and report each physical attempt once.
+
 * Follow the Study Workflow guide to reopen saved OpenAI Responses waves,
   inspect verified retry eligibility, and export the chosen research cut.
 
