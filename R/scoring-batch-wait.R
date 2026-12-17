@@ -47,7 +47,9 @@
 #'   up to 30. An extended wait uses at most one round per pass.
 #' @param max_io_steps,max_result_rows Optional positive whole-number limits
 #'   on I/O steps and result rows per pass. `NULL` leaves each bound to
-#'   JudgmentLLM. The installed CLI defaults are 1,024 steps and 128 rows.
+#'   JudgmentLLM. For expanded original Responses jobs with the reviewed
+#'   `openai_expanded_original_wave_backend` wheel, omitted bounds follow the seal.
+#'   Historical collection defaults are 1,024 steps and 128 rows.
 #'   For sealed collection these are also per-pass ceilings, with or without
 #'   an extended wait. For expanded Anthropic waves, JudgmentLLM derives
 #'   defaults and ceilings from the original seal.
@@ -77,8 +79,9 @@
 #'   For verified Messages wave release, use
 #'   `anthropic_verified_original_wave_wait_backend` (JudgmentLLM #266).
 #'   Earlier reviewed Messages wheels retain their original scope. For Responses
-#'   use `openai_original_wave_wait_backend`, `openai_wave_retry_backend`,
-#'   or `openai_partitioned_retry_backend`.
+#'   use `openai_expanded_original_wave_backend` for expanded originals. Earlier
+#'   pins include `openai_original_wave_wait_backend`, `openai_wave_retry_backend`,
+#'   and `openai_partitioned_retry_backend`.
 #' @return A version-1 JudgmentLLM collection envelope with `backend_version`,
 #'   `exit_status`, and `run` attributes. Exit 3 gives `status = "partial"`
 #'   when collection can continue on the same store. The `run` attribute
@@ -469,8 +472,9 @@ batch_wait_backend <- function(run, backend, args, progress) {
              if ("--gemini-developer-seal" %in% args) c("--config", "--gemini-developer-seal"))
   required <- function() {
     pin <- if (batch_anthropic_waves(run)) paste(anthropic_wave_backend_role, collapse = "` or `") else if (
-      "--advance-waves" %in% flags) paste(openai_wave_wait_backend_role, collapse = "` or `") else if (
-      "--gemini-retry-download" %in% flags) gemini_batch_stream_role else if (
+      "--advance-waves" %in% flags) {
+      paste(c(openai_wave_wait_backend_role, openai_expanded_wave_role), collapse = "` or `")
+    } else if ("--gemini-retry-download" %in% flags) gemini_batch_stream_role else if (
       "--gemini-developer-seal" %in% flags) "ordinary_gemini_batch_backend" else if (
       "--publish-settled-cut" %in% flags) batch_settled_backend_role else if (
       batch_ordinary_openai(run)) "ordinary_openai_batch_backend" else if (

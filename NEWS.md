@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* Use the reviewed JudgmentLLM #274 wheel for expanded original OpenAI
+  Responses Batch jobs. Collect accepted work, explicitly advance later jobs,
+  and reopen verified scores, explanations and physical usage from the saved run.
+
 * In the garden Batch walkthrough, optionally inspect one Luna request's exact
   prepared instructions and native response schema with the reviewed setup.
 

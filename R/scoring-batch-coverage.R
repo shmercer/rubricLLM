@@ -12,6 +12,7 @@
 #'   `openai_rubric_batch_schedule_backend` build still supports OpenAI.
 #'   For OpenAI waves, select the `openai_wave_rubric_schedule_backend` build.
 #'   The `openai_retry_wait_backend` build also reads these named cuts.
+#'   Use `openai_expanded_original_wave_backend` for original expanded OpenAI cuts.
 #'   For Anthropic waves, select the `anthropic_wave_rubric_schedule_backend` build.
 #'   The `anthropic_retry_wait_backend` build also reads these named cuts.
 #'   For Gemini, select the `gemini_rubric_batch_schedule_backend` build.
@@ -121,7 +122,8 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   }
   backend <- scoring_run_backend(run, backend)
   schema <- batch_audit_schema(run)
-  check_named_batch_audit_backend(backend, schema, run, rubric_batch_schedule_backend_roles(run))
+  check_named_batch_audit_backend(backend, schema, run,
+                                  rubric_batch_schedule_backend_roles(run, include_retries))
   if (!gemini && missing(bundle_id)) {
     settled <- if (include_retries) read_batch_retry_cut(run) else read_batch_result_reference(run)
   }
@@ -149,8 +151,11 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   ), class = "rubric_batch_coverage")
 }
 
-rubric_batch_schedule_backend_roles <- function(run) {
-  if (batch_openai_waves(run)) return(c("openai_wave_rubric_schedule_backend", openai_retry_wait_role))
+rubric_batch_schedule_backend_roles <- function(run, include_retries = FALSE) {
+  if (batch_openai_waves(run)) {
+    return(c("openai_wave_rubric_schedule_backend", openai_retry_wait_role,
+             if (!include_retries) openai_expanded_wave_role))
+  }
   if (batch_anthropic_waves(run)) return(c("anthropic_wave_rubric_schedule_backend", anthropic_retry_wait_role))
   if (batch_gemini_route(run)) return("gemini_rubric_batch_schedule_backend")
   c("rubric_batch_schedule_backend",

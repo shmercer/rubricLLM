@@ -159,7 +159,10 @@ The command never waits for scoring results.
 Backend errors after staging include the run handle.
 
 For ordinary multi-job Responses, use the pinned
-\code{ordinary_openai_multi_job_backend} wheel. Preparation seals the jobs in
+\code{openai_expanded_original_wave_backend} wheel (JudgmentLLM #274) for
+expanded original jobs. The backend seals up to 512 physical requests
+or 32 MiB of encoded input per job, subject to its token budget. Earlier
+pins include \code{ordinary_openai_multi_job_backend}. Preparation seals the jobs in
 order. Submit starts one wave. The returned handle includes
 \code{batch$original_jobs} and the verified receipts available at that point.
 The original R store retains the preparation and submit claim. After

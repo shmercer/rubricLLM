@@ -37,7 +37,9 @@ the \code{run} attribute. Exit 3 carries the current partial state.
 Resume bounded original Responses or Messages Batch work
 }
 \details{
-Use the \code{ordinary_openai_multi_job_backend},
+Use the \code{openai_expanded_original_wave_backend} wheel
+for expanded Responses jobs. Earlier Responses pins include
+\code{ordinary_openai_multi_job_backend},
 \code{openai_original_wave_wait_backend}, \code{openai_wave_retry_backend}, or
 \code{openai_partitioned_retry_backend} wheel in
 \code{compatibility.json} for Responses. For Messages, use

@@ -218,6 +218,17 @@
     "wheel_sha256": "4b61157c453618834391bd42c4a6cdc8c95bbe1d23f53eba7f39308e96d0e70d",
     "package_payload_sha256": "a50bd7a1447992f02e42c3d500ecdbafb2c61d2c72388fbe6ca069031f5d8a73"
   },
+  "openai_expanded_original_wave_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Linux ordinary direct OpenAI Responses rubric Batch envelope v2, original wave advancement and named v2 coverage",
+    "commit": "e719905e7cc4574577d38eea026b4d23fa948985",
+    "tree": "ecab4f04f8a5a4342bd0441b3569aa7cca0551ce",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "eb60f93255d7ed57a5ff94f1949123957840050a247b2dfa300a709800a4b60b",
+    "package_payload_sha256": "08462e25394267dc96d3a382f6a07d2e2b33247d3461d440e0bbd5fb4d759656"
+  },
   "openai_original_wave_wait_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",
