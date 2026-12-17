@@ -1,5 +1,8 @@
 # rubricLLM 0.0.0.9000
 
+* Follow the editable Haiku Messages Batch study in R or RStudio, from a
+  local prompt preview to verified saved-run coverage and physical usage.
+
 * Use `scoring_batch_coverage()` with the reviewed JudgmentLLM #271 wheel
   to compare planned and admitted scores and explanations for Anthropic
   Messages waves. Named original and cumulative retry cuts share the same

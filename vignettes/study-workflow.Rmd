@@ -109,7 +109,11 @@ workspace. [Prompt Templates and Previews](prompt-templates-and-previews.html)
   these steps. Before submission, confirm that you may send the essay text
   to the provider and incur charges. The Batch guide includes a genuine
   offline mock that prepares, submits and collects using an installed
-  backend. [Native Batch Workflows](batch-workflows.html) ·
+  backend. The editable Haiku example starts with invented essays and a rubric,
+  then shows how to review scores, explanation coverage and usage from the
+  saved run.
+  [Editable Haiku study](batch-workflows.html#try-the-editable-haiku-study) ·
+  [Native Batch Workflows](batch-workflows.html) ·
   [Submission (#12)](https://github.com/shmercer/rubricLLM/issues/12) ·
   [Collection (#13)](https://github.com/shmercer/rubricLLM/issues/13)
 

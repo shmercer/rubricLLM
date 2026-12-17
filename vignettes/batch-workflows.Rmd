@@ -344,6 +344,156 @@ and inspection. The separate sealed keyring CLI route has its own setup.
 Vertex and Decisions have no native collector in this workflow.
 [Configured Gemini workflow](study-workflow.html#gemini-developer-native-batch)
 
+## Try the editable Haiku study
+
+In a private local R or RStudio project, copy this installed example and edit
+the essays and rubric. The four invented essays use two traits, with one
+grouped request per essay. The plan calls for four requests, eight scores
+and eight explanations. Keep the project and run folder together, since
+the stored preparation can contain essay text and prompts.
+
+```{r, eval=FALSE, purl=FALSE}
+example <- system.file("examples", "anthropic-batch-walkthrough.R",
+                       package = "rubricLLM", mustWork = TRUE)
+script <- "anthropic-batch-walkthrough.R"
+if (!file.exists(script)) stopifnot(file.copy(example, script))
+file.edit(script)
+source(script)
+```
+
+Sourcing loads the editable settings with rubricLLM alone. Follow
+[Backend Setup](backend-setup.html) to install and select the reviewed
+JudgmentLLM #266 console for the one-job workflow. Match
+`anthropic_verified_original_wave_wait_backend` in the
+[compatibility manifest](https://github.com/shmercer/rubricLLM/blob/main/inst/compatibility.json).
+Set the console path in R each time you reopen the project.
+
+```{r, eval=FALSE, purl=FALSE}
+options(rubricllm.backend = "/path/to/execution/bin/judgmentllm")
+```
+
+1. Run the lines inside **Plan, preview and prepare locally**. Validation,
+   planning, rendered prompt preview and preparation run locally without a
+   provider key. The preview shows the rendered prompt for one essay.
+2. Follow [credential setup](backend-setup.html#set-up-credentials-in-r)
+   for the Anthropic account you will use throughout the run. Run **Submit
+   once** when you are ready to send the essays and incur possible charges.
+3. Run **Check status and collect from the same run**. If you restart R,
+   reopen the same project, source the script, select the consoles and
+   collect from the same run folder. After an interrupted submission,
+   inspect status and continue collection from the saved run.
+4. Once collection settles, run **Review the settled original offline**.
+   The table has one row per planned essay and trait, including assessments
+   that lack an admitted score. The token summary shows how many physical
+   attempts reported each counter. A known subtotal can include a reported
+   zero, while an unavailable counter stays missing.
+
+### Optional waves and saved coverage
+
+After **Submit once**, keep using the same project and `store` from the
+script. Plain collection reads accepted jobs. If status shows a later
+original job waiting for capacity, run the following step with the #266
+execution console and the original account. **Advancement can start a
+billable job.** Check status and repeat this step as needed until all
+original jobs settle.
+
+```{r haiku-advance, eval=FALSE, purl=FALSE}
+run <- read_scoring_run(store)
+advanced <- collect_scoring_batch(run, advance_waves = TRUE, save_reference = TRUE,
+                                   wait_seconds = 1800, poll_interval_seconds = 60)
+print(advanced$data$batch)
+```
+
+Install the reviewed #271 console separately for coverage and match
+`anthropic_wave_rubric_schedule_backend` in the compatibility manifest.
+After sourcing the script, set `coverage_backend` before running **Review the
+settled original offline** for a wave run. If the script saved a partial
+reference during collect-only, you can open it offline even after the
+original settles.
+
+```{r haiku-partial-coverage, eval=FALSE, purl=FALSE}
+coverage_backend <- rubricllm_backend("/path/to/coverage/bin/judgmentllm")
+if (file.exists("schoolyard-original-partial.rds")) {
+  partial_ref <- readRDS("schoolyard-original-partial.rds")
+  partial <- scoring_batch_coverage(store, bundle_id = partial_ref,
+                                    backend = coverage_backend)
+  print(partial$overall)
+}
+```
+
+### Optional retry from the settled original
+
+Keep #266 selected for execution and #271 as `coverage_backend`. Once the
+original waves have settled, inspect eligibility offline. This example saves
+one dispatch-ready essay, which represents one grouped request. Edit the
+choice before saving if you want a different ready essay. The selection file
+keeps the exact settled original reference and chosen ID together. An empty
+selection records that there is no retry to send.
+
+```{r haiku-save-selection, eval=FALSE, purl=FALSE}
+selection_file <- paste0(store, "-retry-selection.rds")
+if (!file.exists(selection_file)) {
+  original <- scoring_batch_coverage(store, backend = coverage_backend)
+  eligibility <- retry_scoring_batch(store, inspect = TRUE)
+  ready <- unique(eligibility$item_id[eligibility$dispatch_ready])
+  print(ready)
+  chosen <- head(ready, 1L)
+  stopifnot(length(chosen) <= 1L, all(chosen %in% ready))
+  saveRDS(list(original_bundle_id = original$cut$bundle_id, item_ids = chosen),
+          selection_file)
+}
+print(readRDS(selection_file)$item_ids)
+```
+
+Review your saved choice before running this next block. **Retry is a
+separate provider action and can incur charges.** Use the original account.
+After interruption, reopen the same project and consoles, then repeat the
+dispatch block with the saved choice. Check its next action before collecting.
+
+```{r haiku-dispatch-retry, eval=FALSE, purl=FALSE}
+selection <- readRDS(paste0(store, "-retry-selection.rds"))
+if (length(selection$item_ids)) {
+  original <- scoring_batch_coverage(store, backend = coverage_backend)
+  stopifnot(identical(original$cut$bundle_id, selection$original_bundle_id))
+  retry <- retry_scoring_batch(store, item_ids = selection$item_ids)
+  print(retry$next_action)
+}
+```
+
+When the retry is accepted, collect from the same store with the original
+account. If an original expiration stops collection before it polls the
+accepted retry, run `resume_scoring_batch(store)` on this settled original
+run, then repeat the collection block. Save the cumulative reference when
+collection settles.
+
+```{r haiku-collect-retry, eval=FALSE, purl=FALSE}
+selection <- readRDS(paste0(store, "-retry-selection.rds"))
+if (length(selection$item_ids)) {
+  collected <- collect_scoring_batch(store, wait_seconds = 1800,
+                                     poll_interval_seconds = 60, save_reference = TRUE)
+  print(collected$next_action)
+  reference <- attr(collected, "result_reference")
+  if (!is.null(reference) && !identical(reference$bundle_id, selection$original_bundle_id)) {
+    saveRDS(reference$bundle_id, paste0(store, "-cumulative.rds"))
+  }
+}
+```
+
+In fresh R, source the script and set `coverage_backend` again. Open the
+saved cumulative coverage offline. Use one cut for usage reporting because
+the cumulative cut already counts the original attempts.
+
+```{r haiku-cumulative-coverage, eval=FALSE, purl=FALSE}
+cumulative_file <- paste0(store, "-cumulative.rds")
+if (file.exists(cumulative_file)) {
+  combined <- scoring_batch_coverage(store, bundle_id = readRDS(cumulative_file),
+                                     include_retries = TRUE, backend = coverage_backend)
+  print(combined$overall)
+  print(combined$usage_summary$n_observed_attempts)
+  print(combined$usage_summary$tokens, na.print = "unavailable")
+}
+```
+
 ## Submit and collect one Haiku job
 
 The ordinary Haiku and Sonnet workflow below uses the same steps for either
