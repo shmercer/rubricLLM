@@ -178,15 +178,23 @@ test_that("Anthropic wave coverage binds its backend role to the verified input 
                class = "rubricllm_result_reference_error")
 
   bundle_id <- strrep("b", 64L)
+  pin <- read_backend_pin(anthropic_large_input_retry_role)
+  expect_error(anthropic_retry_backend(run, NULL), "package payload fingerprint",
+               class = "rubricllm_scoring_batch_unsupported")
+  expect_error(scoring_batch_coverage(run, bundle_id, include_retries = TRUE),
+               "package payload fingerprint", class = "rubricllm_scoring_batch_unsupported")
+  dispatches <- character()
   manifest$ordinary_partition$max_input_bytes <- 33554432L
   changed_digest <- seal()
   expect_error(scoring_batch_coverage(run, bundle_id), class = "rubricllm_backend_protocol_error")
   run$batch$manifest_sha256 <- changed_digest
   expect_identical(rubric_batch_schedule_backend_roles(run), anthropic_large_input_wave_role)
-  expect_error(scoring_batch_coverage(run, bundle_id, include_retries = TRUE),
-               "Combined coverage for the 32 MiB", class = "rubricllm_scoring_batch_unsupported")
+  expect_identical(rubric_batch_schedule_backend_roles(run, include_retries = TRUE),
+                   anthropic_large_input_retry_role)
   expect_error(scoring_batch_coverage(run, include_retries = TRUE),
-               "Combined coverage for the 32 MiB", class = "rubricllm_scoring_batch_unsupported")
+               "published combined Anthropic Batch bundle_id", class = "rubricllm_result_reference_error")
+  expect_error(anthropic_retry_backend(run, NULL, waiting = TRUE),
+               "Timed retry for the 32 MiB", class = "rubricllm_scoring_batch_unsupported")
   expect_length(dispatches, 0L)
 
   for (role in old_roles) {
@@ -195,6 +203,15 @@ test_that("Anthropic wave coverage binds its backend role to the verified input 
     expect_error(scoring_batch_coverage(run, bundle_id), "package payload fingerprint",
                  class = "rubricllm_scoring_batch_unsupported")
     expect_identical(dispatches, c("discover", "identity"))
+  }
+  for (role in c("anthropic_retry_wait_backend", "anthropic_partitioned_retry_backend")) {
+    pin <- read_backend_pin(role)
+    dispatches <- character()
+    expect_error(anthropic_retry_backend(run, NULL), "package payload fingerprint",
+                 class = "rubricllm_scoring_batch_unsupported")
+    expect_error(scoring_batch_coverage(run, bundle_id, include_retries = TRUE),
+                 "package payload fingerprint", class = "rubricllm_scoring_batch_unsupported")
+    expect_identical(dispatches, rep(c("discover", "identity"), 2L))
   }
 })
 

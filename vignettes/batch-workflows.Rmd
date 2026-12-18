@@ -1047,9 +1047,15 @@ See the [installed synthetic check](https://github.com/shmercer/rubricLLM/blob/m
 
 ## Retry verified expired Messages requests
 
+For a Haiku or Sonnet Messages wave run sealed above 4 MiB, use the reviewed
+JudgmentLLM #276 console for preparation, collection and explicit retry.
+The `anthropic_large_input_retry_backend` role identifies the wheel for
+retry and cumulative coverage. Repeat the explicit retry call without
+`wait_seconds` when you need to recover or advance the selection.
+
 Use the reviewed `batch_retry_uid_file_backend` console for ordinary direct
-Haiku 5.5 or Sonnet 5.5 Messages Batch with original waves and large retry
-selections. The `anthropic_partitioned_retry_backend` supports bounded follow-up jobs. The
+Haiku 5.5 or Sonnet 5.5 Messages Batch with earlier wave seals and large
+retry selections. The `anthropic_partitioned_retry_backend` supports bounded follow-up jobs. The
 historical `anthropic_wave_retry_backend` and `anthropic_batch_retry_backend`
 consoles retain their one-job retry workflows. Keep the original run
 directory and inputs. Finish every original job and collect with
@@ -1120,10 +1126,11 @@ See the [installed partitioned retry check](https://github.com/shmercer/rubricLL
 
 ### Review coverage for Messages waves
 
-Use `scoring_batch_coverage()` with the reviewed
+For seals above 4 MiB, use the same JudgmentLLM #276 console with
+`scoring_batch_coverage()`. For earlier wave seals, use the reviewed
 `anthropic_wave_rubric_schedule_backend` console from JudgmentLLM #271.
-Point `rubricllm_backend()` at that installed console and pass the result as
-`coverage_backend`. Read the original run offline. A collection's
+Point `rubricllm_backend()` at the applicable console and pass the result
+as `coverage_backend`. Read the original run offline. A collection's
 `bundle_id` attribute identifies its exact cut, including a partial
 original or cumulative retry cut.
 

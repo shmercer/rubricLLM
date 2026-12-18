@@ -228,18 +228,21 @@ anthropic_retry_backend <- function(run, backend, waiting = FALSE) {
   if (waves) {
     manifest <- read_anthropic_batch_preparation(run)
     check_anthropic_wave_preparation(run, manifest)
-    if (manifest$ordinary_partition$max_input_bytes > anthropic_historical_wave_input_bytes) {
-      batch_unsupported("Anthropic retry for the 32 MiB original wave envelope is unavailable.", run)
+    wave_roles <- anthropic_retry_wave_roles(manifest)
+    if (waiting && identical(wave_roles, anthropic_large_input_retry_role)) {
+      batch_unsupported("Timed retry for the 32 MiB Anthropic original wave envelope is unavailable. Repeat the explicit retry without wait_seconds.", run)
     }
   } else if (!anthropic_create_receipt(run$batch$create_receipt) || length(run$batch$accepted_jobs) != 1L) {
     batch_result_reference_error("Retry requires the original verified Anthropic create receipt. Collect the original job first.", run)
   }
   backend <- scoring_run_backend(run, backend)
-  roles <- if (waiting) anthropic_retry_wait_role else if (waves) anthropic_wave_retry_backend_role else
+  roles <- if (waiting) anthropic_retry_wait_role else if (waves) wave_roles else
     anthropic_retry_backend_role
   identity <- check_named_batch_audit_backend(backend, 3L, run, roles)
+  partitioned_roles <- if (identical(roles, anthropic_large_input_retry_role)) roles else
+    anthropic_partitioned_retry_roles
   backend$anthropic_partitioned_retry <- waves &&
-    batch_partitioned_retry_identity(identity, anthropic_partitioned_retry_roles)
+    batch_partitioned_retry_identity(identity, partitioned_roles)
   if (backend$anthropic_partitioned_retry) {
     groups <- manifest$trait_groups
     if (!is.list(groups) || !is.null(names(groups)) || !length(groups) || any(lengths(groups) == 0L)) {

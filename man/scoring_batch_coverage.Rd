@@ -25,7 +25,8 @@ Use \code{openai_expanded_original_wave_backend} for original expanded OpenAI cu
 For Anthropic waves, select the \code{anthropic_wave_rubric_schedule_backend} build.
 The \code{anthropic_retry_wait_backend} build also reads these named cuts.
 Use \code{anthropic_large_input_original_wave_backend} for original Anthropic
-cuts sealed with the 32 MiB input envelope.
+cuts sealed above 4 MiB and \code{anthropic_large_input_retry_backend} for
+their cumulative cuts. Both roles use the reviewed JudgmentLLM #276 wheel.
 For Gemini, select the \code{gemini_rubric_batch_schedule_backend} build.}
 
 \item{include_retries}{Read a cumulative original-and-retry wave cut.

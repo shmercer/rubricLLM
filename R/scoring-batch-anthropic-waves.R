@@ -1,4 +1,5 @@
 anthropic_large_input_wave_role <- "anthropic_large_input_original_wave_backend"
+anthropic_large_input_retry_role <- "anthropic_large_input_retry_backend"
 anthropic_historical_wave_input_bytes <- 4 * 1024^2
 
 anthropic_retry_wait_role <- "anthropic_retry_wait_backend"
@@ -12,6 +13,12 @@ anthropic_wave_backend_role <- c("anthropic_original_wave_wait_backend",
                                  anthropic_expanded_wave_backend_role)
 
 batch_anthropic_waves <- function(run) batch_original_waves(run) && batch_ordinary_anthropic(run)
+
+anthropic_retry_wave_roles <- function(manifest) {
+  if (manifest$ordinary_partition$max_input_bytes > anthropic_historical_wave_input_bytes) {
+    anthropic_large_input_retry_role
+  } else anthropic_wave_retry_backend_role
+}
 
 check_anthropic_wave_backend <- function(run, backend) {
   manifest <- read_anthropic_batch_preparation(run)
