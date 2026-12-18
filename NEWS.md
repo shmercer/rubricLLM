@@ -2,7 +2,8 @@
 
 * Retry verified expirations on Anthropic Messages rubric waves sealed above
   4 MiB with the reviewed JudgmentLLM #276 wheel. Reopen the original and
-  cumulative cuts to reconcile scores and physical usage.
+  cumulative cuts to reconcile scores and physical usage. The editable Haiku
+  study also shows the reviewed one-job workflow.
 
 * An explicit longer collect-only wait can recover slow output from an accepted
   original Responses V2 multi-job run using the reviewed JudgmentLLM #278
