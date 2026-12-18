@@ -122,8 +122,8 @@ workspace. [Prompt Templates and Previews](prompt-templates-and-previews.html)
   to the provider and incur charges. The Batch guide includes a genuine
   offline mock that prepares, submits and collects using an installed
   backend. The editable Haiku example starts with invented essays and a rubric,
-  then shows how to review scores, explanation coverage and usage from the
-  saved run.
+  then shows how to save the original cut, retry selected verified expirations,
+  and compare scores, explanation coverage and physical usage across saved cuts.
   [Editable Haiku study](batch-workflows.html#try-the-editable-haiku-study) ·
   [Native Batch Workflows](batch-workflows.html) ·
   [Submission (#12)](https://github.com/shmercer/rubricLLM/issues/12) ·

@@ -5,16 +5,17 @@
 # each relevant section separately. Sourcing makes no backend calls.
 library(rubricLLM)
 
-store <- "schoolyard-messages-batch"
-coverage_backend <- NULL # One job uses the execution console. See the guide for waves.
-advance_original_waves <- FALSE # Set TRUE for a wave run if you intend to submit later original jobs.
+store <- "rain-garden-messages-batch"
+original_file <- paste0(store, "-original.rds")
+selection_file <- paste0(store, "-retry-essays.rds")
+cumulative_file <- paste0(store, "-cumulative.rds")
 essays <- rubric_responses(data.frame(
   ID = c("001", "002", "003", "004"),
   text = c(
-    "The puddle in the shade lasted longer. At lunch the puddle in the sun had dried.",
-    "The soil by the fence was darker. I think it stayed damp because it got less sun.",
-    "Some places in the schoolyard were wet.",
-    "The ground near the drain dried first. We checked it twice before lunch."
+    "The planted basin slowed the runoff. After the same rain, the path beside it had half as much standing water as the path by the paved lot.",
+    "Water collected in the basin for twenty minutes. I think the loose soil gave it time to soak in.",
+    "The rain garden was wet after the storm.",
+    "There was less water at the curb past the basin than at the curb before it. We measured both spots five minutes after the rain stopped."
   )
 ))
 evidence_levels <- list(
@@ -27,7 +28,7 @@ reasoning_levels <- list(
   rubric_level("emerging", "Suggests a link but leaves part of it implicit.", 1),
   rubric_level("clear", "Explains how the observation supports the claim.", 2)
 )
-rubric <- rubric_spec("schoolyard", "Explain a schoolyard observation", list(
+rubric <- rubric_spec("rain_garden", "Use observations to explain what happened to runoff", list(
   rubric_trait("01", "Evidence", "Support the claim with a specific observation.", evidence_levels),
   rubric_trait("02", "Reasoning", "Explain how the observation supports the claim.", reasoning_levels)
 ))
@@ -50,80 +51,128 @@ if (FALSE) {
   print(prepared$batch$summary)
 }
 
-## Submit once with the original Anthropic account
+## Submit once with the configured Anthropic API key
 if (FALSE) {
   # Sends the essays to Anthropic and can incur charges.
   submit_scoring_batch(store)
 }
 
-## Check status and collect from the same run
+## Collect the original jobs with the API key used to submit them
 if (FALSE) {
   run <- read_scoring_run(store)
   print(scoring_status(run)$data$batch)
-  # Contacts Anthropic to collect existing jobs. Repeat if still pending.
-  collected <- collect_scoring_batch(run, wait_seconds = 1800, poll_interval_seconds = 60,
-                                     advance_waves = advance_original_waves,
-                                     save_reference = TRUE, progress = .Platform$OS.type == "unix")
+  # Leave FALSE for this one-job study. For a larger wave run, TRUE authorizes
+  # submission of later original jobs.
+  # Advancing can send essays and incur charges.
+  advance_original_waves <- FALSE
+  collected <- collect_scoring_batch(
+    run, advance_waves = advance_original_waves, save_reference = TRUE
+  )
   print(collected$data$batch)
-  if (identical(collected$status, "partial")) {
-    partial_ref <- attr(collected, "bundle_id")
-    if (!is.null(partial_ref)) saveRDS(partial_ref, "schoolyard-original-partial.rds")
+  print(collected$next_action)
+}
+
+## Save and review the verified settled original cut offline
+if (FALSE) {
+  run <- read_scoring_run(store)
+  # This read requires a saved settled original cut from collection.
+  original <- scoring_batch_coverage(run)
+  stopifnot(identical(original$cut$selection, "saved_settled"))
+  saveRDS(list(run_id = run$run_id, bundle_id = original$cut$bundle_id), original_file)
+  print(original$overall)
+  missing_scores <- original$assessments[is.na(original$assessments$primary_score), ]
+  print(missing_scores[c("item_id", "trait_id")])
+}
+
+## Inspect verified expirations offline
+if (FALSE) {
+  run <- read_scoring_run(store)
+  saved <- readRDS(original_file)
+  stopifnot(identical(run$run_id, saved$run_id))
+  eligibility <- retry_scoring_batch(run, inspect = TRUE)
+  ready <- unique(eligibility$item_id[
+    eligibility$reason == "verified_expiration" & eligibility$dispatch_ready
+  ])
+  print(eligibility[c("item_id", "reason", "dispatch_ready")])
+}
+
+## Save your choice offline after running the inspection section
+if (FALSE) {
+  if (!file.exists(selection_file)) {
+    # Replace character() with the printed IDs you choose, for example c("001").
+    retry_ids <- character()
+    if (length(retry_ids)) {
+      stopifnot(is.character(retry_ids), !anyDuplicated(retry_ids), all(retry_ids %in% ready))
+      saveRDS(list(original = saved, item_ids = retry_ids), selection_file)
+    }
+  }
+  if (file.exists(selection_file)) print(readRDS(selection_file)$item_ids)
+}
+
+## Explicitly retry the saved selection with the original Anthropic API key
+if (FALSE) {
+  run <- read_scoring_run(store)
+  selection <- readRDS(selection_file)
+  stopifnot(identical(run$run_id, selection$original$run_id))
+  if (length(selection$item_ids)) {
+    # Sends selected essays and can incur charges.
+    retry <- retry_scoring_batch(run, item_ids = selection$item_ids)
+    print(retry$next_action)
   }
 }
 
-## Review the settled original offline
+## Collect the retry with the original API key and save the cumulative cut
 if (FALSE) {
   run <- read_scoring_run(store)
-  original <- scoring_batch_coverage(run, backend = coverage_backend)
+  selection <- readRDS(selection_file)
+  stopifnot(identical(run$run_id, selection$original$run_id))
+  if (length(selection$item_ids)) {
+    collected <- collect_scoring_batch(run, save_reference = TRUE)
+    print(collected$next_action)
+    combined <- attr(collected, "result_reference")
+    if (identical(collected$status, "ok") && !is.null(combined) &&
+        !identical(combined$bundle_id, selection$original$bundle_id)) {
+      saveRDS(list(run_id = run$run_id, bundle_id = combined$bundle_id), cumulative_file)
+    }
+  }
+}
+
+## Reopen the saved cuts offline in a fresh R session
+if (FALSE) {
+  run <- read_scoring_run(store)
+  saved <- readRDS(original_file)
+  stopifnot(identical(run$run_id, saved$run_id))
+  original <- scoring_batch_coverage(run, bundle_id = saved$bundle_id)
+  original_audit <- scoring_batch_provenance(run, bundle_id = saved$bundle_id)
+  original_scores <- as_score_table(original_audit, layout = "wide", value = "primary_score")
+  print(original_scores)
   print(original$overall)
-  print(original$by_trait)
-  print(original$assessments[c("item_id", "trait_id", "primary_score", "explanation_available")])
-  print(data.frame(planned_requests = original$planned_requests,
-                   observed_attempts = original$usage_summary$n_observed_attempts))
+  print(original$usage_summary$n_observed_attempts)
   print(original$usage_summary$tokens, na.print = "unavailable")
-}
 
-## Optional timed retry for a selection that spans several follow-up jobs
-# Use the JudgmentLLM #273 console listed as anthropic_retry_wait_backend in
-# compatibility.json. Finish the original jobs and save the settled original
-# cut before inspecting eligibility. Keep the store and original Anthropic key.
-if (FALSE) {
-  eligibility <- retry_scoring_batch(store, inspect = TRUE)
-  print(eligibility)
-  # Choose the intended eligible essays. This example selects all eligible essays.
-  retry_ids <- unique(eligibility$item_id[eligibility$dispatch_ready])
-  stopifnot(length(retry_ids) > 0L)
-  saveRDS(retry_ids, "schoolyard-retry-essays.rds")
-
-  # Authorizes new attempts that can incur charges. Run once to register.
-  started <- retry_scoring_batch(store, item_ids = retry_ids)
-  print(started$next_action)
-}
-
-if (FALSE) {
-  # Reopen the saved IDs after restarting R. Use this timed step if the
-  # registered selection spans several retry jobs. One job uses untimed retry.
-  retry_ids <- readRDS("schoolyard-retry-essays.rds")
-  waited <- retry_scoring_batch(store, item_ids = retry_ids, wait_seconds = 1800)
-  print(waited$next_action)
-  print(waited$data[c("selected_requests", "retried_requests", "successful_requests")])
-  # 'retried_requests' counts accepted requests. 'ok' means terminal collection,
-  # and 'successful_requests' can be lower than that accepted count.
-  # Repeat the same timed call after a partial wait to continue the selection.
-}
-
-if (FALSE) {
-  # Plain collection reads accepted jobs. Save the cut ID for offline reporting.
-  combined <- collect_scoring_batch(store, save_reference = TRUE)
-  combined_id <- attr(combined, "bundle_id")
-  if (!is.null(combined_id)) saveRDS(combined_id, "schoolyard-combined-cut.rds")
-}
-
-if (FALSE) {
-  original <- scoring_batch_coverage(store)
-  combined_id <- readRDS("schoolyard-combined-cut.rds")
-  cumulative <- scoring_batch_coverage(store, combined_id, include_retries = TRUE)
-  print(original$overall)
-  print(cumulative$overall)
-  print(cumulative$usage_summary$tokens, na.print = "unavailable")
+  if (file.exists(cumulative_file)) {
+    saved <- readRDS(cumulative_file)
+    stopifnot(identical(run$run_id, saved$run_id))
+    cumulative_audit <- scoring_batch_provenance(
+      run, bundle_id = saved$bundle_id, include_retries = TRUE
+    )
+    cumulative_scores <- as_score_table(cumulative_audit, layout = "wide", value = "primary_score")
+    print(cumulative_scores)
+    # Use task-level cumulative coverage for a supported multi-job wave run.
+    review_wave_coverage <- FALSE
+    if (review_wave_coverage) {
+      cumulative <- scoring_batch_coverage(run, bundle_id = saved$bundle_id, include_retries = TRUE)
+      print(cumulative$overall)
+    } else {
+      attempts <- as_score_table(cumulative_audit)
+      admitted <- attempts[attempts$selected_attempt & !is.na(attempts$primary_score), ]
+      has_explanation <- !is.na(admitted$explanation) & nzchar(trimws(admitted$explanation))
+      print(data.frame(planned_scores = original$overall$planned_scores,
+                       admitted_scores = nrow(admitted),
+                       missing_scores = original$overall$planned_scores - nrow(admitted),
+                       requested_explanations = original$overall$requested_explanations,
+                       available_explanations = sum(has_explanation)))
+    }
+    print(summary(cumulative_audit))
+  }
 }
