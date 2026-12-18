@@ -328,6 +328,17 @@
     "wheel_sha256": "cc3674325cdab73cbaf6b373579c3705c8dc6fdde3df3b66715f7868c9e18a4d",
     "package_payload_sha256": "75895e35c86a92053d973cfc7ae87085b5f40812eea6dca0bfc912cff32a8280"
   },
+  "anthropic_large_input_retry_wait_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Timed continuation and named V3 cuts for one registered explicitly selected Anthropic Messages rubric retry job on an original wave seal above 4 MiB",
+    "commit": "e6018dc514a14c269c7641a29c284862d12c67d3",
+    "tree": "0f924d999b4328bd04c8ce2a8842286f988c6ef4",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "91e72fd16b95b980f584293e9d086756229cb7527de9702f66915162d7484a95",
+    "package_payload_sha256": "75777751b8cea137df0a36c40ddff4db47d6160461b995abf27d35edb8f78a05"
+  },
   "anthropic_expanded_original_wave_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

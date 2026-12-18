@@ -18,6 +18,8 @@
 #'   Use `anthropic_large_input_original_wave_backend` for original Anthropic
 #'   cuts sealed above 4 MiB and `anthropic_large_input_retry_backend` for
 #'   their cumulative cuts. Both roles use the reviewed JudgmentLLM #276 wheel.
+#'   The JudgmentLLM #279 `anthropic_large_input_retry_wait_backend` wheel
+#'   also reads those cuts for the supported one-job continuation.
 #'   For Gemini, select the `gemini_rubric_batch_schedule_backend` build.
 #' @param include_retries Read a cumulative original-and-retry wave cut.
 #'   For Anthropic Messages, supply the combined cut's `bundle_id` and
@@ -126,7 +128,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   }
   backend <- scoring_run_backend(run, backend)
   schema <- batch_audit_schema(run)
-  check_named_batch_audit_backend(backend, schema, run, roles)
+  identity <- check_named_batch_audit_backend(backend, schema, run, roles)
   if (!gemini && missing(bundle_id)) {
     settled <- if (include_retries) read_batch_retry_cut(run) else read_batch_result_reference(run)
   }
@@ -137,6 +139,10 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   schedule <- verified_rubric_batch_schedule(run, backend, bundle_id, settled, scratch, schema,
                                              include_retries)
   audit <- schedule$audit
+  if (anthropic_waves && include_retries &&
+      backend_identity_matches(identity, read_backend_pin(anthropic_large_input_retry_wait_role))) {
+    check_anthropic_large_retry_jobs(run, length(audit$jobs))
+  }
   usage <- batch_usage_rows(audit)
   assessments <- rubric_batch_assessments(schedule$rows, audit, usage, run, include_retries)
 
@@ -163,8 +169,8 @@ rubric_batch_schedule_backend_roles <- function(run, include_retries = FALSE) {
     manifest <- read_anthropic_batch_preparation(run)
     check_anthropic_wave_preparation(run, manifest)
     if (manifest$ordinary_partition$max_input_bytes > anthropic_historical_wave_input_bytes) {
-      if (include_retries) return(anthropic_large_input_retry_role)
-      return(anthropic_large_input_wave_role)
+      role <- if (include_retries) anthropic_large_input_retry_role else anthropic_large_input_wave_role
+      return(c(role, anthropic_large_input_retry_wait_role))
     }
     return(c("anthropic_wave_rubric_schedule_backend", anthropic_retry_wait_role))
   }

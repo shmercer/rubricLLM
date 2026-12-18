@@ -1,5 +1,6 @@
 anthropic_large_input_wave_role <- "anthropic_large_input_original_wave_backend"
 anthropic_large_input_retry_role <- "anthropic_large_input_retry_backend"
+anthropic_large_input_retry_wait_role <- "anthropic_large_input_retry_wait_backend"
 anthropic_historical_wave_input_bytes <- 4 * 1024^2
 
 anthropic_retry_wait_role <- "anthropic_retry_wait_backend"
@@ -14,22 +15,23 @@ anthropic_wave_backend_role <- c("anthropic_original_wave_wait_backend",
 
 batch_anthropic_waves <- function(run) batch_original_waves(run) && batch_ordinary_anthropic(run)
 
-anthropic_retry_wave_roles <- function(manifest) {
+anthropic_retry_wave_roles <- function(manifest, reading = FALSE) {
   if (manifest$ordinary_partition$max_input_bytes > anthropic_historical_wave_input_bytes) {
-    anthropic_large_input_retry_role
+    c(anthropic_large_input_retry_role, if (reading) anthropic_large_input_retry_wait_role)
   } else anthropic_wave_retry_backend_role
 }
 
-check_anthropic_wave_backend <- function(run, backend) {
+check_anthropic_wave_backend <- function(run, backend, reading = FALSE) {
   manifest <- read_anthropic_batch_preparation(run)
   expanded <- check_anthropic_wave_preparation(run, manifest)
   roles <- if (manifest$ordinary_partition$max_input_bytes > anthropic_historical_wave_input_bytes) {
-    anthropic_large_input_wave_role
+    c(anthropic_large_input_wave_role, if (reading) anthropic_large_input_retry_wait_role)
   } else if (expanded) anthropic_expanded_wave_backend_role else anthropic_wave_backend_role
-  check_named_batch_audit_backend(backend, 3L, run, roles)
+  identity <- check_named_batch_audit_backend(backend, 3L, run, roles)
   if (!scoring_progress_capability(backend, "anthropic-messages-original-wave-wait-v1")) {
     batch_unsupported("The installed JudgmentLLM console must advertise original Anthropic wave advancement.", run)
   }
+  invisible(identity)
 }
 
 check_anthropic_wave_preparation <- function(run, manifest = read_anthropic_batch_preparation(run)) {
@@ -59,6 +61,13 @@ check_anthropic_wave_preparation <- function(run, manifest = read_anthropic_batc
     batch_protocol_error("Batch manifest", run)
   }
   expanded
+}
+
+check_anthropic_large_retry_jobs <- function(run, jobs) {
+  if (jobs != length(run$batch$original_shards) + 1L) {
+    batch_unsupported(paste("This console requires one registered Anthropic follow-up job on the saved run.",
+                            "Register the explicit selection first with the reviewed untimed retry wheel."), run)
+  }
 }
 
 anthropic_wave_jobs <- function(response, run) {

@@ -820,8 +820,28 @@ for explicit verified expiration retry and cumulative cuts on seals above
 original credential and the intended essay IDs. After interruption, repeat
 the same call with the same IDs. Use ordinary collection to recover accepted
 work and save the cumulative reference. Use the cumulative bundle ID and
-`include_retries = TRUE` for task coverage. Timed retry remains available
-through its separately reviewed role on earlier seals.
+`include_retries = TRUE` for task coverage.
+
+After #276 registers an explicit selection that fits one follow-up job,
+select the `anthropic_large_input_retry_wait_backend` role for JudgmentLLM
+[#279](https://github.com/shmercer/judgmentLLM/pull/279). Repeat the same
+`retry_scoring_batch()` call with the #279 console, the original key,
+the same explicit `item_ids` and `wait_seconds`. Use that console for
+collect-only and to reopen the original and cumulative cuts. For older
+seals use the separately reviewed timed retry role. The installed
+continuation regression uses the two pinned artifacts and fresh R
+processes across registration, interruption, a bounded wait and reopening.
+
+```sh
+/path/to/python -B scripts/check-anthropic-wave-retry.py \
+  /path/to/judgmentllm-276-source /path/to/276-wheel /path/to/276-installed /path/to/r-library \
+  large-wait-retained large-wait-uncertain large-wait-deadline \
+  --continuation /path/to/judgmentllm-279-source /path/to/279-wheel /path/to/279-installed
+```
+
+Each Python installation path is the directory holding the installed
+`judgmentllm` package. Use the interpreter that supplies the existing
+offline dependencies.
 
 ```sh
 /path/to/python -B scripts/check-anthropic-wave-retry.py \

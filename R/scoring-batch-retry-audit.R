@@ -79,7 +79,8 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   }
   jobs <- batch_audit_job_ids(audit$jobs, run, invalid)
   if (length(audit$jobs) <= length(original_audit$jobs) ||
-      (anthropic && !isTRUE(backend$anthropic_partitioned_retry) &&
+      (anthropic && (!isTRUE(backend$anthropic_partitioned_retry) ||
+        isTRUE(backend$anthropic_large_input_retry_wait)) &&
        length(audit$jobs) != length(original_audit$jobs) + 1L) ||
       !all(audit$results$model %in% run$model) ||
       !all(audit$results$provider %in% run$provider) || !all(audit$results$endpoint %in% run$endpoint) ||

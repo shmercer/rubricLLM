@@ -3,9 +3,12 @@
 Usage: python -B scripts/check-anthropic-wave-retry.py SOURCE WHEEL INSTALLED R_LIBRARY [CASE ...]
 For JudgmentLLM #273 use timed-settled timed-uncertain.
 For JudgmentLLM #276 use large-retained large-uncertain.
+For the transition from #276 to #279, use the large-wait-* cases with
+--continuation SOURCE WHEEL INSTALLED for #279.
 Use the interpreter supplying the wheel's offline dependencies.
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -17,7 +20,12 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 
-def check_case(root, case, source, installed, library, r_script, factory):
+def installed_console(installed):
+    target_console = installed / "bin/judgmentllm"
+    return target_console if target_console.is_file() else installed.parents[2] / "bin/judgmentllm"
+
+
+def check_case(root, case, source, installed, library, r_script, factory, continuation=None):
     root.mkdir()
     service = factory(root / "service.sqlite")
     single = case == "single"
@@ -32,8 +40,8 @@ def check_case(root, case, source, installed, library, r_script, factory):
     if case == "timed-settled":
         expired["6"] = [0]
     service.set("expire_positions_by_job", expired)
-    launcher = root / "judgmentllm"
-    launcher.write_text(f"""#!{sys.executable} -IB
+    def make_launcher(launcher, source, installed):
+        launcher.write_text(f"""#!{sys.executable} -IB
 import importlib.util
 import json
 import os
@@ -81,19 +89,26 @@ def synthetic_scores(path, *args, **kwargs):
     return namespace
 
 sys.argv = [{str(source / "tests/fixtures/anthropic_study_batch_cli.py")!r},
-            {str(installed / "bin/judgmentllm")!r}, "development", mode, fault, *sys.argv[1:]]
+            {str(installed_console(installed))!r}, "development", mode, fault, *sys.argv[1:]]
 with patch.object(runpy, "run_path", synthetic_scores):
     original_run_path(sys.argv[0], run_name="__main__")
 """, encoding="utf-8")
-    launcher.chmod(0o700)
+        launcher.chmod(0o700)
+
+    launcher = root / "judgmentllm"
+    make_launcher(launcher, source, installed)
+    wait_launcher = root / "judgmentllm-wait"
+    if continuation is not None:
+        make_launcher(wait_launcher, *continuation)
+
     subprocess.run([launcher, "--version"], check=True, cwd=root,
                    env={"PATH": os.defpath, "HOME": str(root)}, timeout=10)
 
-    def phase(name, key=None, fault=None):
+    def phase(name, key=None, fault=None, *, wait=False):
         environment = {
             "PATH": os.defpath, "LANG": "C.UTF-8", "HOME": str(root), "TMPDIR": str(root),
             "R_LIBS_USER": str(library), "R_LIBS_SITE": os.environ.get("R_LIBS_SITE", ""),
-            "RUBRICLLM_BACKEND": str(launcher),
+            "RUBRICLLM_BACKEND": str(wait_launcher if wait else launcher),
         }
         if key:
             environment["ANTHROPIC_API_KEY"] = f"synthetic-anthropic-{key}-key"
@@ -107,9 +122,9 @@ with patch.object(runpy, "run_path", synthetic_scores):
         assert not (root / "forbidden-io").exists()
         print(f"Checked {case} {name}", flush=True)
 
-    def unchanged(name, key=None, fault=None):
+    def unchanged(name, key=None, fault=None, *, wait=False):
         before = service.events()
-        phase(name, key, fault)
+        phase(name, key, fault, wait=wait)
         assert service.events() == before, name
 
     def posts():
@@ -128,14 +143,50 @@ with patch.object(runpy, "run_path", synthetic_scores):
     original_paths = [root / "store" / name for name in (
         "run-handle.json", "rubricllm-batch-result-reference.json")]
     original_bytes = [path.read_bytes() for path in original_paths]
-    unchanged("inspect")
-    if large:
-        unchanged("legacy_no_wait", key)
-    if timed:
-        unchanged("timed_no_selection", key)
-    unchanged("wrong_key", "replacement")
+    if continuation is None or case == "large-wait-retained":
+        unchanged("inspect")
+        if large:
+            unchanged("legacy_no_wait", key)
+        if timed:
+            unchanged("timed_no_selection", key)
+        if continuation is not None:
+            unchanged("large_wait_no_selection", key, wait=True)
+            unchanged("large_wait_outside_scope", key, wait=True)
+        unchanged("wrong_key", "replacement")
+        if continuation is not None:
+            unchanged("large_wait_no_registered_job", key, wait=True)
     n_retries = 1
-    if timed:
+    if continuation is not None:
+        unchanged("interrupt", key, "after_anthropic_retry_attempts")
+        if case == "large-wait-retained":
+            unchanged("large_wait_collect_pending", key, wait=True)
+            unchanged("large_wait_wrong_selection", key, wait=True)
+            unchanged("timed_wrong_key", "replacement", wait=True)
+        if case == "large-wait-deadline":
+            phase("large_wait_held", key, "expire_at_create_boundary", wait=True)
+            assert service.events()[-1] == ("DEADLINE", "create")
+            assert posts() == [create] * n_originals
+            n_retries = 0
+        else:
+            fault = "after_batch_forward" if case == "large-wait-uncertain" else "after_ordinary_create_binding"
+            phase("timed_interrupt", key, fault, wait=True)
+            assert posts() == [create] * (n_originals + 1)
+        selection_paths = list((root / "store").rglob("selection-*.json"))
+        assert len(selection_paths) == 1
+        selection_bytes = selection_paths[0].read_bytes()
+        if case == "large-wait-retained":
+            service.set("status_by_job", {"3": "in_progress"})
+            phase("large_wait_pending", key, "advance_wait_clock", wait=True)
+            assert posts() == [create] * (n_originals + 1)
+            service.set("status_by_job", {})
+            phase("large_wait_settled", key, wait=True)
+            phase("combined", key, wait=True)
+            unchanged("large_wait_settled", key, wait=True)
+        else:
+            unchanged("large_wait_held", key, wait=True)
+            unchanged("large_wait_collect_pending", key, wait=True)
+        assert selection_paths[0].read_bytes() == selection_bytes
+    elif timed:
         unchanged("timed_unregistered", key)
         phase("interrupt", key, "after_ordinary_create_binding")
         assert posts() == [create] * 4
@@ -200,7 +251,7 @@ with patch.object(runpy, "run_path", synthetic_scores):
         unchanged("too_large", key)
         unchanged("interrupt", key, "after_anthropic_retry_attempts")
         unchanged("collect_pending_retry", key)
-    if not partitioned:
+    if not partitioned and continuation is None:
         uncertain = case in ("uncertain", "large-uncertain")
         fault = "after_batch_forward" if uncertain else "after_ordinary_create_binding"
         phase("interrupt", key, fault)
@@ -212,7 +263,7 @@ with patch.object(runpy, "run_path", synthetic_scores):
         else:
             phase("combined", key)
             unchanged("replay", key)
-    unchanged("reopen")
+    unchanged("reopen", wait=continuation is not None)
 
     rows = [json.loads(service.body(index))["requests"]
             for index in range(1, n_originals + n_retries + 1)]
@@ -223,11 +274,15 @@ with patch.object(runpy, "run_path", synthetic_scores):
         assert [len(job) for job in rows[n_originals:]] == [2, 2, 1][:n_retries]
         assert [row["params"] for job in rows[n_originals:] for row in job] == expected[:2 * n_retries]
     elif large:
-        assert [row["params"] for row in rows[-1]] == [rows[0][0]["params"]]
         original_sizes = [len(service.body(i)) for i in range(1, n_originals + 1)]
-        retry_size = len(service.body(n_originals + 1))
         assert all(4 * 1024**2 < size <= 32 * 1024**2 for size in original_sizes)
-        assert retry_size < 100_000
+        retry_size = len(service.body(n_originals + 1)) if n_retries else 0
+        if n_retries:
+            assert [row["params"] for row in rows[-1]] == [rows[0][0]["params"]]
+            if continuation is not None:
+                assert 4 * 1024**2 < retry_size <= 32 * 1024**2
+            else:
+                assert retry_size < 100_000
         print(f"{case}: original POST bytes {original_sizes}, retry POST bytes {retry_size}", flush=True)
     else:
         expected = [row[0]["params"] for row in rows[:-1]]
@@ -242,12 +297,22 @@ with patch.object(runpy, "run_path", synthetic_scores):
 
 
 def main():
-    source, wheel, installed, library = (Path(arg).resolve() for arg in sys.argv[1:5])
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("source", "wheel", "installed", "library"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("cases", nargs="*")
+    parser.add_argument("--continuation", nargs=3, type=Path, metavar=("SOURCE", "WHEEL", "INSTALLED"))
+    options = parser.parse_args()
+    source, wheel, installed, library = (getattr(options, name).resolve() for name in
+                                         ("source", "wheel", "installed", "library"))
     r_script = Path(__file__).with_suffix(".R").resolve()
     policy = json.loads((r_script.parents[1] / "inst/compatibility.json").read_text())
-    cases = sys.argv[5:] or ("retained", "uncertain", "single")
+    cases = options.cases or ("retained", "uncertain", "single")
+    continuation_cases = {"large-wait-retained", "large-wait-uncertain", "large-wait-deadline"}
+    assert bool(options.continuation) == (set(cases) <= continuation_cases)
     families = (
         ({"large-retained", "large-uncertain"}, ("anthropic_large_input_retry_backend",)),
+        (continuation_cases, ("anthropic_large_input_retry_backend",)),
         ({"timed-settled", "timed-uncertain"}, ("anthropic_retry_wait_backend",)),
         ({"partitioned-retained", "partitioned-uncertain"},
          ("anthropic_partitioned_retry_backend", "anthropic_verified_original_wave_wait_backend")),
@@ -266,28 +331,38 @@ def main():
         }
         for name, expected in fixtures.items():
             assert hashlib.sha256((source / name).read_bytes()).hexdigest() == expected, name
-    with ZipFile(wheel) as archive:
-        for name in archive.namelist():
-            if name.startswith("judgmentllm/") and not name.endswith("/"):
-                assert archive.read(name) == (source / "src" / name).read_bytes(), name
-                assert archive.read(name) == (installed / name).read_bytes(), name
     runpy.run_path(str(r_script.with_name("check-installed-backend.py")))["block_sockets"]()
-    console = [sys.executable, "-B", installed / "bin/judgmentllm"]
-    env = {"PATH": os.defpath, "PYTHONPATH": str(installed)}
-    probe = subprocess.check_output(
-        [*console, "installed-identity", "--json"], env=env,
-    )
-    assert json.loads(probe)["data"]["package_payload_sha256"] == pin["package_payload_sha256"]
-    if timed:
-        capability = "anthropic-messages-wave-retry-wait-v1"
-        assert capability in json.loads(subprocess.check_output([*console, "--capabilities"], env=env))
-        print(f"Verified installed capability {capability}", flush=True)
-    print(f"Verified wheel, source and installed payload {pin['package_payload_sha256']}", flush=True)
+
+    def verify_artifact(source, wheel, installed, pin, waiting=False):
+        assert hashlib.sha256(wheel.read_bytes()).hexdigest() == pin["wheel_sha256"]
+        with ZipFile(wheel) as archive:
+            for name in archive.namelist():
+                if name.startswith("judgmentllm/") and not name.endswith("/"):
+                    assert archive.read(name) == (source / "src" / name).read_bytes(), name
+                    assert archive.read(name) == (installed / name).read_bytes(), name
+        command = [sys.executable, "-B", installed_console(installed)]
+        env = {"PATH": os.defpath, "PYTHONPATH": str(installed)}
+        probe = subprocess.check_output([*command, "installed-identity", "--json"], env=env)
+        assert json.loads(probe)["data"]["package_payload_sha256"] == pin["package_payload_sha256"]
+        if waiting:
+            capability = "anthropic-messages-wave-retry-wait-v1"
+            assert capability in json.loads(subprocess.check_output([*command, "--capabilities"], env=env))
+            print(f"Verified installed capability {capability}", flush=True)
+        print(f"Verified wheel, source and installed payload {pin['package_payload_sha256']}", flush=True)
+
+    verify_artifact(source, wheel, installed, pin, waiting=timed)
+    continuation = None
+    if options.continuation:
+        wait_source, wait_wheel, wait_installed = (path.resolve() for path in options.continuation)
+        verify_artifact(wait_source, wait_wheel, wait_installed,
+                        policy["anthropic_large_input_retry_wait_backend"], waiting=True)
+        continuation = (wait_source, wait_installed)
     sys.path.insert(0, str(installed))
     factory = runpy.run_path(str(source / "scripts/anthropic_batch_fixture.py"))["Service"]
     with TemporaryDirectory(prefix="rubric-anthropic-wave-retry-") as scratch:
         for case in cases:
-            check_case(Path(scratch) / case, case, source, installed, library, r_script, factory)
+            check_case(Path(scratch) / case, case, source, installed, library, r_script, factory,
+                       continuation=continuation)
     print("PASS installed R Anthropic Batch retry and synthetic transport ledger", flush=True)
 
 

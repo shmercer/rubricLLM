@@ -216,7 +216,8 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
       batch_unsupported("The installed JudgmentLLM console must advertise original OpenAI wave advancement.", run)
     }
   }
-  scoring_batch_status(run, backend, checked = TRUE, replay = replay)
+  scoring_batch_status(run, backend, checked = TRUE, replay = replay,
+                       collect_only = !"--advance-waves" %in% args)
   response <- batch_call("collect", run, backend, args, api_key = api_key,
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)
@@ -226,9 +227,9 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
     if (batch_anthropic_waves(run)) {
       manifest <- read_anthropic_batch_preparation(run)
       check_anthropic_wave_preparation(run, manifest)
-      roles <- anthropic_retry_wave_roles(manifest)
+      roles <- anthropic_retry_wave_roles(manifest, reading = TRUE)
       identity <- check_named_batch_audit_backend(backend, 3L, run, roles)
-      partitioned_roles <- if (identical(roles, anthropic_large_input_retry_role)) roles else
+      partitioned_roles <- if (anthropic_large_input_retry_role %in% roles) roles else
         anthropic_partitioned_retry_roles
       backend$anthropic_partitioned_retry <-
         batch_partitioned_retry_identity(identity, partitioned_roles)

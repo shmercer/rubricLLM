@@ -125,6 +125,9 @@
 #'   not admit the sealed result source. For expanded seals, leave the
 #'   I/O and row limits unset to use the backend's defaults.
 #'   Use [retry_scoring_batch()] separately for eligible expirations.
+#'   After registering one follow-up job on a Messages wave seal above 4 MiB,
+#'   the `anthropic_large_input_retry_wait_backend` wheel can collect accepted
+#'   work with `advance_waves = FALSE`.
 #'   After a partial result or interruption, reopen the same store and
 #'   continue with the same account. [resume_scoring_batch()] also supports
 #'   advancing one eligible original job in a separate call.

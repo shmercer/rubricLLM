@@ -92,6 +92,23 @@ test_that("The Anthropic retry wait pin must also advertise the wait capability"
                class = "rubricllm_scoring_batch_unsupported")
 })
 
+test_that("Larger Anthropic continuation is scoped to one registered follow-up job", {
+  large <- list(ordinary_partition = list(max_input_bytes = 32L * 1024L^2))
+  historical <- list(ordinary_partition = list(max_input_bytes = 4L * 1024L^2))
+  role <- anthropic_large_input_retry_wait_role
+  expect_identical(anthropic_retry_wave_roles(large), anthropic_large_input_retry_role)
+  expect_true(role %in% anthropic_retry_wave_roles(large, reading = TRUE))
+  expect_false(role %in% anthropic_retry_wave_roles(historical, reading = TRUE))
+
+  run <- list(batch = list(original_shards = list("first", "second")))
+  expect_silent(check_anthropic_large_retry_jobs(run, 3L))
+  for (jobs in c(2L, 4L)) {
+    expect_error(check_anthropic_large_retry_jobs(run, jobs),
+                 "one registered Anthropic follow-up job",
+                 class = "rubricllm_scoring_batch_unsupported")
+  }
+})
+
 test_that("An empty verified selection leaves no Anthropic retry claim", {
   run <- list(provider = "anthropic", store = withr::local_tempdir())
   local_mocked_bindings(

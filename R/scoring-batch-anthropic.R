@@ -208,6 +208,8 @@ anthropic_retry_refusals <- c(
     "The single Anthropic retry slot is already used. Collect the accepted retry or repeat the original selection to recover it.",
   "Retry wait requires a registered multi-job retry selection" =
     "Retry wait requires a registered multi-job selection. Register it first with the same retry_scoring_batch() call without wait_seconds. Use an untimed retry for a single follow-up job.",
+  "Retry wait requires a registered multi-job retry selection or an explicit registered selection on an expanded Anthropic wave seal" =
+    "Register the explicit selection with the reviewed untimed retry wheel before continuing the same saved retry.",
   "Anthropic Batch retry requires verified expiration for every selected request" =
     "Inspect the original run with retry_scoring_batch(inspect = TRUE) and select essays with verified expirations."
 )
@@ -218,29 +220,30 @@ anthropic_retry_pending <- paste(
   "If the acknowledgment is unavailable, the retry remains unresolved."
 )
 
-anthropic_retry_backend <- function(run, backend, waiting = FALSE) {
+anthropic_retry_backend <- function(run, backend, waiting = FALSE, reading = FALSE) {
   waves <- batch_anthropic_waves(run)
   if (!identical(run$mode, "batch_native") || !batch_ordinary_anthropic(run) ||
       is.null(run$batch) ||
       (!waves && !identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE), FALSE))) {
     batch_unsupported("Anthropic retry requires one ordinary direct Haiku 5.5 or Sonnet 5.5 Messages Batch run.", run)
   }
+  large <- FALSE
   if (waves) {
     manifest <- read_anthropic_batch_preparation(run)
     check_anthropic_wave_preparation(run, manifest)
-    wave_roles <- anthropic_retry_wave_roles(manifest)
-    if (waiting && identical(wave_roles, anthropic_large_input_retry_role)) {
-      batch_unsupported("Timed retry for the 32 MiB Anthropic original wave envelope is unavailable. Repeat the explicit retry without wait_seconds.", run)
-    }
+    large <- manifest$ordinary_partition$max_input_bytes > anthropic_historical_wave_input_bytes
   } else if (!anthropic_create_receipt(run$batch$create_receipt) || length(run$batch$accepted_jobs) != 1L) {
     batch_result_reference_error("Retry requires the original verified Anthropic create receipt. Collect the original job first.", run)
   }
   backend <- scoring_run_backend(run, backend)
-  roles <- if (waiting) anthropic_retry_wait_role else if (waves) wave_roles else
-    anthropic_retry_backend_role
+  single_wait <- waiting && large
+  roles <- if (single_wait) anthropic_large_input_retry_wait_role else if (waiting) {
+    anthropic_retry_wait_role
+  } else if (waves) anthropic_retry_wave_roles(manifest, reading = reading) else anthropic_retry_backend_role
   identity <- check_named_batch_audit_backend(backend, 3L, run, roles)
-  partitioned_roles <- if (identical(roles, anthropic_large_input_retry_role)) roles else
-    anthropic_partitioned_retry_roles
+  backend$anthropic_large_input_retry_wait <- single_wait || (large && reading &&
+    backend_identity_matches(identity, read_backend_pin(anthropic_large_input_retry_wait_role)))
+  partitioned_roles <- if (large) roles else anthropic_partitioned_retry_roles
   backend$anthropic_partitioned_retry <- waves &&
     batch_partitioned_retry_identity(identity, partitioned_roles)
   if (backend$anthropic_partitioned_retry) {
