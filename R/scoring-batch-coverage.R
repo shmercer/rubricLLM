@@ -16,7 +16,8 @@
 #'   For Anthropic waves, select the `anthropic_wave_rubric_schedule_backend` build.
 #'   The `anthropic_retry_wait_backend` build also reads these named cuts.
 #'   Use `anthropic_large_input_original_wave_backend` for original Anthropic
-#'   cuts sealed with the 32 MiB input envelope.
+#'   cuts sealed above 4 MiB and `anthropic_large_input_retry_backend` for
+#'   their cumulative cuts. Both roles use the reviewed JudgmentLLM #276 wheel.
 #'   For Gemini, select the `gemini_rubric_batch_schedule_backend` build.
 #' @param include_retries Read a cumulative original-and-retry wave cut.
 #'   For Anthropic Messages, supply the combined cut's `bundle_id` and
@@ -162,9 +163,7 @@ rubric_batch_schedule_backend_roles <- function(run, include_retries = FALSE) {
     manifest <- read_anthropic_batch_preparation(run)
     check_anthropic_wave_preparation(run, manifest)
     if (manifest$ordinary_partition$max_input_bytes > anthropic_historical_wave_input_bytes) {
-      if (include_retries) {
-        batch_unsupported("Combined coverage for the 32 MiB Anthropic original wave envelope is unavailable.", run)
-      }
+      if (include_retries) return(anthropic_large_input_retry_role)
       return(anthropic_large_input_wave_role)
     }
     return(c("anthropic_wave_rubric_schedule_backend", anthropic_retry_wait_role))

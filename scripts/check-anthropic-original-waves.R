@@ -171,13 +171,14 @@ switch(phase,
               input$n_attempts_reporting == 3L, is.na(input$total), input$known_total == 14,
               report$n_observed_attempts == 4L, sum(report$outcomes) == 8L)
     stopifnot(nrow(scoring_batch_provenance(run, readLines("partial.txt"))$results) == 4L)
-    if (retry_supported) {
+    if (retry_supported || capacity) {
       retry <- retry_scoring_batch(run, inspect = TRUE)
       stopifnot(nrow(retry) == length(essays), !any(retry$eligible))
     } else {
       fails_as(retry_scoring_batch(run, inspect = TRUE), "rubricllm_scoring_batch_unsupported")
     }
     if (capacity) {
+      fails_as(retry_scoring_batch(run), "rubricllm_batch_retry_selection_error")
       partial <- readLines("partial.txt")
       early <- scoring_batch_coverage(run, partial)
       settled <- scoring_batch_coverage(run)
@@ -193,7 +194,7 @@ switch(phase,
                 identical(settled$usage, usage),
                 identical(settled$results, audit$results))
       fails_as(scoring_batch_coverage(run, final, include_retries = TRUE),
-               "rubricllm_scoring_batch_unsupported")
+               "rubricllm_backend_command_error")
     } else {
       fails_as(scoring_batch_coverage(run), "rubricllm_scoring_batch_unsupported")
     }

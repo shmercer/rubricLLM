@@ -62,6 +62,8 @@
 #'   `openai_partitioned_retry_backend`
 #'   or historical `openai_wave_retry_backend` wheel
 #'   and `include_retries = TRUE`. For combined Messages cuts use
+#'   `anthropic_large_input_retry_backend` for waves sealed above 4 MiB.
+#'   For earlier Messages waves use
 #'   `anthropic_verified_original_wave_wait_backend`,
 #'   `anthropic_partitioned_retry_backend`, or `anthropic_retry_wait_backend`
 #'   for partitioned retries. Use the

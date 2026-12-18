@@ -812,6 +812,23 @@ settled original cuts with `scoring_batch_coverage()` and
 apply to their reviewed seals. The installed harness below defaults to the
 large-input original-run case when given the #276 wheel.
 
+The `anthropic_large_input_retry_backend` role uses the same #276 wheel
+for explicit verified expiration retry and cumulative cuts on seals above
+4 MiB. Save the settled original reference with
+`collect_scoring_batch(save_reference = TRUE)` and inspect eligibility with
+`retry_scoring_batch(inspect = TRUE)`. Call `retry_scoring_batch()` with the
+original credential and the intended essay IDs. After interruption, repeat
+the same call with the same IDs. Use ordinary collection to recover accepted
+work and save the cumulative reference. Use the cumulative bundle ID and
+`include_retries = TRUE` for task coverage. Timed retry remains available
+through its separately reviewed role on earlier seals.
+
+```sh
+/path/to/python -B scripts/check-anthropic-wave-retry.py \
+  /path/to/exact/judgmentllm-source /path/to/reviewed-wheel \
+  /path/to/installed-python-target /path/to/r-library large-retained large-uncertain
+```
+
 The `anthropic_expanded_original_wave_backend` role in
 [compatibility.json](../inst/compatibility.json) uses the shared JudgmentLLM
 [#259](https://github.com/shmercer/judgmentLLM/pull/259) wheel. Verify the wheel

@@ -6,13 +6,15 @@ case <- args[[2L]]
 store <- "store"
 single <- case == "single"
 timed <- startsWith(case, "timed-")
+large <- startsWith(case, "large-")
 partitioned <- timed || startsWith(case, "partitioned-")
-uncertain <- case %in% c("uncertain", "partitioned-uncertain", "timed-uncertain")
+uncertain <- case %in% c("uncertain", "partitioned-uncertain", "timed-uncertain", "large-uncertain")
 original_jobs <- if (partitioned) 3L else if (single) 1L else 2L
 n_retry_jobs <- if (partitioned) 3L else 1L
 essay_ids <- c("007", "7", "021", "010", "003", "3")[seq_len(2L * original_jobs)]
-selected <- if (partitioned) rev(head(essay_ids, 5L)) else if (case == "retained") c("021", "007")
-n_retry <- if (partitioned) 5L else if (single) 1L else 2L
+selected <- if (partitioned) rev(head(essay_ids, 5L)) else if (large) "007" else
+  if (case == "retained") c("021", "007")
+n_retry <- if (partitioned) 5L else if (large || single) 1L else 2L
 retry <- function(...) retry_scoring_batch(store, item_ids = selected, ...)
 wait_retry <- function(...) retry(wait_seconds = 5, ...)
 collect <- function(...) collect_scoring_batch(
@@ -81,7 +83,12 @@ switch(phase,
       rubric_trait("01", "Quality", "Assess clarity", levels),
       rubric_trait("02", "Reasoning", "Assess reasoning", levels)
     ))
-    input <- rubric_responses(data.frame(ID = essay_ids, text = paste("Synthetic essay", essay_ids)))
+    text <- paste("Synthetic essay", essay_ids)
+    if (large) {
+      passage <- 'The writer claims "clarity" and cites an example from Montréal. '
+      text[c(2L, 4L)] <- paste(text[c(2L, 4L)], strrep(passage, 72000L))
+    }
+    input <- rubric_responses(data.frame(ID = essay_ids, text = text))
     spec <- scoring_spec("anthropic", "messages",
       if (uncertain) "claude-sonnet-5-5" else "claude-haiku-5-5",
       input, rubric, capture = "full",
@@ -91,6 +98,7 @@ switch(phase,
                            native_mechanism = "anthropic.messages.output_config.format"))
     run <- prepare_scoring_batch(spec, store)
     stopifnot(run$outcome == "prepared", run$batch$summary$jobs == original_jobs)
+    if (large) stopifnot(jsonlite::read_json(run$batch$manifest)$ordinary_partition$max_input_bytes == 33554432L)
   },
   submit = {
     run <- submit_scoring_batch(store)
@@ -138,7 +146,8 @@ switch(phase,
     failure(retry(), "rubricllm_backend_command_error", "original Anthropic key")
   },
   legacy_no_wait = {
-    failure(wait_retry(), "rubricllm_scoring_batch_unsupported", "anthropic_retry_wait_backend")
+    failure(wait_retry(), "rubricllm_scoring_batch_unsupported",
+            if (large) "Timed retry for the 32 MiB" else "anthropic_retry_wait_backend")
   },
   timed_no_selection = {
     failure(retry_scoring_batch(store, wait_seconds = 1),
@@ -240,7 +249,8 @@ switch(phase,
     stopifnot(result$status == "partial", result$data$retried_requests == 0L,
               result$data$selected_requests == n_retry, is.null(result$data$create_receipt),
               grepl("acceptance is unresolved", result$error$message, fixed = TRUE))
-    failure(retry_scoring_batch(store, "007"), "rubricllm_batch_retry_selection_error", "slot is already used")
+    failure(retry_scoring_batch(store, if (large) "021" else "007"),
+            "rubricllm_batch_retry_selection_error", "slot is already used")
   },
   collect_pending_retry = {
     result <- collect()
@@ -333,6 +343,20 @@ switch(phase,
       final <- check_coverage(10L, 11L, id)
       stopifnot(final$cut$disposition == "settled", identical(final$usage, usage),
                 all(is.na(final$assessments$primary_score[final$assessments$item_id == "003"])))
+    }
+    if (large) {
+      prior <- scoring_batch_coverage(run)
+      final <- scoring_batch_coverage(run, id, include_retries = TRUE)
+      stopifnot(prior$cut$disposition == "settled", final$cut$disposition == "settled",
+                prior$overall$planned_scores == 8L, final$overall$planned_scores == 8L,
+                prior$overall$admitted_scores == 4L, final$overall$admitted_scores == 6L,
+                all(final$by_trait$admitted_scores == 3L),
+                final$usage_summary$n_observed_attempts == 5L,
+                identical(final$usage, usage), identical(final$results, combined$results))
+      original_id <- original$manifest$bundle_id
+      failure(scoring_batch_coverage(run, original_id, include_retries = TRUE),
+              "rubricllm_backend_command_error")
+      failure(scoring_batch_coverage(run, id), "rubricllm_backend_command_error")
     }
     stopifnot(!any(retry_scoring_batch(run, inspect = TRUE)$eligible))
   },

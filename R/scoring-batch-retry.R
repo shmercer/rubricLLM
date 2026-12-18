@@ -51,7 +51,10 @@
 #'   `anthropic_verified_original_wave_wait_backend` or
 #'   `anthropic_partitioned_retry_backend` for bounded follow-up jobs, or
 #'   `anthropic_retry_wait_backend` (JudgmentLLM #273) for timed recovery.
-#'   Retry is unavailable for Anthropic original waves with the 32 MiB input seal.
+#'   For a Messages wave run sealed above 4 MiB, use
+#'   `anthropic_large_input_retry_backend` (JudgmentLLM #276). Repeat the
+#'   same explicit retry without `wait_seconds` to reconcile acceptance
+#'   or advance the saved selection after collection.
 #'   The historical `anthropic_wave_retry_backend` and
 #'   `anthropic_batch_retry_backend` wheels retain their one-job retry support.
 #'   Use the original Anthropic key and save the settled original cut.

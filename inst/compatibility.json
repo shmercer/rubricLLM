@@ -317,6 +317,17 @@
     "wheel_sha256": "cc3674325cdab73cbaf6b373579c3705c8dc6fdde3df3b66715f7868c9e18a4d",
     "package_payload_sha256": "75895e35c86a92053d973cfc7ae87085b5f40812eea6dca0bfc912cff32a8280"
   },
+  "anthropic_large_input_retry_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentllm",
+    "scope": "Explicit verified expiration retry and combined named V3 cuts on ordinary direct Anthropic Messages rubric waves sealed above 4 MiB through 32 MiB",
+    "commit": "b617887df89a93b5f81f376447a946a5f1020c03",
+    "tree": "dffac1a0b10bcbcc6a85eb21642a599248e3578b",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "cc3674325cdab73cbaf6b373579c3705c8dc6fdde3df3b66715f7868c9e18a4d",
+    "package_payload_sha256": "75895e35c86a92053d973cfc7ae87085b5f40812eea6dca0bfc912cff32a8280"
+  },
   "anthropic_expanded_original_wave_backend": {
     "name": "judgmentllm",
     "version": "0.1.0a3",

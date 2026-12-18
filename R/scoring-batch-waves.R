@@ -224,9 +224,14 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
   originals <- length(run$batch$original_shards)
   if (response$data$batch$jobs > originals) {
     if (batch_anthropic_waves(run)) {
-      identity <- check_named_batch_audit_backend(backend, 3L, run, anthropic_wave_retry_backend_role)
+      manifest <- read_anthropic_batch_preparation(run)
+      check_anthropic_wave_preparation(run, manifest)
+      roles <- anthropic_retry_wave_roles(manifest)
+      identity <- check_named_batch_audit_backend(backend, 3L, run, roles)
+      partitioned_roles <- if (identical(roles, anthropic_large_input_retry_role)) roles else
+        anthropic_partitioned_retry_roles
       backend$anthropic_partitioned_retry <-
-        batch_partitioned_retry_identity(identity, anthropic_partitioned_retry_roles)
+        batch_partitioned_retry_identity(identity, partitioned_roles)
       if (backend$anthropic_partitioned_retry) {
         response$next_action <- if (response$data$batch$unresolved_operations > 0L) {
           anthropic_retry_pending

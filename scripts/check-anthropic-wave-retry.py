@@ -2,6 +2,7 @@
 
 Usage: python -B scripts/check-anthropic-wave-retry.py SOURCE WHEEL INSTALLED R_LIBRARY [CASE ...]
 For JudgmentLLM #273 use timed-settled timed-uncertain.
+For JudgmentLLM #276 use large-retained large-uncertain.
 Use the interpreter supplying the wheel's offline dependencies.
 """
 
@@ -20,6 +21,7 @@ def check_case(root, case, source, installed, library, r_script, factory):
     root.mkdir()
     service = factory(root / "service.sqlite")
     single = case == "single"
+    large = case.startswith("large-")
     timed = case.startswith("timed-")
     partitioned = timed or case.startswith("partitioned-")
     n_originals = 3 if partitioned else 1 if single else 2
@@ -127,6 +129,8 @@ with patch.object(runpy, "run_path", synthetic_scores):
         "run-handle.json", "rubricllm-batch-result-reference.json")]
     original_bytes = [path.read_bytes() for path in original_paths]
     unchanged("inspect")
+    if large:
+        unchanged("legacy_no_wait", key)
     if timed:
         unchanged("timed_no_selection", key)
     unchanged("wrong_key", "replacement")
@@ -197,11 +201,12 @@ with patch.object(runpy, "run_path", synthetic_scores):
         unchanged("interrupt", key, "after_anthropic_retry_attempts")
         unchanged("collect_pending_retry", key)
     if not partitioned:
-        fault = "after_batch_forward" if case == "uncertain" else "after_ordinary_create_binding"
+        uncertain = case in ("uncertain", "large-uncertain")
+        fault = "after_batch_forward" if uncertain else "after_ordinary_create_binding"
         phase("interrupt", key, fault)
         assert posts() == [create] * (n_originals + 1)
         unchanged("wrong_key", "replacement")
-        if case == "uncertain":
+        if uncertain:
             unchanged("unresolved", key)
             unchanged("collect_pending_retry", key)
         else:
@@ -217,6 +222,13 @@ with patch.object(runpy, "run_path", synthetic_scores):
                     for position in positions]
         assert [len(job) for job in rows[n_originals:]] == [2, 2, 1][:n_retries]
         assert [row["params"] for job in rows[n_originals:] for row in job] == expected[:2 * n_retries]
+    elif large:
+        assert [row["params"] for row in rows[-1]] == [rows[0][0]["params"]]
+        original_sizes = [len(service.body(i)) for i in range(1, n_originals + 1)]
+        retry_size = len(service.body(n_originals + 1))
+        assert all(4 * 1024**2 < size <= 32 * 1024**2 for size in original_sizes)
+        assert retry_size < 100_000
+        print(f"{case}: original POST bytes {original_sizes}, retry POST bytes {retry_size}", flush=True)
     else:
         expected = [row[0]["params"] for row in rows[:-1]]
         assert [row["params"] for row in rows[-1]] == expected
@@ -235,6 +247,7 @@ def main():
     policy = json.loads((r_script.parents[1] / "inst/compatibility.json").read_text())
     cases = sys.argv[5:] or ("retained", "uncertain", "single")
     families = (
+        ({"large-retained", "large-uncertain"}, ("anthropic_large_input_retry_backend",)),
         ({"timed-settled", "timed-uncertain"}, ("anthropic_retry_wait_backend",)),
         ({"partitioned-retained", "partitioned-uncertain"},
          ("anthropic_partitioned_retry_backend", "anthropic_verified_original_wave_wait_backend")),
