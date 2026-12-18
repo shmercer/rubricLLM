@@ -468,6 +468,35 @@ Set `review_wave_coverage <- TRUE` in the reopening section to use the
 verified wave coverage reader. See [Retry verified expired Messages
 requests](#retry-verified-expired-messages-requests).
 
+**Optional timed continuation.** First run **Explicitly retry the saved
+selection** without a wait to register your chosen essays with verified
+expirations. Once that selection is registered, use a timed wait only if
+it fits one follow-up job for the larger run described above. Replace the
+path below with the reviewed console for [timed retry](#retry-verified-expired-messages-requests).
+This switches the backend for the current R session. Keep the same saved
+run, settled original cut, essay IDs and original Anthropic key.
+
+```{r anthropic-large-retry-continue, eval=FALSE, purl=FALSE}
+options(rubricllm.backend = "/path/to/timed-retry/bin/judgmentllm")
+
+run <- read_scoring_run(store)
+selection <- readRDS(selection_file)
+stopifnot(identical(run$run_id, selection$original$run_id),
+          length(selection$item_ids) > 0L)
+retry <- retry_scoring_batch(run, item_ids = selection$item_ids,
+                             wait_seconds = 30)
+retry$next_action
+```
+
+Repeat this same timed call after a timeout or interruption. It can send
+the one planned follow-up if it has yet to be sent, so it can incur charges.
+If Anthropic may already have accepted the job, the wait can recover a
+saved acknowledgment. If acceptance remains uncertain, the retry stays
+unresolved and there is no second send. Plain collection only checks
+existing work and can recover an acknowledgment. Once the retry settles,
+keep the timed retry backend selected and run **Collect the retry** to
+save the combined cut.
+
 ## Submit and collect one Haiku job
 
 The ordinary Haiku and Sonnet workflow below uses the same steps for either
