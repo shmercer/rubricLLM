@@ -17,7 +17,10 @@
 #'   the reviewed `openai_retry_wait_backend` or `anthropic_retry_wait_backend`
 #'   console, collect and advance an already registered multi-job retry.
 #'   Use the same saved original cut and essay IDs, or omit the IDs again
-#'   if the original call omitted them.
+#'   if the original call omitted them. For one registered Anthropic
+#'   follow-up job on an original wave seal above 4 MiB per job, select
+#'   `anthropic_large_input_retry_wait_backend` and supply the same explicit
+#'   `item_ids` used to register the retry.
 #' @return For inspection, a data frame with one row per original physical
 #'   request, its essay and traits, eligibility and the backend reason.
 #'   For Messages and wave runs, `task_ids` identifies the planned tasks. Essay and trait
@@ -54,7 +57,13 @@
 #'   For a Messages wave run sealed above 4 MiB, use
 #'   `anthropic_large_input_retry_backend` (JudgmentLLM #276). Repeat the
 #'   same explicit retry without `wait_seconds` to reconcile acceptance
-#'   or advance the saved selection after collection.
+#'   or advance the saved selection after collection. For timed continuation
+#'   of a registered selection that fits one follow-up job, use
+#'   `anthropic_large_input_retry_wait_backend` (JudgmentLLM #279) after
+#'   registering the explicit selection with #276. Keep the original store,
+#'   settled reference, essay IDs and key. Repeat the call with
+#'   `wait_seconds` after interruption or timeout. Use the same #279 console
+#'   for collect-only and to reopen the original and cumulative cuts.
 #'   The historical `anthropic_wave_retry_backend` and
 #'   `anthropic_batch_retry_backend` wheels retain their one-job retry support.
 #'   Use the original Anthropic key and save the settled original cut.
@@ -129,8 +138,13 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
     stop("`bundle_id` is available for inspection of original OpenAI wave cuts. For Anthropic, save the settled original cut first.", call. = FALSE)
   }
   anthropic <- identical(run$provider, "anthropic")
-  backend <- if (anthropic) anthropic_retry_backend(run, backend, waiting = waiting) else
+  backend <- if (anthropic) anthropic_retry_backend(run, backend, waiting = waiting, reading = inspect) else
     openai_retry_backend(run, backend, waiting = waiting)
+  single_wait <- waiting && isTRUE(backend$anthropic_large_input_retry_wait)
+  if (single_wait && !length(item_ids)) {
+    stop(errorCondition("Supply the same explicit essay IDs used to register the Anthropic retry.",
+                        class = "rubricllm_batch_retry_selection_error", run = run))
+  }
   if (!is.null(bundle_id)) {
     audit <- read_batch_wave_audit(run, backend, bundle_id)
     cut <- batch_wave_reference(run, audit)
@@ -170,6 +184,13 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   pending <- batch_retry_selection(run, backend, cut, audit, item_ids, selection, config, progress,
                                    saved_only = waiting)
   plan <- pending$plan
+  if (single_wait) {
+    status <- batch_call("status", run, backend)
+    if (status$status == "error") batch_command_error(status, run)
+    # The public status includes registered follow-up jobs even before create.
+    # The wait console separately verifies the exact command against its plan.
+    check_anthropic_large_retry_jobs(run, status$data$batch$jobs)
+  }
   response <- with_batch_retry_arguments(run, pending$arguments, function(args) {
     batch_call("retry", run, backend, c(args, wait_args), api_key = api_key, env = env,
                timeout = timeout, progress = progress)
@@ -207,7 +228,8 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   }
   anthropic_partitioned <- isTRUE(backend$anthropic_partitioned_retry)
   partitioned <- isTRUE(backend$openai_partitioned_retry) || anthropic_partitioned
-  check_batch_retry_dispatch(response, run, plan, partitioned = partitioned, waiting = waiting)
+  check_batch_retry_dispatch(response, run, plan, partitioned = partitioned, waiting = waiting,
+                             single_wait = single_wait)
   if (waiting) {
     response$next_action <- if (response$status == "ok") {
       "Collection for this selection settled. Use collect_scoring_batch(save_reference = TRUE)."
@@ -610,7 +632,8 @@ batch_retry_inspect <- function(run, backend, cut, audit, ready) {
   list(requests = report, request_uids = requests, create_proof_sha256 = data$create_proof_sha256)
 }
 
-check_batch_retry_dispatch <- function(response, run, plan, partitioned = FALSE, waiting = FALSE) {
+check_batch_retry_dispatch <- function(response, run, plan, partitioned = FALSE, waiting = FALSE,
+                                       single_wait = FALSE) {
   invalid <- function() batch_protocol_error("batch retry", run, attr(response, "exit_status"))
   data <- response$data
   counts <- c("eligible_requests", "selected_requests", "retried_requests",
@@ -632,6 +655,23 @@ check_batch_retry_dispatch <- function(response, run, plan, partitioned = FALSE,
       !all(vapply(data[counts], result_count, logical(1))) ||
       data$selected_requests != length(plan$request_uids) ||
       data$eligible_requests < data$selected_requests) invalid()
+
+  if (single_wait) {
+    accepted <- !is.null(receipt)
+    if (!is.null(data$retry_shard_ids) ||
+        length(originals) != length(run$batch$original_shards) ||
+        data$batch$jobs != length(originals) + 1L ||
+        data$batch$accepted_jobs != length(originals) + as.integer(accepted) ||
+        data$retried_requests != (if (accepted) data$selected_requests else 0L) ||
+        data$successful_requests > data$retried_requests ||
+        data$successful_requests + data$remaining_failed_requests != data$selected_requests ||
+        (ok && !accepted) ||
+        data$retry_shard_id %in% vapply(originals, `[[`, "", "shard_id") ||
+        (accepted && (!valid_receipt(receipt) ||
+          receipt$instance_id %in% vapply(originals, `[[`, "", "submission_id") ||
+          receipt$remote_id %in% vapply(originals, `[[`, "", "remote_id")))) invalid()
+    return(invisible(NULL))
+  }
 
   if (!is.null(data$retry_shard_ids)) {
     shards <- data$retry_shard_ids

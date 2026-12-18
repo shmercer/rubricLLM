@@ -452,8 +452,8 @@ contributes to the known subtotal, and an unavailable counter stays missing.
 ### Larger runs split across original jobs
 
 For a larger Haiku or Sonnet Messages run with multiple original jobs and a
-seal above 4 MiB, use the reviewed #276 console from preparation through
-fresh-session reporting. Match `anthropic_large_input_retry_backend` in the
+seal above 4 MiB, use the reviewed #276 console for preparation, original
+collection and retry registration. Match `anthropic_large_input_retry_backend` in the
 compatibility manifest.
 
 Keep the larger run's own store and use the exact Anthropic API key used to
@@ -463,8 +463,9 @@ jobs, which can incur charges. Wait for every original job to settle before
 saving the original cut and inspecting retry eligibility. Use the same
 saved IDs for each explicit retry call. If another retry job awaits dispatch,
 repeat the explicit call, then collect again. Reopen both saved cuts with
-the same #276 console and set `review_wave_coverage <- TRUE` in the reopening
-section to use the verified wave coverage reader. See [Retry verified expired Messages
+the #276 console, or the #279 console after the supported timed continuation.
+Set `review_wave_coverage <- TRUE` in the reopening section to use the
+verified wave coverage reader. See [Retry verified expired Messages
 requests](#retry-verified-expired-messages-requests).
 
 ## Submit and collect one Haiku job
@@ -991,7 +992,14 @@ For a Haiku or Sonnet Messages wave run sealed above 4 MiB, use the reviewed
 JudgmentLLM #276 console for preparation, collection and explicit retry.
 The `anthropic_large_input_retry_backend` role identifies the wheel for
 retry and cumulative coverage. Repeat the explicit retry call without
-`wait_seconds` when you need to recover or advance the selection.
+`wait_seconds` when you need to recover or advance the selection. For a
+registered selection that fits one follow-up job, you can use the reviewed
+JudgmentLLM #279 `anthropic_large_input_retry_wait_backend` console to
+continue with `wait_seconds`. Select that console with `backend` and repeat
+the same explicit `item_ids` on the same store using the original key.
+After an interruption or timeout, repeat that timed call. Plain collection
+can recover and collect accepted work. If acceptance is uncertain and the
+receipt is unavailable, the retry remains unresolved.
 
 Use the reviewed `batch_retry_uid_file_backend` console for ordinary direct
 Haiku 5.5 or Sonnet 5.5 Messages Batch with earlier wave seals and large
@@ -1066,8 +1074,9 @@ See the [installed partitioned retry check](https://github.com/shmercer/rubricLL
 
 ### Review coverage for Messages waves
 
-For seals above 4 MiB, use the same JudgmentLLM #276 console with
-`scoring_batch_coverage()`. For earlier wave seals, use the reviewed
+For seals above 4 MiB, use the JudgmentLLM #276 console with
+`scoring_batch_coverage()`. The #279 console can also reopen coverage for
+the supported one-job continuation. For earlier wave seals, use the reviewed
 `anthropic_wave_rubric_schedule_backend` console from JudgmentLLM #271.
 Point `rubricllm_backend()` at the applicable console and pass the result
 as `coverage_backend`. Read the original run offline. A collection's

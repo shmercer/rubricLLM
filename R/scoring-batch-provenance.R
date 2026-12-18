@@ -63,6 +63,8 @@
 #'   or historical `openai_wave_retry_backend` wheel
 #'   and `include_retries = TRUE`. For combined Messages cuts use
 #'   `anthropic_large_input_retry_backend` for waves sealed above 4 MiB.
+#'   The `anthropic_large_input_retry_wait_backend` wheel also reads the
+#'   original and combined cuts for the supported one-job continuation.
 #'   For earlier Messages waves use
 #'   `anthropic_verified_original_wave_wait_backend`,
 #'   `anthropic_partitioned_retry_backend`, or `anthropic_retry_wait_backend`
@@ -101,7 +103,7 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
                         class = "rubricllm_run_identity_error", run = run))
   }
   if (include_retries) {
-    backend <- if (run$provider == "anthropic") anthropic_retry_backend(run, backend) else
+    backend <- if (run$provider == "anthropic") anthropic_retry_backend(run, backend, reading = TRUE) else
       openai_retry_backend(run, backend)
     reference <- if (missing(bundle_id)) read_batch_retry_cut(run)
     return(read_batch_retry_audit(run, backend, reference$bundle_id %||% bundle_id, reference))
@@ -113,7 +115,7 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
   }
   if (batch_anthropic_waves(run)) {
     backend <- scoring_run_backend(run, backend)
-    check_anthropic_wave_backend(run, backend)
+    check_anthropic_wave_backend(run, backend, reading = TRUE)
     return(read_batch_wave_audit(run, backend, bundle_id, settled_cut))
   }
   preparation <- if (run$provider == "anthropic") read_anthropic_batch_preparation(run)

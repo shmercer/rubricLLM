@@ -46,7 +46,10 @@ for wave inspection. Omit to inspect the saved settled original cut.}
 the reviewed \code{openai_retry_wait_backend} or \code{anthropic_retry_wait_backend}
 console, collect and advance an already registered multi-job retry.
 Use the same saved original cut and essay IDs, or omit the IDs again
-if the original call omitted them.}
+if the original call omitted them. For one registered Anthropic
+follow-up job on an original wave seal above 4 MiB per job, select
+\code{anthropic_large_input_retry_wait_backend} and supply the same explicit
+\code{item_ids} used to register the retry.}
 }
 \value{
 For inspection, a data frame with one row per original physical
@@ -90,7 +93,13 @@ For direct Haiku 5.5 and Sonnet 5.5 Messages original waves, use
 For a Messages wave run sealed above 4 MiB, use
 \code{anthropic_large_input_retry_backend} (JudgmentLLM #276). Repeat the
 same explicit retry without \code{wait_seconds} to reconcile acceptance
-or advance the saved selection after collection.
+or advance the saved selection after collection. For timed continuation
+of a registered selection that fits one follow-up job, use
+\code{anthropic_large_input_retry_wait_backend} (JudgmentLLM #279) after
+registering the explicit selection with #276. Keep the original store,
+settled reference, essay IDs and key. Repeat the call with
+\code{wait_seconds} after interruption or timeout. Use the same #279 console
+for collect-only and to reopen the original and cumulative cuts.
 The historical \code{anthropic_wave_retry_backend} and
 \code{anthropic_batch_retry_backend} wheels retain their one-job retry support.
 Use the original Anthropic key and save the settled original cut.

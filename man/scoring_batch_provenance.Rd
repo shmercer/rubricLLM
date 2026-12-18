@@ -85,6 +85,8 @@ For combined OpenAI wave retry cuts, use the \code{openai_retry_wait_backend},
 or historical \code{openai_wave_retry_backend} wheel
 and \code{include_retries = TRUE}. For combined Messages cuts use
 \code{anthropic_large_input_retry_backend} for waves sealed above 4 MiB.
+The \code{anthropic_large_input_retry_wait_backend} wheel also reads the
+original and combined cuts for the supported one-job continuation.
 For earlier Messages waves use
 \code{anthropic_verified_original_wave_wait_backend},
 \code{anthropic_partitioned_retry_backend}, or \code{anthropic_retry_wait_backend}

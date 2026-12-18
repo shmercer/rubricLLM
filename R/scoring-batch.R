@@ -352,7 +352,8 @@ batch_submission_state_error <- function(run) {
                       class = "rubricllm_batch_submission_state_error", run = run))
 }
 
-scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE) {
+scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE,
+                                 collect_only = FALSE) {
   replay_backend <- FALSE
   if (is.null(run$run_id)) {
     stop(errorCondition("Batch status requires the original run ID in the saved receipt.",
@@ -371,9 +372,15 @@ scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE) 
     identity <- check_named_batch_audit_backend(backend, 2L, run, roles)
     replay_backend <- length(replay_role) && backend_identity_matches(identity, read_backend_pin(replay_role))
   }
-  if (batch_anthropic_waves(run)) check_anthropic_wave_backend(run, backend)
+  retry_wait_backend <- FALSE
+  if (batch_anthropic_waves(run)) {
+    identity <- check_anthropic_wave_backend(run, backend, reading = collect_only)
+    retry_wait_backend <- collect_only &&
+      backend_identity_matches(identity, read_backend_pin(anthropic_large_input_retry_wait_role))
+  }
   response <- batch_call("status", run, backend)
   if (response$status == "error") batch_command_error(response, run)
+  if (retry_wait_backend) check_anthropic_large_retry_jobs(run, response$data$batch$jobs)
   if (replay_backend && (response$data$batch$accepted_jobs < 1L ||
                          response$data$batch$jobs != length(run$batch$original_shards))) {
     batch_unsupported("Slow output replay requires an accepted original multi-job Batch without follow-up jobs.", run)

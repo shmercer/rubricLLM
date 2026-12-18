@@ -1,5 +1,10 @@
 # rubricLLM 0.0.0.9000
 
+* Use the reviewed JudgmentLLM #279 wheel to continue a registered Anthropic
+  retry that fits one follow-up job on an original wave seal above 4 MiB per
+  job. Pass `wait_seconds` and the same explicit essay IDs used to register
+  the retry. Reopen original and cumulative cuts from the same store.
+
 * Retry verified expirations on Anthropic Messages rubric waves sealed above
   4 MiB with the reviewed JudgmentLLM #276 wheel. Reopen the original and
   cumulative cuts to reconcile scores and physical usage. The editable Haiku

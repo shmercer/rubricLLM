@@ -188,14 +188,16 @@ test_that("Anthropic wave coverage binds its backend role to the verified input 
   changed_digest <- seal()
   expect_error(scoring_batch_coverage(run, bundle_id), class = "rubricllm_backend_protocol_error")
   run$batch$manifest_sha256 <- changed_digest
-  expect_identical(rubric_batch_schedule_backend_roles(run), anthropic_large_input_wave_role)
+  expect_identical(rubric_batch_schedule_backend_roles(run),
+                   c(anthropic_large_input_wave_role, anthropic_large_input_retry_wait_role))
   expect_identical(rubric_batch_schedule_backend_roles(run, include_retries = TRUE),
-                   anthropic_large_input_retry_role)
+                   c(anthropic_large_input_retry_role, anthropic_large_input_retry_wait_role))
   expect_error(scoring_batch_coverage(run, include_retries = TRUE),
                "published combined Anthropic Batch bundle_id", class = "rubricllm_result_reference_error")
-  expect_error(anthropic_retry_backend(run, NULL, waiting = TRUE),
-               "Timed retry for the 32 MiB", class = "rubricllm_scoring_batch_unsupported")
   expect_length(dispatches, 0L)
+  expect_error(anthropic_retry_backend(run, NULL, waiting = TRUE),
+               anthropic_large_input_retry_wait_role, class = "rubricllm_scoring_batch_unsupported")
+  expect_identical(dispatches, c("discover", "identity"))
 
   for (role in old_roles) {
     pin <- read_backend_pin(role)

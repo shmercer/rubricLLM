@@ -7,8 +7,9 @@ store <- "store"
 single <- case == "single"
 timed <- startsWith(case, "timed-")
 large <- startsWith(case, "large-")
+large_wait <- startsWith(case, "large-wait-")
 partitioned <- timed || startsWith(case, "partitioned-")
-uncertain <- case %in% c("uncertain", "partitioned-uncertain", "timed-uncertain", "large-uncertain")
+uncertain <- case %in% c("uncertain", "partitioned-uncertain", "timed-uncertain", "large-uncertain", "large-wait-uncertain")
 original_jobs <- if (partitioned) 3L else if (single) 1L else 2L
 n_retry_jobs <- if (partitioned) 3L else 1L
 essay_ids <- c("007", "7", "021", "010", "003", "3")[seq_len(2L * original_jobs)]
@@ -86,7 +87,8 @@ switch(phase,
     text <- paste("Synthetic essay", essay_ids)
     if (large) {
       passage <- 'The writer claims "clarity" and cites an example from Montréal. '
-      text[c(2L, 4L)] <- paste(text[c(2L, 4L)], strrep(passage, 72000L))
+      long <- if (large_wait) seq_along(text) else c(2L, 4L)
+      text[long] <- paste(text[long], strrep(passage, 72000L))
     }
     input <- rubric_responses(data.frame(ID = essay_ids, text = text))
     spec <- scoring_spec("anthropic", "messages",
@@ -147,7 +149,60 @@ switch(phase,
   },
   legacy_no_wait = {
     failure(wait_retry(), "rubricllm_scoring_batch_unsupported",
-            if (large) "Timed retry for the 32 MiB" else "anthropic_retry_wait_backend")
+            if (large) "anthropic_large_input_retry_wait_backend" else "anthropic_retry_wait_backend")
+  },
+  large_wait_no_selection = {
+    failure(retry_scoring_batch(store, wait_seconds = 1),
+            "rubricllm_batch_retry_selection_error", "explicit essay IDs")
+    failure(wait_retry(), "rubricllm_batch_retry_selection_error", "same selection")
+  },
+  large_wait_no_registered_job = {
+    failure(wait_retry(), "rubricllm_scoring_batch_unsupported", "one registered Anthropic follow-up job")
+  },
+  large_wait_outside_scope = {
+    failure(retry(), "rubricllm_scoring_batch_unsupported", "anthropic_large_input_retry_backend")
+    failure(collect(advance_waves = TRUE), "rubricllm_scoring_batch_unsupported")
+  },
+  large_wait_wrong_selection = {
+    failure(retry_scoring_batch(store, item_ids = "021", wait_seconds = 1),
+            "rubricllm_batch_retry_selection_error", "same selection")
+  },
+  large_wait_collect_pending = {
+    result <- collect()
+    stopifnot(result$status == "partial", is.null(attr(result, "result_reference")),
+              result$data$batch$accepted_jobs == original_jobs)
+    id <- attr(result, "bundle_id")
+    usage <- scoring_batch_usage(store, id, include_retries = TRUE)
+    child <- !is.na(usage$parent_receipt_sha256)
+    stopifnot(nrow(usage) == 5L, sum(child) == 1L, is.na(usage$submission_id[child]),
+              is.na(usage$observation_id[child]), usage$n_results[child] == 0L,
+              sum(!is.na(usage$observation_id)) == 4L)
+  },
+  large_wait_pending = {
+    result <- wait_retry()
+    stopifnot(result$status == "partial", attr(result, "exit_status") == 3L,
+              result$data$selected_requests == 1L, result$data$retried_requests == 1L,
+              result$data$successful_requests == 0L, result$data$remaining_failed_requests == 1L,
+              result$data$create_receipt$remote_id == "msgbatch_3",
+              identical(result$data$original_jobs, readRDS("original-jobs.rds")),
+              grepl("wait_seconds", result$next_action, fixed = TRUE))
+    saveRDS(result$data$create_receipt, "retry-receipt.rds")
+  },
+  large_wait_settled = {
+    result <- wait_retry()
+    stopifnot(result$status == "ok", attr(result, "exit_status") == 0L,
+              result$data$selected_requests == 1L, result$data$retried_requests == 1L,
+              result$data$successful_requests == 1L, result$data$remaining_failed_requests == 0L,
+              identical(result$data$create_receipt, readRDS("retry-receipt.rds")),
+              identical(result$data$original_jobs, readRDS("original-jobs.rds")))
+  },
+  large_wait_held = {
+    result <- wait_retry()
+    stopifnot(result$status == "partial", attr(result, "exit_status") == 3L,
+              result$data$selected_requests == 1L, result$data$retried_requests == 0L,
+              result$data$successful_requests == 0L, result$data$remaining_failed_requests == 1L,
+              is.null(result$data$create_receipt), result$data$batch$unresolved_operations == 1L,
+              grepl("acceptance is unresolved", result$next_action, fixed = TRUE))
   },
   timed_no_selection = {
     failure(retry_scoring_batch(store, wait_seconds = 1),
