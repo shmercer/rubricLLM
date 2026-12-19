@@ -227,6 +227,9 @@ anthropic_retry_backend <- function(run, backend, waiting = FALSE, reading = FAL
       (!waves && !identical(check_anthropic_batch_scope(run, allow_audit_only = TRUE), FALSE))) {
     batch_unsupported("Anthropic retry requires one ordinary direct Haiku 5.5 or Sonnet 5.5 Messages Batch run.", run)
   }
+  if (batch_study_waves(run)) {
+    return(study_retry_backend(run, scoring_run_backend(run, backend)))
+  }
   large <- FALSE
   if (waves) {
     manifest <- read_anthropic_batch_preparation(run)

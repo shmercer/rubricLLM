@@ -80,7 +80,7 @@ read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_byte
   batch <- live_object(manifest) && identical(manifest[["kind"]], "native_batch_audit")
   version <- if (batch) manifest[["schema_version"]]
   named_batch <- batch && is.integer(version) && length(version) == 1L &&
-    version %in% c(2L, 3L, 4L)
+    version %in% c(2L, 3L, 4L, 5L)
   if (!live_object(manifest) ||
       !(identical(manifest[["schema_version"]], 1L) || named_batch) ||
       !identical(manifest[["normalized_result_schema"]], 1L) ||

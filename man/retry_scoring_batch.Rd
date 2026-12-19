@@ -52,13 +52,17 @@ follow-up job on an original wave seal above 4 MiB per job, select
 \code{item_ids} used to register the retry.}
 }
 \value{
-For inspection, a data frame with one row per original physical
+For Gemini Developer inspection on the consolidated build, a list
+of candidate records with the backend's dispatch qualification status.
+For Responses and Messages inspection, a data frame with one row per original physical
 request, its essay and traits, eligibility and the backend reason.
 For Messages and wave runs, \code{task_ids} identifies the planned tasks. Essay and trait
 labels come from results at that cut and may be missing on partial cuts.
 The partitioned retry backends also report the stable \code{request_uid}.
-\code{dispatch_ready} identifies eligible rows in the saved settled original
-cut. JudgmentLLM still checks current evidence and account at dispatch.
+\code{dispatch_ready} requires an eligible row in the saved settled original
+cut. OpenAI wave inspection also checks current local status. A previous
+retry awaiting settlement blocks a new selection. \code{NA} means current
+readiness is unavailable. JudgmentLLM checks evidence and account at dispatch.
 For dispatch or recovery, the backend response with counts for eligible,
 selected, retried, successful and remaining physical requests. On the
 partitioned retry backends, \code{next_action} gives guidance for the saved run.
@@ -74,7 +78,14 @@ every job while results are pending.
 Retry verified expired requests from a saved Batch run
 }
 \details{
-Use the reviewed \code{batch_retry_uid_file_backend} wheel for large
+On the consolidated build, \code{wait_seconds} can start or continue
+a Responses or Messages selection. Repeat the same essay IDs, or omit
+them again for an original all-eligible selection. Gemini Developer
+supports inspection of candidates from an original study cut. Its
+inspection returns the backend's structured evidence and dispatch gate.
+Gemini Developer production retry is disabled.
+
+Use the reviewed \code{batch_retry_uid_file_backend} wheel for historical large
 selections on supported Responses and Messages Batch runs. The
 \code{anthropic_verified_original_wave_wait_backend} wheel also supports
 large Messages selections. Pass essay IDs as usual. rubricLLM handles

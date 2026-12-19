@@ -4,10 +4,10 @@
 #'   Batch handle, or the directory accepted by [read_scoring_run()]. The store
 #'   and preparation receipt must be available.
 #' @param bundle_id The exact `bundle_id` from a published OpenAI Batch v2,
-#'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
+#'   Anthropic Messages Batch v3 or Gemini Developer Batch v4 or v5 audit manifest.
 #'   Omit it to reopen the settled cut saved by
 #'   `collect_scoring_batch(save_reference = TRUE)`. For ordinary multi-job
-#'   Responses, Messages and streamed Gemini V19, omission selects the saved final named cut.
+#'   Responses, Messages and streamed or study Gemini, omission selects the saved final named cut.
 #' @param include_retries Reopen the verified Responses or Messages retry audit. Omit
 #'   `bundle_id` to use the latest saved combined cut, or supply the ID
 #'   returned by collection to read a named partial or historical cut.
@@ -112,6 +112,11 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
   if (!is.null(settled_cut)) bundle_id <- settled_cut$bundle_id
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
+  }
+  if (batch_study_waves(run)) {
+    backend <- scoring_run_backend(run, backend)
+    check_study_batch_backend(run, backend)
+    return(read_batch_wave_audit(run, backend, bundle_id, settled_cut))
   }
   if (batch_anthropic_waves(run)) {
     backend <- scoring_run_backend(run, backend)
@@ -226,7 +231,8 @@ verify_batch_audit <- function(run, backend, bundle_id, settled_cut = NULL) {
 }
 
 batch_audit_schema <- function(run) {
-  switch(run$provider, mock = 1L, openai = 2L, anthropic = 3L, gemini = 4L)
+  switch(run$provider, mock = 1L, openai = 2L, anthropic = 3L,
+         gemini = if (batch_study_waves(run)) 5L else 4L)
 }
 
 batch_audit_manifest_path <- function(run, bundle_id) {

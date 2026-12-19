@@ -7,7 +7,7 @@
 \alias{cancel_scoring}
 \title{Inspect a scoring run, or resume or stop live and managed bulk-live scoring}
 \usage{
-scoring_status(run, backend = NULL)
+scoring_status(run, backend = NULL, original_job_offset = 0L)
 
 resume_scoring(
   run,
@@ -32,6 +32,10 @@ original run directory.}
 
 \item{backend}{\code{NULL} for \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery, an executable
 path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_backend()}}.}
+
+\item{original_job_offset}{Zero-based local study Batch status cursor.
+Use the \code{next_job_ordinal} returned in the provider's capacity descriptor
+to read the next page. The default reads the first page.}
 
 \item{api_key}{Optional explicit key for the original route. It goes only
 in the resume subprocess environment. Use the original provider/account

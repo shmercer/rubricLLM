@@ -10,7 +10,12 @@ prepare_scoring_batch(
   run_dir,
   backend = NULL,
   mock_fixture = NULL,
-  gemini_stream_result_file = FALSE
+  gemini_stream_result_file = FALSE,
+  max_job_requests = NULL,
+  max_job_input_bytes = NULL,
+  queue_input_tokens = NULL,
+  queue_utilization_percent = NULL,
+  timeout = NULL
 )
 
 submit_scoring_batch(
@@ -40,16 +45,30 @@ consistently across preparation and submission for \code{mock/synthetic}.}
 configured Gemini Developer V19 result File envelope. Select the reviewed
 \code{gemini_batch_stream_backend} console through normal backend discovery or
 \code{backend}. The envelope allows one 8 MiB result File and 512 KiB per
-record. The one-job limit remains 16 members and 16 MiB of input.}
+record. The one-job limit remains 16 members and 16 MiB of input on
+a historical V19 backend. The consolidated backend prepares study
+Gemini runs with streamed result Files by default.}
+
+\item{max_job_requests, max_job_input_bytes}{Optional positive whole-number
+targets for physical requests or encoded bytes per original job on the
+consolidated backend. Omit them for the backend defaults. The backend
+reports the effective limits and any earlier split in \code{\link[=scoring_status]{scoring_status()}}.}
+
+\item{queue_input_tokens, queue_utilization_percent}{Optional positive
+whole-number OpenAI Responses input-token queue allowance and utilization
+percentage (1 to 100). The backend uses its model baseline and default
+utilization when omitted.}
+
+\item{timeout}{Positive finite time limit in seconds for the R subprocess.
+Preparation defaults to 3,600 seconds on the consolidated study build
+and 30 seconds on earlier builds.
+Allow at least five seconds beyond \code{deadline_seconds} for startup and
+reporting the outcome.}
 
 \item{run}{A prepared handle or the path to its original directory.}
 
 \item{api_key}{Optional explicit key for submission. It is passed only in
 the selected route's child environment.}
-
-\item{timeout}{Positive finite time limit in seconds for the R subprocess.
-Allow at least five seconds beyond \code{deadline_seconds} for startup and
-reporting the outcome.}
 
 \item{deadline_seconds}{Positive finite JudgmentLLM submission deadline
 in seconds.}
@@ -79,6 +98,11 @@ session with \code{\link[=read_scoring_run]{read_scoring_run()}} and inspect cur
 Prepare and explicitly submit a native Batch run
 }
 \details{
+The consolidated JudgmentLLM build supports ordinary Responses,
+Messages and Gemini Developer study Batch. Preparation uses the same
+public steps for one job and several jobs. JudgmentLLM partitions the
+sealed input and reports the effective limits in local status.
+
 Preparation stages the typed configuration and freezes the work
 locally. R records a unique run ID before starting JudgmentLLM. If the
 preparation response is lost, \code{\link[=scoring_status]{scoring_status()}} checks that exact ID

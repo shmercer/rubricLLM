@@ -354,7 +354,7 @@ print.rubricllm_run <- function(x, ...) {
   if (!is.null(x$run_id)) cat("Run ID", x$run_id, "\n")
   if (!is.null(x$run_status)) cat("Backend state", x$run_status, "\n")
   if (batch_anthropic_waves(x)) {
-    cat(length(x$batch$original_shards), "original Messages Batch jobs\n")
+    cat(batch_original_job_count(x), "original Messages Batch jobs\n")
     jobs <- x$batch[["original_jobs"]]
     if (length(jobs)) print(table(vapply(jobs, `[[`, "", "state")))
   }

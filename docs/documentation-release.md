@@ -1195,3 +1195,20 @@ the generated files once those files are committed. The preserved results
 CSV has its own upstream provenance and is read as input to the example.
 See the [data licenses](../inst/extdata/README.md) and the
 [rubric file contract issue](https://github.com/shmercer/rubricLLM/issues/25).
+
+### Consolidated native Batch pin
+
+The `consolidated_native_batch_backend` entry in
+[`inst/compatibility.json`](../inst/compatibility.json) identifies the shared
+JudgmentLLM build from commit `013fdc5431746845f90dadd25b132dbba099277e`.
+Use the matching wheel and installed package fingerprint. OpenAI Responses,
+Anthropic Messages and Gemini Developer study preparations use this role.
+Earlier saved stores retain their original compatibility entries.
+
+The installed identity command advertises named audit schemas through V4.
+This exact build also verifies V5 Gemini Developer snapshots through
+`results provenance --bundle-id` and `batch rubric-schedule`. The R integration
+uses those public commands for V5 evidence. It leaves Gemini production retry
+gated by the provider qualification and preserves the independent cancellation
+scope. Use the [consolidated Batch walkthrough](../vignettes/batch-workflows.Rmd#prepare-and-recover-a-study-batch)
+for the public sequence.

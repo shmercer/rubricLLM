@@ -146,7 +146,7 @@ task. Unsuccessful attempts remain visible in the long tables.
 |-----------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
 | Prepare essays, rubrics and example scores          | [Study Workflow](https://github.com/shmercer/rubricLLM/blob/main/vignettes/study-workflow.Rmd)                                            |
 | Score with native probabilities in a foreground run | [Live and Bulk Scoring](https://github.com/shmercer/rubricLLM/blob/main/vignettes/live-and-bulk-scoring.Rmd)                              |
-| Submit, monitor and recover an asynchronous job     | [Native Batch Workflows](https://github.com/shmercer/rubricLLM/blob/main/vignettes/batch-workflows.Rmd#try-an-invented-garden-assessment) |
+| Submit, monitor and recover an asynchronous job     | [Native Batch Workflows](https://github.com/shmercer/rubricLLM/blob/main/vignettes/batch-workflows.Rmd#prepare-and-recover-a-study-batch) |
 | Check supported models and modes                    | [Model Compatibility](https://github.com/shmercer/rubricLLM/blob/main/vignettes/model-compatibility.Rmd)                                  |
 | Set up scoring from R                               | [Backend Setup](https://github.com/shmercer/rubricLLM/blob/main/vignettes/backend-setup.Rmd)                                              |
 

@@ -42,7 +42,11 @@ render_batch_progress <- function(bytes) {
   if (any(bytes < as.raw(32L) | bytes > as.raw(126L) | bytes == as.raw(92L))) return()
   event <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL)
   fields <- c("schema_version", "event", "mode", "stage", "elapsed_seconds", "wait_seconds", "local")
-  labels <- c(started = "Collection started", pending = "Collection pending",
+  labels <- if (is.list(event) && identical(event$mode, "prepare")) {
+    c(started = "Preparing locally", indexing_inputs = "Indexing assessment inputs",
+      building_shards = "Partitioning requests", prepared = "Preparation sealed",
+      interrupted = "Preparation interrupted", failed = "Preparation failed")
+  } else c(started = "Collection started", pending = "Collection pending",
               heartbeat = "Still collecting", settled = "Collection settled",
               partial = "Collection returned partial results",
               deadline_expired = "Collection wait deadline reached",
@@ -51,7 +55,7 @@ render_batch_progress <- function(bytes) {
   counter <- function(x) is.integer(x) && result_count(x) && x <= .Machine$integer.max
   if (!result_has_fields(event, fields) || !identical(event$schema_version, 1L) ||
       !identical(event$event, "batch_progress") ||
-      !credential_choice(event$mode, c("collect", "wait", "extended_wait")) ||
+      !credential_choice(event$mode, c("prepare", "collect", "wait", "extended_wait")) ||
       !credential_choice(event$stage, names(labels)) || !counter(event$elapsed_seconds) ||
       !(is.null(event$wait_seconds) ||
         (result_number(event$wait_seconds) && event$wait_seconds > 0 && event$wait_seconds <= 86400))) {

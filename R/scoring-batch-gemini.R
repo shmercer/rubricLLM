@@ -16,13 +16,13 @@ batch_gemini_stream_run <- function(run) {
   batch_gemini_route(run) && if (is.null(run$batch)) {
     dir.exists(batch_gemini_marker(run, stream = TRUE))
   } else {
-    manifest <- read_gemini_sealed_json(run$batch$manifest, run$batch$manifest_sha256, run)
+    manifest <- read_batch_sealed_json(run$batch$manifest, run$batch$manifest_sha256, run)
     identical(manifest[["schema_version"]], 19L)
   }
 }
 
 check_gemini_batch_run <- function(run, backend, submitting = FALSE) {
-  manifest <- read_gemini_sealed_json(run$batch$manifest, run$batch$manifest_sha256, run)
+  manifest <- read_batch_sealed_json(run$batch$manifest, run$batch$manifest_sha256, run)
   version <- manifest[["schema_version"]]
   stream <- identical(version, 19L)
   if (!batch_gemini_configured(run) || !(identical(version, 16L) || stream) ||
@@ -38,22 +38,6 @@ check_gemini_batch_run <- function(run, backend, submitting = FALSE) {
     c(gemini_batch_preflight_role, gemini_batch_stream_role)
   } else ordinary_gemini_batch_roles
   check_named_batch_audit_backend(backend, 4L, run, roles)
-}
-
-read_gemini_sealed_json <- function(path, sha256, run) {
-  invalid <- function() batch_protocol_error("Gemini Batch preparation", run)
-  bytes <- tryCatch({
-    if (!identical(normalizePath(path, winslash = "/", mustWork = TRUE), path)) invalid()
-    size <- audit_regular_file_size(path, "Gemini Batch preparation")
-    if (size >= .Machine$integer.max) invalid()
-    read_audit_bytes(path, size)
-  }, error = function(e) invalid())
-  if (length(bytes) != size ||
-      !identical(digest::digest(bytes, algo = "sha256", serialize = FALSE), sha256)) invalid()
-  value <- tryCatch(jsonlite::parse_json(rubric_decode_text(bytes, "Gemini Batch preparation")),
-                    error = function(e) invalid())
-  if (!live_object(value)) invalid()
-  value
 }
 
 # Earlier V16 audit fixtures did not have an R-owned route marker or claim.
