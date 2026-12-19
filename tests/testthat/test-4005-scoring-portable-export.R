@@ -1,0 +1,49 @@
+test_that("portable exports only report completeness supported before publication", {
+  root <- normalizePath(withr::local_tempdir(), winslash = "/")
+  source_directory <- file.path(root, "run")
+  dir.create(source_directory)
+  artifact <- file.path(source_directory, "history.jsonl")
+  fixture <- testthat::test_path("fixtures", "batch-results-jsonl.jsonl")
+  expect_true(file.copy(fixture, artifact))
+  envelope <- jsonlite::read_json(testthat::test_path("fixtures", "batch-results-jsonl-envelope.json"))
+  envelope$artifacts$store <- root
+  envelope$data$files[[1L]]$path <- artifact
+
+  run <- list(mode = "live", schema_version = 1L, run_id = envelope$run_id, store = root)
+  status <- list(run_status = "running", artifacts = list(run_directory = source_directory),
+                 data = list(executor_active = TRUE, recovery_required = FALSE,
+                             unresolved_submissions = 0L, results = 1L))
+  local_mocked_bindings(
+    scoring_saved_handle = function(...) run,
+    saved_run_backend = function(...) list(executable = "reviewed-console"),
+    scoring_lifecycle_target = function(run, backend, inspect) {
+      expect_true(inspect)
+      list(backend = backend, status = status)
+    },
+    run_backend_process = function(executable, args) {
+      expect_identical(args[1:2], c("results", "export"))
+      list(status = 0L, stdout = rubric_encode_json(envelope))
+    }
+  )
+
+  received <- function(directory) {
+    files <- export_scoring_results(run, file.path(root, directory))
+    read_rubric_results(files$results, export = files$export)
+  }
+  # The backend's output says completed, but scoring was still active at the
+  # first inspection. It may have completed after choosing these rows.
+  concurrent <- received("concurrent")
+  expect_true(concurrent$export$data$incomplete_source)
+  expect_identical(nrow(concurrent$results), envelope$data$row_count)
+  expect_identical(concurrent$export$data$result_high_water_mark, envelope$data$result_high_water_mark)
+
+  status$run_status <- "completed"
+  status$data$executor_active <- FALSE
+  status$data$results <- 3L
+  expect_true(received("older-cut")$export$data$incomplete_source)
+
+  status$data$results <- envelope$data$row_count
+  expect_false(received("confirmed-cut")$export$data$incomplete_source)
+  envelope$data$incomplete_source <- TRUE
+  expect_true(received("backend-incomplete")$export$data$incomplete_source)
+})

@@ -202,6 +202,10 @@ check_decisions_audit_snapshot <- function(manifest) {
 }
 
 check_result_export <- function(envelope, path) {
+  verify_result_artifact(path, result_export_file(envelope), "Result export")
+}
+
+result_export_file <- function(envelope) {
   if (!result_has_fields(envelope, c("schema_version", "command", "status", "run_id",
                                      "run_status", "artifacts", "data", "error")) ||
       !identical(envelope$schema_version, 1L) ||
@@ -230,7 +234,7 @@ check_result_export <- function(envelope, path) {
       !result_string(file$path)) {
     stop("Invalid file entry in the JudgmentLLM results export envelope.", call. = FALSE)
   }
-  verify_result_artifact(path, file, "Result export")
+  file
 }
 
 result_sha256 <- function(x) {

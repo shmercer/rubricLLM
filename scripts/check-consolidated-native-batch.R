@@ -15,6 +15,9 @@ expect_error <- function(value, class) {
   invisible(error)
 }
 write_cut <- function(reply, name) writeLines(attr(reply, "bundle_id"), paste0(name, ".txt"))
+snapshot <- function() {
+  tools::md5sum(list.files(store, all.files = TRUE, recursive = TRUE, full.names = TRUE))
+}
 
 switch(phase,
   prepare = {
@@ -98,6 +101,13 @@ switch(phase,
               all(report$assessments$job_error_code == 1L),
               all(is.na(report$attempts$provider_code)),
               all(report$attempts$outcome == "terminal_job_failure"))
+    before <- snapshot()
+    discovered <- list_scoring_runs(store)
+    stopifnot(nrow(discovered) == 1L, is.na(discovered$status),
+              discovered$verification == "unverifiable", discovered$planned_tasks == 8,
+              identical(discovered$provider_outcome_unresolved, FALSE),
+              grepl("1 failed", discovered$detail, fixed = TRUE),
+              identical(snapshot(), before))
   },
   partial = {
     reply <- collect()
@@ -209,6 +219,11 @@ switch(phase,
               combined$cut$bundle_id == readLines("combined.txt"),
               original$cut$bundle_id == readLines("original.txt"),
               partial$overall$planned_scores == 8L)
+    before <- snapshot()
+    discovered <- list_scoring_runs(store)
+    stopifnot(nrow(discovered) == 1L, discovered$planned_tasks == 8,
+              grepl("including follow-up jobs", discovered$detail, fixed = TRUE),
+              identical(snapshot(), before))
     if (provider == "openai") {
       stopifnot(original$request_counts$retry_dispatch_ready == 1L,
                 combined$request_counts$retry_dispatch_ready == 1L)

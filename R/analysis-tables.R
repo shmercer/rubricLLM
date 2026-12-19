@@ -1,7 +1,8 @@
 #' Build offline score and probability tables
 #'
-#' @param results The list returned by [read_rubric_results()] or the verified
-#'   cut returned by [scoring_results()].
+#' @param results The list returned by [read_rubric_results()], the verified
+#'   cut returned by [scoring_results()], or coverage from
+#'   [scoring_batch_coverage()].
 #' @param layout Score table layout, `"long"` or `"wide"`.
 #' @param value For a wide score table, the exact field to put in each cell.
 #'   Choose `"category_label"`, `"numeric_category_value"`,
@@ -20,7 +21,8 @@
 #'   original control envelope if supplied at import, including its
 #'   completeness flag. Wide tables record the score field in `attr(x, "value")`.
 #'   Tables from a verified cut also carry `handoff_sha256` and `bundle_id`
-#'   attributes.
+#'   attributes when available. Tables from Batch coverage carry the verified
+#'   `planned_assessments` and exact `bundle_id` as attributes.
 #' @details A task is identified by `run_id` and `task_id`. For tasks without
 #'   an explicit choice, the sole `complete` attempt is selected when present.
 #'   Multiple complete attempts for one task require an explicit choice. A
@@ -42,6 +44,12 @@
 #'   supplied field from the chosen complete attempt, or a typed `NA` for a
 #'   missing task, unsuccessful selection, or unavailable value. The attempt
 #'   attribute retains the identities and outcomes behind these cells.
+#'
+#'   With [scoring_batch_coverage()] input, both score layouts use the
+#'   verified plan. The long table has one row with missing outcome and
+#'   score fields for each assessment with no result in the selected cut.
+#'   The wide table includes completely missing essays and traits. Missing
+#'   assessments add no attempts or probability rows.
 #' @export
 #' @examples
 #' path <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")
@@ -73,6 +81,7 @@ as_score_table <- function(results, layout = c("long", "wide"), value = NULL,
     attr(table, "value") <- value
   } else {
     table <- analysis$rows[analysis$visible, ]
+    if (!is.null(analysis$plan)) table <- analysis_include_missing(table, analysis$plan)
     row.names(table) <- NULL
   }
   analysis_metadata(table, analysis)
@@ -105,7 +114,8 @@ rubric_analysis <- function(results, attempt_ids) {
   rows <- if (is.list(results)) results[["results"]] else NULL
   if (!is.data.frame(rows) || !identical(names(rows), names(result_schema)) ||
       !all(rows$schema_version %in% 1) || !all(rows$task_kind %in% "rubric")) {
-    stop("`results` must come from `read_rubric_results()` or `scoring_results()`.",
+    stop(paste("`results` must come from `read_rubric_results()`,",
+               "`scoring_results()`, or `scoring_batch_coverage()`."),
          call. = FALSE)
   }
   for (field in unique(c(analysis_attempt_fields, analysis_cell_fields, "request_uid"))) {
@@ -146,11 +156,44 @@ rubric_analysis <- function(results, attempt_ids) {
                      "selected_attempt")]
   row.names(attempts) <- NULL
 
-  cut <- if (inherits(results, "rubric_scoring_results")) {
+  plan <- if (inherits(results, "rubric_batch_coverage")) batch_analysis_plan(results, rows)
+  cut <- if (!is.null(plan)) results$cut else if (inherits(results, "rubric_scoring_results")) {
     results[c("handoff_sha256", "bundle_id")]
   }
   list(rows = rows, visible = rows$selected_attempt | !complete,
-       attempts = attempts, counts = counts, export = results[["export"]], cut = cut)
+       attempts = attempts, counts = counts, export = results[["export"]], cut = cut,
+       plan = plan)
+}
+
+batch_analysis_plan <- function(coverage, rows) {
+  plan <- coverage$assessments
+  fields <- c(analysis_task_fields, "item_id", "trait_id", "request_uid")
+  if (!is.data.frame(plan) || !all(c(fields, "requested_model") %in% names(plan)) ||
+      anyDuplicated(plan[analysis_task_fields]) || anyDuplicated(plan[analysis_cell_fields]) ||
+      !all(plan$run_id %in% coverage$cut$run_id)) {
+    stop("The Batch coverage does not contain one assessment per planned scoring cell.",
+         call. = FALSE)
+  }
+  for (field in fields) assessment_text(plan[[field]], field, kind = "id")
+  if (!all(analysis_key(rows, fields) %in% analysis_key(plan, fields))) {
+    stop("The Batch results do not match the original assessment plan.", call. = FALSE)
+  }
+  plan
+}
+
+analysis_include_missing <- function(table, plan) {
+  plan_key <- analysis_key(plan, analysis_task_fields)
+  observed <- analysis_key(table, analysis_task_fields)
+  missing <- plan[!plan_key %in% observed, , drop = FALSE]
+  blank <- table[rep(NA_integer_, nrow(missing)), , drop = FALSE]
+  fields <- c(analysis_task_fields, "item_id", "trait_id", "request_uid")
+  blank[fields] <- missing[fields]
+  blank$model <- missing$requested_model
+  blank$mode <- rep("batch_native", nrow(blank))
+  blank$task_kind <- rep("rubric", nrow(blank))
+  blank$selected_attempt <- rep(FALSE, nrow(blank))
+  scores <- rbind(table, blank)
+  scores[order(match(analysis_key(scores, analysis_task_fields), plan_key)), , drop = FALSE]
 }
 
 analysis_choices <- function(attempt_ids, attempt_key) {
@@ -191,11 +234,16 @@ wide_score_table <- function(analysis, value) {
   first <- !duplicated(item_key)
   items <- rows[first, item_fields]
   traits <- unique(rows$trait_id)
+  if (!is.null(analysis$plan)) {
+    items <- unique(analysis$plan[item_fields])
+    traits <- unique(analysis$plan$trait_id)
+  }
   columns <- paste0("trait_", traits, recycle0 = TRUE)
   values <- matrix(rows[[value]][NA_integer_], nrow(items), length(traits),
                    dimnames = list(NULL, columns))
   chosen <- rows$selected_attempt & rows$status == "complete"
-  cells <- cbind(match(item_key[chosen], item_key[first]), match(rows$trait_id[chosen], traits))
+  cells <- cbind(match(item_key[chosen], analysis_key(items, item_fields)),
+                 match(rows$trait_id[chosen], traits))
   values[cells] <- rows[[value]][chosen]
   row.names(items) <- NULL
   cbind(items, as.data.frame(values, check.names = FALSE))
@@ -204,5 +252,5 @@ wide_score_table <- function(analysis, value) {
 analysis_metadata <- function(table, analysis) {
   structure(table, attempts = analysis$attempts, attempt_counts = analysis$counts,
             export = analysis$export, handoff_sha256 = analysis$cut$handoff_sha256,
-            bundle_id = analysis$cut$bundle_id)
+            bundle_id = analysis$cut$bundle_id, planned_assessments = analysis$plan)
 }

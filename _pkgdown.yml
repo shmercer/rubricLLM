@@ -49,9 +49,11 @@ reference:
   - retry_scoring_batch
   - resume_scoring_batch
   - scoring_status
+  - list_scoring_runs
 - title: Inspect results and provenance
   contents:
   - publish_scoring_results
+  - export_scoring_results
   - summary.rubric_scoring_results
   - read_rubric_results
   - as_score_table

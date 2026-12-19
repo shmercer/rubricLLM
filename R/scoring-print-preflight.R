@@ -32,6 +32,17 @@ print_scoring_preflight <- function(result) {
   } else if (identical(result[["command"]], "plan") &&
              result_count(data[["logical_tasks"]]) && result_count(data[["requests"]])) {
     cat("Scoring plan\n")
+    route <- attr(result, "scoring_route", exact = TRUE)
+    if (live_object(route) && all(vapply(route[c("provider", "endpoint", "model")],
+                                         result_string, logical(1)))) {
+      cat("Route: ", paste(route$provider, route$endpoint, sep = "/"),
+          " / Model: ", route$model, "\n", sep = "")
+      cat("Execution: ", if (result_string(route$mode)) route$mode else "backend default",
+          "\n", sep = "")
+      if (result_count(data[["response_count"]])) {
+        cat("Responses: ", data[["response_count"]], "\n", sep = "")
+      }
+    }
     print_preflight_counts(data[["logical_tasks"]], data[["requests"]])
     input <- data[["estimated_input_tokens"]]
     output <- data[["estimated_output_tokens"]]

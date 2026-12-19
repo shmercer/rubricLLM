@@ -1200,10 +1200,24 @@ See the [data licenses](../inst/extdata/README.md) and the
 
 The `consolidated_native_batch_backend` entry in
 [`inst/compatibility.json`](../inst/compatibility.json) identifies the shared
-JudgmentLLM build from commit `013fdc5431746845f90dadd25b132dbba099277e`.
+JudgmentLLM build from commit `7669a860083c86a36f001400e8fc818f8f90369a`
+and tree `2a0df42608302411e7bfd626cb7f99a2166b5533`.
 Use the matching wheel and installed package fingerprint. OpenAI Responses,
 Anthropic Messages and Gemini Developer study preparations use this role.
 Earlier saved stores retain their original compatibility entries.
+
+The installed Linux verification runs the editable synthetic study against
+this wheel, interrupts a sealed synthetic scoring call before R returns,
+and reopens its original run in a fresh R session. It also checks that a
+copied or moved run cannot authorize execution and that copied result
+exports retain IDs and missing scores. It verifies exact Decisions previews
+through ordinary console discovery. Run the same check with an already
+reviewed installation and a temporary directory on local ext4 storage.
+
+```sh
+bash scripts/check-installed-backend.sh /path/to/reviewed.whl /path/to/venv --synthetic-study
+python3 scripts/check-common-decisions-recovery.py /path/to/venv/bin/judgmentllm /path/to/R-library /new/local/project
+```
 
 The installed identity command advertises named audit schemas through V4.
 This exact build also verifies V5 Gemini Developer snapshots through
@@ -1212,3 +1226,15 @@ uses those public commands for V5 evidence. It leaves Gemini production retry
 gated by the provider qualification and preserves the independent cancellation
 scope. Use the [consolidated Batch walkthrough](../vignettes/batch-workflows.Rmd#prepare-and-recover-a-study-batch)
 for the public sequence.
+
+The ordinary Decisions check interrupts the installed public R call after
+the backend seals the preparation. A fresh session reopens the original
+receipt, publishes a historical cut, and explicitly continues the same run.
+It verifies the planned denominator, prior cut and once-only physical usage.
+Ordinary recovery checks the recorded directory generation before calling
+the backend, which verifies the saved seal under executor ownership. Leave
+the original directory in place during recovery. Bound Decisions retains
+the backend's stronger preparation identity check.
+Run session and platform acceptance separately in an installed RStudio
+session. Use the editable synthetic study and check exports with R alone in
+a directory that contains only portable research files.

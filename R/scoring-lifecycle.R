@@ -164,6 +164,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
   }
   target <- scoring_lifecycle_target(run, backend)
   run <- target$run
+  ordinary <- ordinary_decisions_handle(run)
   config_args <- if (!use_frozen_snapshot) {
     config <- file.path(run$store, "scoring.json")
     if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
@@ -173,9 +174,27 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
     c("--config", config)
   }
   fixture_args <- live_fixture_args(run, mock_fixture)
-  scoring_lifecycle_call("resume", run, target$backend,
-                         extra = c(config_args, frozen_args, retry_args, fixture_args),
-                         api_key = api_key, timeout = timeout)
+  display <- NULL
+  drain <- FALSE
+  on.exit(scoring_progress_stop(display, drain), add = TRUE)
+  if (ordinary && scoring_progress_requested(progress)) {
+    suspendInterrupts(display <- scoring_progress_display())
+  }
+  callback <- if (!is.null(display)) scoring_progress_reader(display$write_input, decisions_mode = run$mode)
+  response <- scoring_lifecycle_call(if (ordinary) c("runs", "resume") else "resume", run, target$backend,
+                         extra = c(config_args, frozen_args, retry_args, fixture_args,
+                                   if (!is.null(callback)) "--decisions-progress",
+                                   if (ordinary) c("--expected-seal", target$reference$source_manifest_sha256)),
+                         api_key = api_key, timeout = timeout, stderr_callback = callback)
+  if (ordinary) {
+    status <- attr(response, "exit_status")
+    run[c("run_status", "outcome", "exit_status", "category", "retryable", "counts")] <-
+      list(response$run_status, live_exit_outcome(status), status, response$error$category,
+           response$error$retryable, response$data[live_count_fields])
+    write_live_handle(run, file.path(run$store, "run-handle.json"))
+  }
+  drain <- TRUE
+  response
 }
 
 scoring_retry_args <- function(task_ids, retry_id, allow_completed) {
@@ -274,6 +293,12 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
   }
 
   backend <- scoring_run_backend(run, backend)
+  if (ordinary_decisions_handle(run)) {
+    verify_decisions_backend(backend, run, roles = study_batch_backend_role)
+    status <- scoring_lifecycle_call(c("runs", "status"), run, backend)
+    reference <- validate_decisions_saved_reference(status, run, "resume")
+    return(list(run = run, backend = backend, status = status, reference = reference))
+  }
   if (is.null(run_id)) {
     page <- scoring_lifecycle_call(c("runs", "list"), run, backend, extra = c("--limit", "2"))
     records <- page$data[["runs"]]
@@ -310,9 +335,10 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
   args <- c(command, if (!is.null(run_id)) c("--run", run_id),
             "--store", run$store, extra, "--json")
   process <- tryCatch(
-    if (identical(name, "resume")) {
+    if (name %in% c("resume", "runs resume")) {
       provider <- if (run$provider != "mock") run$provider
-      run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout)
+      run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout,
+                                     stderr_callback = stderr_callback)
     } else if (identical(name, "runs start") && bound_rubric_decisions_route(run)) {
       run_backend_credential_process(backend$executable, args, run$provider,
                                      check_configured = TRUE, timeout = timeout,
@@ -403,6 +429,6 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
     } else if (outcome %in% c("completed", "partial") ||
                !result_has_fields(response$data, character())) invalid()
   }
-  if (outcome == "partial" && !command %in% c("resume", "runs start")) invalid()
+  if (outcome == "partial" && !command %in% c("resume", "runs resume", "runs start")) invalid()
   response
 }

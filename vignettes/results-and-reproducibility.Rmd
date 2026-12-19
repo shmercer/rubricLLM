@@ -21,6 +21,33 @@ results <- read_rubric_results(example_file("rubric-results-r.csv"))
 results$results[c("item_id", "trait_id", "task_id", "attempt_id", "status")]
 ```
 
+## Archive results for another project or computer
+
+An executable saved run stays in its original directory. The backend uses
+that original storage to verify which work has been sent and which actions
+are still safe. If you copy or move a project, `list_scoring_runs()` can
+show recognized runs and explain when it cannot verify the original.
+
+Portable results can travel with your project. For an ordinary live run
+that supports `export_scoring_results()`, save the normalized result file
+and its export record together. The export reports an incomplete source
+when a completed run and matching result count cannot be established at
+publication. Keep the planned essay and trait list with
+them so you can account for assessments that have no result row. For a
+verified Decisions or Batch cut, keep the cut reference with the research
+tables you export and include the planned assessments and missingness.
+
+```{r reopen-portable, eval=FALSE}
+# This folder may be a copy on another computer.
+archived <- read_rubric_results("research-archive/results.jsonl",
+                                export = "research-archive/export.json")
+as_score_table(archived, layout = "wide", value = "primary_score")
+```
+
+Reopening these result files uses R alone. To continue scoring or collect
+results from a provider, reopen the verified run in its original directory
+where it remains available.
+
 ## Choose an attempt and a score field
 
 A task is keyed by `run_id` and `task_id`. Both evidence attempts in this

@@ -62,6 +62,7 @@ test_that("live scoring stages the original typed config and dispatches exactly 
   runs <- 0L
   withr::local_envvar(OPENAI_API_KEY = "synthetic-unrelated-live-key")
   local_mocked_bindings(
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(executable) {
       expect_identical(executable, "fixture")
       checked <<- checked + 1L
@@ -187,6 +188,7 @@ test_that("managed bulk-live stages grouping and limits and preserves a rejected
   calls <- character()
   local_mocked_bindings(
     grouped_receipt_helper = function(...) stop("Unexpected bound lifecycle lookup"),
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       calls <<- c(calls, args[[1L]])
@@ -239,6 +241,7 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
       winner <<- readBin(to, "raw", n = file.size(to))
       suppressWarnings(file.link(from, to))
     },
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       command <- paste(args[1:2], collapse = " ")
@@ -325,6 +328,7 @@ test_that("the recovery-safe first call requires publication and retains a parti
     grouped_receipt_helper = function(...) "synthetic-helper",
     sync_grouped_receipts = function(...) NULL,
     link_grouped_decisions_proof = function(from, to) publish && file.link(from, to),
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       command <- paste(args[1:2], collapse = " ")
@@ -386,6 +390,7 @@ test_that("an explicit single-question baseline uses the original wire mode", {
   spec$execution <- execution_spec("live",
     request_grouping = list(mode = "single", max_questions_per_request = 1L))
   local_mocked_bindings(
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       expect_identical(args[[1L]], "run")
@@ -404,6 +409,7 @@ test_that("bound single-question scoring requires the reviewed OpenAI Decisions 
   spec <- live_test_spec("openai", "decisions", "live")
   local_mocked_bindings(
     grouped_receipt_helper = function(...) "synthetic-helper",
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       expect_identical(args, c("installed-identity", "--json"))
@@ -468,6 +474,7 @@ test_that("both bound Jev groupings require a handoff-compatible build before st
   calls <- character()
   local_mocked_bindings(
     grouped_receipt_helper = function(...) "synthetic-helper",
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env, ...) {
       expect_identical(args, c("installed-identity", "--json"))
@@ -498,6 +505,7 @@ test_that("public auto grouping forwards custom mock fixtures in both live modes
   fixture <- normalizePath(fixture, winslash = "/", mustWork = TRUE)
   local_mocked_bindings(
     grouped_receipt_helper = function(...) stop("Unexpected bound lifecycle lookup"),
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       expect_identical(args[[1L]], "run")
@@ -524,6 +532,7 @@ test_that("bound auto grouping with a cap of one requires the original preparati
   launches <- character()
   local_mocked_bindings(
     grouped_receipt_helper = function(...) "synthetic-helper",
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       launches <<- c(launches, paste(args[1:2], collapse = " "))
@@ -550,6 +559,7 @@ test_that("grouped preparation never launches if the identity cannot be synchron
       expect_identical(read_scoring_run(store)$preparation_identity, "opaque-original")
       grouped_receipt_storage_error("Synthetic receipt sync failure.", run)
     },
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       command <- paste(args[1:2], collapse = " ")
@@ -568,6 +578,7 @@ test_that("grouped scoring fails closed without a receipt sync helper", {
   store <- file.path(withr::local_tempdir(), "grouped")
   local_mocked_bindings(
     backend_exec_helper = function() NULL,
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) stop("Unexpected backend lookup")
   )
   expect_error(grouped_test_launch(spec, store), class = "rubricllm_run_storage_error")
@@ -578,6 +589,7 @@ test_that("partial, rejected, interrupted, and ambiguous runs retain distinct ha
   root <- withr::local_tempdir()
   handler <- NULL
   local_mocked_bindings(
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) handler(args[[5L]])
   )
@@ -633,6 +645,7 @@ test_that("live scoring scopes the explicit key and shields its output on failur
   key <- "synthetic-explicit-live-key"
   interrupt <- FALSE
   local_mocked_bindings(
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env, ...) {
       checked <<- checked + 1L
@@ -710,6 +723,7 @@ test_that("only validated receipt tokens can match a selected credential", {
   withr::local_envvar(GOOGLE_API_KEY = "partial", GEMINI_API_KEY = "synthetic-receipt-alias",
                       OPENAI_API_KEY = "synthetic-unrelated-key")
   local_mocked_bindings(
+    common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env, ...) {
       expect_identical(env[["GOOGLE_API_KEY"]], "partial")

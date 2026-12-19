@@ -174,7 +174,8 @@ prompt_wire <- function(x) {
                          file = "?path", advanced = "bool",
                          output_order = c("together", "scores_first", "explanations_first"),
                          structured_output = c("auto", "native", "text"), native_mechanism = mechanisms,
-                         output_instructions = "?nonblank"), sparse = c("output_instructions", "cache_breakpoints"),
+                         output_instructions = "?nonblank", anthropic_cache_ttl = c("?", "5m", "1h")),
+                         sparse = c("output_instructions", "cache_breakpoints", "anthropic_cache_ttl"),
                          nested = list(limits = limits, cache_breakpoints = scoring_breakpoints,
                                        exemplar_ids_by_trait = scoring_selection))
   if (!is.null(wire$preset) && !is.null(wire$file)) {

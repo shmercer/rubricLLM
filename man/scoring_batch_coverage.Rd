@@ -23,7 +23,9 @@ supply the named cut ID for both partial and final results.}
 
 \item{backend}{A verified JudgmentLLM console. Use the
 \code{consolidated_native_batch_backend} for study runs. With \code{NULL}, use
-\code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover the console. Historical direct cuts
+\code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover the console. The shared build and the
+earlier reviewed \code{batch_terminal_outcomes_backend} supply screened
+diagnostics for OpenAI v2, Anthropic v3 and Gemini Developer v5 cuts. Historical direct cuts
 support the \code{rubric_batch_schedule_backend} in \code{compatibility.json}. The earlier
 \code{openai_rubric_batch_schedule_backend} build still supports OpenAI.
 For OpenAI waves, select the \code{openai_wave_rubric_schedule_backend} build.
@@ -54,7 +56,10 @@ A \code{rubric_batch_coverage} list with:
 \item \code{attempts} contains one row per physical attempt, with provider job
 state, verified scientific outcome and available screened codes.
 Gemini V5 job diagnostics are in \code{job_error_code}. Member RPC
-codes remain in \code{provider_code}.
+codes remain in \code{provider_code}. With the diagnostics backend,
+\code{terminal_outcome}, \code{provider_reason} and \code{judgmentllm_diagnostic}
+describe verified original member failures and cancellations at the cut.
+Gemini \code{provider_code} values are integers with this backend.
 \item \code{request_counts} counts the latest planned attempt for each distinct
 physical request. Eligibility comes from original attempts.
 \item \code{cut}: run, preparation, audit and schedule identities, result
@@ -103,6 +108,10 @@ eligibility remain \code{NA}. On this build the Gemini inspector returns one
 candidate list. If that reply exceeds the bounded output allowance,
 member codes are unavailable and verified job and assessment evidence
 still appears. Gemini production dispatch stays disabled.
+With the diagnostics backend the physical attempt ledger gets its
+member codes from the named audit cut. Missing diagnostics remain \code{NA}.
+The provider reason and JudgmentLLM label have separate fields.
+Assessment outcomes and retry eligibility use their existing evidence.
 
 Supports ordinary direct OpenAI Responses and Anthropic Messages
 rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage verifies

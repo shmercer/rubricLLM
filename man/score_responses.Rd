@@ -64,8 +64,14 @@ only R.
 Score responses in a live or managed bulk-live JudgmentLLM run
 }
 \details{
-Ordinary scoring uses the \code{scoring_receipt_backend} wheel in
-\code{compatibility.json} and blocks until one backend \code{run} command returns its
+The reviewed shared study console saves the ordinary V4 Decisions
+run ID and original directory identity before launch. After an
+interruption, reopen that directory with \code{\link[=read_scoring_run]{read_scoring_run()}} and use
+\code{\link[=scoring_status]{scoring_status()}} to verify the backend reference. Explicit continuation
+through \code{\link[=resume_scoring]{resume_scoring()}} uses the verified saved seal. Keep the staged
+inputs and original local directory.
+
+Ordinary scoring blocks until one backend \code{run} command returns its
 typed scoring receipt. The version probe is credential-free. Scoring with
 a real provider can send assessment data and incur charges. Use the \code{mock}
 provider for offline exercises.
@@ -132,6 +138,9 @@ The directory holds \code{run-handle.json}, the staged \code{scoring.json}, and
 JudgmentLLM's own durable files. Protect it as assessment data and keep the
 original source files referenced by the configuration. The handle records
 the outcome of this call and opening it performs no backend operation.
+Keep the executable run in its original location. For research results
+saved as a portable export, use \code{\link[=read_rubric_results]{read_rubric_results()}} on the exported
+files after copying or moving them.
 
 A completed or partial submission returns its handle. Check \code{outcome},
 \code{run_status}, and \code{counts} before analyzing results. A backend rejection or

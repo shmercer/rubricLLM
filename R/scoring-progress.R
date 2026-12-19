@@ -50,7 +50,7 @@ scoring_progress_stop <- function(display, drain) {
   invisible(NULL)
 }
 
-scoring_progress_reader <- function(write, preparing = "preparing sources") {
+scoring_progress_reader <- function(write, preparing = "preparing sources", decisions_mode = NULL) {
   pending <- raw()
   discarding <- FALSE
   function(bytes) {
@@ -63,7 +63,7 @@ scoring_progress_reader <- function(write, preparing = "preparing sources") {
         pending <<- if (discarding) raw() else c(pending, bytes[seq.int(start, end - 1L)])
       }
       if (end <= length(bytes)) {
-        line <- if (!discarding && length(pending)) scoring_progress_line(pending, preparing)
+        line <- if (!discarding && length(pending)) scoring_progress_line(pending, preparing, decisions_mode)
         pending <<- raw()
         discarding <<- FALSE
         if (!is.null(line)) {
@@ -82,7 +82,7 @@ scoring_progress_reader <- function(write, preparing = "preparing sources") {
   }
 }
 
-scoring_progress_line <- function(bytes, preparing) {
+scoring_progress_line <- function(bytes, preparing, decisions_mode = NULL) {
   if (any(bytes < as.raw(32L) | bytes > as.raw(126L) | bytes == as.raw(92L))) return(NULL)
   event <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL,
                     warning = function(w) NULL)
@@ -90,14 +90,23 @@ scoring_progress_line <- function(bytes, preparing) {
   stages <- c(preparing = preparing, executing = "executing",
               settled = "settled", partial = "partial", failed = "failed",
               interrupted = "interrupted")
+  decisions <- !is.null(decisions_mode)
+  if (decisions) stages <- c(stages, prepared = "prepared", recovering = "recovering", retrying = "retrying")
   counter <- function(x) is.integer(x) && result_count(x)
   if (!result_has_fields(event, fields) || !identical(event$schema_version, 1L) ||
-      !identical(event$event, "live_progress") || !identical(event$mode, "live") ||
+      !identical(event$event, if (decisions) "decisions_progress" else "live_progress") ||
+      !identical(event$mode, decisions_mode %||% "live") ||
       !credential_choice(event$stage, names(stages)) || !counter(event$elapsed_seconds)) return(NULL)
 
   labels <- c(planned_tasks = "logical tasks planned", planned_requests = "physical requests planned",
               completed_tasks = "logical tasks completed", failed_tasks = "logical tasks failed",
               unresolved_submissions = "physical submissions unresolved")
+  if (decisions) labels <- c(planned_assessments = "assessments planned",
+    planned_requests = "physical requests planned", observed_responses = "responses observed",
+    verified_successes = "verified successes", terminal_failures = "terminal failures",
+    unresolved_requests = "requests unresolved", untouched_requests = "requests untouched",
+    admitted_results = "results admitted", eligible_retries = "retries eligible",
+    selected_retry_assessments = "assessments selected for retry")
   local <- event$local
   counts <- ""
   if (!is.null(local)) {

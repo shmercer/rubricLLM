@@ -201,3 +201,37 @@ test_that("empty partial exports yield typed views with the original export cut"
   expect_identical(probabilities$label, character())
   expect_identical(probabilities$probability, numeric())
 })
+test_that("Batch score tables retain every planned essay and trait without adding attempts", {
+  path <- system.file("extdata", "rubric-results-partial-r.csv", package = "rubricLLM")
+  results <- read_rubric_results(path)$results
+  fields <- c("run_id", "task_id", "item_id", "trait_id", "request_uid")
+  absent <- results[rep(1L, 2L), fields]
+  absent$item_id <- c("002", "001")
+  absent$trait_id <- c("evidence", "reasoning")
+  absent$task_id <- c("planned-002", "planned-reasoning")
+  absent$request_uid[1L] <- "physical-002"
+  plan <- rbind(results[fields], absent)
+  plan$requested_model <- rep(results$model[[1L]], nrow(plan))
+  report <- structure(list(assessments = plan, results = results,
+                           cut = list(run_id = results$run_id[[1L]], bundle_id = "named-cut")),
+                      class = "rubric_batch_coverage")
+
+  long <- as_score_table(report)
+  expect_identical(long$task_id, plan$task_id)
+  expect_identical(tail(long$attempt_id, 2L), rep(NA_character_, 2L))
+  expect_true(all(is.na(tail(long$primary_score, 2L))))
+  expect_equal(nrow(attr(long, "attempts")), nrow(results))
+  expect_identical(attr(long, "bundle_id"), "named-cut")
+  expect_identical(attr(long, "planned_assessments"), plan)
+
+  wide <- as_score_table(report, layout = "wide", value = "primary_score")
+  expect_identical(wide$item_id, c("001", "002"))
+  expect_true(all(is.na(wide$trait_reasoning)))
+  expect_true(all(is.na(wide[wide$item_id == "002", startsWith(names(wide), "trait_")])))
+  expect_false(any(as_probability_table(report)$item_id == "002"))
+
+  report$results <- results[FALSE, ]
+  expect_identical(as_score_table(report)$task_id, plan$task_id)
+  expect_identical(nrow(attr(as_score_table(report), "attempts")), 0L)
+  expect_true(all(is.na(as_score_table(report, "wide", "primary_score")$trait_evidence)))
+})

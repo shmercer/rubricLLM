@@ -1,4 +1,4 @@
-prepared_preview_selection <- function(wire, item_id, trait, backend) {
+prepared_preview_selection <- function(wire, item_id, trait) {
   protocol <- switch(paste(wire$provider, wire$endpoint, sep = "/"),
     "openai/decisions" = "openai-decisions-production-v1",
     "typesafe/systemone" = "typesafe-systemone-production-v1",
@@ -9,31 +9,45 @@ prepared_preview_selection <- function(wire, item_id, trait, backend) {
     "gpt-6.1-terra" = "terra_batch_preview_backend",
     "gpt-6-luna" = "luna_batch_preview_backend"
   )
-  responses_batch <- wire$schema_version == 3L && identical(wire$provider, "openai") &&
-    identical(wire$endpoint, "responses") && !is.null(batch_pin) &&
-    identical(mode, "batch_native")
-  if (responses_batch) {
+  batch <- wire$schema_version == 3L && identical(mode, "batch_native")
+  openai_batch <- batch && identical(wire$provider, "openai") &&
+    identical(wire$endpoint, "responses") && !is.null(batch_pin)
+  anthropic_batch <- batch && identical(wire$provider, "anthropic") &&
+    identical(wire$endpoint, "messages") &&
+    wire$model %in% c("claude-haiku-5-5", "claude-sonnet-5-5")
+  policy <- wire$execution$cache_policy %||% "off"
+  explicit <- identical(policy, "explicit")
+  if (openai_batch || (anthropic_batch && explicit)) {
+    mechanism <- if (openai_batch) "openai.responses.text.format" else
+      "anthropic.messages.output_config.format"
+    breakpoints <- wire$prompt$cache_breakpoints
     if (!identical(wire$prompt$structured_output, "native") ||
-        !identical(wire$prompt$native_mechanism, "openai.responses.text.format") ||
-        isTRUE(wire$prompt$advanced) || !is.null(wire$prompt$cache_breakpoints) ||
-        !identical(wire$execution$cache_policy %||% "off", "off") ||
-        !is.null(wire$execution$tier)) {
+        !identical(wire$prompt$native_mechanism, mechanism) ||
+        isTRUE(wire$prompt$advanced) || !is.null(wire$execution$tier) ||
+        !is.null(wire$execution$bulk_limits) ||
+        !(explicit && length(breakpoints) > 0L || identical(policy, "off") && is.null(breakpoints))) {
       prepared_preview_unsupported(paste(
-        "Responses Batch prepared preview requires native Responses JSON Schema,",
-        "cache off, no requested tier, and a built-in or simple template."
+        "Batch prepared preview requires native JSON Schema, no requested tier or bulk limits,",
+        "and a built-in or simple template. Supply cache breakpoints only with explicit caching."
       ))
     }
-    protocol <- "openai-native-batch-v1"
+    protocol <- if (openai_batch) "openai-native-batch-v1" else "anthropic-native-batch-v1"
+    pin <- if (explicit) study_batch_backend_role else batch_pin
+    ttl <- if (explicit) {
+      if (openai_batch) "30m" else wire$prompt$anthropic_cache_ttl %||% "5m"
+    }
   } else if (wire$schema_version != 4L || is.null(protocol) || !mode %in% c("live", "bulk_live")) {
     prepared_preview_unsupported(paste(
       "Prepared preview requires V4 rubric scoring on OpenAI Decisions, Gemini Decisions,",
-      "or TypeSafe Jev in live or bulk-live mode, or V3 Responses native Batch on GPT-6.1 Terra or GPT-6 Luna."
+      "or TypeSafe Jev in live or bulk-live mode, or a supported V3 native Batch route."
     ))
+  } else {
+    pin <- "prepared_preview_backend"
+    breakpoints <- ttl <- NULL
   }
-  pin <- if (responses_batch) batch_pin else "prepared_preview_backend"
-  if (is.null(backend)) prepared_preview_backend_required(pin)
   list(item_id = unname(item_id), trait = trait, provider = wire$provider, endpoint = wire$endpoint,
-       model = wire$model, mode = mode, wire_format = protocol, capture = wire$capture, pin = pin)
+       model = wire$model, mode = mode, wire_format = protocol, capture = wire$capture, pin = pin,
+       cache_breakpoints = breakpoints, cache_ttl = ttl)
 }
 
 prepared_preview_unsupported <- function(message) {
@@ -44,12 +58,18 @@ prepared_preview_unsupported <- function(message) {
 
 prepared_preview_backend_required <- function(pin) {
   prepared_preview_unsupported(paste0(
-    "Set `backend` explicitly to the JudgmentLLM console from the `", pin, "` ",
-    "wheel in `compatibility.json`. Its `templates preview --help` must list `--prepared`."
+    "Use a reviewed JudgmentLLM console that supports prepared preview. See the `", pin,
+    "` entry in `compatibility.json` or select a compatible console with `backend`."
   ))
 }
 
-check_prepared_preview_backend <- function(backend, pin) {
+check_prepared_preview_backend <- function(backend, pin, verify_identity = FALSE) {
+  if (verify_identity) {
+    identity <- installed_backend_identity(backend)
+    pins <- unique(c(pin, study_batch_backend_role))
+    if (!any(vapply(pins, function(role) backend_identity_matches(identity, read_backend_pin(role)),
+                    logical(1)))) prepared_preview_backend_required(pin)
+  }
   help <- run_backend_process(
     backend$executable, c("templates", "preview", "--help"),
     env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"), timeout = 5
@@ -66,7 +86,7 @@ prepared_preview_error <- function(command, status, error, selection) {
     unsupported_capability = "Check the route and the reviewed prepared-preview installation.",
     validation = "Check the scoring configuration and protected template blocks. Try selecting one trait to narrow the report."
   )
-  if (identical(selection$wire_format, "openai-native-batch-v1")) {
+  if (identical(selection$mode, "batch_native")) {
     hints["validation"] <- paste(
       "Check the scoring configuration and protected template blocks.",
       "Use a smaller review configuration if the whole-plan bounds are exceeded."
@@ -122,10 +142,12 @@ prepared_bytes_match <- function(text, commitment) {
 
 read_prepared_entry <- function(entry, selection) {
   hashes <- c("dependency_sha256", "membership_sha256", "response_sha256")
-  responses_batch <- identical(selection$wire_format, "openai-native-batch-v1")
+  batch <- identical(selection$mode, "batch_native")
+  explicit <- length(selection$cache_breakpoints) > 0L
+  has_prompt_text <- "prompt_text" %in% names(entry)
   fields <- c("request_uid", "attempt_id", "tasks", "exemplar_ids", "prompt", "payload", "payload_text",
               "output_format", "decisions", "batch_member", "left_response_sha256", "right_response_sha256",
-              if (responses_batch) "prompt_text")
+              if (batch || has_prompt_text) "prompt_text", if (explicit) "cache")
   if (!result_has_fields(entry, c(fields, hashes)) ||
       !all(vapply(entry[hashes], result_sha256, logical(1))) ||
       !result_string(entry$request_uid) || !result_string(entry$attempt_id) ||
@@ -141,8 +163,10 @@ read_prepared_entry <- function(entry, selection) {
   })) return(NULL)
   traits <- vapply(entry$tasks, `[[`, "", "trait_id")
   if (anyDuplicated(traits) || (!is.null(selection$trait) && !selection$trait %in% traits)) return(NULL)
-  if (responses_batch) return(read_prepared_responses_batch_entry(entry, selection$model))
+  if (batch) return(read_prepared_batch_entry(entry, selection))
   if (!identical(entry$output_format, "native_questions") || !is.null(entry$batch_member)) return(NULL)
+  if (!is.null(entry[["prompt_text"]]) &&
+      !prepared_bytes_match(entry[["prompt_text"]], entry$prompt)) return(NULL)
   partition <- entry$decisions
   fields <- c("commitment_version", "commitment_sha256", "shared_input", "questions",
               "choice_aliases", "source_presentation_id", "presentation_id")
@@ -168,7 +192,7 @@ read_prepared_entry <- function(entry, selection) {
   entry
 }
 
-read_prepared_responses_batch_entry <- function(entry, model) {
+read_prepared_batch_entry <- function(entry, selection) {
   member <- entry$batch_member
   if (!identical(entry$output_format, "native_json_schema") || !is.null(entry$decisions) ||
       !result_has_fields(member, c("shard_id", "member_key", "position", "row_sha256", "row_bytes")) ||
@@ -180,24 +204,75 @@ read_prepared_responses_batch_entry <- function(entry, model) {
 
   body <- tryCatch(jsonlite::parse_json(entry$payload_text), error = function(e) NULL)
   object <- function(x) is.list(x) && !is.null(names(x)) && !anyDuplicated(names(x))
-  if (!object(body) || !identical(body[["model"]], model) ||
-      !preview_array(body[["input"]], object) || length(body[["input"]]) != 1L) return(NULL)
-  message <- body[["input"]][[1L]]
+  if (!object(body) || !identical(body[["model"]], selection$model)) return(NULL)
+  anthropic <- identical(selection$wire_format, "anthropic-native-batch-v1")
+  input <- body[[if (anthropic) "messages" else "input"]]
+  if (!preview_array(input, object) || length(input) != 1L) return(NULL)
+  message <- input[[1L]]
   content <- message[["content"]]
+  explicit <- length(selection$cache_breakpoints) > 0L
+  block_type <- if (anthropic) "text" else "input_text"
   if (!identical(message[["role"]], "user") ||
-      !preview_array(content, object) || length(content) != 1L ||
-      !identical(content[[1L]][["type"]], "input_text")) return(NULL)
-  input_text <- content[[1L]][["text"]]
-  if (!result_string(input_text) ||
-      !identical(enc2utf8(entry$prompt_text), enc2utf8(input_text))) return(NULL)
-  text <- body[["text"]]
-  if (!object(text)) return(NULL)
-  format <- text[["format"]]
+      length(content) != 1L + length(selection$cache_breakpoints) ||
+      !preview_array(content, function(block) {
+        object(block) && identical(block[["type"]], block_type) && result_string(block[["text"]])
+      })) return(NULL)
+  input_text <- vapply(content, `[[`, "", "text")
+  if (!identical(enc2utf8(entry$prompt_text), enc2utf8(paste0(input_text, collapse = "")))) return(NULL)
+  output <- body[[if (anthropic) "output_config" else "text"]]
+  if (!object(output)) return(NULL)
+  format <- output[["format"]]
   if (!object(format) || !identical(format[["type"]], "json_schema") ||
-      !identical(format[["strict"]], TRUE) || !object(format[["schema"]]) ||
+      (!anthropic && !identical(format[["strict"]], TRUE)) || !object(format[["schema"]]) ||
       !identical(format[["schema"]][["type"]], "object")) return(NULL)
+  marker <- if (anthropic) "cache_control" else "prompt_cache_breakpoint"
+  if (!is.null(body[["cache_control"]]) || !is.null(content[[length(content)]][[marker]])) return(NULL)
+  if (explicit && (!valid_prepared_cache(entry$cache, content, input_text, selection, anthropic) ||
+                   !prepared_batch_row_matches(entry, anthropic))) return(NULL)
   entry$body <- body
   entry
+}
+
+prepared_batch_row_matches <- function(entry, anthropic) {
+  member <- entry$batch_member
+  if (!result_sha256(member$member_key)) return(FALSE)
+  framing <- if (anthropic) '","params":' else '","method":"POST","url":"/v1/responses","body":'
+  row <- paste0('{"custom_id":"', member$member_key, framing, entry$payload_text,
+                if (anthropic) "}" else "}\n")
+  prepared_bytes_match(row, list(sha256 = member$row_sha256, byte_length = member$row_bytes))
+}
+
+valid_prepared_cache <- function(cache, blocks, text, selection, anthropic) {
+  fields <- c("version", "policy", "qualification", "effective_ttl", "provider_reference_tokens", "prefixes")
+  minimum <- if (anthropic) 512L else 1024L
+  if (!result_has_fields(cache, fields) || !identical(cache$version, 1L) ||
+      !identical(cache$policy, "explicit") || !identical(cache$qualification, "offline_candidate") ||
+      !identical(cache$effective_ttl, selection$cache_ttl) ||
+      !identical(cache$provider_reference_tokens, minimum) ||
+      length(cache$prefixes) != length(selection$cache_breakpoints) ||
+      !preview_array(cache$prefixes, is.list)) return(FALSE)
+  marker <- if (anthropic) "cache_control" else "prompt_cache_breakpoint"
+  control <- if (anthropic) list(type = "ephemeral", ttl = selection$cache_ttl) else list(mode = "explicit")
+  warnings <- c("unknown_tokens", "below_minimum", "near_minimum", "disagreement", "multiple_cohorts")
+  for (i in seq_along(cache$prefixes)) {
+    prefix <- cache$prefixes[[i]]
+    selector <- selection$cache_breakpoints[[i]]
+    expected <- c("marker", "prefix", "cohort_sha256", "matching_requests", "estimated_tokens", "warnings",
+                  if ("wire_block_estimated_tokens" %in% names(prefix)) "wire_block_estimated_tokens")
+    if (!result_has_fields(prefix, expected) ||
+        !result_has_fields(prefix$marker, names(selector)) ||
+        !identical(prefix$marker[names(selector)], selector) ||
+        !result_sha256(prefix$cohort_sha256) ||
+        !result_count(prefix$matching_requests) || !prefix$matching_requests %in% seq_len(64L) ||
+        !(is.null(prefix$estimated_tokens) || result_count(prefix$estimated_tokens)) ||
+        !(is.null(prefix$wire_block_estimated_tokens) || result_count(prefix$wire_block_estimated_tokens)) ||
+        !preview_array(prefix$warnings, function(value) credential_choice(value, warnings)) ||
+        !prepared_byte_commitment(prefix$prefix) ||
+        !prepared_bytes_match(paste0(text[seq_len(i)], collapse = ""), prefix$prefix) ||
+        !result_has_fields(blocks[[i]][[marker]], names(control)) ||
+        !identical(blocks[[i]][[marker]][names(control)], control)) return(FALSE)
+  }
+  TRUE
 }
 
 valid_prepared_question <- function(question) {

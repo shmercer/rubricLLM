@@ -22,11 +22,7 @@ batch_attempt_outcomes <- function(run, backend, schedule, usage, assessments,
 
   # Status records describe accepted provider jobs. Use the last verified
   # record at this cut, including for jobs with no scientific rows yet.
-  status <- Filter(function(row) identical(row$kind, "status") &&
-                     result_string(row$record$submission_id) &&
-                     credential_choice(row$record$state, c("running", "completed", "failed", "cancelled")),
-                   audit$controls)
-  status <- status[order(vapply(status, function(row) row$fact_seq, numeric(1)), decreasing = TRUE)]
+  status <- batch_audit_status_records(audit$controls)
   submission <- vapply(status, function(row) row$record$submission_id, "")
   state <- vapply(status, function(row) row$record$state, "")
   status_position <- match(attempts$submission_id, submission)
@@ -97,6 +93,14 @@ batch_attempt_outcomes <- function(run, backend, schedule, usage, assessments,
   attempts
 }
 
+batch_audit_status_records <- function(controls) {
+  status <- Filter(function(row) identical(row$kind, "status") &&
+                    result_string(row$record$submission_id) &&
+                    credential_choice(row$record$state, c("running", "completed", "failed", "cancelled")),
+                  controls)
+  status[order(vapply(status, function(row) row$fact_seq, numeric(1)), decreasing = TRUE)]
+}
+
 study_batch_retry_outcomes <- function(run, backend, schedule, attempts, original,
                                        include_retries, inspect_retries) {
   if (run$provider == "gemini") {
@@ -137,7 +141,7 @@ study_batch_retry_outcomes <- function(run, backend, schedule, attempts, origina
   saved <- if (file.exists(batch_result_reference_path(run))) read_retry_original(run)
   ready <- identical(saved, cut)
   inspection <- tryCatch(
-    batch_retry_inspect(run, study_retry_backend(run, backend), cut, audit, ready = ready),
+    batch_retry_inspect(run, study_retry_backend(run, backend, inspect = TRUE), cut, audit, ready = ready),
     rubricllm_backend_process_error = function(e) NULL,
     rubricllm_backend_command_error = function(e) NULL
   )

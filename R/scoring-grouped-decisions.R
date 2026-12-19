@@ -39,18 +39,19 @@ bound_rubric_decisions_route <- function(run) {
 
 jev_decisions_backend_role <- "jev_decisions_results_backend"
 gemini_decisions_backend_role <- "gemini_decisions_results_backend"
-gemini_decisions_backend_roles <- c(jev_decisions_backend_role, gemini_decisions_backend_role)
+gemini_decisions_backend_roles <- c("consolidated_native_batch_backend",
+                                    jev_decisions_backend_role, gemini_decisions_backend_role)
 openai_bound_progress_roles <- c("bound_decisions_progress_backend", gemini_decisions_backend_roles)
 
 rubric_decisions_backend_roles <- function(run, openai_roles) {
-  if (jev_bound_decisions_route(run)) return(jev_decisions_backend_role)
+  if (jev_bound_decisions_route(run)) return(c(study_batch_backend_role, jev_decisions_backend_role))
   if (gemini_bound_decisions_route(run)) return(gemini_decisions_backend_roles)
   openai_roles
 }
 
 grouped_decisions_can_start <- function(run, backend) {
   if (jev_bound_decisions_route(run)) {
-    verify_decisions_backend(backend, run, jev_decisions_backend_role)
+    verify_decisions_backend(backend, run, rubric_decisions_backend_roles(run))
     return(TRUE)
   }
   if (gemini_bound_decisions_route(run)) {
@@ -92,8 +93,20 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   }
   target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout)
   run <- target$run
+  outcome_path <- file.path(run$store, "run-outcome.json")
   if (grouped_decisions_can_start(run, target$backend)) {
-    response <- start_grouped_decisions(target, timeout, progress)
+    response <- tryCatch(
+      start_grouped_decisions(target, timeout, progress),
+      rubricllm_scoring_interrupted = function(e) {
+        # Record only the observed interruption. The original preparation
+        # proof is already durable; provider state must come from status.
+        run[c("run_status", "outcome", "exit_status", "category", "retryable", "counts")] <-
+          list(NULL, "interrupted", 130L, "interrupted", FALSE, NULL)
+        suspendInterrupts(tryCatch(write_live_handle(run, outcome_path),
+                                  rubricllm_run_storage_error = function(error) NULL))
+        stop(e)
+      }
+    )
     outcome <- live_exit_outcome(attr(response, "exit_status"))
   } else {
     response <- target$status
@@ -105,7 +118,7 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   )
   # Keep the synchronized pre-dispatch identity in its original directory
   # entry. The launch outcome can be reconstructed from backend status.
-  write_live_handle(run, file.path(run$store, "run-outcome.json"))
+  write_live_handle(run, outcome_path)
   scoring_run(run)
 }
 
@@ -215,14 +228,20 @@ valid_grouped_decisions_binding <- function(response, run) {
     result_sha256(data$source_manifest_sha256)
 }
 
+grouped_decisions_preparation_seal <- function(run, backend) {
+  if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
+  proof <- scoring_lifecycle_call(c("runs", "preparation-proof"), run, backend,
+                                  extra = c("--preparation-identity", run$preparation_identity))
+  original <- proof$data$source_manifest_sha256
+  if (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, original)) {
+    grouped_decisions_identity_error(run)
+  }
+  original
+}
+
 prove_grouped_decisions <- function(run, backend, status = NULL, inspect = FALSE) {
   seal <- tryCatch({
-    proof <- scoring_lifecycle_call(c("runs", "preparation-proof"), run, backend,
-                                    extra = c("--preparation-identity", run$preparation_identity))
-    original <- proof$data$source_manifest_sha256
-    if (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, original)) {
-      grouped_decisions_identity_error(run)
-    }
+    original <- grouped_decisions_preparation_seal(run, backend)
     if (is.null(status)) status <- scoring_lifecycle_call(c("runs", "status"), run, backend)
     original
   },

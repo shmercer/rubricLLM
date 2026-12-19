@@ -1,10 +1,9 @@
 #' Publish and reopen verified Decisions rubric results
 #'
-#' @param run The original live or managed bulk-live run for OpenAI Decisions,
-#'   Gemini Developer `gemini-decision-1` or TypeSafe Jev `jev-1.14.0`, as a
-#'   handle from [score_responses()] with `recovery_safe = TRUE`, or its
-#'   original directory. The saved preparation proof must be available for
-#'   either grouped or explicit single-question scoring.
+#' @param run The original live or managed bulk-live Decisions handle from
+#'   [score_responses()] or its original directory. Use the common reviewed
+#'   backend for ordinary and synthetic Decisions snapshots. Earlier reviewed
+#'   backends still read their supported bound Decisions cuts.
 #' @param handoff_sha256 The digest returned by [publish_scoring_results()].
 #'   Omit it to read the result reference saved for the original run.
 #' @param save_reference Logical. Set to `TRUE` to save one result reference
@@ -13,9 +12,8 @@
 #' @param backend `NULL` to use the `rubricllm.backend` option, then
 #'   `RUBRICLLM_BACKEND`, then the first executable `judgmentllm` on `PATH`.
 #'   An explicit executable path or [rubricllm_backend()] descriptor takes
-#'   precedence. Use the verified `jev_decisions_results_backend` wheel in
-#'   `compatibility.json` for all three routes. The earlier OpenAI and Gemini
-#'   result pins remain available for their supported cuts.
+#'   precedence. The common reviewed backend is
+#'   `consolidated_native_batch_backend` in `compatibility.json`.
 #' @return `publish_scoring_results()` returns a character SHA-256 digest.
 #'   `scoring_results()` returns
 #'   a list with `results` (the normalized data frame from
@@ -27,13 +25,14 @@
 #'   For Gemini and Jev, `transport_rejection` on each physical usage row contains
 #'   the verified definitive rejection evidence when present. The linked
 #'   logical results retain their original `errored` status.
+#'   A snapshot also returns cut-specific `coverage` and the planned
+#'   `assessments`, with indicators for committed results and admitted scores.
 #'   Use [summary()][summary.rubric_scoring_results] for an offline overview.
 #' @details Both operations run offline without provider credentials.
 #'   Publication explicitly writes derived result artifacts in the original
-#'   store. The backend requires every original question to have a committed
-#'   result and every original request to have a settled disposition.
-#'   Invalid or unsuccessful trait results are included. Uncertain sends
-#'   block publication.
+#'   store. The common backend supports snapshots with partial or zero
+#'   committed results. An earlier console may require a settled run.
+#'   Invalid or unsuccessful trait results are included.
 #'
 #'   `save_reference = TRUE` saves the verified digest in
 #'   `rubricllm-result-reference.json` beside the original run handle.
@@ -60,21 +59,27 @@
 publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE) {
   if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
   run <- decisions_results_handle(run)
+  saved_run <- run
   reference <- if (save_reference) read_decisions_result_reference(run, allow_missing = TRUE)
   saved <- reference$digest
   backend <- decisions_results_backend(run, backend)
   if (is.null(saved)) {
-    # Check the saved preparation before asking the backend to publish.
-    prove_grouped_decisions(run, backend, inspect = TRUE)
+    if (ordinary_decisions_handle(run)) {
+      status <- scoring_lifecycle_call(c("runs", "status"), run, backend)
+      reference_seal <- validate_decisions_saved_reference(status, run, "resume")
+      run$source_manifest_sha256 <- reference_seal$source_manifest_sha256
+    } else {
+      prove_grouped_decisions(run, backend, inspect = TRUE)
+    }
     cut <- decisions_results_call("publish-decisions", run, backend)
   } else {
     cut <- decisions_results_call("open-decisions", run, backend, saved)
   }
   receipt <- read_decisions_handoff(cut, run)
-  if (save_reference) {
+  if (identical(cut$version, 5L) || save_reference) {
     verify_decisions_result_source(cut, receipt, run)
-    save_decisions_result_reference(run, cut$digest, reference)
   }
+  if (save_reference) save_decisions_result_reference(saved_run, cut$digest, reference)
   cut$digest
 }
 
@@ -96,10 +101,20 @@ scoring_results <- function(run, handoff_sha256, backend = NULL) {
 verify_decisions_result_source <- function(cut, receipt, run) {
   source <- read_decisions_metadata(file.path(cut$directory, "manifest.json"),
                                     receipt$source_manifest_sha256, 1024L^2)
-  if (!identical(source[["preparation_identity"]], run$preparation_identity)) {
+  if (grouped_decisions_handle(run) &&
+      !identical(source[["preparation_identity"]], run$preparation_identity)) {
     decisions_cut_invalid("Saved preparation identity does not match the sealed manifest.")
   }
-  if (decisions_handoff_version(run) >= 3L) {
+  if (identical(receipt$handoff_version, 5L)) {
+    route <- c("provider", "endpoint", "model")
+    if (!identical(source$run_id, run$run_id) || !identical(source$task_kind, "rubric") ||
+        !identical(source$generation[route], unclass(run)[route]) ||
+        !identical(source$execution$mode, run$mode) ||
+        !identical(receipt$coverage$planned_assessments, source$logical_task_count) ||
+        !identical(receipt$coverage$planned_requests, source$initial_transport_count)) {
+      decisions_cut_invalid("Saved route or coverage does not match the sealed rubric configuration.")
+    }
+  } else if (decisions_handoff_version(run) >= 3L) {
     source_version <- if (jev_bound_decisions_route(run)) 10L else 11L
     route <- c("provider", "endpoint", "model")
     if (!identical(source$schema_version, source_version) || !identical(source$task_kind, "rubric") ||
@@ -180,15 +195,17 @@ save_decisions_result_reference <- function(run, digest, snapshot) {
 
 decisions_results_handle <- function(run) {
   run <- scoring_saved_handle(run)
-  if (!bound_rubric_decisions_route(run) || !run$mode %in% live_modes) {
+  offline <- identical(run$provider, "mock") && identical(run$endpoint, "synthetic")
+  if (!(bound_rubric_decisions_route(run) || offline) || !run$mode %in% live_modes) {
     decisions_results_unsupported(
       paste("Result handoff requires live or managed bulk-live on OpenAI Decisions,",
             "Gemini Developer gemini-decision-1 or TypeSafe Jev jev-1.14.0."),
       run
     )
   }
-  if (!grouped_decisions_handle(run) || is.null(run$run_id) ||
-      !result_sha256(run[["source_manifest_sha256"]])) {
+  if (is.null(run$run_id) ||
+      (!ordinary_decisions_handle(run) &&
+        (!grouped_decisions_handle(run) || !result_sha256(run[["source_manifest_sha256"]])))) {
     stop(errorCondition(paste(
       "Result handoff requires the original recovery_safe = TRUE Decisions handle",
       "with its saved preparation proof."
@@ -209,7 +226,9 @@ decisions_results_backend <- function(run, backend) {
   if (!identical(unname(Sys.info()[["sysname"]]), "Linux")) {
     decisions_results_unsupported("Decisions result handoff requires Linux.", run)
   }
-  roles <- rubric_decisions_backend_roles(run, decisions_results_roles)
+  common_required <- ordinary_decisions_handle(run) || identical(run$provider, "mock")
+  roles <- if (common_required) study_batch_backend_role else
+    c(rubric_decisions_backend_roles(run, decisions_results_roles), study_batch_backend_role)
   backend <- tryCatch(scoring_run_backend(run, backend),
     rubricllm_backend_not_found = function(e) {
       stop(errorCondition(
@@ -219,7 +238,8 @@ decisions_results_backend <- function(run, backend) {
       ))
     }
   )
-  verify_decisions_backend(backend, run, roles)
+  identity <- verify_decisions_backend(backend, run, roles)
+  backend$decisions_snapshots <- backend_identity_matches(identity, read_backend_pin(study_batch_backend_role))
   backend
 }
 
@@ -255,6 +275,7 @@ verify_decisions_backend <- function(backend, run = NULL, roles) {
       hint
     ), run)
   }
+  invisible(identity)
 }
 
 decisions_handoff_version <- function(run) {
@@ -263,15 +284,17 @@ decisions_handoff_version <- function(run) {
   1L
 }
 
-decisions_extra_cut_marks <- function(run) {
-  if (decisions_handoff_version(run) >= 3L) c("usage_high_water_mark", "event_high_water_mark")
+decisions_extra_cut_marks <- function(run, version = decisions_handoff_version(run)) {
+  if (version >= 3L) c("usage_high_water_mark", "event_high_water_mark")
 }
 
 decisions_results_call <- function(operation, run, backend, digest = NULL) {
   command <- paste("results", operation)
+  snapshot <- operation == "publish-decisions" && isTRUE(backend$decisions_snapshots)
   reply <- run_backend_process(
     backend$executable, c("results", operation, "--run", run$run_id, "--store", run$store,
-                          if (!is.null(digest)) c("--handoff-sha256", digest), "--json"),
+                          if (!is.null(digest)) c("--handoff-sha256", digest),
+                          if (snapshot) "--snapshot", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
     max_output_bytes = 16384L
   )
@@ -288,7 +311,8 @@ decisions_results_call <- function(operation, run, backend, digest = NULL) {
       (is.null(response$run_id) || identical(response$run_id, run$run_id)) &&
       !length(response$artifacts) && result_string(response$error$category) &&
       live_flag(response$error$retryable)) {
-    hint <- if (is.null(digest)) "Check that every original request has a settled result." else
+    hint <- if (snapshot) "Check the saved preparation and retry publication when the local executor is idle." else
+      if (is.null(digest)) "Check that every original request has a settled result." else
       "Use the exact digest saved from publication and the original run store."
     stop(errorCondition(sprintf("JudgmentLLM %s rejected this cut. %s", command, hint),
                         class = "rubricllm_backend_command_error", command = command,
@@ -296,10 +320,16 @@ decisions_results_call <- function(operation, run, backend, digest = NULL) {
                         retryable = response$error$retryable))
   }
   data <- response$data
+  version <- data$handoff_version
+  v5 <- identical(version, 5L)
+  allowed_versions <- if (snapshot || ordinary_decisions_handle(run)) 5L else
+    c(decisions_handoff_version(run), if (isTRUE(backend$decisions_snapshots)) 5L)
   if (!identical(reply$status, 0L) || !identical(response$status, "ok") ||
       !identical(response$run_id, run$run_id) || !is.null(response$error) ||
-      !result_has_fields(data, c("handoff_version", "handoff_sha256")) ||
-      !identical(data$handoff_version, decisions_handoff_version(run)) ||
+      !result_has_fields(data, c("handoff_version", "handoff_sha256",
+                                 if (v5) c("coverage", "result_high_water_mark"))) ||
+      !is.integer(version) || !result_count(version) || !version %in% allowed_versions ||
+      (v5 && (!valid_decisions_cut_coverage(data$coverage) || !result_count(data$result_high_water_mark))) ||
       !result_sha256(data$handoff_sha256) ||
       (!is.null(digest) && !identical(data$handoff_sha256, digest)) ||
       !result_has_fields(response$artifacts, "handoff") ||
@@ -309,8 +339,19 @@ decisions_results_call <- function(operation, run, backend, digest = NULL) {
   directory <- dirname(dirname(dirname(path)))
   digest <- data$handoff_sha256
   if (!fs::path_has_parent(directory, run$store) ||
+      (v5 && !identical(dirname(directory), file.path(run$store, "runs"))) ||
       !identical(path, file.path(directory, decisions_object_path(digest)))) invalid()
-  list(path = path, directory = directory, digest = digest)
+  list(path = path, directory = directory, digest = digest, version = version,
+       coverage = data$coverage, result_high_water_mark = data$result_high_water_mark)
+}
+
+valid_decisions_cut_coverage <- function(coverage) {
+  counts <- c("planned_assessments", "planned_requests", "admitted_assessments", "unresolved_attempts")
+  result_has_fields(coverage, c(counts, "execution_settled")) &&
+    all(vapply(coverage[counts], result_count, logical(1))) &&
+    live_flag(coverage$execution_settled) &&
+    coverage$admitted_assessments <= coverage$planned_assessments &&
+    (!coverage$execution_settled || coverage$unresolved_attempts == 0L)
 }
 
 decisions_object_path <- function(sha256) file.path("objects", substr(sha256, 1L, 2L), sha256)
@@ -337,15 +378,23 @@ read_decisions_metadata <- function(path, sha256, limit, byte_length = NULL) {
 
 read_decisions_handoff <- function(cut, run) {
   receipt <- read_decisions_metadata(cut$path, cut$digest, 16L * 1024L)
-  marks <- decisions_extra_cut_marks(run)
+  version <- cut$version %||% decisions_handoff_version(run)
+  v5 <- identical(version, 5L)
+  marks <- decisions_extra_cut_marks(run, version)
   fields <- c("handoff_version", "run_id", "store_identity", "source_manifest_sha256", "bundle_id",
-              "provenance_manifest", "result_high_water_mark", "result_rows", "results", marks)
+              "provenance_manifest", "result_high_water_mark", "result_rows", "results", marks,
+              if (v5) "coverage")
   if (!result_has_fields(receipt, fields) ||
-      !identical(receipt$handoff_version, decisions_handoff_version(run)) ||
+      !identical(receipt$handoff_version, version) ||
       !identical(receipt$run_id, run$run_id) ||
-      !identical(receipt$source_manifest_sha256, run$source_manifest_sha256) ||
+      !result_sha256(receipt$source_manifest_sha256) ||
+      (!is.null(run$source_manifest_sha256) &&
+        !identical(receipt$source_manifest_sha256, run$source_manifest_sha256)) ||
       !result_sha256(receipt$bundle_id) || !result_count(receipt$result_rows) ||
-      !result_count(receipt$result_high_water_mark) || receipt$result_rows < 1 ||
+      !result_count(receipt$result_high_water_mark) || (!v5 && receipt$result_rows < 1) ||
+      (v5 && (!valid_decisions_cut_coverage(receipt$coverage) ||
+               !identical(receipt$coverage[names(cut$coverage)], cut$coverage) ||
+               !identical(receipt$result_high_water_mark, cut$result_high_water_mark))) ||
       receipt$result_rows > receipt$result_high_water_mark ||
       !all(vapply(receipt[marks], result_count, logical(1)))) {
     decisions_cut_invalid("Receipt does not match the original run or result cut.")
@@ -362,16 +411,18 @@ read_decisions_results <- function(cut, receipt, run) {
   }
   manifest <- read_decisions_metadata(file.path(cut$directory, file$relative_path), file$sha256,
                                       1024L^2, file$byte_length)
+  v5 <- identical(receipt$handoff_version, 5L)
   provenance_version <- if (jev_bound_decisions_route(run)) 3L else
-    if (gemini_bound_decisions_route(run)) 4L else 2L
-  marks <- decisions_extra_cut_marks(run)
+    if (gemini_bound_decisions_route(run)) 4L else
+      if (v5 && identical(run$provider, "mock")) 1L else 2L
+  marks <- decisions_extra_cut_marks(run, receipt$handoff_version %||% decisions_handoff_version(run))
   binding <- c("run_id", "bundle_id", "source_manifest_sha256", "result_high_water_mark", marks)
   files <- manifest[["files"]]
   if (!live_object(manifest) || !identical(manifest$schema_version, 1L) ||
       !identical(manifest$provenance_manifest_version, provenance_version) ||
       !identical(manifest$normalized_result_schema, 1L) ||
-      !identical(manifest$physical_row_version, provenance_version) ||
-      !identical(manifest$question_row_version, 1L) ||
+      (provenance_version != 1L && (!identical(manifest$physical_row_version, provenance_version) ||
+                                   !identical(manifest$question_row_version, 1L))) ||
       !identical(manifest[binding], receipt[binding]) || !is.list(files) ||
       !identical(vapply(files, function(f) f[["name"]], ""), c("questions.jsonl", "questions.csv",
                                                                "physical.jsonl", "physical.csv"))) {
@@ -385,13 +436,19 @@ read_decisions_results <- function(cut, receipt, run) {
   physical <- read_records(files[[3L]])
   usage <- decisions_usage_rows(list(manifest = manifest, questions = questions, physical = physical))
   task_ids <- vapply(questions, decisions_usage_task, "")
-  at <- match(results$task_id, task_ids)
-  if (length(questions) != nrow(results) || anyDuplicated(task_ids) ||
-      anyDuplicated(results$task_id) || anyNA(at) || anyDuplicated(usage$request_uid) ||
+  question_key <- if (v5) {
+    ids <- vapply(lapply(questions, `[[`, "identity"), `[[`, "", "attempt_id")
+    paste(ids, task_ids, sep = "\r", recycle0 = TRUE)
+  } else task_ids
+  result_key <- if (v5) paste(results$attempt_id, results$task_id, sep = "\r", recycle0 = TRUE) else
+    results$task_id
+  at <- match(result_key, question_key)
+  if ((!v5 && (length(questions) != nrow(results) || anyDuplicated(usage$request_uid))) ||
+      anyDuplicated(question_key) || anyDuplicated(result_key) || anyNA(at) ||
       any(usage$n_score_slots == 0L) ||
       !all(results$run_id %in% run$run_id & results$provider %in% run$provider &
            results$endpoint %in% run$endpoint & results$mode %in% run$mode &
-           results$manifest_sha256 %in% run$source_manifest_sha256)) {
+           results$manifest_sha256 %in% receipt$source_manifest_sha256)) {
     decisions_cut_invalid("Result, question or physical identities differ.")
   }
   ordered <- questions[at]
@@ -408,7 +465,7 @@ read_decisions_results <- function(cut, receipt, run) {
     evidence <- record$selected_usage
     fields <- c("run_id", "request_uid", "attempt_id", "submission_id")
     if (!identical(record$physical_provenance_version, provenance_version) ||
-        identical(record$invocation_evidence, "unknown") ||
+        (!v5 && identical(record$invocation_evidence, "unknown")) ||
         (!is.null(evidence) &&
          (!identical(evidence[fields], record$identity[fields]) ||
           !identical(evidence$observation_id, record$observation_id) ||
@@ -416,13 +473,36 @@ read_decisions_results <- function(cut, receipt, run) {
       decisions_cut_invalid("Usage differs from its physical submission.")
     }
   }
-  if (length(marks)) {
+  if (provenance_version >= 3L) {
     # The backend verifies each rejection against its original invocation and
     # terminal results. Keep that evidence on the physical row.
     usage$transport_rejection <- I(lapply(physical, `[[`, "rejection"))
   }
-  structure(
-    list(results = results, usage = usage, handoff_sha256 = cut$digest, bundle_id = receipt$bundle_id),
-    class = "rubric_scoring_results"
-  )
+  output <- list(results = results, usage = usage, handoff_sha256 = cut$digest, bundle_id = receipt$bundle_id)
+  if (v5) {
+    output$coverage <- receipt$coverage
+    output$assessments <- decisions_snapshot_assessments(questions, results, receipt$coverage, run)
+  }
+  structure(output, class = "rubric_scoring_results")
+}
+
+decisions_snapshot_assessments <- function(questions, results, coverage, run) {
+  initial <- Filter(function(row) is.null(row$parent_commitment_sha256), questions)
+  ids <- lapply(initial, `[[`, "identity")
+  tasks <- vapply(initial, decisions_usage_task, "")
+  request <- vapply(ids, `[[`, "", "request_uid")
+  admitted <- unique(results$task_id[results$status == "complete"])
+  answered <- vapply(questions, function(row) !is.null(row$status) &&
+                       result_sha256(row$normalized_result_sha256), logical(1))
+  if (length(tasks) != coverage$planned_assessments || anyDuplicated(tasks) ||
+      length(unique(request)) != coverage$planned_requests ||
+      sum(answered) != nrow(results) || !all(results$task_id %in% tasks) ||
+      length(admitted) != coverage$admitted_assessments) {
+    decisions_cut_invalid("Rows do not match the sealed scientific coverage.")
+  }
+  data.frame(run_id = rep(run$run_id, length(tasks)), task_id = tasks,
+             item_id = vapply(initial, `[[`, "", "source_record_id"),
+             trait_id = vapply(lapply(initial, `[[`, "question"), `[[`, "", "trait_id"),
+             request_uid = request, has_result = tasks %in% results$task_id,
+             score_admitted = tasks %in% admitted)
 }

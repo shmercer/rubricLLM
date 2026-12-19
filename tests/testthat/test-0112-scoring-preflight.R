@@ -53,7 +53,11 @@ test_that("native Batch preflight stages only the ordered response records and c
     }
   )
   original <- spec
-  expect_identical(plan_scoring(spec)$data$logical_tasks, 3L)
+  plan <- plan_scoring(spec)
+  expect_identical(plan$data$logical_tasks, 3L)
+  expect_identical(attr(plan, "scoring_route")$model, spec$model)
+  expect_identical(attr(plan, "scoring_route")$mode, "batch_native")
+  expect_true(any(grepl(spec$model, capture.output(print_scoring_preflight(plan)), fixed = TRUE)))
   expect_false(file.exists(paths[[1L]]))
   expect_identical(preview_scoring(spec, "007")$data$text, generative_preview()$text)
   expect_false(file.exists(paths[[2L]]))
@@ -80,9 +84,10 @@ test_that("prepared preview requires explicit selectors and a capable reviewed c
   console <- "fixture-console"
   local_mocked_bindings(
     rubricllm_backend = function(executable) {
-      expect_identical(executable, console)
+      expect_true(is.null(executable) || identical(executable, console))
       list(executable = console, version = "0.1.0a3")
     },
+    installed_backend_identity = function(backend) NULL,
     run_backend_process = function(executable, args, env, timeout) {
       expect_identical(args, c("templates", "preview", "--help"))
       list(status = 0L, stdout = " --prepared-other  Private diagnostic")
@@ -90,7 +95,7 @@ test_that("prepared preview requires explicit selectors and a capable reviewed c
   )
   expect_error(preview_scoring(spec, prepared = TRUE), "Supply `item_id`")
   expect_error(preview_scoring(spec, "007", prepared = NA), "prepared")
-  expect_error(preview_scoring(spec, "007", prepared = TRUE), "Set `backend` explicitly")
+  expect_error(preview_scoring(spec, "007", prepared = TRUE), "reviewed JudgmentLLM console")
   error <- expect_error(preview_scoring(spec, "007", backend = console, prepared = TRUE),
                         "prepared_preview_backend", class = "rubricllm_backend_command_error")
   expect_identical(error$category, "unsupported_capability")
@@ -113,6 +118,10 @@ test_that("prepared preview stages exact arguments and keeps failures and unavai
   config <- NULL
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    installed_backend_identity = function(backend) {
+      pin <- read_backend_pin("consolidated_native_batch_backend")
+      list(package_version = pin$version, package_payload_sha256 = pin$package_payload_sha256)
+    },
     run_backend_process = function(executable, args, env, ...) {
       expect_false(any(c("GEMINI_API_KEY", "TIKTOKEN_CACHE_DIR") %in% names(env)))
       if (identical(args, c("templates", "preview", "--help"))) {
@@ -128,6 +137,7 @@ test_that("prepared preview stages exact arguments and keeps failures and unavai
   )
   preview <- function() preview_scoring(spec, "-007", "02", backend = "fixture", prepared = TRUE)
   expect_identical(preview()$data, data)
+  expect_identical(preview_scoring(spec, "-007", "02", prepared = TRUE)$data, data)
   expect_false(dir.exists(dirname(config)))
   envelope$data$availability <- "withheld"
   expect_identical(preview()$data$availability, "withheld")
@@ -204,7 +214,32 @@ test_that("prepared preview verifies the combined prompt and the original native
   }
   expect_identical(names(preview()$requests[[1L]]$body$questions), keys)
   expect_identical(preview(c(selected = "007")), preview())
+  expect_false("prompt_text" %in% names(preview()$requests[[1L]]))
 
+  retained <- paste(c(input, instructions), collapse = "\n\n")
+  entry$prompt_text <- retained
+  envelope$data$requests[[1L]] <- entry
+  expect_identical(preview()$requests[[1L]][["prompt_text"]], retained)
+  expect_identical(preview()$requests[[1L]]$payload_text, payload_text)
+
+  # Older Decisions envelopes can report an unavailable retained display.
+  envelope$data$requests[[1L]]["prompt_text"] <- list(NULL)
+  request <- preview()$requests[[1L]]
+  expect_true("prompt_text" %in% names(request))
+  expect_null(request[["prompt_text"]])
+  expect_identical(request$payload_text, payload_text)
+
+  # Same byte length with different content, then a different byte length.
+  for (invalid in list(sub("First", "Wrong", retained), paste0(retained, " "))) {
+    envelope$data$requests[[1L]]["prompt_text"] <- list(invalid)
+    error <- expect_error(preview(), class = "rubricllm_backend_protocol_error")
+    expect_false(grepl(input, conditionMessage(error), fixed = TRUE))
+  }
+  envelope$data$requests[[1L]] <- entry
+  envelope$data$requests[[1L]]$payload_text <- sub("First", "Wrong", payload_text)
+  expect_error(preview(), class = "rubricllm_backend_protocol_error")
+
+  envelope$data$requests[[1L]] <- entry
   envelope$data$requests[[1L]]$prompt$sha256 <- strrep("0", 64L)
   error <- expect_error(preview(), class = "rubricllm_backend_protocol_error")
   expect_false(grepl(input, conditionMessage(error), fixed = TRUE))
@@ -225,11 +260,15 @@ test_that("Responses Batch prepared preview requires a scoped console and exact 
   spec <- scoring_spec("openai", "responses", "gpt-6.1-terra", "missing-items.csv", "missing-rubric.yaml",
     prompt = prompt_spec(structured_output = "native", native_mechanism = "openai.responses.text.format"),
     execution = execution_spec(mode = "batch_native"))
-  expect_error(preview_scoring(spec, "007", prepared = TRUE), "terra_batch_preview_backend",
-               class = "rubricllm_backend_command_error")
-  spec$model <- "gpt-6-luna"
-  expect_error(preview_scoring(spec, "007", prepared = TRUE), "luna_batch_preview_backend",
-               class = "rubricllm_backend_command_error")
+  with_mocked_bindings({
+    expect_error(preview_scoring(spec, "007", prepared = TRUE), "terra_batch_preview_backend",
+                 class = "rubricllm_backend_command_error")
+    spec$model <- "gpt-6-luna"
+    expect_error(preview_scoring(spec, "007", prepared = TRUE), "luna_batch_preview_backend",
+                 class = "rubricllm_backend_command_error")
+  }, rubricllm_backend = function(...) stop(errorCondition(
+    "No test console.", class = "rubricllm_backend_not_found"
+  )))
   local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend discovery."))
   variants <- list(
     list(model = "gpt-6-luna-latest"),

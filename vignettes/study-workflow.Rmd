@@ -15,6 +15,23 @@ build a table for analysis. The authoring examples use three invented essays
 and run with rubricLLM alone. The optional planning and saved-run examples
 use a compatible local JudgmentLLM console.
 
+## Rehearse the workflow offline
+
+The installed package includes an editable RStudio script that plans,
+previews and scores invented essays using the ordinary public functions and
+the local synthetic route. The script shows how to find the original run
+after restarting R and how to copy and reopen the research results.
+
+```{r synthetic-script, eval=FALSE}
+file.copy(system.file("examples", "synthetic-study.R", package = "rubricLLM",
+                      mustWork = TRUE), ".")
+file.edit("synthetic-study.R")
+```
+
+Run the sections in a writable RStudio project after setting up a reviewed
+local JudgmentLLM console. The synthetic scoring call uses no credentials
+or network connection.
+
 ## Start with your essays and rubric
 
 Keep one row per essay, with a stable character ID and its full text. Replace
@@ -129,9 +146,15 @@ workspace. [Prompt Templates and Previews](prompt-templates-and-previews.html)
   [Submission (#12)](https://github.com/shmercer/rubricLLM/issues/12) ·
   [Collection (#13)](https://github.com/shmercer/rubricLLM/issues/13)
 
-Keep the original run directory. In a fresh session, load rubricLLM, use
-`read_scoring_run()` on that directory, and use `scoring_status()` with the
-compatible backend to inspect progress. For a supported pending Batch job,
+Keep the original run directory. In a fresh session, use
+`list_scoring_runs()` with the project directory if you need to find the run.
+A bound Decisions preparation can be verified in discovery. A saved Batch
+audit can show terminal job outcomes at its published cut. The reviewed
+backend's non-writing checks leave creation time, current run status, and
+completed task counts blank. Legacy and Batch references can appear with
+unverified original storage identity. Check the original location before reopening with
+`read_scoring_run()`. Use `scoring_status()` for current progress when
+working in the original store. For a supported pending Batch job,
 continue collection from the original handle. Reopening and collecting follow
 the original work. Retry requires a supported recovery step and verified
 eligibility, which cannot be inferred from a missing score or a status in a
@@ -140,6 +163,11 @@ walkthrough below. Broader multi-job Batch adoption and safe retry are
 tracked separately.
 [Multi-job Batch (#115)](https://github.com/shmercer/rubricLLM/issues/115) ·
 [Safe retry (JudgmentLLM #134)](https://github.com/shmercer/judgmentLLM/issues/134)
+
+If the project moved, the list can show a run whose original location no
+longer matches. Use its original directory if it is still available. You can
+open exported research results from their new location with
+`read_rubric_results()`. [Results and Reproducibility](results-and-reproducibility.html)
 
 ## Attach scores to your original essays
 
@@ -386,6 +414,18 @@ requested model. Open each supported study condition's run separately and
 record its condition label in your analysis. For a previously published
 cut, the function also accepts its exact `bundle_id`. An older cut can
 show gaps after the original run settles.
+
+### Review original Batch member failures
+
+Select the reviewed shared JudgmentLLM console
+with `scoring_batch_coverage(backend = ...)` for a saved OpenAI v2,
+Anthropic v3 or Gemini Developer v5 cut. Its `attempts` ledger shows the
+verified `terminal_outcome`, `provider_code`, `provider_reason` and
+`judgmentllm_diagnostic` where the cut has that evidence. Gemini member
+codes are integers. The JudgmentLLM label describes a verified provider
+code. `provider_message` remains missing. Keep the cut reference with the
+ledger when you archive it. The assessment and retry columns keep their
+existing meanings.
 
 ### Review tokens and charges
 

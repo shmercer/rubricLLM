@@ -12,16 +12,24 @@
 #'   complete request. Supply it to select a request when an item has several.
 #' @param prepared Logical. Use `TRUE` for the exact initial prepared requests
 #'   of a V4 rubric item on OpenAI Decisions, Gemini Decisions, or TypeSafe
-#'   Jev in live or managed bulk-live mode, using the `prepared_preview_backend`
-#'   wheel. For V3 cache-off OpenAI Responses native Batch, use the
+#'   Jev in live or managed bulk-live mode. Use the reviewed
+#'   `consolidated_native_batch_backend` wheel for Decisions with retained
+#'   prompt text or `prepared_preview_backend` for the earlier Decisions view.
+#'   The shared reviewed wheel also supports V3 cache-off OpenAI Responses
+#'   native Batch and explicit-cache native Batch on GPT-6.1 Terra,
+#'   GPT-6 Luna, Claude Haiku 5.5 and Claude Sonnet 5.5. An explicit-cache
+#'   preview requires the shared reviewed build. For a scoped historical installation, use the
 #'   `terra_batch_preview_backend` wheel for `gpt-6.1-terra` or the
-#'   `luna_batch_preview_backend` wheel for `gpt-6-luna`. Supply `item_id` and the
-#'   installed console as an explicit `backend`. Verify the wheel SHA-256 in
-#'   `compatibility.json` at installation because the wheels report the same
-#'   version. Gemini Developer native Batch supports the rendered preview
+#'   `luna_batch_preview_backend` wheel for `gpt-6-luna`. Supply `item_id`.
+#'   The ordinary setup can discover a reviewed compatible console. For a
+#'   historical installation, supply its console as `backend`. Verify the
+#'   wheel SHA-256 in `compatibility.json` at installation because the wheels
+#'   report the same version. Gemini Developer native Batch supports the rendered preview
 #'   (`prepared = FALSE`).
 #' @return The versioned JudgmentLLM control envelope as a list, with
-#'   `backend_version` and `exit_status` attributes. The `data` member has
+#'   `backend_version` and `exit_status` attributes. A plan also has a
+#'   `scoring_route` attribute with the requested model and execution mode.
+#'   The `data` member has
 #'   these command-specific fields.
 #'   * `validate_scoring()` provides `valid`, counts, and structured `issues`.
 #'     A rejected configuration returns `valid = FALSE` and exit status 2.
@@ -45,9 +53,19 @@
 #'     exemplar IDs, and prompt and payload commitments. Use `payload_text`
 #'     for byte comparisons and `body` for the decoded native request.
 #'     Decisions entries include shared input and question commitments with
-#'     category labels and numeric mappings. Responses Batch entries include
-#'     `prompt_text`, the native schema at `body$text$format$schema`, and
+#'     category labels and numeric mappings. On Decisions backends that supply
+#'     `prompt_text`, it is the retained display for the whole physical request.
+#'     Its UTF-8 bytes are checked against `prompt`. The exact provider JSON in
+#'     `payload_text` has a separate `payload` commitment. Older Decisions views
+#'     can omit `prompt_text` or return it as `NULL` when the display is
+#'     unavailable. Responses Batch entries
+#'     include `prompt_text`, the native schema at `body$text$format$schema`, and
 #'     `batch_member` with the commitment to the LF-terminated Batch row.
+#'     Messages Batch entries expose the native schema at
+#'     `body$output_config$format$schema` and a commitment to the framed member.
+#'     In explicit-cache previews, `cache` records marked byte commitments,
+#'     cohort counts, effective lifetime and available estimates for the
+#'     bounded inspection. The preview makes no provider requests.
 #'     The other availability states have empty requests and null route and
 #'     preparation metadata.
 #'   * `print_scoring_preflight()` prints a compact view and invisibly returns
@@ -121,7 +139,12 @@ validate_scoring <- function(spec, backend = NULL, exhaustive_rendering = FALSE)
 #' @rdname validate_scoring
 #' @export
 plan_scoring <- function(spec, backend = NULL) {
-  run_scoring_preflight(spec, backend, "plan")
+  plan <- run_scoring_preflight(spec, backend, "plan")
+  attr(plan, "scoring_route") <- c(
+    spec[c("provider", "endpoint", "model")],
+    list(mode = spec$execution$mode)
+  )
+  plan
 }
 
 #' @rdname validate_scoring
@@ -149,7 +172,7 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     scoring_wire(spec, rebase = TRUE)
   }
   command_name <- paste(command, collapse = " ")
-  selection <- if (prepared) prepared_preview_selection(wire, item_id, trait, backend)
+  selection <- if (prepared) prepared_preview_selection(wire, item_id, trait)
   cache_report <- command_name == "templates preview" && is.null(item_id)
   if (cache_report && (!is.null(trait) || !identical(wire$execution$cache_policy, "explicit"))) {
     stop("Supply `item_id` for a prompt preview. Omit both selectors only for the explicit-cache report.",
@@ -161,12 +184,17 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     identical(wire$execution$mode, "batch_native")
   selectors <- c(if (!is.null(item_id)) paste0("--item-id=", item_id),
                  if (!is.null(trait)) paste0("--trait=", trait))
+  automatic <- is.null(backend)
   if (is.list(backend) && result_string(backend[["executable"]])) {
     backend <- backend[["executable"]]
   }
-  backend <- rubricllm_backend(backend)
+  backend <- tryCatch(rubricllm_backend(backend), rubricllm_backend_not_found = function(e) {
+    if (prepared && automatic) prepared_preview_backend_required(selection$pin)
+    stop(e)
+  })
   if (prepared) {
-    check_prepared_preview_backend(backend, selection$pin)
+    check_prepared_preview_backend(backend, selection$pin,
+                                   verify_identity = automatic || length(selection$cache_breakpoints) > 0L)
     options <- c(options, "--prepared")
   }
 
@@ -188,7 +216,7 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
   )
   env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
   if (identical(wire$execution$cache_policy, "explicit") &&
-      (cache_report || command_name %in% c("validate", "plan"))) {
+      (prepared || cache_report || command_name %in% c("validate", "plan"))) {
     cache_dir <- Sys.getenv("TIKTOKEN_CACHE_DIR")
     if (nzchar(cache_dir)) env <- c(env, TIKTOKEN_CACHE_DIR = cache_dir)
   }
