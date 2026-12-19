@@ -2,7 +2,7 @@
 % Please edit documentation in R/scoring-batch-waves.R
 \name{resume_scoring_batch}
 \alias{resume_scoring_batch}
-\title{Resume bounded original Responses or Messages Batch work}
+\title{Resume bounded original native Batch work}
 \usage{
 resume_scoring_batch(
   run,
@@ -19,25 +19,36 @@ resume_scoring_batch(
 \item{backend}{\code{NULL} for \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery, an executable
 path, or a backend descriptor.}
 
-\item{api_key}{Optional original OpenAI or Anthropic key, passed only in the child environment.}
+\item{api_key}{Optional original provider key, passed only in the child environment.}
 
 \item{timeout}{Positive finite time limit in seconds for the R subprocess.
+Preparation defaults to 3,600 seconds on the consolidated study build
+and 30 seconds on earlier builds.
 Allow at least five seconds beyond \code{deadline_seconds} for startup and
 reporting the outcome.}
 
-\item{deadline_seconds}{Positive deadline for the backend pass, up to 30 seconds.}
+\item{deadline_seconds}{Positive deadline for the backend pass. Historical
+waves allow up to 30 seconds.}
 
-\item{max_io_steps}{Positive whole-number limit for the pass, up to 1,024.}
+\item{max_io_steps}{Positive whole-number limit for the pass. Historical
+waves allow up to 1,024 steps.}
 }
 \value{
 The JudgmentLLM response envelope, with an updated run view in
 the \code{run} attribute. Exit 3 carries the current partial state.
 }
 \description{
-Resume bounded original Responses or Messages Batch work
+Resume bounded original native Batch work
 }
 \details{
-Use the \code{openai_expanded_original_wave_backend} wheel
+On the consolidated build, Responses and Messages can reconcile
+the original receipt and advance one eligible job. Gemini Developer
+resume reconciles and collects existing work. Use
+\code{collect_scoring_batch(advance_waves = TRUE)} to advance Gemini jobs.
+Study Messages replies identify the immutable original cut when the
+backend can publish it from the guarded pass.
+
+For historical stores, use the \code{openai_expanded_original_wave_backend} wheel
 for expanded Responses jobs. Earlier Responses pins include
 \code{ordinary_openai_multi_job_backend},
 \code{openai_original_wave_wait_backend}, \code{openai_wave_retry_backend}, or

@@ -9,7 +9,9 @@ openai_wave_wait_backend_role <- c("openai_original_wave_wait_backend", openai_w
 openai_wave_backend_role <- c("ordinary_openai_multi_job_backend", openai_wave_wait_backend_role)
 openai_original_wave_backend_role <- c(openai_wave_backend_role, openai_expanded_wave_role)
 
-batch_original_waves <- function(run) !is.null(run$batch[["original_shards"]])
+batch_original_waves <- function(run) {
+  batch_study_waves(run) || !is.null(run$batch[["original_shards"]])
+}
 
 batch_openai_waves <- function(run) batch_original_waves(run) && identical(run$provider, "openai")
 
@@ -81,6 +83,7 @@ openai_wave_jobs <- function(response, run) {
 }
 
 batch_wave_jobs <- function(response, run) {
+  if (batch_study_waves(run)) return(study_batch_jobs(response, run))
   if (batch_ordinary_anthropic(run)) anthropic_wave_jobs(response, run) else
     openai_wave_jobs(response, run)
 }
@@ -89,7 +92,7 @@ batch_wave_jobs <- function(response, run) {
 # progress and receipts, so overlapping or interrupted calls cannot roll it back.
 batch_wave_run_view <- function(run, response, success) {
   run$batch$summary <- response$data$batch
-  run$batch$accepted_jobs <- batch_wave_jobs(response, run)$accepted
+  run$batch["accepted_jobs"] <- list(batch_wave_jobs(response, run)$accepted)
   run$batch$original_jobs <- response$data$original_jobs
   run[c("outcome", "run_status", "exit_status", "category", "retryable")] <- list(
     if (response$status == "partial") "partial" else success,
@@ -98,15 +101,24 @@ batch_wave_run_view <- function(run, response, success) {
   scoring_run(run)
 }
 
-#' Resume bounded original Responses or Messages Batch work
+#' Resume bounded original native Batch work
 #'
 #' @inheritParams prepare_scoring_batch
-#' @param api_key Optional original OpenAI or Anthropic key, passed only in the child environment.
-#' @param deadline_seconds Positive deadline for the backend pass, up to 30 seconds.
-#' @param max_io_steps Positive whole-number limit for the pass, up to 1,024.
+#' @param api_key Optional original provider key, passed only in the child environment.
+#' @param deadline_seconds Positive deadline for the backend pass. Historical
+#'   waves allow up to 30 seconds.
+#' @param max_io_steps Positive whole-number limit for the pass. Historical
+#'   waves allow up to 1,024 steps.
 #' @return The JudgmentLLM response envelope, with an updated run view in
 #'   the `run` attribute. Exit 3 carries the current partial state.
-#' @details Use the `openai_expanded_original_wave_backend` wheel
+#' @details On the consolidated build, Responses and Messages can reconcile
+#'   the original receipt and advance one eligible job. Gemini Developer
+#'   resume reconciles and collects existing work. Use
+#'   `collect_scoring_batch(advance_waves = TRUE)` to advance Gemini jobs.
+#'   Study Messages replies identify the immutable original cut when the
+#'   backend can publish it from the guarded pass.
+#'
+#'   For historical stores, use the `openai_expanded_original_wave_backend` wheel
 #'   for expanded Responses jobs. Earlier Responses pins include
 #'   `ordinary_openai_multi_job_backend`,
 #'   `openai_original_wave_wait_backend`, `openai_wave_retry_backend`, or
@@ -132,25 +144,35 @@ resume_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   }
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   bounds <- batch_submit_bounds(timeout, deadline_seconds, max_io_steps)
-  if (deadline_seconds > 30 || max_io_steps > 1024L) {
+  study <- batch_study_waves(run)
+  if (!study && (deadline_seconds > 30 || max_io_steps > 1024L)) {
     batch_unsupported("Original wave resume allows at most 30 seconds and 1,024 I/O steps.", run)
   }
   backend <- scoring_run_backend(run, backend)
-  scoring_batch_status(run, backend, checked = TRUE)
-  response <- batch_call("resume", run, backend, bounds, api_key = api_key, timeout = timeout)
+  status <- scoring_batch_status(run, backend, checked = TRUE)
+  if (study && missing(max_io_steps)) bounds <- head(bounds, -2L)
+  if (study && missing(deadline_seconds)) bounds <- bounds[!seq_along(bounds) %in% 1:2]
+  remote <- if (study) study_batch_original_args(run, backend, status, advancing = TRUE)
+  response <- batch_call("resume", run, backend, c(bounds, remote), api_key = api_key, timeout = timeout)
   if (response$status == "error") batch_command_error(response, run)
   attr(response, "run") <- batch_wave_run_view(run, response, "resumed")
+  if ("--original-only" %in% remote) {
+    return(finish_study_anthropic_original(run, backend, response))
+  }
   response
 }
 
 check_batch_wave_audit <- function(audit, run, invalid) {
   shards <- lapply(audit$jobs, function(job) job$preparation$shard_id)
   ordinals <- lapply(audit$jobs, function(job) job$preparation$ordinal)
-  if (!identical(shards, run$batch$original_shards) ||
+  expected <- if (batch_study_waves(run)) length(shards) == batch_original_job_count(run) else
+    identical(shards, run$batch$original_shards)
+  if (!expected ||
       !identical(ordinals, as.list(seq_along(shards) - 1L)) ||
       !all(audit$results$model %in% run$model) ||
       !all(audit$results$manifest_sha256 %in% run$batch$manifest_sha256)) invalid()
   jobs <- batch_audit_job_ids(audit$jobs, run, invalid)
+  if (run$provider == "gemini") return(invisible(NULL))
   if (batch_anthropic_waves(run)) {
     return(check_anthropic_wave_audit(run, audit, jobs, invalid))
   }
@@ -261,12 +283,36 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
   if (published$status == "error") batch_command_error(published, run)
   bundle_id <- batch_audit_manifest(published, run)$bundle_id
   audit <- read_batch_wave_audit(run, backend, bundle_id)
-  attr(response, "bundle_id") <- bundle_id
+  attach_batch_wave_cut(run, backend, response, audit, save_reference)
+}
+
+attach_batch_wave_cut <- function(run, backend, response, audit, save_reference, candidate = NULL) {
+  attr(response, "bundle_id") <- audit$manifest$bundle_id
   batch <- response$data$batch
-  if (save_reference && response$status == "ok" && batch$accepted_jobs == batch$jobs &&
-      batch$missing_members == 0L && batch$unresolved_operations == 0L && batch$conflicts == 0L) {
+  gemini <- batch_study_waves(run) && run$provider == "gemini"
+  codes <- unlist(response$data$collection$codes, use.names = FALSE)
+  outcomes_recorded <- gemini && length(codes) > 0L &&
+    all(codes %in% c("row_provider_error", "row_invalid_output")) &&
+    identical(response$data$collection$pending_sources, 0L) &&
+    identical(response$data$collection$failed_sources, 0L)
+  if (save_reference && (response$status == "ok" || outcomes_recorded) &&
+      batch$accepted_jobs == batch$jobs && batch$missing_members == 0L &&
+      batch$unresolved_operations == 0L && batch$conflicts == 0L) {
     check_batch_wave_complete(run, audit)
-    candidate <- batch_wave_reference(run, audit)
+    candidate <- candidate %||% batch_wave_reference(run, audit)
+    if (gemini) {
+      # Gemini can return a partial scientific outcome with every original
+      # source settled. Require the backend's exact cut disposition.
+      verified_rubric_batch_schedule(
+        run, backend, candidate$bundle_id, candidate,
+        normalizePath(tempdir(), winslash = "/", mustWork = TRUE),
+        batch_audit_schema(run), read_records = FALSE
+      )
+      if (outcomes_recorded) {
+        response$next_action <- "Original sources settled with recorded member failures. Reopen the saved reference to report coverage."
+        response$error$message <- response$next_action
+      }
+    }
     reference <- save_batch_result_reference(run, candidate, keep_existing = TRUE)
     if (!identical(candidate, reference)) {
       read_batch_wave_audit(run, backend, reference$bundle_id, reference)

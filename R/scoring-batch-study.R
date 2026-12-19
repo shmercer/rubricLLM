@@ -1,0 +1,282 @@
+study_batch_backend_role <- "consolidated_native_batch_backend"
+
+batch_study_route <- function(run) {
+  run$mode <- run[["mode"]] %||% run$execution$mode
+  identical(run$mode, "batch_native") &&
+    (batch_direct_responses(run) || batch_ordinary_anthropic(run) ||
+       (identical(run$provider, "gemini") && batch_route(run)))
+}
+
+batch_study_waves <- function(run) !is.null(run$batch[["study_jobs"]])
+
+batch_original_job_count <- function(run) {
+  run$batch$study_jobs %||% length(run$batch$original_shards)
+}
+
+batch_study_capacity <- function(run, data) {
+  data[[paste0(run$provider, "_capacity")]]
+}
+
+batch_study_options <- function(wire, backend, max_job_requests, max_job_input_bytes,
+                                queue_input_tokens, queue_utilization_percent) {
+  options <- c(
+    batch_wait_count(max_job_requests, "max_job_requests", 100000),
+    batch_wait_count(max_job_input_bytes, "max_job_input_bytes", 256000000),
+    batch_wait_count(queue_input_tokens, "queue_input_tokens", 2^53 - 1),
+    batch_wait_count(queue_utilization_percent, "queue_utilization_percent", 100)
+  )
+  if (!length(options)) return(options)
+  if (!batch_study_route(wire) ||
+      (wire$provider == "gemini" && !batch_gemini_native_spec(wire))) {
+    batch_unsupported("Job sizing requires ordinary Responses, Messages or native Gemini Developer Batch.")
+  }
+  if (wire$provider != "openai" &&
+      (!is.null(queue_input_tokens) || !is.null(queue_utilization_percent))) {
+    batch_unsupported("Input-token queue overrides apply to OpenAI Responses Batch.")
+  }
+  check_named_batch_audit_backend(backend, 4L, NULL, study_batch_backend_role)
+  options
+}
+
+batch_study_status <- function(run, backend, offset) {
+  response <- batch_call("status", run, backend,
+                         if (offset != 0L) c("--original-job-offset", sprintf("%.0f", offset)))
+  if (response$status == "error") batch_command_error(response, run)
+  study_batch_jobs(response, run, offset)
+  response
+}
+
+check_study_batch_backend <- function(run, backend) {
+  # The merged wheel's identity advertises schemas 1–4. Its separately
+  # verified Gemini V5 schedule and provenance commands are wheel-specific.
+  check_named_batch_audit_backend(backend, 4L, run, study_batch_backend_role)
+}
+
+study_batch_jobs <- function(response, run, offset = 0L) {
+  invalid <- function() batch_protocol_error(response$command, run, attr(response, "exit_status"))
+  data <- response$data
+  capacity <- batch_study_capacity(run, data)
+  jobs <- data$original_jobs
+  count <- capacity$original_job_count
+  cursor <- capacity$next_job_ordinal
+  if (!identical(data$source_manifest_sha256, run$batch$manifest_sha256) ||
+      !result_count(count) ||
+      (!is.null(run$batch$study_jobs) && !identical(count, run$batch$study_jobs)) ||
+      count > data$batch$jobs ||
+      !is.list(jobs) || !is.null(names(jobs)) ||
+      length(jobs) > count || length(jobs) > 128L ||
+      (!is.null(cursor) && (!result_count(cursor) || cursor >= count ||
+                             cursor != offset + length(jobs))) ||
+      (is.null(cursor) && length(jobs) != max(0, count - offset))) invalid()
+  shards <- lapply(jobs, `[[`, "shard_id")
+  if (!all(vapply(shards, result_string, logical(1))) ||
+      anyDuplicated(shards) ||
+      !identical(lapply(jobs, `[[`, "ordinal"), as.list(offset + seq_along(jobs) - 1L))) invalid()
+  if (run$provider == "gemini") {
+    if (!identical(capacity$backend, "developer") ||
+        !all(vapply(jobs, function(job) {
+          result_count(job$member_count) && job$member_count > 0L &&
+            result_count(job$input_bytes) && job$input_bytes > 0L &&
+            credential_choice(job$state, c("pending", "admitted", "submitted", "completed",
+                                            "failed", "cancelled", "unresolved", "withheld")) &&
+            (is.null(job$submission_id) || result_sha256(job$submission_id))
+        }, logical(1)))) invalid()
+    return(list(shards = shards, accepted = NULL))
+  }
+
+  anthropic <- run$provider == "anthropic"
+  verify_receipt <- if (anthropic) anthropic_create_receipt else openai_create_receipt
+  identities <- lapply(jobs, function(job) {
+    receipt <- job$acceptance
+    if (!identical(job$schema_version, 1L) ||
+        !credential_choice(job$state, c("ready", "capacity_waiting", "upload_accepted",
+                                       "acceptance_uncertain", "accepted")) ||
+        (job$state == "accepted") != !is.null(receipt)) invalid()
+    if (is.null(receipt)) return(NULL)
+    if (!identical(receipt$schema_version, 1L) ||
+        !identical(receipt$run_id, run$run_id) ||
+        !identical(receipt$source_manifest_sha256, run$batch$manifest_sha256) ||
+        !identical(receipt$shard_id, job$shard_id) ||
+        !verify_receipt(receipt$create_receipt) ||
+        !identical(receipt$submission_id, receipt$create_receipt$instance_id) ||
+        (anthropic && !result_sha256(job$create_proof_sha256))) invalid()
+    list(shard_id = job$shard_id, submission_id = receipt$submission_id,
+         remote_id = receipt$create_receipt$remote_id)
+  })
+  accepted <- Filter(Negate(is.null), identities)
+  if (!batch_job_identities(accepted)) invalid()
+  list(shards = shards, accepted = accepted)
+}
+
+study_batch_remote_args <- function(run) {
+  manifest <- read_batch_sealed_json(run$batch$manifest, run$batch$manifest_sha256, run)
+  c(if (identical(manifest$capture, "minimal")) c("--config", file.path(run$store, "scoring.json")),
+    if (run$provider == "gemini") c("--gemini-developer-seal", run$batch$manifest_sha256))
+}
+
+study_batch_original_args <- function(run, backend, status, advancing = FALSE) {
+  args <- study_batch_remote_args(run)
+  if (run$provider != "anthropic") return(args)
+  if (status$data$batch$jobs > batch_original_job_count(run)) {
+    if (advancing) {
+      batch_unsupported(paste("A Messages retry has been registered.",
+                              "Repeat retry_scoring_batch() with the saved selection and wait_seconds to advance it."), run)
+    }
+    return(args)
+  }
+  protocols <- c("anthropic-messages-original-only-v1", "anthropic-messages-original-audit-v1")
+  if (!all(vapply(protocols, function(id) scoring_progress_capability(backend, id), logical(1)))) {
+    batch_unsupported("The installed JudgmentLLM console must support owned original Anthropic audit cuts.", run)
+  }
+  c(args, "--original-only")
+}
+
+finish_study_anthropic_original <- function(run, backend, response, save_reference = FALSE) {
+  owned <- response$data$original_audit
+  codes <- response$data$collection$codes
+  invalid <- function() batch_protocol_error(response$command, run, attr(response, "exit_status"))
+  if (is.null(owned)) {
+    if ("original_wave_create_recovery_required" %in% codes) {
+      if (!identical(response$status, "partial")) invalid()
+      return(response)
+    }
+    if (response$data$batch$accepted_jobs != 0L) invalid()
+    return(response)
+  }
+  if (!result_has_fields(owned, c("schema_version", "bundle_id", "audit_manifest_sha256")) ||
+      !identical(owned$schema_version, 1L) || !result_sha256(owned$bundle_id) ||
+      !result_sha256(owned$audit_manifest_sha256)) invalid()
+  audit <- read_batch_wave_audit(run, backend, owned$bundle_id)
+  candidate <- batch_wave_reference(run, audit)
+  projected <- batch_wave_jobs(response, run)$accepted
+  actual <- batch_audit_job_ids(audit$jobs, run, invalid)
+  if (!identical(candidate$audit_manifest_sha256, owned$audit_manifest_sha256) ||
+      length(actual) != response$data$batch$accepted_jobs ||
+      !identical(projected, actual[seq_along(projected)])) invalid()
+  attach_batch_wave_cut(run, backend, response, audit, save_reference, candidate)
+}
+
+collect_study_batch <- function(run, backend, api_key, args, timeout, progress, save_reference,
+                                advance_waves) {
+  if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
+  backend <- scoring_run_backend(run, backend)
+  status <- scoring_batch_status(run, backend, checked = TRUE)
+  remote <- study_batch_original_args(run, backend, status, advancing = advance_waves)
+  response <- batch_call("collect", run, backend, c(args, remote), api_key = api_key,
+                         timeout = timeout, progress = progress)
+  if (response$status == "error") batch_command_error(response, run)
+  attr(response, "run") <- batch_wave_run_view(run, response, "collected")
+  if ("--original-only" %in% remote) {
+    return(finish_study_anthropic_original(run, backend, response, save_reference))
+  }
+  if (response$data$batch$jobs > batch_original_job_count(run)) {
+    backend <- study_retry_backend(run, backend)
+    return(collect_batch_retry_audit(run, backend, response, save_reference))
+  }
+  published <- batch_call("provenance", run, backend)
+  if (published$status == "error") batch_command_error(published, run)
+  audit <- read_batch_wave_audit(run, backend, batch_audit_manifest(published, run)$bundle_id)
+  attach_batch_wave_cut(run, backend, response, audit, save_reference)
+}
+
+study_batch_member_count <- function(run) {
+  manifest <- read_batch_sealed_json(run$batch$manifest, run$batch$manifest_sha256, run)
+  members <- manifest$batch_member_count
+  if (!result_count(members) || members < 1L) batch_protocol_error("Batch manifest", run)
+  members
+}
+
+study_retry_backend <- function(run, backend) {
+  check_study_batch_backend(run, backend)
+  anthropic <- run$provider == "anthropic"
+  protocols <- c("batch-retry-request-uid-file-v1", if (anthropic) {
+    c("anthropic-messages-expiration-retry-v1", "anthropic-messages-wave-retry-wait-v1")
+  } else {
+    c("openai-responses-wave-retry-v1", "openai-responses-wave-retry-wait-v1")
+  })
+  if (!all(vapply(protocols, function(id) scoring_progress_capability(backend, id), logical(1)))) {
+    batch_unsupported("The installed JudgmentLLM console must support portable study Batch retry.", run)
+  }
+  members <- study_batch_member_count(run)
+  backend$study_retry_members <- members
+  backend$anthropic_retry_members <- if (anthropic) members
+  backend$anthropic_partitioned_retry <- anthropic
+  backend$openai_partitioned_retry <- !anthropic
+  backend
+}
+
+check_study_retry_dispatch <- function(response, run, plan, audit) {
+  invalid <- function() batch_protocol_error("batch retry", run, attr(response, "exit_status"))
+  data <- response$data
+  counts <- c("eligible_requests", "selected_requests", "retried_requests",
+              "successful_requests", "remaining_failed_requests")
+  hashes <- c("bundle_id", "audit_manifest_sha256", "source_manifest_sha256")
+  if (run$provider == "anthropic") hashes <- c(hashes, "create_proof_sha256")
+  if (!identical(data[hashes], plan$original[hashes]) ||
+      !identical(data$retry_id, plan$retry_id) ||
+      !all(vapply(data[counts], result_count, logical(1))) ||
+      data$selected_requests != length(plan$request_uids) ||
+      data$eligible_requests < data$selected_requests ||
+      data$retried_requests > data$selected_requests ||
+      data$successful_requests > data$retried_requests ||
+      data$successful_requests + data$remaining_failed_requests != data$selected_requests ||
+      (response$status == "ok" && data$retried_requests != data$selected_requests)) invalid()
+  # Registration may stop before any follow-up shard is sealed.
+  if (data$retried_requests == 0L && identical(data$retry_shard_id, "")) return(invisible(NULL))
+  shards <- data$retry_shard_ids %||% list(data$retry_shard_id)
+  originals <- vapply(audit$jobs, function(job) job$preparation$shard_id, "")
+  if (!retry_identity_list(shards) || !identical(shards[[1L]], data$retry_shard_id) ||
+      any(unlist(shards, use.names = FALSE) %in% originals)) invalid()
+}
+
+study_retry_inspection_pages <- function(run, backend, args, uids, read_page,
+                                         page_size = 1024L) {
+  # The installed CLI verifies named cuts and reads a private UID selector.
+  # Bound each stdout envelope independently of whole-run size.
+  read_selected <- function(selected) {
+    arguments <- list(args = args, bytes = batch_retry_uid_bytes(selected))
+    reply <- tryCatch(
+      with_batch_retry_arguments(run, arguments, function(extra) {
+        batch_call("retry", run, backend, extra, max_output_bytes = 8L * 1024L^2)
+      }),
+      rubricllm_backend_output_limit = function(e) e
+    )
+    if (inherits(reply, "rubricllm_backend_output_limit")) {
+      if (length(selected) == 1L || !identical(reply$stream, "stdout")) stop(reply)
+      middle <- length(selected) %/% 2L
+      return(c(read_selected(head(selected, middle)), read_selected(tail(selected, -middle))))
+    }
+    if (reply$status == "error") batch_command_error(reply, run)
+    list(read_page(reply, selected))
+  }
+  pages <- split(uids, (seq_along(uids) - 1L) %/% page_size)
+  unlist(lapply(pages, read_selected), recursive = FALSE, use.names = FALSE)
+}
+
+inspect_study_gemini_retry <- function(run, backend, bundle_id) {
+  backend <- scoring_run_backend(run, backend)
+  check_study_batch_backend(run, backend)
+  bundle_id <- bundle_id %||% read_batch_result_reference(run)$bundle_id
+  if (!result_sha256(bundle_id)) stop("`bundle_id` must identify a named Batch audit.", call. = FALSE)
+  members <- study_batch_member_count(run)
+  # Gemini's UID filter requires every supplied UID to already be a verified
+  # candidate. The pinned CLI has no paged discovery of unknown candidates.
+  response <- tryCatch(
+    batch_call("retry", run, backend, c("--inspect", "--bundle-id", bundle_id),
+               max_output_bytes = 8L * 1024L^2),
+    rubricllm_backend_output_limit = function(e) {
+      e$message <- paste("Gemini retry diagnostics exceeded the inspection output limit.",
+                         "This JudgmentLLM build cannot page discovery of verified candidates.")
+      stop(e)
+    }
+  )
+  if (response$status == "error") batch_command_error(response, run)
+  data <- response$data
+  if (!identical(response$run_id, run$run_id) || !identical(data$bundle_id, bundle_id) ||
+      !identical(data$backend, "developer") || !identical(data$dispatch_qualified, FALSE) ||
+      !is.list(data$candidates) || !is.null(names(data$candidates)) ||
+      length(data$candidates) > members) {
+    batch_protocol_error("Gemini Batch retry evidence", run, attr(response, "exit_status"))
+  }
+  data
+}

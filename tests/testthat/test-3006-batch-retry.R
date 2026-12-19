@@ -185,3 +185,45 @@ test_that("Legacy retry keeps small flags and refuses oversized arguments before
                "batch_retry_uid_file_backend", class = "rubricllm_batch_retry_selection_error")
   expect_identical(list.files(batch_retry_directory(run)), before)
 })
+
+test_that("study retry selectors use the sealed count beyond the historical limit", {
+  run <- list(provider = "openai", batch = list(study_jobs = 2L))
+  backend <- list(retry_uid_file = TRUE, study_retry_members = 16385L)
+  uids <- paste0("request-", sprintf("%064x", seq_len(16385L)))
+  plan <- list(original = list(bundle_id = strrep("a", 64L)),
+               retry_id = strrep("b", 64L), request_uids = as.list(uids))
+  args <- batch_retry_arguments(run, backend, plan, character(), FALSE)
+  expect_length(args$bytes, length(uids) * 73L)
+  backend$study_retry_members <- 16384L
+  expect_error(batch_retry_arguments(run, backend, plan, character(), FALSE),
+               class = "rubricllm_batch_retry_selection_error")
+})
+
+test_that("study retry inspection splits bounded file-backed replies without losing members", {
+  run <- list(store = withr::local_tempdir())
+  uids <- paste0("request-", sprintf("%064x", 1:3))
+  reads <- list()
+  paths <- character()
+  local_mocked_bindings(batch_call = function(action, run, backend, extra, max_output_bytes) {
+    expect_identical(action, "retry")
+    expect_identical(extra[[1L]], "--inspect")
+    expect_identical(extra[[2L]], "--request-uid-file")
+    expect_lte(max_output_bytes, 8 * 1024^2)
+    path <- tail(extra, 1L)
+    paths <<- c(paths, path)
+    selected <- readLines(path)
+    reads[[length(reads) + 1L]] <<- selected
+    if (length(selected) > 1L) {
+      backend_process_error("Synthetic bounded stdout", "rubricllm_backend_output_limit", stream = "stdout")
+    }
+    list(status = "ok", selected = selected)
+  })
+  pages <- study_retry_inspection_pages(run, NULL, "--inspect", uids,
+    function(reply, selected) {
+      expect_identical(reply$selected, selected)
+      selected
+    }, page_size = 2L)
+  expect_identical(unlist(pages), uids)
+  expect_identical(lengths(reads), c(2L, 1L, 1L, 1L))
+  expect_false(any(file.exists(paths)))
+})

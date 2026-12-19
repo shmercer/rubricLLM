@@ -1,5 +1,23 @@
 # rubricLLM 0.0.0.9000
 
+* Check current OpenAI wave status before reporting readiness for a new retry.
+  Inspect study Responses and Messages eligibility in bounded UID-file pages.
+  Keep Gemini V5 job error codes separate from member errors and display the
+  sealed original job count on study Messages handles.
+
+* Inspect and export the complete planned Batch assessment schedule with
+  verified failure, pending and unresolved outcomes. Report available
+  screened codes and retry eligibility from the public backend evidence,
+  with separate request counts and physical attempt usage.
+
+* Use the shared consolidated JudgmentLLM wheel for ordinary OpenAI Responses,
+  Anthropic Messages and Gemini Developer Batch. Prepare, advance and reopen
+  one or several jobs through the same saved R run. Use optional job-size
+  targets and inspect effective capacity locally. OpenAI and Anthropic can
+  explicitly advance an eligible retry selection. Named original, partial and
+  cumulative coverage keeps the original denominator and reports physical
+  attempts once.
+
 * Use the reviewed JudgmentLLM #279 wheel to continue a registered Anthropic
   retry that fits one follow-up job on an original wave seal above 4 MiB per
   job. Pass `wait_seconds` and the same explicit essay IDs used to register

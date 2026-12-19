@@ -3,12 +3,13 @@
 #' @param run The original accepted direct rubric Batch handle, or its
 #'   directory as accepted by [read_scoring_run()].
 #' @param bundle_id The exact ID of a published OpenAI v2, Anthropic v3 or
-#'   Gemini v4 audit cut. Omit to reopen the reference from
+#'   Gemini v4 or v5 audit cut. Omit to reopen the reference from
 #'   `collect_scoring_batch(save_reference = TRUE)`. For Gemini V16 and V18,
 #'   supply the named cut ID for both partial and final results.
-#' @param backend A verified JudgmentLLM console from the
-#'   `rubric_batch_schedule_backend` build in `compatibility.json`. With
-#'   `NULL`, use [rubricllm_backend()] to discover that console. The earlier
+#' @param backend A verified JudgmentLLM console. Use the
+#'   `consolidated_native_batch_backend` for study runs. With `NULL`, use
+#'   [rubricllm_backend()] to discover the console. Historical direct cuts
+#'   support the `rubric_batch_schedule_backend` in `compatibility.json`. The earlier
 #'   `openai_rubric_batch_schedule_backend` build still supports OpenAI.
 #'   For OpenAI waves, select the `openai_wave_rubric_schedule_backend` build.
 #'   The `openai_retry_wait_backend` build also reads these named cuts.
@@ -22,22 +23,32 @@
 #'   also reads those cuts for the supported one-job continuation.
 #'   For Gemini, select the `gemini_rubric_batch_schedule_backend` build.
 #' @param include_retries Read a cumulative original-and-retry wave cut.
-#'   For Anthropic Messages, supply the combined cut's `bundle_id` and
-#'   `include_retries = TRUE`. For OpenAI Responses, omit `bundle_id` to
-#'   reopen the saved settled combined reference or supply the ID of a
-#'   named combined cut.
+#'   Omit `bundle_id` to reopen a saved cumulative cut on the consolidated
+#'   build or on historical OpenAI Responses waves. Historical Anthropic
+#'   waves use an explicit combined cut ID.
+#' @param inspect_retries Query the consolidated backend's credential-free
+#'   retry inspector for the original cut. This reads evidence and never
+#'   authorizes retry or dispatch. If `FALSE`, inspection-only codes and
+#'   eligibility are unavailable.
 #' @return A `rubric_batch_coverage` list with:
+#'   * `attempts` contains one row per physical attempt, with provider job
+#'     state, verified scientific outcome and available screened codes.
+#'     Gemini V5 job diagnostics are in `job_error_code`. Member RPC
+#'     codes remain in `provider_code`.
+#'   * `request_counts` counts the latest planned attempt for each distinct
+#'     physical request. Eligibility comes from original attempts.
 #'   * `cut`: run, preparation, audit and schedule identities, result
 #'     high-water mark, and selection (`"saved_settled"` or `"named"`).
-#'     Gemini also includes the verified original create receipt SHA-256.
-#'     OpenAI and Anthropic wave cuts include `cut_kind` and the cut's verified
+#'     Historical Gemini V4 cuts include the verified original create receipt SHA-256.
+#'     Study cuts and earlier OpenAI and Anthropic wave cuts include `cut_kind` and the verified
 #'     `disposition` (partial, settled, or unknown).
 #'   * `overall`, `by_essay`, `by_trait` and `by_model`: counts of
 #'     planned, admitted and missing scores, requested, available and
 #'     missing explanations, assessments without an explanation request,
 #'     and assessments with or without result rows.
-#'   * `assessments`: one row per original plan entry, with request flags,
-#'     result status, evidence availability and admitted `primary_score`.
+#'   * `assessments`: one row per original plan entry, including original and
+#'     selected attempt IDs, request flags, result status, evidence availability
+#'     and admitted `primary_score`.
 #'     A missing status means no row at this cut. With retries, the status
 #'     describes the admitted score's row or the last attempt with a result.
 #'     `results` contains the exact normalized audit rows, including failures.
@@ -46,7 +57,28 @@
 #'     `usage_summary` uses [summary()][summary.rubric_batch_audit], with
 #'     a `known_total` for each token counter alongside the reporting
 #'     attempt count and the full total when available.
-#' @details Supports ordinary direct OpenAI Responses and Anthropic Messages
+#' @details The consolidated build verifies the original plan for Responses,
+#'   Messages and Gemini Developer. Responses and Messages also support
+#'   combined retry cuts and reopen the saved cumulative cut when
+#'   `include_retries = TRUE` and `bundle_id` is omitted.
+#'   Score and failure evidence is pinned to the named cut. Eligibility is
+#'   checked against the current retry ledger, so a later authorization can
+#'   use an original request's retry slot. `retry_dispatch_ready` requires
+#'   eligibility on the saved settled original reference and, for OpenAI
+#'   waves, a clear current local status. Readiness is unavailable if the
+#'   status cannot be verified. Historical scores remain tied to their cut.
+#'
+#'   The study exports omit a generally available screened member message.
+#'   `provider_message` is `NA` for this contract. OpenAI supplies classified
+#'   failures through the retry inspector, Anthropic supplies original expiry
+#'   and verified server-error evidence, and the Gemini inspector supplies
+#'   13 and 14 only for fully reconciled candidates. Unavailable codes and
+#'   eligibility remain `NA`. On this build the Gemini inspector returns one
+#'   candidate list. If that reply exceeds the bounded output allowance,
+#'   member codes are unavailable and verified job and assessment evidence
+#'   still appears. Gemini production dispatch stays disabled.
+#'
+#'   Supports ordinary direct OpenAI Responses and Anthropic Messages
 #'   rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage verifies
 #'   the committed create bindings for accepted jobs.
 #'   Historical Haiku runs using the earlier study binding support audit
@@ -86,14 +118,17 @@
 #' @seealso [scoring_batch_provenance()], [scoring_batch_usage()],
 #'   `vignette("study-workflow")`
 #' @export
-scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retries = FALSE) {
+scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retries = FALSE,
+                                   inspect_retries = TRUE) {
   if (!live_flag(include_retries)) stop("`include_retries` must be TRUE or FALSE.", call. = FALSE)
+  if (!live_flag(inspect_retries)) stop("`inspect_retries` must be TRUE or FALSE.", call. = FALSE)
   run <- scoring_saved_handle(run)
   openai <- batch_direct_responses(run)
   anthropic <- identical(run$mode, "batch_native") && batch_ordinary_anthropic(run)
   anthropic_waves <- anthropic && batch_anthropic_waves(run)
-  waves <- (openai && batch_openai_waves(run)) || anthropic_waves
-  if (include_retries && !waves) {
+  study <- batch_study_waves(run)
+  waves <- (openai && batch_openai_waves(run)) || anthropic_waves || study
+  if (include_retries && (!waves || run$provider == "gemini")) {
     batch_unsupported("Combined task-level coverage requires an OpenAI Responses or Anthropic Messages wave run.", run)
   }
   if (batch_original_waves(run) && !waves) {
@@ -118,18 +153,20 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
                       run)
   }
   roles <- rubric_batch_schedule_backend_roles(run, include_retries)
-  if (anthropic_waves && include_retries && missing(bundle_id)) {
+  if (anthropic_waves && !study && include_retries && missing(bundle_id)) {
     batch_result_reference_error("Supply the published combined Anthropic Batch bundle_id.", run)
   }
-  settled <- if (gemini && missing(bundle_id)) read_batch_result_reference(run)
+  settled <- NULL
+  if (gemini && !study && missing(bundle_id)) settled <- read_batch_result_reference(run)
   scratch <- normalizePath(tempdir(), winslash = "/", mustWork = TRUE)
   if (identical(scratch, run$store) || fs::path_has_parent(scratch, run$store)) {
     stop("Use an R temporary directory outside the original Batch store.", call. = FALSE)
   }
   backend <- scoring_run_backend(run, backend)
   schema <- batch_audit_schema(run)
-  identity <- check_named_batch_audit_backend(backend, schema, run, roles)
-  if (!gemini && missing(bundle_id)) {
+  identity <- if (study) check_study_batch_backend(run, backend) else
+    check_named_batch_audit_backend(backend, schema, run, roles)
+  if ((!gemini || study) && missing(bundle_id)) {
     settled <- if (include_retries) read_batch_retry_cut(run) else read_batch_result_reference(run)
   }
   if (!is.null(settled)) bundle_id <- settled$bundle_id
@@ -145,6 +182,13 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   }
   usage <- batch_usage_rows(audit)
   assessments <- rubric_batch_assessments(schedule$rows, audit, usage, run, include_retries)
+  attempts <- batch_attempt_outcomes(run, backend, schedule, usage, assessments,
+                                    include_retries, inspect_retries)
+  assessments <- batch_assessment_outcomes(
+    assessments, attempts, identical(schedule$cut$disposition, "settled") || !is.null(settled)
+  )
+  assessments$bundle_id <- rep(bundle_id, nrow(assessments))
+  assessments$source_manifest_sha256 <- rep(run$batch$manifest_sha256, nrow(assessments))
 
   structure(list(
     cut = schedule$cut,
@@ -153,6 +197,8 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
     by_trait = rubric_batch_counts_by(assessments, "trait_id"),
     by_model = rubric_batch_counts_by(assessments, "requested_model"),
     assessments = assessments,
+    attempts = attempts,
+    request_counts = batch_request_outcome_counts(attempts),
     results = audit$results,
     planned_requests = length(unique(assessments$request_uid)),
     usage = usage,
@@ -161,6 +207,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
 }
 
 rubric_batch_schedule_backend_roles <- function(run, include_retries = FALSE) {
+  if (batch_study_waves(run)) return(study_batch_backend_role)
   if (batch_openai_waves(run)) {
     return(c("openai_wave_rubric_schedule_backend", openai_retry_wait_role,
              if (!include_retries) c(openai_expanded_wave_role, openai_original_replay_role(run))))
@@ -181,7 +228,7 @@ rubric_batch_schedule_backend_roles <- function(run, include_retries = FALSE) {
 }
 
 verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scratch, schema,
-                                            include_retries = FALSE) {
+                                            include_retries = FALSE, read_records = TRUE) {
   command <- "batch rubric-schedule"
   invalid <- function() batch_protocol_error(command, run)
   path <- batch_audit_manifest_path(run, bundle_id)
@@ -191,8 +238,8 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
     batch_result_reference_error("The named Batch audit manifest is unavailable in the original store.",
                                  run)
   }
-  gemini <- batch_gemini_route(run)
-  waves <- batch_openai_waves(run) || batch_anthropic_waves(run)
+  gemini <- batch_gemini_route(run) && !batch_study_waves(run)
+  waves <- batch_original_waves(run)
   if (is.null(settled) || gemini || waves) {
     # Gemini and wave schedule readers also verify the named cut.
     bytes <- read_audit_manifest_bytes(path)
@@ -252,6 +299,7 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
       !identical(batch_path(reply$artifacts$rubric_schedule), file.path(destination, relative))) {
     invalid()
   }
+  if (!read_records) return(invisible(NULL))
   records <- read_audit_records(
     list(schema_version = 1L, name = "Rubric Batch schedule", rows = data$row_count, artifact = file),
     destination, max_bytes = .Machine$integer.max - 2
@@ -260,6 +308,7 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
   if (include_retries && !is.null(settled) && !identical(settled, batch_retry_cut(audit, run))) {
     batch_result_reference_error("The named Batch cut differs from the saved combined reference.", run)
   }
+  if (batch_study_waves(run) && !include_retries) check_batch_wave_audit(audit, run, invalid)
   if (!waves) {
     check_batch_audit_receipt(
       audit, run, backend, openai = batch_direct_responses(run),
@@ -342,7 +391,16 @@ rubric_batch_assessments <- function(records, audit, usage, run, include_retries
     preference <- order(!admitted, -attempt)
     preference[match(assessments$task_id, results$task_id[preference])]
   } else match(assessments$task_id, results$task_id)
+  assessments$run_id <- rep(run$run_id, nrow(assessments))
+  assessments$original_attempt_id <- original_usage$attempt_id[member]
+  latest <- which(!duplicated(usage$request_uid, fromLast = TRUE))
+  current <- usage$attempt_id[latest][match(assessments$request_uid, usage$request_uid[latest])]
+  assessments$latest_attempt_id <- current
+  assessments$result_attempt_id <- results$attempt_id[position]
+  assessments$attempt_id <- assessments$result_attempt_id
+  assessments$attempt_id[is.na(position)] <- current[is.na(position)]
   assessments$result_status <- results$status[position]
+  assessments$error_kind <- results$error_kind[position]
   score <- results$primary_score[position]
   assessments$score_admitted <- assessments$result_status %in% "complete" & !is.na(score)
   assessments$primary_score <- replace(score, !assessments$score_admitted, NA_real_)
@@ -388,6 +446,15 @@ print.rubric_batch_coverage <- function(x, ...) {
   usage <- x$usage_summary
   cat(x$planned_requests, " planned physical requests, ",
       usage$n_observed_attempts, " attempts with receipts\n", sep = "")
+  counts <- x$request_counts
+  if (!is.null(counts)) {
+    cat(counts$successful, " successful, ", counts$failed, " failed, ",
+        counts$unresolved, " unresolved physical requests (latest attempts)\n", sep = "")
+    cat(counts$retry_eligible, " verified retry-eligible physical requests, ",
+        counts$retry_dispatch_ready, " ready for explicit retry, ",
+        counts$retry_eligibility_unavailable, " with eligibility unavailable, ",
+        counts$retry_dispatch_readiness_unavailable, " with readiness unavailable\n", sep = "")
+  }
   tokens <- usage$tokens
   print(tokens[tokens$counter == "total_tokens", ], row.names = FALSE, na.print = "unavailable")
   cat(usage$n_observed_attempts - usage$n_observed_attempts_without_reported_charge,

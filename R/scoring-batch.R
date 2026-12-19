@@ -11,12 +11,24 @@
 #'   configured Gemini Developer V19 result File envelope. Select the reviewed
 #'   `gemini_batch_stream_backend` console through normal backend discovery or
 #'   `backend`. The envelope allows one 8 MiB result File and 512 KiB per
-#'   record. The one-job limit remains 16 members and 16 MiB of input.
+#'   record. The one-job limit remains 16 members and 16 MiB of input on
+#'   a historical V19 backend. The consolidated backend prepares study
+#'   Gemini runs with streamed result Files by default.
+#' @param max_job_requests,max_job_input_bytes Optional positive whole-number
+#'   targets for physical requests or encoded bytes per original job on the
+#'   consolidated backend. Omit them for the backend defaults. The backend
+#'   reports the effective limits and any earlier split in [scoring_status()].
+#' @param queue_input_tokens,queue_utilization_percent Optional positive
+#'   whole-number OpenAI Responses input-token queue allowance and utilization
+#'   percentage (1 to 100). The backend uses its model baseline and default
+#'   utilization when omitted.
 #' @param mock_fixture Optional path to a synthetic CLI fixture. Supply it
 #'   consistently across preparation and submission for `mock/synthetic`.
 #' @param api_key Optional explicit key for submission. It is passed only in
 #'   the selected route's child environment.
 #' @param timeout Positive finite time limit in seconds for the R subprocess.
+#'   Preparation defaults to 3,600 seconds on the consolidated study build
+#'   and 30 seconds on earlier builds.
 #'   Allow at least five seconds beyond `deadline_seconds` for startup and
 #'   reporting the outcome.
 #' @param deadline_seconds Positive finite JudgmentLLM submission deadline
@@ -39,7 +51,12 @@
 #'   `batch$accepted_bundle_id`. Reopen the handle in a fresh R
 #'   session with [read_scoring_run()] and inspect current local counts with
 #'   [scoring_status()].
-#' @details Preparation stages the typed configuration and freezes the work
+#' @details The consolidated JudgmentLLM build supports ordinary Responses,
+#'   Messages and Gemini Developer study Batch. Preparation uses the same
+#'   public steps for one job and several jobs. JudgmentLLM partitions the
+#'   sealed input and reports the effective limits in local status.
+#'
+#'   Preparation stages the typed configuration and freezes the work
 #'   locally. R records a unique run ID before starting JudgmentLLM. If the
 #'   preparation response is lost, [scoring_status()] checks that exact ID
 #'   locally and can save the verified preparation receipt. Reopen the store
@@ -151,7 +168,9 @@
 #' @seealso [scoring_status()], [scoring_spec()]
 #' @export
 prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = NULL,
-                                  gemini_stream_result_file = FALSE) {
+                                  gemini_stream_result_file = FALSE, max_job_requests = NULL,
+                                  max_job_input_bytes = NULL, queue_input_tokens = NULL,
+                                  queue_utilization_percent = NULL, timeout = NULL) {
   if (!live_flag(gemini_stream_result_file)) {
     stop("`gemini_stream_result_file` must be TRUE or FALSE.", call. = FALSE)
   }
@@ -164,11 +183,29 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   fixture <- live_fixture_args(wire, mock_fixture)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  stream <- gemini_stream_result_file
+  study <- batch_study_route(wire) && identical(wire$prompt$structured_output, "native") &&
+    backend_identity_matches(installed_backend_identity(backend), read_backend_pin(study_batch_backend_role))
+  timeout <- timeout %||% if (study) 3600 else 30
+  live_timeout(timeout)
+  options <- batch_study_options(wire, backend, max_job_requests, max_job_input_bytes,
+                                 queue_input_tokens, queue_utilization_percent)
+  stream <- gemini_stream_result_file && !study
+  if (gemini_stream_result_file && study && !batch_gemini_native_spec(wire)) {
+    batch_unsupported("Streamed result Files require native JSON Schema scoring on Gemini Developer Batch.")
+  }
+  # The public sizing flag opts small Responses preparations into the same
+  # durable wave lifecycle as larger runs. Other routes do this by default.
+  if (study && identical(wire$provider, "openai") && !length(options) &&
+      identical(wire$prompt$structured_output, "native") && identical(wire$capture, "full") &&
+      identical(wire$execution$cache_policy, "off") &&
+      !is.null(wire$generation$max_output_tokens) && is.null(wire$generation$temperature) &&
+      is.null(wire$generation$top_p)) {
+    options <- c("--max-job-requests", "5000")
+  }
   if (stream && !batch_gemini_native_spec(wire)) {
     batch_unsupported("Streamed result Files require native JSON Schema scoring on Gemini Developer Batch.")
   }
-  gemini <- stream || batch_gemini_prepare_remote(wire, backend)
+  gemini <- !study && (stream || batch_gemini_prepare_remote(wire, backend))
   roles <- if (stream) gemini_batch_stream_role else ordinary_gemini_batch_roles
   if (gemini) check_named_batch_audit_backend(backend, 4L, NULL, roles)
   run_id <- new_scoring_run_id()
@@ -178,9 +215,11 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
                         class = "rubricllm_run_storage_error", run = run))
   }
   response <- batch_call("prepare", run, backend,
-                         c("--config", file.path(run$store, "scoring.json"), fixture,
+                         c("--config", file.path(run$store, "scoring.json"), fixture, options,
                            if (gemini) "--enable-remote",
-                           if (stream) "--gemini-stream-result-file"))
+                           if (stream) "--gemini-stream-result-file"),
+                         timeout = timeout,
+                         progress = study && .Platform$OS.type == "unix" && rubric_interactive())
   if (response$status == "error") {
     if (is.null(response$run_id)) run <- save_batch_handle(run, response, "prepared")
     batch_command_error(response, run)
@@ -206,7 +245,8 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   backend <- scoring_run_backend(run, backend)
   anthropic <- batch_ordinary_anthropic(run)
   waves <- batch_original_waves(run)
-  gemini <- batch_gemini_route(run)
+  study <- batch_study_waves(run)
+  gemini <- batch_gemini_route(run) && !study
   if (gemini) check_gemini_batch_run(run, backend, submitting = TRUE)
   if (batch_ordinary_sonnet(run) && !waves) {
     check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model))
@@ -220,7 +260,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
     if (batch_ordinary_haiku(run) && !waves && !legacy_haiku) {
       check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model))
     }
-    if (deadline_seconds > 30 || max_io_steps > 1024L) {
+    if (!study && (deadline_seconds > 30 || max_io_steps > 1024L)) {
       batch_unsupported("Ordinary Anthropic Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
     }
   }
@@ -235,7 +275,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
                         class = "rubricllm_run_storage_error", run = run))
   }
   openai <- !waves && batch_openai_native_config(run, config)
-  if (openai || batch_openai_waves(run)) {
+  if (openai || (batch_openai_waves(run) && !study)) {
     if (deadline_seconds > 30 || max_io_steps > 1024L) {
       batch_unsupported("Ordinary Responses Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
     }
@@ -245,8 +285,9 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
   if (gemini) check_gemini_configured_credential(run, backend, env)
-  if (waves && !nzchar(as.list(env)[[backend_key_variables[[provider]][[1L]]]] %||% "")) {
-    provider_name <- if (anthropic) "Anthropic" else "OpenAI"
+  keys <- backend_key_variables[[provider %||% "mock"]]
+  if (waves && !any(nzchar(unlist(as.list(env)[keys])))) {
+    provider_name <- switch(provider, anthropic = "Anthropic", gemini = "Gemini Developer", "OpenAI")
     stop(errorCondition(paste0("Configure the ", provider_name, " key before submitting this prepared run."),
                         class = "rubricllm_backend_command_error", command = "batch submit",
                         category = "validation", run = run))
@@ -264,11 +305,14 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   run$outcome <- "unknown"
   run$exit_status <- NULL
   run$batch[c("summary", "accepted_jobs")] <- list(NULL, NULL)
+  if (study && missing(max_io_steps)) bounds <- head(bounds, -2L)
+  if (study && missing(deadline_seconds)) bounds <- bounds[!seq_along(bounds) %in% 1:2]
   response <- batch_call("submit", run, backend, c(if (!waves) c("--config", config), bounds, fixture,
+                           if (study) study_batch_remote_args(run),
                            if (gemini) c("--gemini-developer-seal", run$batch$manifest_sha256)),
                          api_key = api_key, env = env, timeout = timeout)
   batch <- response$data[["batch"]]
-  if (response$status == "ok" &&
+  if (!study && response$status == "ok" &&
       (batch$jobs == 0L || batch$accepted_jobs != batch$jobs || batch$unresolved_operations > 0L)) {
     batch_protocol_error("batch submit", run)
   }
@@ -353,7 +397,7 @@ batch_submission_state_error <- function(run) {
 }
 
 scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE,
-                                 collect_only = FALSE) {
+                                 collect_only = FALSE, original_job_offset = 0L) {
   replay_backend <- FALSE
   if (is.null(run$run_id)) {
     stop(errorCondition("Batch status requires the original run ID in the saved receipt.",
@@ -365,6 +409,11 @@ scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE,
       check_named_batch_audit_backend(backend, 4L, run, gemini_batch_stream_role)
     }
   }
+  if (batch_study_waves(run)) {
+    check_study_batch_backend(run, backend)
+    return(batch_study_status(run, backend, original_job_offset))
+  }
+  if (original_job_offset != 0L) batch_unsupported("Job paging requires a study Batch run.", run)
   if (batch_openai_waves(run)) {
     replay_role <- if (replay) openai_original_replay_role(run)
     roles <- if (dir.exists(openai_retry_directory(run))) openai_wave_retry_backend_role else
@@ -393,7 +442,9 @@ scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE,
 }
 
 batch_call <- function(action, run, backend, extra = character(), api_key = NULL, env = NULL,
-                        timeout = 30, progress = NULL, max_output_bytes = 1048576L) {
+                        timeout = if (batch_study_waves(run) &&
+                          action %in% c("provenance", "rubric-schedule", "retry")) 3600 else 30,
+                        progress = NULL, max_output_bytes = 1048576L) {
   refresh <- action == "haiku_refresh"
   command <- switch(action, provenance = c("results", "provenance"),
                     haiku_refresh = c("batch", "status"), c("batch", action))
@@ -403,7 +454,7 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
   process <- tryCatch({
     if (action == "collect") backend <- batch_wait_backend(run, backend, extra, progress)
     stream <- (action == "collect" && isTRUE(backend$progress)) ||
-      (retry_dispatch && isTRUE(progress))
+      ((retry_dispatch || action == "prepare") && isTRUE(progress))
     args <- c(command, "--run", run$run_id, "--store", run$store, extra, "--json",
               if (stream) "--progress-jsonl")
     stderr_callback <- if (stream) {
@@ -498,7 +549,8 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
   fields <- c("schema_version", "command", "status", "run_id", "run_status", "artifacts", "data", "error")
   outcome <- live_exit_outcome(process$status)
   retry <- command == "batch retry"
-  partial_commands <- c("batch submit", "batch collect", "batch resume", "batch retry")
+  partial_commands <- c("batch submit", "batch collect", "batch resume", "batch retry",
+                        if (batch_study_waves(run)) "batch status")
   if (is.null(outcome) || outcome == "unknown" ||
       !result_has_fields(response, fields) || !identical(response$schema_version, 1L) ||
       !identical(response$command, command) ||
@@ -547,7 +599,7 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
           (!identical(path, run$batch$manifest) ||
            !identical(batch_manifest_digest(path, run), run$batch$manifest_sha256))) invalid()
       # Backend failures can carry generic run status in place of wave receipts.
-      if (batch_original_waves(run) &&
+      if (batch_original_waves(run) && !batch_study_waves(run) &&
           (response$status != "error" || !is.null(response$data[["original_jobs"]]))) {
         attr(response, "exit_status") <- process$status
         batch_wave_jobs(response, run)
@@ -569,6 +621,22 @@ batch_manifest_path <- function(artifacts, run) {
     batch_protocol_error("Batch manifest", run)
   }
   manifest
+}
+
+read_batch_sealed_json <- function(path, sha256, run) {
+  invalid <- function() batch_protocol_error("Batch preparation", run)
+  bytes <- tryCatch({
+    if (!identical(normalizePath(path, winslash = "/", mustWork = TRUE), path)) invalid()
+    size <- audit_regular_file_size(path, "Batch preparation")
+    if (size >= .Machine$integer.max) invalid()
+    read_audit_bytes(path, size)
+  }, error = function(e) invalid())
+  if (length(bytes) != size ||
+      !identical(digest::digest(bytes, algo = "sha256", serialize = FALSE), sha256)) invalid()
+  value <- tryCatch(jsonlite::parse_json(rubric_decode_text(bytes, "Batch preparation")),
+                    error = function(e) invalid())
+  if (!live_object(value)) invalid()
+  value
 }
 
 batch_manifest_digest <- function(path, run) {
@@ -641,7 +709,12 @@ save_batch_preparation <- function(run, response, backend) {
   manifest <- batch_manifest_path(response$artifacts, run)
   run$batch <- list(manifest = manifest, manifest_sha256 = batch_manifest_digest(manifest, run),
                     summary = response$data$batch, accepted_jobs = list())
-  if (!is.null(response$data[["original_jobs"]])) {
+  capacity <- batch_study_capacity(run, response$data)
+  if (!is.null(capacity)) {
+    check_study_batch_backend(run, backend)
+    study_batch_jobs(response, run)
+    run$batch$study_jobs <- capacity$original_job_count
+  } else if (!is.null(response$data[["original_jobs"]])) {
     if (batch_ordinary_anthropic(run)) {
       check_anthropic_wave_backend(run, backend)
     } else {
@@ -678,7 +751,12 @@ read_scoring_batch_handle <- function(run, invalid) {
   haiku <- batch_ordinary_haiku(run)
   proved_haiku <- haiku && "create_proof_sha256" %in% names(batch)
   fields <- c("manifest", "manifest_sha256", "summary", "accepted_jobs")
-  if (batch_original_waves(run)) {
+  if (batch_study_waves(run)) {
+    if (!batch_study_route(run) || !result_count(batch$study_jobs) ||
+        !identical(batch$study_jobs, batch$summary$jobs) ||
+        !identical(run$outcome, "prepared") || !identical(batch$accepted_jobs, list())) invalid()
+    fields <- c(fields, "study_jobs")
+  } else if (batch_original_waves(run)) {
     if (!(batch_direct_responses(run) || batch_ordinary_anthropic(run)) ||
         !batch_wave_shards(batch$original_shards) ||
         !identical(length(batch$original_shards), batch$summary$jobs) ||

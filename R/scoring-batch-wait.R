@@ -110,7 +110,15 @@
 #'   The final saved named reference is in `attr(result, "result_reference")`.
 #'   OpenAI retry collection on the partitioned backend also gives
 #'   `next_action` guidance.
-#' @details The collector waits on original accepted jobs in `mock/synthetic`
+#' @details On the consolidated build, plain collection reads accepted work
+#'   only. `advance_waves = TRUE` can send the next original job for Responses,
+#'   Messages and Gemini Developer. To advance an authorized retry, repeat
+#'   [retry_scoring_batch()] with the same selection and `wait_seconds`.
+#'   An available cut is identified by `attr(result, "bundle_id")`. Use that
+#'   ID to reopen a partial or historical cut. `save_reference = TRUE` records
+#'   the settled original or cumulative cut for default reopening.
+#'
+#'   The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
 #'   and Sonnet Messages routes, and configured Gemini Developer V16 and V19.
 #'   Plain collection and wait read accepted original wave jobs with verified receipts.
@@ -221,15 +229,22 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   if (!live_flag(advance_waves)) stop("`advance_waves` must be TRUE or FALSE.", call. = FALSE)
   duration <- batch_wait_seconds(wait_seconds, "wait_seconds", maximum = 86400)
   interval <- batch_wait_seconds(poll_interval_seconds, "poll_interval_seconds")
-  deadline <- batch_wait_seconds(deadline_seconds, "deadline_seconds",
-                                 maximum = if (is.null(wait_seconds)) Inf else 30)
+  deadline <- batch_wait_seconds(deadline_seconds, "deadline_seconds")
   polls <- batch_wait_count(max_polls, "max_polls", maximum = 30)
   io <- batch_wait_count(max_io_steps, "max_io_steps")
   bounds <- c(deadline, polls, io,
               batch_wait_count(max_result_rows, "max_result_rows"))
-  run <- scoring_saved_handle(run)
+  long_pass <- !is.null(wait_seconds) && (deadline_seconds %||% 30) > 30
+  run <- tryCatch(scoring_saved_handle(run), rubricllm_run_storage_error = function(e) {
+    if (long_pass) batch_wait_seconds(deadline_seconds, "deadline_seconds", maximum = 30)
+    stop(e)
+  })
   if (!batch_execution_route(run)) {
     batch_unsupported("This run's route has no supported native Batch collector in rubricLLM.", run)
+  }
+  study <- batch_study_waves(run)
+  if (long_pass && (!study || run$provider == "openai")) {
+    batch_wait_seconds(deadline_seconds, "deadline_seconds", maximum = 30)
   }
   if (advance_waves && !batch_original_waves(run)) {
     batch_unsupported("Wave advancement requires a submitted ordinary OpenAI Responses or Anthropic Messages wave run.", run)
@@ -244,6 +259,17 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   manifest_sha256 <- batch_manifest_digest(run$batch$manifest, run)
   if (!identical(manifest_sha256, run$batch$manifest_sha256)) {
     batch_protocol_error("Batch manifest", run)
+  }
+  if (study) {
+    if (!is.null(openai_study_seal) || gemini_retry_download) {
+      batch_unsupported("Use the saved study Batch run for collection and download recovery.", run)
+    }
+    wait <- wait_seconds %||% (if (advance_waves) 86400 else deadline_seconds %||% 30)
+    return(collect_study_batch(
+      run, backend, api_key, c("--wait", if (advance_waves) "--advance-waves",
+                              duration, interval, bounds),
+      wait + 60, progress, save_reference, advance_waves
+    ))
   }
   stream <- batch_gemini_stream_run(run)
   if (gemini_retry_download && !stream) {
@@ -453,7 +479,7 @@ batch_wait_seconds <- function(value, field, maximum = Inf) {
   if (is.null(value)) return(character())
   if (is.object(value) || !is.null(dim(value)) || is.complex(value) ||
       !result_number(value) || value <= 0 || value > maximum) {
-    limit <- if (is.finite(maximum)) sprintf(" up to %d", maximum) else ""
+    limit <- if (is.finite(maximum)) paste(" up to", format(maximum, scientific = FALSE, trim = TRUE)) else ""
     stop(sprintf("`%s` must be a positive finite number of seconds%s.", field, limit),
          call. = FALSE)
   }
@@ -464,7 +490,7 @@ batch_wait_seconds <- function(value, field, maximum = Inf) {
 batch_wait_count <- function(value, field, maximum = Inf) {
   if (is.null(value)) return(character())
   if (!scoring_number(value) || value < 1 || value != trunc(value) || value > maximum) {
-    limit <- if (is.finite(maximum)) sprintf(" up to %d", maximum) else ""
+    limit <- if (is.finite(maximum)) paste(" up to", format(maximum, scientific = FALSE, trim = TRUE)) else ""
     stop(sprintf("`%s` must be a positive whole number%s.", field, limit), call. = FALSE)
   }
   c(paste0("--", chartr("_", "-", field)), sprintf("%.0f", value))
@@ -478,7 +504,7 @@ batch_wait_backend <- function(run, backend, args, progress) {
              },
              intersect(c("--deadline-seconds", "--max-polls", "--max-io-steps", "--max-result-rows",
                          "--expected-create-proof-sha256", "--publish-settled-cut",
-                         "--advance-waves"), args),
+                         "--advance-waves", "--original-only"), args),
              if (sealed) c("--config", "--openai-study-seal"),
              if ("--gemini-developer-seal" %in% args) c("--config", "--gemini-developer-seal"))
   required <- function() {

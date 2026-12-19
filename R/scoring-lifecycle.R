@@ -92,11 +92,20 @@
 #'   `rubricllm_scoring_interrupted` with the run reference. A timeout or missing
 #'   control response leaves the operation outcome unknown. Inspect the store
 #'   again to get committed state.
+#' @param original_job_offset Zero-based local study Batch status cursor.
+#'   Use the `next_job_ordinal` returned in the provider's capacity descriptor
+#'   to read the next page. The default reads the first page.
 #' @seealso [score_responses()], [read_scoring_run()]
 #' @export
-scoring_status <- function(run, backend = NULL) {
+scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
   run <- scoring_saved_handle(run)
-  if (run$mode == "batch_native") return(scoring_batch_status(run, backend))
+  if (!result_count(original_job_offset) || original_job_offset > .Machine$integer.max) {
+    stop("`original_job_offset` must be a nonnegative integer.", call. = FALSE)
+  }
+  if (run$mode == "batch_native") {
+    return(scoring_batch_status(run, backend, original_job_offset = as.integer(original_job_offset)))
+  }
+  if (original_job_offset != 0L) batch_unsupported("Job paging requires a study Batch run.", run)
   target <- scoring_lifecycle_target(run, backend, inspect = TRUE)
   if (is.null(target$run$run_id)) {
     return(list(candidate_run_id = target$status$run_id, candidate_status = target$status))

@@ -11,6 +11,96 @@ Native Batch freezes a set of requests and submits them to a provider's
 asynchronous Batch service in a separate step. Managed bulk-live schedules
 ordinary live requests with the live service's pricing and controls.
 
+## Prepare and recover a study Batch
+
+Use the consolidated JudgmentLLM installation for ordinary OpenAI Responses,
+Anthropic Messages and Gemini Developer. Copy the installed example to a
+private local RStudio project and edit the invented writing and rubric.
+Sourcing it defines the example. Run each section when you are ready for
+that action. [Reviewed backend build](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#consolidated-native-batch-pin)
+
+```{r study-batch-walkthrough, eval=FALSE}
+example <- system.file("examples", "native-batch-walkthrough.R",
+                       package = "rubricLLM", mustWork = TRUE)
+script <- "native-batch-walkthrough.R"
+if (!file.exists(script)) stopifnot(file.copy(example, script))
+file.edit(script)
+source(script)
+```
+
+Preparation is local. Use the same steps for one job or several. The
+backend chooses job sizes and reports the effective limits in
+`scoring_status()`. To set smaller targets, pass `max_job_requests`
+or `max_job_input_bytes` to `prepare_scoring_batch()`. OpenAI Responses
+also accepts `queue_input_tokens` and `queue_utilization_percent` if you
+have a queue allowance you want to use.
+
+Submit once. After a restart, open the same directory and check
+`scoring_status(run_dir)`. Plain collection reads accepted jobs.
+Use `advance_waves = TRUE` to send further eligible original jobs.
+A saved acceptance is recovered from the same store. If a create remains
+uncertain, keep that store and use the original credential to check for
+recovery. An unresolved create can still hold capacity.
+
+Collection can return a named partial cut. Store its `bundle_id` to reopen
+the same results, including the essays still missing scores. Use
+`save_reference = TRUE` to save the settled cut for normal reopening in
+fresh R. Requested explanations have their own coverage counts.
+`scoring_batch_coverage()` reports planned assessments and the usage table
+counts each physical attempt once, even when it yields several trait scores.
+
+After the original settles, inspect verified retry eligibility. OpenAI
+Responses can retry verified expirations. Anthropic Messages can also retry
+verified server errors on a study seal. Use the same explicit essay selection
+when continuing a retry across R sessions. To advance that selection use
+`retry_scoring_batch(wait_seconds = ...)`. Use plain collection to read
+accepted retry jobs. Save the settled cumulative cut and reopen it with
+`include_retries = TRUE`. The original cut remains available. Gemini Developer
+can report retry candidates offline. Its production retry gate is closed.
+
+### Inspect and export failed or unresolved assessments
+
+`scoring_batch_coverage()` returns the complete original essay-by-trait plan.
+Use the saved final reference or supply the named partial cut. The
+`assessments` table keeps character essay IDs, trait, task, request, and
+original and selected attempt IDs. `attempts` contains each physical
+attempt once, including follow-ups. Printing coverage reports counts of
+successful, failed, unresolved and verified retry-eligible physical requests.
+
+```{r batch-outcomes-export, eval=FALSE}
+report <- scoring_batch_coverage(run_dir)
+print(report)
+assessment <- report$assessments
+attention <- assessment[assessment$outcome != "successful", ]
+attention[c("item_id", "trait_id", "outcome", "provider_code", "retry_eligible", "retry_reason")]
+
+# Join locally by character essay ID and preserve the schedule's order.
+assessment$source_row <- match(assessment$item_id, responses$ID)
+stopifnot(!anyNA(assessment$source_row))
+assessment$school_group <- responses$school_group[assessment$source_row]
+write.csv(assessment, paste0(run_dir, "-assessments.csv"), row.names = FALSE, na = "")
+```
+
+An assessment can have a verified terminal failure, be pending in an
+accepted job, lack complete collection evidence, or have unresolved
+acceptance. A settled cut can have an absent scientific result. Keep each
+of these rows in the planned denominator and leave its score missing.
+A technique for handling missing data belongs in the analysis plan.
+Where separately permitted by your study protocol, document any new
+scoring as a new run with its own authorization and recorded relationship
+to the original essay and trait. Report it separately from the original
+Batch outcome and usage.
+
+Provider codes are available only where the named audit or its public
+inspector establishes them. The consolidated backend supplies no general
+screened member message field. The export leaves that field unavailable.
+Gemini Developer reports structured codes 13 and 14 for reconciled
+candidates, with production retry eligibility false. For Responses and
+Messages, retry eligibility uses the backend inspector and the current
+retry ledger. A historical cut's scores and retained receipts stay fixed.
+An inspection-only classification can become unavailable after retry
+authorization if the backend reports the used slot in its place.
+
 ## Try an invented garden assessment
 
 The installed example scores four invented school garden proposals on

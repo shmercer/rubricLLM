@@ -4,20 +4,27 @@
 \alias{scoring_batch_coverage}
 \title{Compare planned and admitted scores for a saved rubric Batch cut}
 \usage{
-scoring_batch_coverage(run, bundle_id, backend = NULL, include_retries = FALSE)
+scoring_batch_coverage(
+  run,
+  bundle_id,
+  backend = NULL,
+  include_retries = FALSE,
+  inspect_retries = TRUE
+)
 }
 \arguments{
 \item{run}{The original accepted direct rubric Batch handle, or its
 directory as accepted by \code{\link[=read_scoring_run]{read_scoring_run()}}.}
 
 \item{bundle_id}{The exact ID of a published OpenAI v2, Anthropic v3 or
-Gemini v4 audit cut. Omit to reopen the reference from
+Gemini v4 or v5 audit cut. Omit to reopen the reference from
 \code{collect_scoring_batch(save_reference = TRUE)}. For Gemini V16 and V18,
 supply the named cut ID for both partial and final results.}
 
-\item{backend}{A verified JudgmentLLM console from the
-\code{rubric_batch_schedule_backend} build in \code{compatibility.json}. With
-\code{NULL}, use \code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover that console. The earlier
+\item{backend}{A verified JudgmentLLM console. Use the
+\code{consolidated_native_batch_backend} for study runs. With \code{NULL}, use
+\code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover the console. Historical direct cuts
+support the \code{rubric_batch_schedule_backend} in \code{compatibility.json}. The earlier
 \code{openai_rubric_batch_schedule_backend} build still supports OpenAI.
 For OpenAI waves, select the \code{openai_wave_rubric_schedule_backend} build.
 The \code{openai_retry_wait_backend} build also reads these named cuts.
@@ -32,25 +39,36 @@ also reads those cuts for the supported one-job continuation.
 For Gemini, select the \code{gemini_rubric_batch_schedule_backend} build.}
 
 \item{include_retries}{Read a cumulative original-and-retry wave cut.
-For Anthropic Messages, supply the combined cut's \code{bundle_id} and
-\code{include_retries = TRUE}. For OpenAI Responses, omit \code{bundle_id} to
-reopen the saved settled combined reference or supply the ID of a
-named combined cut.}
+Omit \code{bundle_id} to reopen a saved cumulative cut on the consolidated
+build or on historical OpenAI Responses waves. Historical Anthropic
+waves use an explicit combined cut ID.}
+
+\item{inspect_retries}{Query the consolidated backend's credential-free
+retry inspector for the original cut. This reads evidence and never
+authorizes retry or dispatch. If \code{FALSE}, inspection-only codes and
+eligibility are unavailable.}
 }
 \value{
 A \code{rubric_batch_coverage} list with:
 \itemize{
+\item \code{attempts} contains one row per physical attempt, with provider job
+state, verified scientific outcome and available screened codes.
+Gemini V5 job diagnostics are in \code{job_error_code}. Member RPC
+codes remain in \code{provider_code}.
+\item \code{request_counts} counts the latest planned attempt for each distinct
+physical request. Eligibility comes from original attempts.
 \item \code{cut}: run, preparation, audit and schedule identities, result
 high-water mark, and selection (\code{"saved_settled"} or \code{"named"}).
-Gemini also includes the verified original create receipt SHA-256.
-OpenAI and Anthropic wave cuts include \code{cut_kind} and the cut's verified
+Historical Gemini V4 cuts include the verified original create receipt SHA-256.
+Study cuts and earlier OpenAI and Anthropic wave cuts include \code{cut_kind} and the verified
 \code{disposition} (partial, settled, or unknown).
 \item \code{overall}, \code{by_essay}, \code{by_trait} and \code{by_model}: counts of
 planned, admitted and missing scores, requested, available and
 missing explanations, assessments without an explanation request,
 and assessments with or without result rows.
-\item \code{assessments}: one row per original plan entry, with request flags,
-result status, evidence availability and admitted \code{primary_score}.
+\item \code{assessments}: one row per original plan entry, including original and
+selected attempt IDs, request flags, result status, evidence availability
+and admitted \code{primary_score}.
 A missing status means no row at this cut. With retries, the status
 describes the admitted score's row or the last attempt with a result.
 \code{results} contains the exact normalized audit rows, including failures.
@@ -65,6 +83,27 @@ attempt count and the full total when available.
 Compare planned and admitted scores for a saved rubric Batch cut
 }
 \details{
+The consolidated build verifies the original plan for Responses,
+Messages and Gemini Developer. Responses and Messages also support
+combined retry cuts and reopen the saved cumulative cut when
+\code{include_retries = TRUE} and \code{bundle_id} is omitted.
+Score and failure evidence is pinned to the named cut. Eligibility is
+checked against the current retry ledger, so a later authorization can
+use an original request's retry slot. \code{retry_dispatch_ready} requires
+eligibility on the saved settled original reference and, for OpenAI
+waves, a clear current local status. Readiness is unavailable if the
+status cannot be verified. Historical scores remain tied to their cut.
+
+The study exports omit a generally available screened member message.
+\code{provider_message} is \code{NA} for this contract. OpenAI supplies classified
+failures through the retry inspector, Anthropic supplies original expiry
+and verified server-error evidence, and the Gemini inspector supplies
+13 and 14 only for fully reconciled candidates. Unavailable codes and
+eligibility remain \code{NA}. On this build the Gemini inspector returns one
+candidate list. If that reply exceeds the bounded output allowance,
+member codes are unavailable and verified job and assessment evidence
+still appears. Gemini production dispatch stays disabled.
+
 Supports ordinary direct OpenAI Responses and Anthropic Messages
 rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage verifies
 the committed create bindings for accepted jobs.

@@ -153,6 +153,14 @@ OpenAI retry collection on the partitioned backend also gives
 Wait for and collect accepted native Batch jobs
 }
 \details{
+On the consolidated build, plain collection reads accepted work
+only. \code{advance_waves = TRUE} can send the next original job for Responses,
+Messages and Gemini Developer. To advance an authorized retry, repeat
+\code{\link[=retry_scoring_batch]{retry_scoring_batch()}} with the same selection and \code{wait_seconds}.
+An available cut is identified by \code{attr(result, "bundle_id")}. Use that
+ID to reopen a partial or historical cut. \code{save_reference = TRUE} records
+the settled original or cumulative cut for default reopening.
+
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses, Chat Completions and ordinary Haiku
 and Sonnet Messages routes, and configured Gemini Developer V16 and V19.

@@ -17,10 +17,10 @@ Batch handle, or the directory accepted by \code{\link[=read_scoring_run]{read_s
 and preparation receipt must be available.}
 
 \item{bundle_id}{The exact \code{bundle_id} from a published OpenAI Batch v2,
-Anthropic Messages Batch v3 or Gemini Developer Batch v4 audit manifest.
+Anthropic Messages Batch v3 or Gemini Developer Batch v4 or v5 audit manifest.
 Omit it to reopen the settled cut saved by
 \code{collect_scoring_batch(save_reference = TRUE)}. For ordinary multi-job
-Responses, Messages and streamed Gemini V19, omission selects the saved final named cut.}
+Responses, Messages and streamed or study Gemini, omission selects the saved final named cut.}
 
 \item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
 an explicit path or backend descriptor for the reviewed
