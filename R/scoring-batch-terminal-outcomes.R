@@ -5,6 +5,7 @@ read_batch_terminal_outcomes <- function(run, backend, schedule, attempts, scrat
   destination <- tempfile("rubricllm-terminal-outcomes-", tmpdir = scratch)
   if (!dir.create(destination, mode = "0700")) invalid()
   on.exit(unlink(destination, recursive = TRUE))
+  destination <- batch_path(as.character(audit_resolved_path(destination, "Batch terminal outcomes destination")))
   cut <- schedule$cut
   reply <- batch_call("terminal-outcomes", run, backend, c(
     "--source-manifest-sha256", cut$source_manifest_sha256,

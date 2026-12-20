@@ -23,6 +23,8 @@ test_that("terminal diagnostics are joined to original attempts at the verified 
   records <- list(row(3L, NULL), row(1L, 13L, "INTERNAL (13)"))
   change_cut <- FALSE
   change_bytes <- FALSE
+  change_path <- FALSE
+  link_outside <- FALSE
   local_mocked_bindings(batch_call = function(action, run, backend, extra) {
     expect_identical(action, "terminal-outcomes")
     expect_identical(extra[1L:6L], c("--source-manifest-sha256", cut$source_manifest_sha256,
@@ -38,21 +40,33 @@ test_that("terminal diagnostics are joined to original attempts at the verified 
     relative <- paste0("objects/", substr(sha256, 1L, 2L), "/", sha256)
     path <- file.path(destination, relative)
     dir.create(dirname(path), recursive = TRUE)
-    writeBin(if (change_bytes) c(bytes, charToRaw(" ")) else bytes, path)
+    if (link_outside) {
+      outside <- tempfile(tmpdir = dirname(destination))
+      writeBin(bytes, outside)
+      expect_true(file.symlink(outside, path))
+    } else {
+      writeBin(if (change_bytes) c(bytes, charToRaw(" ")) else bytes, path)
+    }
     data <- list(terminal_outcomes_version = 1L, provider = run$provider, bundle_id = cut$bundle_id,
                  audit_manifest_sha256 = cut$audit_manifest_sha256, cut = snapshot,
                  row_schema = "batch-terminal-outcome-v1", row_count = length(records),
                  file = list(schema_version = 1L, sha256 = sha256, relative_path = relative,
                              media_type = "application/x-ndjson", byte_length = length(bytes)))
     if (change_cut) data$cut$fact_high_water_mark <- 11L
+    reported_path <- if (change_path) file.path(dirname(destination), relative) else path
+    if (.Platform$OS.type == "windows") reported_path <- chartr("/", "\\", reported_path)
     response <- list(schema_version = 1L, command = "batch", status = "ok",
                      run_id = run$run_id, run_status = NULL, error = NULL,
-                     artifacts = list(terminal_outcomes = path), data = data)
+                     artifacts = list(terminal_outcomes = reported_path), data = data)
     batch_response(list(status = 0L, stdout = rubric_encode_json(response)),
                    "batch terminal-outcomes", run)
   })
 
-  read <- function() read_batch_terminal_outcomes(run, NULL, schedule, attempts, withr::local_tempdir())
+  scratch <- withr::local_tempdir()
+  if (.Platform$OS.type == "windows") scratch <- chartr("/", "\\", scratch)
+  read <- function(directory = scratch) {
+    read_batch_terminal_outcomes(run, NULL, schedule, attempts, directory)
+  }
   ledger <- read()
   expect_identical(ledger$outcome, attempts$outcome)
   expect_identical(ledger$retry_eligible, attempts$retry_eligible)
@@ -62,6 +76,16 @@ test_that("terminal diagnostics are joined to original attempts at the verified 
   expect_identical(ledger$terminal_outcome, c("provider_error", NA, "provider_error", NA))
   expect_identical(ledger$provider_message, attempts$provider_message)
 
+  alias <- file.path(withr::local_tempdir(), "scratch-link")
+  if (isTRUE(suppressWarnings(file.symlink(scratch, alias)))) {
+    expect_identical(read(alias), ledger)
+    link_outside <- TRUE
+    expect_error(read(alias), "must resolve inside the audit run directory")
+    link_outside <- FALSE
+  }
+  change_path <- TRUE
+  expect_error(read(), class = "rubricllm_backend_protocol_error")
+  change_path <- FALSE
   change_cut <- TRUE
   expect_error(read(), class = "rubricllm_backend_protocol_error")
   change_cut <- FALSE

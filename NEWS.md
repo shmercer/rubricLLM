@@ -1,5 +1,8 @@
 # rubricLLM 0.0.0.9000
 
+* Resolve the Batch terminal diagnostics directory before verifying published
+  artifacts, including on systems that use aliased temporary paths.
+
 * Use the shared JudgmentLLM build from #290 for the direct-scoring and
   comparative study workflows.
 
