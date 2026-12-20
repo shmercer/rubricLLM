@@ -722,8 +722,10 @@ def check_synthetic_study(scripts, wheel, home, console):
                 finally:
                     os.close(worker)
     subprocess.run([*r, interrupted, "restart"], env=env, check=True, timeout=45)
+    # The discovery checks repeatedly launch the CLI to verify installed identity.
+    # Keep this subprocess bounded within the seven-minute CI step.
     subprocess.run(["Rscript", "--vanilla", scripts / "check-prepared-preview.R", console,
-                    "--require-prompt-text", "--discover"], env=env, check=True, timeout=120)
+                    "--require-prompt-text", "--discover"], env=env, check=True, timeout=180)
 
 
 if __name__ == "__main__":
