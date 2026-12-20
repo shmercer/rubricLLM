@@ -34,7 +34,8 @@ completed, idle run and a matching result count before publication.
 
 This function uses the original store to publish the snapshot. Copying the
 resulting files gives access to the research data. It does not move the
-original run. For a sealed Decisions handoff, use
+original run. A Decisions export requires the original saved preparation
+seal. For its planned assessments and physical usage, use
 \code{\link[=publish_scoring_results]{publish_scoring_results()}} and \code{\link[=scoring_results]{scoring_results()}}. For a verified Batch
 cut, use \code{\link[=scoring_batch_coverage]{scoring_batch_coverage()}} and its assessment and usage tables.
 }

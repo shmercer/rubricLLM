@@ -11,8 +11,12 @@ import sys
 import time
 
 
-def pause_after_result(console, marker, args):
-    if args[0] != "run":
+def pause_backend(console, marker, phase, args):
+    if phase == "pre-seal" and args[:2] == ["runs", "prepare"]:
+        Path(marker).touch()
+        time.sleep(30)
+        raise RuntimeError("The synthetic preparation timeout did not arrive.")
+    if phase not in ("result", "uncertain") or args[:2] != ["runs", "start"]:
         os.execv(console, [console, *args])
     from judgmentllm.cli import app
     from judgmentllm.execution.session import ExecutionSession
@@ -21,7 +25,10 @@ def pause_after_result(console, marker, args):
 
     def pause(session, stage, identity=""):
         checkpoint(session, stage, identity)
-        if stage == "after_result":
+        if phase == "uncertain" and stage == "after_submitting":
+            Path(marker).touch()
+            os._exit(77)
+        if phase == "result" and stage == "after_result":
             Path(marker).touch()
             time.sleep(30)
             raise RuntimeError("The synthetic interruption did not arrive.")
@@ -44,7 +51,7 @@ def main(console, library, project):
     marker = project / "first-result"
     wrapper = project / "interrupt-console"
     command = shlex.join(map(str, (console.parent / "python", "-IB", Path(__file__).resolve(),
-                                    "--pause", console, marker)))
+                                    "--pause", console, marker, "result")))
     wrapper.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
     wrapper.chmod(0o700)
     env.update(R_LIBS=str(library), RUBRICLLM_BACKEND=str(wrapper))
@@ -70,10 +77,20 @@ def main(console, library, project):
                 worker.kill()
     env["RUBRICLLM_BACKEND"] = str(console)
     subprocess.run([*r, "restart"], env=env, check=True, timeout=100)
+    marker = project / "before-prepare"
+    command = shlex.join(map(str, (console.parent / "python", "-IB", Path(__file__).resolve(),
+                                    "--pause", console, marker, "pre-seal")))
+    wrapper.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    subprocess.run([*r, "pre-seal", wrapper, marker], env=env, check=True, timeout=55)
+    marker = project / "uncertain-send"
+    command = shlex.join(map(str, (console.parent / "python", "-IB", Path(__file__).resolve(),
+                                    "--pause", console, marker, "uncertain")))
+    wrapper.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    subprocess.run([*r, "uncertain", wrapper, marker], env=env, check=True, timeout=80)
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "--pause":
-        pause_after_result(sys.argv[2], sys.argv[3], sys.argv[4:])
+        pause_backend(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:])
     else:
         main(*(Path(arg).resolve() for arg in sys.argv[1:]))

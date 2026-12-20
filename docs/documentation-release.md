@@ -1200,11 +1200,13 @@ See the [data licenses](../inst/extdata/README.md) and the
 
 The `consolidated_native_batch_backend` entry in
 [`inst/compatibility.json`](../inst/compatibility.json) identifies the shared
-JudgmentLLM build from commit `7669a860083c86a36f001400e8fc818f8f90369a`
-and tree `2a0df42608302411e7bfd626cb7f99a2166b5533`.
+JudgmentLLM build from commit `2443a4c76c98ef2a4fec605feb51afc4cf9d1e0e`
+and tree `2ca380f004dec671b2b6b996acf76ff031b3cba4`.
 Use the matching wheel and installed package fingerprint. OpenAI Responses,
 Anthropic Messages and Gemini Developer study preparations use this role.
-Earlier saved stores retain their original compatibility entries.
+Use the updated wheel to reopen studies from the previous shared build at
+their original locations. Earlier route-specific compatibility entries
+remain available.
 
 The installed Linux verification runs the editable synthetic study against
 this wheel, interrupts a sealed synthetic scoring call before R returns,
@@ -1231,10 +1233,14 @@ The ordinary Decisions check interrupts the installed public R call after
 the backend seals the preparation. A fresh session reopens the original
 receipt, publishes a historical cut, and explicitly continues the same run.
 It verifies the planned denominator, prior cut and once-only physical usage.
-Ordinary recovery checks the recorded directory generation before calling
-the backend, which verifies the saved seal under executor ownership. Leave
-the original directory in place during recovery. Bound Decisions retains
-the backend's stronger preparation identity check.
+Decisions scoring prepares offline and saves the verified original seal
+before its first start. Recovery checks that seal and the original
+preparation identity. The backend rechecks both under executor ownership.
+A receipt interrupted before the seal is saved is available for local
+reconciliation. Start again in a new directory only after confirming the
+work was unsent. Legacy ordinary receipts without an original seal cannot
+authorize continuation or publication. Existing portable exports remain
+readable in R.
 Run session and platform acceptance separately in an installed RStudio
 session. Use the editable synthetic study and check exports with R alone in
 a directory that contains only portable research files.

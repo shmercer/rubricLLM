@@ -1,19 +1,15 @@
-test_that("Decisions continuation binds the saved backend reference", {
+test_that("legacy ordinary and unsealed bound Decisions fail before backend lookup", {
   run <- list(run_id = "0123456789ab4def8123456789abcdef", store = "/project/run",
-              mode = "live", source_manifest_sha256 = strrep("a", 64L))
-  reference <- list(reference_version = 1L, run_id = run$run_id, store = run$store,
-                    mode = run$mode, continuation = "resume",
-                    source_manifest_sha256 = run$source_manifest_sha256)
-  status <- list(data = list(saved_run = reference))
-  expect_identical(validate_decisions_saved_reference(status, run, "resume"), reference)
-  for (field in c("run_id", "store", "mode", "continuation", "source_manifest_sha256")) {
-    mismatch <- status
-    mismatch$data$saved_run[[field]] <- paste0("different-", reference[[field]])
-    expect_error(validate_decisions_saved_reference(mismatch, run, "resume"),
-                 class = "rubricllm_run_identity_error")
-  }
-  expect_error(validate_decisions_saved_reference(list(data = list()), run, "resume"),
-               class = "rubricllm_run_identity_error")
+              mode = "live", decisions_reference_version = 1L)
+  local_mocked_bindings(scoring_run_backend = function(...) stop("Unexpected backend lookup"))
+  expect_error(scoring_lifecycle_target(run, NULL), class = "rubricllm_run_identity_error")
+  run$decisions_reference_version <- NULL
+  run$provider <- "openai"
+  run$endpoint <- "decisions"
+  run$schema_version <- 1L
+  expect_error(scoring_lifecycle_target(run, NULL), class = "rubricllm_run_identity_error")
+  run$schema_version <- 2L
+  expect_error(scoring_lifecycle_target(run, NULL), class = "rubricllm_run_identity_error")
 })
 
 test_that("ordinary Decisions receipts require the closed receipt run ID format", {

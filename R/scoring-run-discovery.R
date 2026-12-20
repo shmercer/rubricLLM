@@ -26,9 +26,8 @@
 #'   describes where it was found. A local record alone cannot verify status
 #'   or establish an original run identity. Legacy runs and Batch audits
 #'   can remain visible without a verified executable storage identity.
-#'   The ordinary Decisions receipt records the original local directory.
-#'   Reopen it explicitly and use [scoring_status()] to verify the backend
-#'   reference. That separate operation can create database coordination files.
+#'   A Decisions receipt without a saved original seal remains visible for
+#'   reconciliation. A verified preparation proof is required for continuation.
 #'
 #'   Discovery examines directories at most four levels below `path` and
 #'   visits at most 2,048 directories and inspects up to 128 recognized
@@ -166,7 +165,8 @@ saved_run_backend <- function(backend) {
 
 saved_run_can_inspect <- function(run) {
   !is.null(run$run_id) &&
-    (grouped_decisions_handle(run) || (identical(run$mode, "batch_native") && !is.null(run$batch)))
+    ((grouped_decisions_handle(run) && result_sha256(run$source_manifest_sha256)) ||
+     (identical(run$mode, "batch_native") && !is.null(run$batch)))
 }
 
 saved_run_status_row <- function(run, backend, root) {
@@ -176,10 +176,9 @@ saved_run_status_row <- function(run, backend, root) {
   row$model <- run$model
   row$mode <- run$mode
   if (!identical(run$outcome, "unknown")) row$interrupted <- identical(run$outcome, "interrupted")
-  if (ordinary_decisions_handle(run)) {
-    row$detail <- paste("Original local Decisions receipt found.",
-                        if (run$outcome != "unknown") paste0("Last saved R outcome: ", run$outcome, "."),
-                        "Reopen it explicitly and use scoring_status() to verify the backend run.")
+  if (unsealed_decisions_handle(run) ||
+      (grouped_decisions_handle(run) && is.null(run$source_manifest_sha256))) {
+    row$detail <- "The R receipt has no trusted original Decisions seal. Keep the store for reconciliation."
     return(row)
   }
   if (!saved_run_can_inspect(run)) {

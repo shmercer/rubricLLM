@@ -78,8 +78,8 @@ check_study <- function(project, phase) {
   unlink(sidecars)
   before <- snapshot()
   runs <- list_scoring_runs(project)
-  stopifnot(nrow(runs) == 1L, runs$verification == "unverifiable",
-            is.na(runs$run_id), is.na(runs$status), !any(file.exists(sidecars)),
+  stopifnot(nrow(runs) == 1L, runs$verification == "verified",
+            identical(runs$run_id, example$run$run_id), is.na(runs$status), !any(file.exists(sidecars)),
             identical(snapshot(), before))
 
   copied <- file.path(project, "copied-run")
@@ -97,7 +97,7 @@ check_study <- function(project, phase) {
   before <- snapshot()
   runs <- list_scoring_runs(project)
   restored_copy <- runs[runs$location == example$run_dir, ]
-  stopifnot(nrow(restored_copy) == 1L, restored_copy$verification == "location_mismatch",
+  stopifnot(nrow(restored_copy) == 1L, restored_copy$verification == "unverifiable",
             is.na(restored_copy$run_id), !any(file.exists(sidecars)),
             identical(snapshot(), before))
   archive <- file.path(project, "moved-results")
@@ -106,24 +106,7 @@ check_study <- function(project, phase) {
                                   export = file.path(archive, "export.json"))
   stopifnot(identical(portable$results, example$results$results))
 
-  # Force a synthetic partial cut with both admitted and unsuccessful scores.
-  fixture <- file.path(project, "invalid-synthetic-result.json")
-  writeLines('{"fixture_version":1,"members":{"evidence":{"outcome":"invalid_distribution"}}}',
-             fixture)
-  partial <- score_responses(example$spec, file.path(project, "partial-run"),
-                             mock_fixture = fixture)
-  exports <- export_scoring_results(partial, file.path(project, "partial-export"))
-  partial_archive <- file.path(project, "moved-partial-export")
-  stopifnot(file.rename(dirname(exports$results), partial_archive),
-            file.rename(partial$store, file.path(project, "parked-partial-run")),
-            !file.exists(partial$store))
-  partial_results <- read_rubric_results(file.path(partial_archive, "results.jsonl"),
-    export = file.path(partial_archive, "export.json"))
-  rows <- partial_results$results
-  stopifnot(partial_results$export$data$incomplete_source,
-            identical(sort(unique(rows$item_id)), c("001", "007", "021")),
-            all(is.na(rows$primary_score[rows$trait_id == "evidence"])),
-            all(!is.na(rows$primary_score[rows$trait_id == "claim"])))
+  # The installed recovery check exercises portable missingness after interruption.
   cat("Installed synthetic scoring, passive discovery and portable results passed.\n")
 }
 

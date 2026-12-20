@@ -281,24 +281,25 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
   expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
   proof <- "ambiguous"
   expect_error(scoring_status(store), class = "rubricllm_run_identity_error")
-  expect_identical(commands, c("runs prepare-identity", "runs prepare", rep("runs preparation-proof", 2L)))
+  expect_identical(commands, c("runs prepare-identity", "runs prepare"))
   proof <- "match"
   path <- file.path(store, "preparation-proof.json")
   sync_proof <- FALSE
-  verified <- scoring_status(store)
-  expect_identical(verified$data$preparation$source_manifest_sha256, seal)
+  expect_error(scoring_status(store), class = "rubricllm_run_identity_error")
   expect_false(file.exists(path))
-  expect_identical(tail(commands, 2L), c("runs preparation-proof", "runs status"))
-  expect_error(resume_scoring(store), class = "rubricllm_run_storage_error")
+  # Exercise atomic publication as the original prepare caller would, with
+  # that call's already verified seal. Recovery cannot publish it for us.
+  saved <- read_scoring_run(store)
+  expect_error(publish_grouped_decisions_proof(saved, seal), class = "rubricllm_run_storage_error")
   expect_false(file.exists(path))
   publication <- "conflict"
-  expect_error(resume_scoring(store), class = "rubricllm_run_identity_error")
+  expect_error(publish_grouped_decisions_proof(saved, seal), class = "rubricllm_run_identity_error")
   expect_error(scoring_status(store), class = "rubricllm_run_identity_error")
   expect_identical(readBin(path, "raw", n = file.size(path)), winner)
   expect_false("runs start" %in% commands)
   unlink(path)
   publication <- "match"
-  expect_error(resume_scoring(store), class = "rubricllm_run_storage_error")
+  expect_error(publish_grouped_decisions_proof(saved, seal), class = "rubricllm_run_storage_error")
   expect_identical(scoring_status(store)$data$preparation$source_manifest_sha256, seal)
   expect_false("runs start" %in% commands)
   expect_identical(readBin(path, "raw", n = file.size(path)), winner)

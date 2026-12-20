@@ -11,7 +11,8 @@
 #' @param timeout Positive finite time limit in seconds for the scoring process.
 #'   For recovery-safe scoring it applies separately to prepare and start.
 #' @param mock_fixture Optional path to a synthetic fixture for the installed
-#'   CLI's `--mock-fixture` option. Available for `mock` / `synthetic` only.
+#'   CLI's `--mock-fixture` option on the unbound `mock` / `synthetic` path.
+#'   Omit it for sealed Decisions start.
 #' @param recovery_safe Logical. Set to `TRUE` to require a durable preparation
 #'   identity and verified seal before starting an eligible V4 Decisions run.
 #' @param progress Logical scalar or `NULL`. The default (`NULL`) requests
@@ -24,8 +25,8 @@
 #'   status, and available result counts. A partial handle also inherits from
 #'   `rubricllm_partial_run`. `read_scoring_run()` reads the saved handle using
 #'   only R.
-#' @details The reviewed shared study console saves the ordinary V4 Decisions
-#'   run ID and original directory identity before launch. After an
+#' @details With the reviewed shared study console, V4 Decisions scoring
+#'   prepares offline and records the verified original seal before dispatch. After an
 #'   interruption, reopen that directory with [read_scoring_run()] and use
 #'   [scoring_status()] to verify the backend reference. Explicit continuation
 #'   through [resume_scoring()] uses the verified saved seal. Keep the staged
@@ -130,36 +131,42 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   }
   fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
-  env <- backend_credential_env(provider, api_key)
+  if (!is.null(api_key)) api_key <- validate_explicit_backend_key(provider, api_key)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  ordinary <- identical(wire$schema_version, 4L) && grouped_decisions_route(wire) &&
-    common_study_backend(backend)
-  run <- stage_scoring_run(wire, run_dir, backend,
-                           run_id = if (ordinary) ordinary_decisions_id(), ordinary = ordinary)
+  if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire) &&
+      common_study_backend(backend)) {
+    if (is.null(wire$execution$request_grouping)) {
+      wire$execution$request_grouping <- list(mode = "single")
+    }
+    if (identical(wire$provider, "mock") && identical(wire$execution$request_grouping$mode, "single")) {
+      # Bound synthetic preparation accepts auto grouping. A cap of one
+      # preserves the requested one-question-per-request schedule.
+      wire$execution$request_grouping <- list(mode = "auto", max_questions_per_request = 1L)
+    }
+    return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture, progress,
+                                   common = TRUE))
+  }
+  env <- backend_credential_env(provider, api_key)
+  run <- stage_scoring_run(wire, run_dir, backend)
   store <- run$store
   config <- file.path(store, "scoring.json")
   handle_path <- file.path(store, "run-handle.json")
 
-  args <- c("run", "--config", config, "--store", store,
-            if (ordinary) c("--run", run$run_id), fixture_args, "--json", "--scoring-receipt")
+  args <- c("run", "--config", config, "--store", store, fixture_args, "--json", "--scoring-receipt")
   display <- NULL
   drain_display <- FALSE
   on.exit(scoring_progress_stop(display, drain_display), add = TRUE)
   run <- tryCatch({
-    if (if (ordinary) scoring_progress_requested(progress) else
-        scoring_progress_supported(wire, backend, progress)) {
+    if (scoring_progress_supported(wire, backend, progress)) {
       # Keep the handle reachable by on.exit even if launch is interrupted.
       suspendInterrupts(display <- scoring_progress_display())
     }
     process <- if (is.null(display)) {
       run_backend_process(backend$executable, args, timeout = timeout, env = env)
     } else {
-      run_backend_process(backend$executable,
-                          c(args, if (ordinary) "--decisions-progress" else "--progress-jsonl"),
-                          timeout = timeout, env = env,
-                          stderr_callback = scoring_progress_reader(display$write_input,
-                                                                    decisions_mode = if (ordinary) mode))
+      run_backend_process(backend$executable, c(args, "--progress-jsonl"), timeout = timeout,
+                          env = env, stderr_callback = scoring_progress_reader(display$write_input))
     }
     keys <- env[intersect(backend_key_variables[[wire$provider]], names(env))]
     live_run_outcome(process, run, keys[nzchar(keys)])
@@ -169,12 +176,6 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
       stop(e)
     },
     interrupt = function(e) {
-      if (ordinary) {
-        run[c("outcome", "exit_status", "category", "retryable")] <-
-          list("interrupted", 130L, "interrupted", FALSE)
-        suspendInterrupts(tryCatch(write_live_handle(run, handle_path),
-                                  rubricllm_run_storage_error = function(error) NULL))
-      }
       stop(errorCondition("Scoring was interrupted. Inspect the original store.",
                           class = c("rubricllm_scoring_interrupted", "interrupt"), run = run))
     }
@@ -193,7 +194,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   run
 }
 
-stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE, ordinary = FALSE) {
+stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE) {
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
     stop("Supply a new run directory with an existing parent.", call. = FALSE)
@@ -209,11 +210,6 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FAL
     run["batch"] <- list(NULL)
   }
   if (bound) run["preparation_identity"] <- list(NULL)
-  if (ordinary) {
-    run$decisions_reference_version <- 1L
-    run$ordinary_store_identity <- ordinary_decisions_store_identity(store)
-    if (is.null(run$ordinary_store_identity)) ordinary_decisions_location_error()
-  }
   wire <- stage_scoring_input(wire, store, run)
   write_live_document(rubric_encode_json(wire), file.path(store, "scoring.json"), run)
   write_live_handle(run, file.path(store, "run-handle.json"))

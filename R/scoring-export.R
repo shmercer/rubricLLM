@@ -20,16 +20,19 @@
 #'
 #'   This function uses the original store to publish the snapshot. Copying the
 #'   resulting files gives access to the research data. It does not move the
-#'   original run. For a sealed Decisions handoff, use
+#'   original run. A Decisions export requires the original saved preparation
+#'   seal. For its planned assessments and physical usage, use
 #'   [publish_scoring_results()] and [scoring_results()]. For a verified Batch
 #'   cut, use [scoring_batch_coverage()] and its assessment and usage tables.
 #' @export
 export_scoring_results <- function(run, directory, backend = NULL) {
   run <- scoring_saved_handle(run)
-  if (!run$mode %in% live_modes || grouped_decisions_handle(run)) {
-    stop("Use the verified cut reader for a sealed Decisions or native Batch run.",
+  if (!run$mode %in% live_modes) {
+    stop("Use the verified cut reader for a native Batch run.",
          call. = FALSE)
   }
+  sealed <- grouped_decisions_handle(run) || unsealed_decisions_handle(run)
+  if (sealed) require_saved_decisions_seal(run)
   if (is.null(run$run_id)) {
     stop("The saved reference does not identify an original run to export.", call. = FALSE)
   }
@@ -74,6 +77,13 @@ export_scoring_results <- function(run, directory, backend = NULL) {
     stop("Could not copy the published results into the export directory.", call. = FALSE)
   }
   check_result_export(envelope, files$results)
+  if (sealed) {
+    rows <- read_rubric_results(files$results)$results
+    if (anyNA(rows$manifest_sha256) || !all(rows$manifest_sha256 == run$source_manifest_sha256)) {
+      grouped_decisions_identity_error(run)
+    }
+    grouped_decisions_preparation_seal(run, target$backend)
+  }
   metadata <- reply$stdout
   if (!envelope$data$incomplete_source && !complete_scoring_export(target$status, envelope)) {
     envelope$data$incomplete_source <- TRUE

@@ -154,7 +154,10 @@ backend's non-writing checks leave creation time, current run status, and
 completed task counts blank. Legacy and Batch references can appear with
 unverified original storage identity. Check the original location before reopening with
 `read_scoring_run()`. Use `scoring_status()` for current progress when
-working in the original store. For a supported pending Batch job,
+working in the original store. If a Decisions run was interrupted before R
+saved its original preparation seal, keep the directory for reconciliation.
+Start a new run in a separate directory only after confirming the original
+work was unsent. For a supported pending Batch job,
 continue collection from the original handle. Reopening and collecting follow
 the original work. Retry requires a supported recovery step and verified
 eligibility, which cannot be inferred from a missing score or a status in a

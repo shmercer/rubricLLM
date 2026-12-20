@@ -72,14 +72,13 @@ if (FALSE) {
   write.csv(rehearsal, rehearsal_input, row.names = FALSE, fileEncoding = "UTF-8")
   interrupted_spec <- spec
   interrupted_spec$input <- list(path = rehearsal_input, format = "csv")
-  # Use FALSE for the reviewed shared console's ordinary Decisions path.
-  score_responses(interrupted_spec, interruption_dir, recovery_safe = TRUE)
+  score_responses(interrupted_spec, interruption_dir)
 }
 
 # 4. Restart RStudio in the same project and source this file again.
 # List the runs, then choose the original directory from section 3.
-# Bound preparations can be verified in discovery. Use scoring_status() to
-# verify the saved backend reference for an ordinary Decisions run.
+# Check for a verified original preparation. If no seal was saved, keep
+# the directory for reconciliation and leave that run in place.
 if (FALSE) {
   runs <- list_scoring_runs(project)
   print(runs)

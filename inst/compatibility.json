@@ -4,11 +4,11 @@
     "name": "judgmentllm",
     "version": "0.1.0a3",
     "repository": "https://github.com/shmercer/judgmentllm",
-    "commit": "7669a860083c86a36f001400e8fc818f8f90369a",
-    "tree": "2a0df42608302411e7bfd626cb7f99a2166b5533",
+    "commit": "2443a4c76c98ef2a4fec605feb51afc4cf9d1e0e",
+    "tree": "2ca380f004dec671b2b6b996acf76ff031b3cba4",
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
-    "wheel_sha256": "d7741867367402c4b2d6385b1f46ee162a235cc4b5217773b1093c5b067af7ad",
-    "package_payload_sha256": "c7b9ebc0cbe100e8094ffb8001286ca1ec05cc11cfb6d1580a221dea6e1e77ab"
+    "wheel_sha256": "983339ea47f5a002eb2c79f0056b1c5cbbf755d78efa14aa018de90816fe840d",
+    "package_payload_sha256": "c3884ce39eee8fe8e48bb13a5e55b96e4e30082ff10199a0720e363fd627139f"
   },
   "batch_terminal_outcomes_backend": {
     "name": "judgmentllm",

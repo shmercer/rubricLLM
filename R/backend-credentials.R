@@ -35,21 +35,23 @@ explicit_backend_key <- function(api_key) {
   key
 }
 
+validate_explicit_backend_key <- function(provider, api_key) {
+  if (is.null(provider) || !length(backend_key_variables[[provider]])) {
+    stop("This operation has no supported explicit API-key source.", call. = FALSE)
+  }
+  if (provider == "vertex" && Sys.getenv(vertex_mode_variable) != "api_key") {
+    stop("Select Vertex API-key mode explicitly with JUDGMENTLLM_VERTEX_AUTH_MODE=api_key.",
+         call. = FALSE)
+  }
+  explicit_backend_key(api_key)
+}
+
 backend_credential_env <- function(provider, api_key, offline_status = FALSE) {
   if (!is.null(provider) && !credential_choice(provider, names(backend_key_variables))) {
     stop("Select an exact JudgmentLLM provider for credential handoff.", call. = FALSE)
   }
   selected <- if (!is.null(provider)) backend_key_variables[[provider]]
-  if (!is.null(api_key)) {
-    if (!length(selected)) {
-      stop("This operation has no supported explicit API-key source.", call. = FALSE)
-    }
-    if (provider == "vertex" && Sys.getenv(vertex_mode_variable) != "api_key") {
-      stop("Select Vertex API-key mode explicitly with JUDGMENTLLM_VERTEX_AUTH_MODE=api_key.",
-           call. = FALSE)
-    }
-    api_key <- explicit_backend_key(api_key)
-  }
+  if (!is.null(api_key)) api_key <- validate_explicit_backend_key(provider, api_key)
 
   keys <- if (offline_status) unlist(backend_key_variables, use.names = FALSE) else selected
   env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1",

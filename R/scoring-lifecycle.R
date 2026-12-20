@@ -50,9 +50,9 @@
 #'
 #'   For bound Decisions, status and recovery verify the original
 #'   preparation identity and seal before using the run. Status is read-only
-#'   and does not require receipt synchronization. A lost prepare or
-#'   start reply can be recovered from the original directory in a fresh R
-#'   session. An unverifiable preparation signals
+#'   and does not require receipt synchronization. If R saved the original
+#'   seal before the call was interrupted, reopen the original directory in
+#'   a fresh R session to verify the run. An unverifiable preparation signals
 #'   `rubricllm_run_identity_error` and requires reconciliation. Stock mock
 #'   and supported OpenAI, Gemini and TypeSafe Jev Decisions recovery use the same
 #'   sealed start. Use the reviewed wheel for the original grouping and the
@@ -68,6 +68,9 @@
 #'   for ordinary resume. Explicit snapshot recovery uses the sealed
 #'   configuration even if the staged file still exists. Pass the same mock
 #'   fixture again if one was used.
+#'   Decisions continuation requires the original preparation seal saved
+#'   before dispatch. If R stopped before saving it, keep the store for
+#'   reconciliation. Start in a new directory only for confirmed unsent work.
 #'   Recovery can use the provider and incur charges for eligible unfinished
 #'   work. For an explicit retry, JudgmentLLM checks request membership,
 #'   eligibility and operation identity, and retains earlier attempts in the
@@ -164,7 +167,6 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
   }
   target <- scoring_lifecycle_target(run, backend)
   run <- target$run
-  ordinary <- ordinary_decisions_handle(run)
   config_args <- if (!use_frozen_snapshot) {
     config <- file.path(run$store, "scoring.json")
     if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file")) {
@@ -174,27 +176,9 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
     c("--config", config)
   }
   fixture_args <- live_fixture_args(run, mock_fixture)
-  display <- NULL
-  drain <- FALSE
-  on.exit(scoring_progress_stop(display, drain), add = TRUE)
-  if (ordinary && scoring_progress_requested(progress)) {
-    suspendInterrupts(display <- scoring_progress_display())
-  }
-  callback <- if (!is.null(display)) scoring_progress_reader(display$write_input, decisions_mode = run$mode)
-  response <- scoring_lifecycle_call(if (ordinary) c("runs", "resume") else "resume", run, target$backend,
-                         extra = c(config_args, frozen_args, retry_args, fixture_args,
-                                   if (!is.null(callback)) "--decisions-progress",
-                                   if (ordinary) c("--expected-seal", target$reference$source_manifest_sha256)),
-                         api_key = api_key, timeout = timeout, stderr_callback = callback)
-  if (ordinary) {
-    status <- attr(response, "exit_status")
-    run[c("run_status", "outcome", "exit_status", "category", "retryable", "counts")] <-
-      list(response$run_status, live_exit_outcome(status), status, response$error$category,
-           response$error$retryable, response$data[live_count_fields])
-    write_live_handle(run, file.path(run$store, "run-handle.json"))
-  }
-  drain <- TRUE
-  response
+  scoring_lifecycle_call("resume", run, target$backend,
+                         extra = c(config_args, frozen_args, retry_args, fixture_args),
+                         api_key = api_key, timeout = timeout)
 }
 
 scoring_retry_args <- function(task_ids, retry_id, allow_completed) {
@@ -274,7 +258,9 @@ reject_batch_in_live_lifecycle <- function(run) {
 
 scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
   reject_batch_in_live_lifecycle(run)
+  if (unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
   if (grouped_decisions_handle(run)) {
+    require_saved_decisions_seal(run)
     if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
     backend <- scoring_run_backend(run, backend)
     return(prove_grouped_decisions(run, backend, inspect = inspect))
@@ -293,12 +279,6 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
   }
 
   backend <- scoring_run_backend(run, backend)
-  if (ordinary_decisions_handle(run)) {
-    verify_decisions_backend(backend, run, roles = study_batch_backend_role)
-    status <- scoring_lifecycle_call(c("runs", "status"), run, backend)
-    reference <- validate_decisions_saved_reference(status, run, "resume")
-    return(list(run = run, backend = backend, status = status, reference = reference))
-  }
   if (is.null(run_id)) {
     page <- scoring_lifecycle_call(c("runs", "list"), run, backend, extra = c("--limit", "2"))
     records <- page$data[["runs"]]
@@ -315,6 +295,12 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
     run_id <- record[["run_id"]]
   }
   status <- scoring_lifecycle_call(c("runs", "status"), run, backend, run_id = run_id)
+  # A legacy receipt may lack a schema marker or its staged configuration.
+  # Backend status may identify a Decisions run, but cannot provide its seal
+  # as authorization for any action.
+  if (!is.null(status$data[["saved_run"]]) || !is.null(status$data[["decisions"]])) {
+    require_saved_decisions_seal(run)
+  }
   list(run = run, backend = backend, status = status)
 }
 
@@ -340,7 +326,7 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout,
                                      stderr_callback = stderr_callback)
     } else if (identical(name, "runs start") && bound_rubric_decisions_route(run)) {
-      run_backend_credential_process(backend$executable, args, run$provider,
+      run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      check_configured = TRUE, timeout = timeout,
                                      stderr_callback = stderr_callback)
     } else {

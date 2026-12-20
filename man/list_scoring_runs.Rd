@@ -39,9 +39,8 @@ cannot be verified has an explanation in \code{detail}. Its \code{location}
 describes where it was found. A local record alone cannot verify status
 or establish an original run identity. Legacy runs and Batch audits
 can remain visible without a verified executable storage identity.
-The ordinary Decisions receipt records the original local directory.
-Reopen it explicitly and use \code{\link[=scoring_status]{scoring_status()}} to verify the backend
-reference. That separate operation can create database coordination files.
+A Decisions receipt without a saved original seal remains visible for
+reconciliation. A verified preparation proof is required for continuation.
 
 Discovery examines directories at most four levels below \code{path} and
 visits at most 2,048 directories and inspects up to 128 recognized

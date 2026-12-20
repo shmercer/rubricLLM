@@ -64,13 +64,7 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE)
   saved <- reference$digest
   backend <- decisions_results_backend(run, backend)
   if (is.null(saved)) {
-    if (ordinary_decisions_handle(run)) {
-      status <- scoring_lifecycle_call(c("runs", "status"), run, backend)
-      reference_seal <- validate_decisions_saved_reference(status, run, "resume")
-      run$source_manifest_sha256 <- reference_seal$source_manifest_sha256
-    } else {
-      prove_grouped_decisions(run, backend, inspect = TRUE)
-    }
+    prove_grouped_decisions(run, backend, inspect = TRUE)
     cut <- decisions_results_call("publish-decisions", run, backend)
   } else {
     cut <- decisions_results_call("open-decisions", run, backend, saved)
@@ -203,14 +197,14 @@ decisions_results_handle <- function(run) {
       run
     )
   }
-  if (is.null(run$run_id) ||
-      (!ordinary_decisions_handle(run) &&
-        (!grouped_decisions_handle(run) || !result_sha256(run[["source_manifest_sha256"]])))) {
+  if (ordinary_decisions_handle(run)) require_saved_decisions_seal(run)
+  if (is.null(run$run_id) || !grouped_decisions_handle(run)) {
     stop(errorCondition(paste(
-      "Result handoff requires the original recovery_safe = TRUE Decisions handle",
+      "Result handoff requires the original sealed Decisions handle",
       "with its saved preparation proof."
     ), class = "rubricllm_run_identity_error", run = run))
   }
+  require_saved_decisions_seal(run)
   run
 }
 

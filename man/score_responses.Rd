@@ -38,7 +38,8 @@ in the scoring subprocess environment. The backend resolves credentials.}
 For recovery-safe scoring it applies separately to prepare and start.}
 
 \item{mock_fixture}{Optional path to a synthetic fixture for the installed
-CLI's \code{--mock-fixture} option. Available for \code{mock} / \code{synthetic} only.}
+CLI's \code{--mock-fixture} option on the unbound \code{mock} / \code{synthetic} path.
+Omit it for sealed Decisions start.}
 
 \item{recovery_safe}{Logical. Set to \code{TRUE} to require a durable preparation
 identity and verified seal before starting an eligible V4 Decisions run.}
@@ -64,8 +65,8 @@ only R.
 Score responses in a live or managed bulk-live JudgmentLLM run
 }
 \details{
-The reviewed shared study console saves the ordinary V4 Decisions
-run ID and original directory identity before launch. After an
+With the reviewed shared study console, V4 Decisions scoring
+prepares offline and records the verified original seal before dispatch. After an
 interruption, reopen that directory with \code{\link[=read_scoring_run]{read_scoring_run()}} and use
 \code{\link[=scoring_status]{scoring_status()}} to verify the backend reference. Explicit continuation
 through \code{\link[=resume_scoring]{resume_scoring()}} uses the verified saved seal. Keep the staged

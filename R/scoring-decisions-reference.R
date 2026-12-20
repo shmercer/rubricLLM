@@ -4,9 +4,18 @@ common_study_backend <- function(backend) {
 
 ordinary_decisions_handle <- function(run) identical(run[["decisions_reference_version"]], 1L)
 
-ordinary_decisions_id <- function() {
-  id <- new_scoring_run_id()
-  paste0(substr(id, 1L, 12L), "4", substr(id, 14L, 16L), "8", substr(id, 18L, 32L))
+unsealed_decisions_handle <- function(run) {
+  if (grouped_decisions_handle(run)) return(FALSE)
+  if (ordinary_decisions_handle(run) ||
+      (isTRUE(grouped_decisions_route(run)) && !identical(run$provider, "mock"))) return(TRUE)
+  if (!identical(run$provider, "mock") || !identical(run$endpoint, "synthetic") ||
+      !run$mode %in% live_modes) return(FALSE)
+  path <- file.path(run$store, "scoring.json")
+  info <- fs::file_info(path, follow = FALSE, fail = FALSE)
+  if (!isTRUE(info$type == "file") || !isTRUE(info$size <= 16 * 1024^2)) return(FALSE)
+  config <- tryCatch(jsonlite::parse_json(rawToChar(readBin(path, "raw", n = info$size))),
+                     error = function(e) NULL, warning = function(w) NULL)
+  is.list(config) && identical(config[["schema_version"]], 4L)
 }
 
 ordinary_decisions_store_identity <- function(store) {
@@ -25,19 +34,13 @@ ordinary_decisions_location_error <- function() {
   ))
 }
 
-validate_decisions_saved_reference <- function(status, run, continuation) {
-  reference <- status$data[["saved_run"]]
-  if (!result_has_fields(reference, c("reference_version", "run_id", "store",
-                                      "source_manifest_sha256", "mode", "continuation")) ||
-      !identical(reference$reference_version, 1L) ||
-      !identical(reference$run_id, run$run_id) ||
-      !live_store_matches(reference, run) ||
-      !identical(reference$mode, run$mode) ||
-      !identical(reference$continuation, continuation) ||
-      !result_sha256(reference$source_manifest_sha256) ||
-      (!is.null(run$source_manifest_sha256) &&
-       !identical(reference$source_manifest_sha256, run$source_manifest_sha256))) {
-    grouped_decisions_identity_error(run)
+require_saved_decisions_seal <- function(run) {
+  if (!result_sha256(run$source_manifest_sha256)) {
+    stop(errorCondition(
+      paste("The R receipt has no trusted original Decisions seal.",
+            "Preserve this store for reconciliation.",
+            "If the work is confirmed unsent, explicitly start a new run in a new directory."),
+      class = "rubricllm_run_identity_error", run = run
+    ))
   }
-  reference
 }

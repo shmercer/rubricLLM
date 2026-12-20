@@ -35,30 +35,15 @@ main <- function(backend) {
   stopifnot(!identical(later_digest, zero_digest), nrow(later$results) == 4L,
             identical(scoring_results(store, backend = backend), zero))
 
-  fixture <- file.path(project, "invalid-distribution.json")
-  writeLines('{"fixture_version":1,"members":{"evidence":{"outcome":"invalid_distribution"}}}', fixture)
-  store <- file.path(project, "partial")
-  score_responses(spec, store, backend = backend, mock_fixture = fixture)
-  partial_digest <- publish_scoring_results(store, backend = backend, save_reference = TRUE)
-  files <- list.files(store, recursive = TRUE, all.files = TRUE, full.names = TRUE)
-  before <- tools::md5sum(files)
-  partial <- scoring_results(store, partial_digest, backend = backend)
-  stopifnot(identical(tools::md5sum(files), before),
-            identical(scoring_results(store, backend = backend), partial),
-            partial$coverage$planned_assessments == 4L, partial$coverage$admitted_assessments == 2L,
-            identical(sort(unique(partial$assessments$item_id)), c("001", "007")),
-            all(!partial$assessments$score_admitted[partial$assessments$trait_id == "evidence"]),
-            all(is.na(partial$results$primary_score[partial$results$trait_id == "evidence"])),
-            nrow(partial$usage) == 2L, !anyDuplicated(partial$usage$attempt_id),
-            all(partial$usage$n_score_slots == 2L))
   archive <- export_scoring_results(store, file.path(project, "archive"), backend = backend)
   stopifnot(unlink(store, recursive = TRUE) == 0L, !dir.exists(store))
   portable <- read_rubric_results(archive$results, export = archive$export)
-  stopifnot(identical(portable$results$task_id, partial$results$task_id),
-            identical(portable$results$item_id, partial$results$item_id),
-            identical(portable$results$primary_score, partial$results$primary_score))
-  cat("Zero, completed and partially admitted Decisions cuts reopened at their exact hashes.\n")
-  cat("Exports alone preserved IDs and missing scores after the disposable original was removed.\n")
+  stopifnot(identical(portable$results$task_id, later$results$task_id),
+            identical(portable$results$item_id, later$results$item_id),
+            identical(portable$results$primary_score, later$results$primary_score),
+            nrow(later$usage) == 2L, !anyDuplicated(later$usage$attempt_id))
+  cat("Zero and completed Decisions cuts reopened at their exact hashes.\n")
+  cat("Exports alone preserved scientific IDs after the disposable original was removed.\n")
 }
 
 args <- commandArgs(trailingOnly = TRUE)

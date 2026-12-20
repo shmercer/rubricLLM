@@ -1,5 +1,12 @@
 # rubricLLM 0.0.0.9000
 
+* Use the shared JudgmentLLM build from #290 for the direct-scoring and
+  comparative study workflows.
+
+* Save the verified original Decisions preparation seal before dispatch.
+  Recovery and publication require that seal, and a replacement preparation
+  in the same directory cannot take over the saved reference.
+
 * Use the shared reviewed JudgmentLLM build for study execution. Ordinary
   Decisions scoring saves an original run ID before launch and continues
   explicitly under the backend's saved seal. Publish and reopen immutable
