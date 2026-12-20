@@ -1,5 +1,8 @@
 # rubricLLM 0.0.0.9000
 
+* Keep the editable rubric rehearsal separate from the pairwiseLLM example
+  in a shared project. Reopening the guide preserves local edits.
+
 * Resolve the Batch terminal diagnostics directory before verifying published
   artifacts, including on systems that use aliased temporary paths.
 
