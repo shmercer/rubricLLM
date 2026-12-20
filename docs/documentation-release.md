@@ -1200,10 +1200,26 @@ See the [data licenses](../inst/extdata/README.md) and the
 
 The `consolidated_native_batch_backend` entry in
 [`inst/compatibility.json`](../inst/compatibility.json) identifies the shared
-JudgmentLLM build from commit `013fdc5431746845f90dadd25b132dbba099277e`.
+JudgmentLLM build from commit `2443a4c76c98ef2a4fec605feb51afc4cf9d1e0e`
+and tree `2ca380f004dec671b2b6b996acf76ff031b3cba4`.
 Use the matching wheel and installed package fingerprint. OpenAI Responses,
 Anthropic Messages and Gemini Developer study preparations use this role.
-Earlier saved stores retain their original compatibility entries.
+Use the updated wheel to reopen studies from the previous shared build at
+their original locations. Earlier route-specific compatibility entries
+remain available.
+
+The installed Linux verification runs the editable synthetic study against
+this wheel, interrupts a sealed synthetic scoring call before R returns,
+and reopens its original run in a fresh R session. It also checks that a
+copied or moved run cannot authorize execution and that copied result
+exports retain IDs and missing scores. It verifies exact Decisions previews
+through ordinary console discovery. Run the same check with an already
+reviewed installation and a temporary directory on local ext4 storage.
+
+```sh
+bash scripts/check-installed-backend.sh /path/to/reviewed.whl /path/to/venv --synthetic-study
+python3 scripts/check-common-decisions-recovery.py /path/to/venv/bin/judgmentllm /path/to/R-library /new/local/project
+```
 
 The installed identity command advertises named audit schemas through V4.
 This exact build also verifies V5 Gemini Developer snapshots through
@@ -1212,3 +1228,19 @@ uses those public commands for V5 evidence. It leaves Gemini production retry
 gated by the provider qualification and preserves the independent cancellation
 scope. Use the [consolidated Batch walkthrough](../vignettes/batch-workflows.Rmd#prepare-and-recover-a-study-batch)
 for the public sequence.
+
+The ordinary Decisions check interrupts the installed public R call after
+the backend seals the preparation. A fresh session reopens the original
+receipt, publishes a historical cut, and explicitly continues the same run.
+It verifies the planned denominator, prior cut and once-only physical usage.
+Decisions scoring prepares offline and saves the verified original seal
+before its first start. Recovery checks that seal and the original
+preparation identity. The backend rechecks both under executor ownership.
+A receipt interrupted before the seal is saved is available for local
+reconciliation. Start again in a new directory only after confirming the
+work was unsent. Legacy ordinary receipts without an original seal cannot
+authorize continuation or publication. Existing portable exports remain
+readable in R.
+Run session and platform acceptance separately in an installed RStudio
+session. Use the editable synthetic study and check exports with R alone in
+a directory that contains only portable research files.

@@ -1018,8 +1018,9 @@ question keys. These commitments are available once the CLI seals the requests.
 ### Scoped exact prepared preview for direct Decisions scoring
 
 `preview_scoring(..., prepared = TRUE)` calls the public
-`templates preview --item-id ID [--trait ID] --prepared --json` on the separate
-`prepared_preview_backend` pin. The wrapper checks for the advertised flag
+`templates preview --item-id ID [--trait ID] --prepared --json` on a reviewed
+console. Ordinary discovery checks the installed build against the shared
+or applicable scoped pin. The wrapper checks for the advertised flag
 and validates envelope and preview version 1. An exact view includes
 the requested route and mode, local wire protocol, ordered physical requests,
 task and question membership, exemplar selections, and byte commitments.
@@ -1029,6 +1030,13 @@ key order and explicit labels against the ordered commitments. Gemini
 criteria can contain both a label and its description. R preserves those
 strings verbatim and uses the separate scale mapping for the category codes.
 It returns the original `payload_text` alongside the decoded `body`.
+The reviewed `consolidated_native_batch_backend` build also supplies
+`prompt_text`, the retained display of the shared input and ordered
+question instructions for a physical request. R verifies its UTF-8 byte
+length and SHA-256 against `prompt` and returns the original text. The
+exact provider JSON is `payload_text`, verified separately against
+`payload`. Exact reports from earlier backends may omit `prompt_text`.
+[JudgmentLLM #283](https://github.com/shmercer/judgmentllm/pull/283)
 Use the ordered question commitments to match task and trait IDs to native
 question keys. OpenAI uses a named question array. Gemini and Jev use keyed
 objects. Read the shared input under `body$input` for OpenAI and Gemini or
@@ -1055,7 +1063,8 @@ preparation.
 ### Scoped exact prepared preview for Responses native Batch
 
 Use `preview_scoring(prepared = TRUE)` for V3 direct rubric `openai/responses`
-in `batch_native` mode with the scoped `terra_batch_preview_backend` wheel
+in `batch_native` mode on the shared reviewed console. Historical
+installations can use the scoped `terra_batch_preview_backend` wheel
 for `gpt-6.1-terra` or the scoped `luna_batch_preview_backend` wheel for
 `gpt-6-luna`. The scope uses `openai.responses.text.format` with native
 structured output, cache off, no requested tier and a built-in or simple

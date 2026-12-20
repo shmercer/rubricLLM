@@ -15,8 +15,9 @@ as_score_table(
 as_probability_table(results, attempt_ids = NULL)
 }
 \arguments{
-\item{results}{The list returned by \code{\link[=read_rubric_results]{read_rubric_results()}} or the verified
-cut returned by \code{\link[=scoring_results]{scoring_results()}}.}
+\item{results}{The list returned by \code{\link[=read_rubric_results]{read_rubric_results()}}, the verified
+cut returned by \code{\link[=scoring_results]{scoring_results()}}, or coverage from
+\code{\link[=scoring_batch_coverage]{scoring_batch_coverage()}}.}
 
 \item{layout}{Score table layout, \code{"long"} or \code{"wide"}.}
 
@@ -40,7 +41,8 @@ other than \code{complete} counts toward \code{n_failed}. \code{attr(x, "export"
 original control envelope if supplied at import, including its
 completeness flag. Wide tables record the score field in \code{attr(x, "value")}.
 Tables from a verified cut also carry \code{handoff_sha256} and \code{bundle_id}
-attributes.
+attributes when available. Tables from Batch coverage carry the verified
+\code{planned_assessments} and exact \code{bundle_id} as attributes.
 }
 \description{
 Build offline score and probability tables
@@ -67,6 +69,12 @@ logical task for a run/item/trait cell is an error. Cells contain the
 supplied field from the chosen complete attempt, or a typed \code{NA} for a
 missing task, unsuccessful selection, or unavailable value. The attempt
 attribute retains the identities and outcomes behind these cells.
+
+With \code{\link[=scoring_batch_coverage]{scoring_batch_coverage()}} input, both score layouts use the
+verified plan. The long table has one row with missing outcome and
+score fields for each assessment with no result in the selected cut.
+The wide table includes completely missing essays and traits. Missing
+assessments add no attempts or probability rows.
 }
 \examples{
 path <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")

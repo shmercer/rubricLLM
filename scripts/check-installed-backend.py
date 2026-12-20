@@ -8,9 +8,11 @@ import json
 import os
 import runpy
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import time
 from ctypes import CDLL, Structure, byref, c_char_p, c_int, c_uint, c_uint32, c_uint64, c_void_p
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -656,12 +658,85 @@ with ExitStack() as stack:
     print(f"{root.name}: one POST with the exact #39 payload and no redispatch.", flush=True)
 
 
+def check_synthetic_study(scripts, wheel, home, console):
+    pin = verify_scoped_wheel(scripts, wheel, "consolidated_native_batch_backend")
+    identity = json.loads(subprocess.check_output([console, "installed-identity", "--json"]))
+    assert identity["data"]["package_payload_sha256"] == pin["package_payload_sha256"]
+    env = dict(os.environ, PATH=os.pathsep.join((str(console.parent), os.environ["PATH"])))
+    r = ["Rscript", "--vanilla", scripts / "check-synthetic-study.R"]
+    project = home / "synthetic-offline-study"
+    project.mkdir()
+    subprocess.run([*r, project, "study"], cwd=project, env=env, check=True, timeout=120)
+
+    interrupted = home / "synthetic-interruption"
+    interrupted.mkdir()
+    with subprocess.Popen([*r, interrupted, "interrupt"], env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        def pause_original_start():
+            proc = Path("/proc")
+            children = proc / str(process.pid) / "task" / str(process.pid) / "children"
+            try:
+                for child in children.read_text().split():
+                    try:
+                        args = (proc / child / "cmdline").read_bytes()
+                    except FileNotFoundError:
+                        continue
+                    if b"\0runs\0start\0" in args and b"\0--preparation-seal\0" in args:
+                        try:
+                            worker = os.pidfd_open(int(child))
+                        except ProcessLookupError:
+                            continue
+                        try:
+                            # Hold only this synthetic worker so the R call
+                            # cannot finish between observation and SIGINT.
+                            signal.pidfd_send_signal(worker, signal.SIGSTOP)
+                        except ProcessLookupError:
+                            os.close(worker)
+                            continue
+                        return worker
+            except FileNotFoundError:
+                pass
+            return None
+
+        worker = None
+        try:
+            deadline = time.monotonic() + 30
+            while worker is None:
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("Synthetic scoring did not reach the interruption point.")
+                worker = pause_original_start()
+                if worker is None:
+                    time.sleep(0.025)
+            process.send_signal(signal.SIGINT)
+            output, errors = process.communicate(timeout=15)
+            if process.returncode != 130 or output.strip():
+                raise RuntimeError(f"Expected interruption before an R result: {errors.decode()}")
+        finally:
+            if process.poll() is None:
+                process.kill()
+            if worker is not None:
+                try:
+                    signal.pidfd_send_signal(worker, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                finally:
+                    os.close(worker)
+    subprocess.run([*r, interrupted, "restart"], env=env, check=True, timeout=45)
+    # The discovery checks repeatedly launch the CLI to verify installed identity.
+    # Keep this subprocess bounded within the seven-minute CI step.
+    subprocess.run(["Rscript", "--vanilla", scripts / "check-prepared-preview.R", console,
+                    "--require-prompt-text", "--discover"], env=env, check=True, timeout=180)
+
+
 if __name__ == "__main__":
     block_sockets()
     home = Path(os.environ["HOME"])
     os.chdir(home)
     scripts = Path(__file__).resolve().parent
     console = Path(sys.executable).with_name("judgmentllm")
+    if sys.argv[2:] == ["--synthetic-study"]:
+        check_synthetic_study(scripts, Path(sys.argv[1]), home, console)
+        sys.exit()
     if sys.argv[2:] == ["--batch-progress"]:
         pin = verify_scoped_wheel(scripts, Path(sys.argv[1]), "batch_progress_backend")
         print(f"Verified JudgmentLLM {pin['commit']} wheel {pin['wheel_sha256']}.", flush=True)

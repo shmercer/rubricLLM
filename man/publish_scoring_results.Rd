@@ -10,18 +10,16 @@ publish_scoring_results(run, backend = NULL, save_reference = FALSE)
 scoring_results(run, handoff_sha256, backend = NULL)
 }
 \arguments{
-\item{run}{The original live or managed bulk-live run for OpenAI Decisions,
-Gemini Developer \code{gemini-decision-1} or TypeSafe Jev \verb{jev-1.14.0}, as a
-handle from \code{\link[=score_responses]{score_responses()}} with \code{recovery_safe = TRUE}, or its
-original directory. The saved preparation proof must be available for
-either grouped or explicit single-question scoring.}
+\item{run}{The original live or managed bulk-live Decisions handle from
+\code{\link[=score_responses]{score_responses()}} or its original directory. Use the common reviewed
+backend for ordinary and synthetic Decisions snapshots. Earlier reviewed
+backends still read their supported bound Decisions cuts.}
 
 \item{backend}{\code{NULL} to use the \code{rubricllm.backend} option, then
 \code{RUBRICLLM_BACKEND}, then the first executable \code{judgmentllm} on \code{PATH}.
 An explicit executable path or \code{\link[=rubricllm_backend]{rubricllm_backend()}} descriptor takes
-precedence. Use the verified \code{jev_decisions_results_backend} wheel in
-\code{compatibility.json} for all three routes. The earlier OpenAI and Gemini
-result pins remain available for their supported cuts.}
+precedence. The common reviewed backend is
+\code{consolidated_native_batch_backend} in \code{compatibility.json}.}
 
 \item{save_reference}{Logical. Set to \code{TRUE} to save one result reference
 beside the original run handle. The default returns the publication
@@ -42,6 +40,8 @@ are \code{NA}. Reported cost retains the original decimal string.
 For Gemini and Jev, \code{transport_rejection} on each physical usage row contains
 the verified definitive rejection evidence when present. The linked
 logical results retain their original \code{errored} status.
+A snapshot also returns cut-specific \code{coverage} and the planned
+\code{assessments}, with indicators for committed results and admitted scores.
 Use \link[=summary.rubric_scoring_results]{summary()} for an offline overview.
 }
 \description{
@@ -50,10 +50,9 @@ Publish and reopen verified Decisions rubric results
 \details{
 Both operations run offline without provider credentials.
 Publication explicitly writes derived result artifacts in the original
-store. The backend requires every original question to have a committed
-result and every original request to have a settled disposition.
-Invalid or unsuccessful trait results are included. Uncertain sends
-block publication.
+store. The common backend supports snapshots with partial or zero
+committed results. An earlier console may require a settled run.
+Invalid or unsuccessful trait results are included.
 
 \code{save_reference = TRUE} saves the verified digest in
 \code{rubricllm-result-reference.json} beside the original run handle.

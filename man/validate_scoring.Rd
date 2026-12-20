@@ -40,13 +40,19 @@ complete request. Supply it to select a request when an item has several.}
 
 \item{prepared}{Logical. Use \code{TRUE} for the exact initial prepared requests
 of a V4 rubric item on OpenAI Decisions, Gemini Decisions, or TypeSafe
-Jev in live or managed bulk-live mode, using the \code{prepared_preview_backend}
-wheel. For V3 cache-off OpenAI Responses native Batch, use the
+Jev in live or managed bulk-live mode. Use the reviewed
+\code{consolidated_native_batch_backend} wheel for Decisions with retained
+prompt text or \code{prepared_preview_backend} for the earlier Decisions view.
+The shared reviewed wheel also supports V3 cache-off OpenAI Responses
+native Batch and explicit-cache native Batch on GPT-6.1 Terra,
+GPT-6 Luna, Claude Haiku 5.5 and Claude Sonnet 5.5. An explicit-cache
+preview requires the shared reviewed build. For a scoped historical installation, use the
 \code{terra_batch_preview_backend} wheel for \code{gpt-6.1-terra} or the
-\code{luna_batch_preview_backend} wheel for \code{gpt-6-luna}. Supply \code{item_id} and the
-installed console as an explicit \code{backend}. Verify the wheel SHA-256 in
-\code{compatibility.json} at installation because the wheels report the same
-version. Gemini Developer native Batch supports the rendered preview
+\code{luna_batch_preview_backend} wheel for \code{gpt-6-luna}. Supply \code{item_id}.
+The ordinary setup can discover a reviewed compatible console. For a
+historical installation, supply its console as \code{backend}. Verify the
+wheel SHA-256 in \code{compatibility.json} at installation because the wheels
+report the same version. Gemini Developer native Batch supports the rendered preview
 (\code{prepared = FALSE}).}
 
 \item{result}{An envelope returned by \code{\link[=validate_scoring]{validate_scoring()}} or
@@ -54,7 +60,9 @@ version. Gemini Developer native Batch supports the rendered preview
 }
 \value{
 The versioned JudgmentLLM control envelope as a list, with
-\code{backend_version} and \code{exit_status} attributes. The \code{data} member has
+\code{backend_version} and \code{exit_status} attributes. A plan also has a
+\code{scoring_route} attribute with the requested model and execution mode.
+The \code{data} member has
 these command-specific fields.
 \itemize{
 \item \code{validate_scoring()} provides \code{valid}, counts, and structured \code{issues}.
@@ -79,9 +87,19 @@ protocol metadata and ordered \code{requests}. Each entry has ordered tasks,
 exemplar IDs, and prompt and payload commitments. Use \code{payload_text}
 for byte comparisons and \code{body} for the decoded native request.
 Decisions entries include shared input and question commitments with
-category labels and numeric mappings. Responses Batch entries include
-\code{prompt_text}, the native schema at \code{body$text$format$schema}, and
+category labels and numeric mappings. On Decisions backends that supply
+\code{prompt_text}, it is the retained display for the whole physical request.
+Its UTF-8 bytes are checked against \code{prompt}. The exact provider JSON in
+\code{payload_text} has a separate \code{payload} commitment. Older Decisions views
+can omit \code{prompt_text} or return it as \code{NULL} when the display is
+unavailable. Responses Batch entries
+include \code{prompt_text}, the native schema at \code{body$text$format$schema}, and
 \code{batch_member} with the commitment to the LF-terminated Batch row.
+Messages Batch entries expose the native schema at
+\code{body$output_config$format$schema} and a commitment to the framed member.
+In explicit-cache previews, \code{cache} records marked byte commitments,
+cohort counts, effective lifetime and available estimates for the
+bounded inspection. The preview makes no provider requests.
 The other availability states have empty requests and null route and
 preparation metadata.
 \item \code{print_scoring_preflight()} prints a compact view and invisibly returns

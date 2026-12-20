@@ -4,11 +4,21 @@
     "name": "judgmentllm",
     "version": "0.1.0a3",
     "repository": "https://github.com/shmercer/judgmentllm",
-    "commit": "013fdc5431746845f90dadd25b132dbba099277e",
-    "tree": "ced7a90c980db2f17cd733c4a94541ea6323bfe6",
+    "commit": "2443a4c76c98ef2a4fec605feb51afc4cf9d1e0e",
+    "tree": "2ca380f004dec671b2b6b996acf76ff031b3cba4",
     "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
-    "wheel_sha256": "c71dc98b06c5cb983be73a8e5af7b79f7607f72b20c1c5fdddb74b55a90ddb56",
-    "package_payload_sha256": "0587d2d60b1a3069e53c7ab9da848c048ea7ded2680dd67a76acfe7a018b7424"
+    "wheel_sha256": "983339ea47f5a002eb2c79f0056b1c5cbbf755d78efa14aa018de90816fe840d",
+    "package_payload_sha256": "c3884ce39eee8fe8e48bb13a5e55b96e4e30082ff10199a0720e363fd627139f"
+  },
+  "batch_terminal_outcomes_backend": {
+    "name": "judgmentllm",
+    "version": "0.1.0a3",
+    "repository": "https://github.com/shmercer/judgmentLLM",
+    "commit": "0bcb29af89aead6d1c88c3184e8856abf5c1a189",
+    "tree": "14ad72c5327cb7d1e590ed10c8a2c341f1ce9581",
+    "wheel": "judgmentllm-0.1.0a3-py3-none-any.whl",
+    "wheel_sha256": "4580eaf51b9ffcc775eebbf9062cfbcf8765e0e7c7e12cbe75b856f97886ac80",
+    "package_payload_sha256": "ba0b749584a6705a3a804796a6f905a6687aae5465306819a7c220743443f539"
   },
   "backend": {
     "name": "judgmentllm",

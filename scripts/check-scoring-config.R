@@ -552,7 +552,8 @@ check_prompt_authoring <- function(backend, generative, decisions, essay, anchor
   cat("Decisions drafts: separate shared input, per-trait exemplars and literal output override.\n")
 }
 
-run_installed_check <- function(console, probe = NULL, check = check_scoring_config) {
+run_installed_check <- function(console, probe = NULL, check = check_scoring_config,
+                                expect_offline = FALSE) {
   if (is.null(probe)) {
     check(rubricllm_backend(console))
     return(invisible(NULL))
@@ -574,9 +575,9 @@ run_installed_check <- function(console, probe = NULL, check = check_scoring_con
 
   check(rubricllm_backend(console))
   verified <- if (file.exists(receipts)) readLines(receipts, warn = FALSE) else character()
-  if (launches == 0L ||
+  if ((launches == 0L) != expect_offline ||
       !identical(verified[seq_along(verified) > before], rep("verified", launches))) {
-    stop("The isolated HOME and verified console must be confirmed for every R launch.", call. = FALSE)
+    stop("The observed console launches differ from the installed check's expectations.", call. = FALSE)
   }
   cat(sprintf("Verified the isolated HOME and installed console for all %d R launches.\n", launches))
 }
@@ -592,7 +593,8 @@ if (length(args) == 4L) {
     "check-batch-scoring.R" = function(backend) check_batch_scoring(backend, args[[4L]]),
     stop("Unknown installed backend check.", call. = FALSE)
   )
-  run_installed_check(args[[1L]], args[[2L]], check)
+  offline_reopen <- basename(args[[3L]]) == "check-live-scoring.R" && args[[4L]] == "reopen"
+  run_installed_check(args[[1L]], args[[2L]], check, expect_offline = offline_reopen)
   wait_console <- Sys.getenv("RUBRICLLM_TEST_BATCH_WAIT_CONSOLE")
   if (basename(args[[3L]]) == "check-batch-scoring.R" && nzchar(wait_console)) {
     root <- file.path(Sys.getenv("HOME"), "native batch-é")

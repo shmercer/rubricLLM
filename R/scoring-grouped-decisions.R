@@ -39,18 +39,19 @@ bound_rubric_decisions_route <- function(run) {
 
 jev_decisions_backend_role <- "jev_decisions_results_backend"
 gemini_decisions_backend_role <- "gemini_decisions_results_backend"
-gemini_decisions_backend_roles <- c(jev_decisions_backend_role, gemini_decisions_backend_role)
+gemini_decisions_backend_roles <- c("consolidated_native_batch_backend",
+                                    jev_decisions_backend_role, gemini_decisions_backend_role)
 openai_bound_progress_roles <- c("bound_decisions_progress_backend", gemini_decisions_backend_roles)
 
 rubric_decisions_backend_roles <- function(run, openai_roles) {
-  if (jev_bound_decisions_route(run)) return(jev_decisions_backend_role)
+  if (jev_bound_decisions_route(run)) return(c(study_batch_backend_role, jev_decisions_backend_role))
   if (gemini_bound_decisions_route(run)) return(gemini_decisions_backend_roles)
   openai_roles
 }
 
 grouped_decisions_can_start <- function(run, backend) {
   if (jev_bound_decisions_route(run)) {
-    verify_decisions_backend(backend, run, jev_decisions_backend_role)
+    verify_decisions_backend(backend, run, rubric_decisions_backend_roles(run))
     return(TRUE)
   }
   if (gemini_bound_decisions_route(run)) {
@@ -84,16 +85,30 @@ grouped_decisions_can_start <- function(run, backend) {
   ), run)
 }
 
-score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture, progress) {
-  if (!is.null(mock_fixture) || !is.null(api_key)) {
+score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture, progress,
+                                    common = FALSE) {
+  if (!is.null(mock_fixture) || (!is.null(api_key) && (!common || wire$provider == "mock"))) {
     grouped_decisions_unsupported(
-      "Bound Decisions uses configured session credentials. Omit api_key and mock_fixture."
+      if (common) "For sealed synthetic Decisions scoring, omit api_key and mock_fixture." else
+        "Bound Decisions uses configured session credentials. Omit api_key and mock_fixture."
     )
   }
-  target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout)
+  target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout, common = common)
   run <- target$run
+  outcome_path <- file.path(run$store, "run-outcome.json")
   if (grouped_decisions_can_start(run, target$backend)) {
-    response <- start_grouped_decisions(target, timeout, progress)
+    response <- tryCatch(
+      start_grouped_decisions(target, timeout, progress, api_key = api_key),
+      rubricllm_scoring_interrupted = function(e) {
+        # Record only the observed interruption. The original preparation
+        # proof is already durable; provider state must come from status.
+        run[c("run_status", "outcome", "exit_status", "category", "retryable", "counts")] <-
+          list(NULL, "interrupted", 130L, "interrupted", FALSE, NULL)
+        suspendInterrupts(tryCatch(write_live_handle(run, outcome_path),
+                                  rubricllm_run_storage_error = function(error) NULL))
+        stop(e)
+      }
+    )
     outcome <- live_exit_outcome(attr(response, "exit_status"))
   } else {
     response <- target$status
@@ -105,11 +120,11 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   )
   # Keep the synchronized pre-dispatch identity in its original directory
   # entry. The launch outcome can be reconstructed from backend status.
-  write_live_handle(run, file.path(run$store, "run-outcome.json"))
+  write_live_handle(run, outcome_path)
   scoring_run(run)
 }
 
-prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout) {
+prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, common = FALSE) {
   independent <- independent_bound_decisions_spec(wire)
   if (!(grouped_decisions_spec(wire) || independent) ||
       (identical(wire$provider, "typesafe") && !jev_bound_decisions_route(wire)) ||
@@ -130,14 +145,19 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout) {
   }
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE)
   handle_path <- file.path(run$store, "run-handle.json")
+  config <- file.path(run$store, "scoring.json")
+  guarded <- if (common) {
+    c("--expect-provider", run$provider, "--expect-endpoint", run$endpoint,
+      "--expect-config-sha256", digest::digest(config, algo = "sha256", file = TRUE))
+  }
   identity <- scoring_lifecycle_call(c("runs", "prepare-identity"), run, backend)
   run$preparation_identity <- identity$data$preparation_identity
   write_live_handle(run, handle_path)
   sync_grouped_receipts(run, c("scoring.json", "run-handle.json"))
 
   prepared <- scoring_lifecycle_call(c("runs", "prepare"), run, backend,
-    extra = c("--config", file.path(run$store, "scoring.json"),
-              "--preparation-identity", run$preparation_identity), timeout = timeout)
+    extra = c("--config", config, "--preparation-identity", run$preparation_identity, guarded),
+    timeout = timeout)
   if (!identical(prepared$run_status, "submitted") ||
       !identical(prepared$data$results, 0L) ||
       !identical(prepared$data$decisions$known_invocations, 0L) ||
@@ -215,14 +235,21 @@ valid_grouped_decisions_binding <- function(response, run) {
     result_sha256(data$source_manifest_sha256)
 }
 
+grouped_decisions_preparation_seal <- function(run, backend) {
+  if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
+  proof <- scoring_lifecycle_call(c("runs", "preparation-proof"), run, backend,
+                                  extra = c("--preparation-identity", run$preparation_identity))
+  original <- proof$data$source_manifest_sha256
+  if (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, original)) {
+    grouped_decisions_identity_error(run)
+  }
+  original
+}
+
 prove_grouped_decisions <- function(run, backend, status = NULL, inspect = FALSE) {
+  if (is.null(status)) require_saved_decisions_seal(run)
   seal <- tryCatch({
-    proof <- scoring_lifecycle_call(c("runs", "preparation-proof"), run, backend,
-                                    extra = c("--preparation-identity", run$preparation_identity))
-    original <- proof$data$source_manifest_sha256
-    if (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, original)) {
-      grouped_decisions_identity_error(run)
-    }
+    original <- grouped_decisions_preparation_seal(run, backend)
     if (is.null(status)) status <- scoring_lifecycle_call(c("runs", "status"), run, backend)
     original
   },
@@ -303,21 +330,26 @@ bound_decisions_progress_supported <- function(target, progress) {
   TRUE
 }
 
-start_grouped_decisions <- function(target, timeout, progress) {
+start_grouped_decisions <- function(target, timeout, progress, api_key = NULL) {
   run <- target$run
   seal <- run$source_manifest_sha256
   display <- NULL
   drain_display <- FALSE
   on.exit(scoring_progress_stop(display, drain_display), add = TRUE)
-  if (bound_decisions_progress_supported(target, progress)) {
+  common_progress <- scoring_progress_requested(progress) &&
+    common_study_backend(target$backend)
+  if (common_progress || bound_decisions_progress_supported(target, progress)) {
     suspendInterrupts(display <- scoring_progress_display())
   }
   callback <- if (!is.null(display)) {
-    scoring_progress_reader(display$write_input, preparing = "opening the original preparation")
+    scoring_progress_reader(display$write_input, preparing = "opening the original preparation",
+                            decisions_mode = if (common_progress) run$mode)
   }
   response <- scoring_lifecycle_call(c("runs", "start"), run, target$backend,
-    extra = c("--preparation-seal", seal, if (!is.null(callback)) "--progress-jsonl"),
-    timeout = timeout, stderr_callback = callback)
+    extra = c("--preparation-seal", seal, if (!is.null(callback)) {
+      if (common_progress) "--decisions-progress" else "--progress-jsonl"
+    }),
+    api_key = api_key, timeout = timeout, stderr_callback = callback)
   require_grouped_decisions_seal(response, run, seal)
   if (response$status == "ok" && response$run_status != "completed") {
     grouped_decisions_identity_error(run)

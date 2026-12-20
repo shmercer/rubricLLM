@@ -1,5 +1,47 @@
 # rubricLLM 0.0.0.9000
 
+* Resolve the Batch terminal diagnostics directory before verifying published
+  artifacts, including on systems that use aliased temporary paths.
+
+* Use the shared JudgmentLLM build from #290 for the direct-scoring and
+  comparative study workflows.
+
+* Save the verified original Decisions preparation seal before dispatch.
+  Recovery and publication require that seal, and a replacement preparation
+  in the same directory cannot take over the saved reference.
+
+* Use the shared reviewed JudgmentLLM build for study execution. Ordinary
+  Decisions scoring saves an original run ID before launch and continues
+  explicitly under the backend's saved seal. Publish and reopen immutable
+  Decisions snapshots with the original planned assessments and separate
+  physical usage.
+* Preview exact explicit-cache requests offline for supported OpenAI Responses
+  and Anthropic Messages Batch routes. Inspect prefix commitments and cohort
+  counts in the editable preview. New configurations default to cache OFF.
+* Read screened Batch terminal diagnostics on the shared build at the verified
+  named cut.
+
+* Read screened member diagnostics in `scoring_batch_coverage()` with the
+  reviewed JudgmentLLM #287 console. Original member evidence stays with the
+  physical attempt at the named cut. Gemini RPC codes retain their integer
+  type, and retry eligibility still comes from the separate inspector.
+
+* Keep saved-run discovery passive even for checkpointed stores. Verify bound
+  Decisions preparations, report terminal evidence from saved Batch audits,
+  and reserve original-run verification for storage-bound proofs. Portable
+  exports only report completeness when the pre-export status and row count
+  support it.
+
+* List saved runs locally with `list_scoring_runs()` and reopen a chosen
+  original with `read_scoring_run()`. Relocated or incompatible records
+  have separate diagnostics. Use the editable synthetic study to rehearse
+  ordinary scoring and reopen portable results offline.
+
+* Verify the retained Decisions `prompt_text` and the exact provider JSON
+  `payload_text` against their separate UTF-8 byte commitments in
+  `preview_scoring(prepared = TRUE)`. Earlier backends can omit `prompt_text`
+  from the preview (#28).
+
 * Check current OpenAI wave status before reporting readiness for a new retry.
   Inspect study Responses and Messages eligibility in bounded UID-file pages.
   Keep Gemini V5 job error codes separate from member errors and display the

@@ -8,7 +8,9 @@
 #'   supply the named cut ID for both partial and final results.
 #' @param backend A verified JudgmentLLM console. Use the
 #'   `consolidated_native_batch_backend` for study runs. With `NULL`, use
-#'   [rubricllm_backend()] to discover the console. Historical direct cuts
+#'   [rubricllm_backend()] to discover the console. The shared build and the
+#'   earlier reviewed `batch_terminal_outcomes_backend` supply screened
+#'   diagnostics for OpenAI v2, Anthropic v3 and Gemini Developer v5 cuts. Historical direct cuts
 #'   support the `rubric_batch_schedule_backend` in `compatibility.json`. The earlier
 #'   `openai_rubric_batch_schedule_backend` build still supports OpenAI.
 #'   For OpenAI waves, select the `openai_wave_rubric_schedule_backend` build.
@@ -34,7 +36,10 @@
 #'   * `attempts` contains one row per physical attempt, with provider job
 #'     state, verified scientific outcome and available screened codes.
 #'     Gemini V5 job diagnostics are in `job_error_code`. Member RPC
-#'     codes remain in `provider_code`.
+#'     codes remain in `provider_code`. With the diagnostics backend,
+#'     `terminal_outcome`, `provider_reason` and `judgmentllm_diagnostic`
+#'     describe verified original member failures and cancellations at the cut.
+#'     Gemini `provider_code` values are integers with this backend.
 #'   * `request_counts` counts the latest planned attempt for each distinct
 #'     physical request. Eligibility comes from original attempts.
 #'   * `cut`: run, preparation, audit and schedule identities, result
@@ -77,6 +82,10 @@
 #'   candidate list. If that reply exceeds the bounded output allowance,
 #'   member codes are unavailable and verified job and assessment evidence
 #'   still appears. Gemini production dispatch stays disabled.
+#'   With the diagnostics backend the physical attempt ledger gets its
+#'   member codes from the named audit cut. Missing diagnostics remain `NA`.
+#'   The provider reason and JudgmentLLM label have separate fields.
+#'   Assessment outcomes and retry eligibility use their existing evidence.
 #'
 #'   Supports ordinary direct OpenAI Responses and Anthropic Messages
 #'   rubric Batch (Haiku 5.5 and Sonnet 5.5). Anthropic coverage verifies
@@ -164,8 +173,10 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   }
   backend <- scoring_run_backend(run, backend)
   schema <- batch_audit_schema(run)
-  identity <- if (study) check_study_batch_backend(run, backend) else
-    check_named_batch_audit_backend(backend, schema, run, roles)
+  diagnostic_cut <- schema %in% c(2L, 3L, 5L)
+  identity <- if (study) check_study_batch_backend(run, backend, inspect = diagnostic_cut) else
+    check_named_batch_audit_backend(backend, schema, run,
+                                   c(roles, if (diagnostic_cut) batch_terminal_outcomes_backend_role))
   if ((!gemini || study) && missing(bundle_id)) {
     settled <- if (include_retries) read_batch_retry_cut(run) else read_batch_result_reference(run)
   }
@@ -187,6 +198,11 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   assessments <- batch_assessment_outcomes(
     assessments, attempts, identical(schedule$cut$disposition, "settled") || !is.null(settled)
   )
+  if (diagnostic_cut &&
+      (backend_identity_matches(identity, read_backend_pin(study_batch_backend_role)) ||
+       backend_identity_matches(identity, read_backend_pin(batch_terminal_outcomes_backend_role)))) {
+    attempts <- read_batch_terminal_outcomes(run, backend, schedule, attempts, scratch)
+  }
   assessments$bundle_id <- rep(bundle_id, nrow(assessments))
   assessments$source_manifest_sha256 <- rep(run$batch$manifest_sha256, nrow(assessments))
 
@@ -299,7 +315,9 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
       !identical(batch_path(reply$artifacts$rubric_schedule), file.path(destination, relative))) {
     invalid()
   }
-  if (!read_records) return(invisible(NULL))
+  if (!read_records) {
+    return(invisible(list(manifest = manifest, planned_tasks = data$row_count, cut_kind = data$cut_kind)))
+  }
   records <- read_audit_records(
     list(schema_version = 1L, name = "Rubric Batch schedule", rows = data$row_count, artifact = file),
     destination, max_bytes = .Machine$integer.max - 2

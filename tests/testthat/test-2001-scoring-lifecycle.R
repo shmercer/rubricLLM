@@ -263,7 +263,7 @@ test_that("an unbound receipt exposes a read-only candidate", {
 })
 
 test_that("resume scopes credentials and preserves interruption and failure evidence", {
-  run <- lifecycle_test_run("gemini", "decisions")
+  run <- lifecycle_test_run("gemini", "models.generate_content")
   key <- "synthetic-resume-child-only"
   withr::local_envvar(GOOGLE_API_KEY = "synthetic-parent-primary",
                      GEMINI_API_KEY = "synthetic-parent-alias", OPENAI_API_KEY = "synthetic-unrelated")
@@ -314,7 +314,7 @@ test_that("resume scopes credentials and preserves interruption and failure evid
 })
 
 test_that("resume withholds keys decoded from a complete multiline response", {
-  run <- lifecycle_test_run("gemini", "decisions")
+  run <- lifecycle_test_run("gemini", "models.generate_content")
   key <- "synthetic-resume-\u00e9/key"
   escaped_key <- "synthetic-resume-\\u00e9\\/key"
   fixture <- lifecycle_test_response(run, "resume", "completed")

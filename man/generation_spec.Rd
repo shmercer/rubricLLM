@@ -37,7 +37,8 @@ prompt_spec(
   native_mechanism = NULL,
   cache_breakpoints = NULL,
   exemplar_ids_by_trait = NULL,
-  output_instructions = NULL
+  output_instructions = NULL,
+  anthropic_cache_ttl = NULL
 )
 }
 \arguments{
@@ -104,6 +105,10 @@ selection here or in \code{\link[=rubric_exemplars]{rubric_exemplars()}}.}
 
 \item{output_instructions}{Optional V4 nonblank replacement text, preserved
 verbatim. \code{NULL} uses the backend default.}
+
+\item{anthropic_cache_ttl}{Optional V3 lifetime, \code{"5m"} or \code{"1h"}, for
+explicit-cache Anthropic Messages native Batch previews. Omit to use
+JudgmentLLM's default. Previewing sends no requests.}
 }
 \value{
 Typed S3 lists for \code{\link[=scoring_spec]{scoring_spec()}}.

@@ -46,10 +46,11 @@ batch_study_status <- function(run, backend, offset) {
   response
 }
 
-check_study_batch_backend <- function(run, backend) {
+check_study_batch_backend <- function(run, backend, inspect = FALSE) {
   # The merged wheel's identity advertises schemas 1–4. Its separately
   # verified Gemini V5 schedule and provenance commands are wheel-specific.
-  check_named_batch_audit_backend(backend, 4L, run, study_batch_backend_role)
+  roles <- c(study_batch_backend_role, if (inspect) batch_terminal_outcomes_backend_role)
+  check_named_batch_audit_backend(backend, 4L, run, roles)
 }
 
 study_batch_jobs <- function(response, run, offset = 0L) {
@@ -186,8 +187,8 @@ study_batch_member_count <- function(run) {
   members
 }
 
-study_retry_backend <- function(run, backend) {
-  check_study_batch_backend(run, backend)
+study_retry_backend <- function(run, backend, inspect = FALSE) {
+  check_study_batch_backend(run, backend, inspect = inspect)
   anthropic <- run$provider == "anthropic"
   protocols <- c("batch-retry-request-uid-file-v1", if (anthropic) {
     c("anthropic-messages-expiration-retry-v1", "anthropic-messages-wave-retry-wait-v1")
@@ -244,7 +245,8 @@ study_retry_inspection_pages <- function(run, backend, args, uids, read_page,
     if (inherits(reply, "rubricllm_backend_output_limit")) {
       if (length(selected) == 1L || !identical(reply$stream, "stdout")) stop(reply)
       middle <- length(selected) %/% 2L
-      return(c(read_selected(head(selected, middle)), read_selected(tail(selected, -middle))))
+      return(c(read_selected(utils::head(selected, middle)),
+               read_selected(utils::tail(selected, -middle))))
     }
     if (reply$status == "error") batch_command_error(reply, run)
     list(read_page(reply, selected))
@@ -255,7 +257,7 @@ study_retry_inspection_pages <- function(run, backend, args, uids, read_page,
 
 inspect_study_gemini_retry <- function(run, backend, bundle_id) {
   backend <- scoring_run_backend(run, backend)
-  check_study_batch_backend(run, backend)
+  check_study_batch_backend(run, backend, inspect = TRUE)
   bundle_id <- bundle_id %||% read_batch_result_reference(run)$bundle_id
   if (!result_sha256(bundle_id)) stop("`bundle_id` must identify a named Batch audit.", call. = FALSE)
   members <- study_batch_member_count(run)

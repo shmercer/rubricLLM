@@ -305,7 +305,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   run$outcome <- "unknown"
   run$exit_status <- NULL
   run$batch[c("summary", "accepted_jobs")] <- list(NULL, NULL)
-  if (study && missing(max_io_steps)) bounds <- head(bounds, -2L)
+  if (study && missing(max_io_steps)) bounds <- utils::head(bounds, -2L)
   if (study && missing(deadline_seconds)) bounds <- bounds[!seq_along(bounds) %in% 1:2]
   response <- batch_call("submit", run, backend, c(if (!waves) c("--config", config), bounds, fixture,
                            if (study) study_batch_remote_args(run),
@@ -443,7 +443,7 @@ scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE,
 
 batch_call <- function(action, run, backend, extra = character(), api_key = NULL, env = NULL,
                         timeout = if (batch_study_waves(run) &&
-                          action %in% c("provenance", "rubric-schedule", "retry")) 3600 else 30,
+                          action %in% c("provenance", "rubric-schedule", "terminal-outcomes", "retry")) 3600 else 30,
                         progress = NULL, max_output_bytes = 1048576L) {
   refresh <- action == "haiku_refresh"
   command <- switch(action, provenance = c("results", "provenance"),
@@ -549,11 +549,13 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
   fields <- c("schema_version", "command", "status", "run_id", "run_status", "artifacts", "data", "error")
   outcome <- live_exit_outcome(process$status)
   retry <- command == "batch retry"
+  # #287 dispatches terminal-outcomes but labels its envelope "batch".
+  reported_command <- if (command == "batch terminal-outcomes") "batch" else command
   partial_commands <- c("batch submit", "batch collect", "batch resume", "batch retry",
                         if (batch_study_waves(run)) "batch status")
   if (is.null(outcome) || outcome == "unknown" ||
       !result_has_fields(response, fields) || !identical(response$schema_version, 1L) ||
-      !identical(response$command, command) ||
+      !identical(response$command, reported_command) ||
       !identical(response$status, switch(outcome, completed = "ok", partial = "partial", "error")) ||
       (outcome == "partial" && !refresh && !command %in% partial_commands) ||
       !live_run_identity(response$run_id, response$run_status) ||
@@ -582,7 +584,7 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
     if (!is.null(response$run_status) || length(response$artifacts) ||
         (retry_inspect && outcome == "partial") ||
         (outcome != "completed" && length(response$data))) invalid()
-  } else if (command == "batch rubric-schedule") {
+  } else if (command %in% c("batch rubric-schedule", "batch terminal-outcomes")) {
     if (!is.null(response$run_status) ||
         (outcome != "completed" && (length(response$artifacts) || length(response$data)))) {
       invalid()
@@ -606,6 +608,7 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
       }
     }
   }
+  response$command <- command
   response
 }
 

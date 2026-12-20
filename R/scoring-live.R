@@ -11,7 +11,8 @@
 #' @param timeout Positive finite time limit in seconds for the scoring process.
 #'   For recovery-safe scoring it applies separately to prepare and start.
 #' @param mock_fixture Optional path to a synthetic fixture for the installed
-#'   CLI's `--mock-fixture` option. Available for `mock` / `synthetic` only.
+#'   CLI's `--mock-fixture` option on the unbound `mock` / `synthetic` path.
+#'   Omit it for sealed Decisions start.
 #' @param recovery_safe Logical. Set to `TRUE` to require a durable preparation
 #'   identity and verified seal before starting an eligible V4 Decisions run.
 #' @param progress Logical scalar or `NULL`. The default (`NULL`) requests
@@ -24,8 +25,14 @@
 #'   status, and available result counts. A partial handle also inherits from
 #'   `rubricllm_partial_run`. `read_scoring_run()` reads the saved handle using
 #'   only R.
-#' @details Ordinary scoring uses the `scoring_receipt_backend` wheel in
-#'   `compatibility.json` and blocks until one backend `run` command returns its
+#' @details With the reviewed shared study console, V4 Decisions scoring
+#'   prepares offline and records the verified original seal before dispatch. After an
+#'   interruption, reopen that directory with [read_scoring_run()] and use
+#'   [scoring_status()] to verify the backend reference. Explicit continuation
+#'   through [resume_scoring()] uses the verified saved seal. Keep the staged
+#'   inputs and original local directory.
+#'
+#'   Ordinary scoring blocks until one backend `run` command returns its
 #'   typed scoring receipt. The version probe is credential-free. Scoring with
 #'   a real provider can send assessment data and incur charges. Use the `mock`
 #'   provider for offline exercises.
@@ -92,6 +99,9 @@
 #'   JudgmentLLM's own durable files. Protect it as assessment data and keep the
 #'   original source files referenced by the configuration. The handle records
 #'   the outcome of this call and opening it performs no backend operation.
+#'   Keep the executable run in its original location. For research results
+#'   saved as a portable export, use [read_rubric_results()] on the exported
+#'   files after copying or moving them.
 #'
 #'   A completed or partial submission returns its handle. Check `outcome`,
 #'   `run_status`, and `counts` before analyzing results. A backend rejection or
@@ -121,9 +131,23 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   }
   fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
-  env <- backend_credential_env(provider, api_key)
+  if (!is.null(api_key)) api_key <- validate_explicit_backend_key(provider, api_key)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
+  if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire) &&
+      common_study_backend(backend)) {
+    if (is.null(wire$execution$request_grouping)) {
+      wire$execution$request_grouping <- list(mode = "single")
+    }
+    if (identical(wire$provider, "mock") && identical(wire$execution$request_grouping$mode, "single")) {
+      # Bound synthetic preparation accepts auto grouping. A cap of one
+      # preserves the requested one-question-per-request schedule.
+      wire$execution$request_grouping <- list(mode = "auto", max_questions_per_request = 1L)
+    }
+    return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture, progress,
+                                   common = TRUE))
+  }
+  env <- backend_credential_env(provider, api_key)
   run <- stage_scoring_run(wire, run_dir, backend)
   store <- run$store
   config <- file.path(store, "scoring.json")
@@ -292,9 +316,22 @@ read_scoring_run <- function(run_dir) {
     stop(errorCondition("Expected a compatible run-handle.json in the original run directory.",
                         class = "rubricllm_run_storage_error"))
   }
+  wrong_location <- function() {
+    stop(errorCondition(
+      paste("The saved run records a different original location.",
+            "Reopen it in its original directory if available.",
+            "Use read_rubric_results() for supported portable exports."),
+      class = c("rubricllm_run_location_mismatch", "rubricllm_run_storage_error")
+    ))
+  }
+  incompatible <- function() {
+    stop(errorCondition("This version of rubricLLM cannot read the saved run handle format.",
+                        class = c("rubricllm_run_format_unsupported", "rubricllm_run_storage_error")))
+  }
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   store <- tryCatch(normalizePath(run_dir, winslash = "/", mustWork = TRUE), error = function(e) invalid())
-  run <- read_scoring_run_file(file.path(store, "run-handle.json"), store, invalid)
+  run <- read_scoring_run_file(file.path(store, "run-handle.json"), store, invalid,
+                               wrong_location, incompatible)
   if (run$mode == "batch_native") return(read_scoring_batch_handle(run, invalid))
   bound <- grouped_decisions_handle(run)
   if (bound) {
@@ -324,23 +361,38 @@ read_scoring_run <- function(run_dir) {
   scoring_run(run)
 }
 
-read_scoring_run_file <- function(path, store, invalid) {
+read_scoring_run_file <- function(path, store, invalid, wrong_location = invalid,
+                                  incompatible = invalid) {
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
   if (!isTRUE(info$type == "file") || !isTRUE(info$size <= scoring_handle_max_bytes)) return(invalid())
   run <- tryCatch(jsonlite::parse_json(rubric_read_text(path, "Run handle")), error = function(e) invalid())
+  if (live_object(run) && result_count(run[["schema_version"]]) &&
+      !run[["schema_version"]] %in% c(1L, 2L)) return(incompatible())
   fields <- c("schema_version", "store", "backend_version", "provider", "endpoint", "model", "mode",
               "run_id", "run_status", "outcome", "exit_status", "category", "retryable", "counts")
   if (is.list(run) && identical(run[["mode"]], "batch_native")) fields <- c(fields, "batch")
   bound <- is.list(run) && grouped_decisions_handle(run)
+  ordinary <- is.list(run) && ordinary_decisions_handle(run)
   if (bound) fields <- c(fields, "preparation_identity")
+  if (ordinary) fields <- c(fields, "decisions_reference_version", "ordinary_store_identity")
   if (!result_has_fields(run, fields) ||
       (!bound && !identical(run$schema_version, 1L)) ||
       (bound && (!grouped_decisions_route(run) || !credential_choice(run$mode, live_modes))) ||
-      !identical(run$store, store) || !credential_choice(run$mode, c(live_modes, "batch_native")) ||
+      !result_string(run$store) || !fs::is_absolute_path(run$store) ||
+      !credential_choice(run$mode, c(live_modes, "batch_native")) ||
       !all(vapply(run[c("backend_version", "provider", "endpoint", "model")],
                   function(x) result_string(x) && nzchar(x), logical(1))) ||
       !live_run_identity(run$run_id, run$run_status) ||
       !result_string(run$outcome)) return(invalid())
+  if (!identical(run$store, store)) return(wrong_location())
+  if (ordinary) {
+    if (bound || !grouped_decisions_route(run) || !run$mode %in% live_modes ||
+        !scoring_receipt_run_id(run$run_id)) return(invalid())
+    identity <- ordinary_decisions_store_identity(store)
+    if (is.null(identity) || !identical(run$ordinary_store_identity, identity)) {
+      ordinary_decisions_location_error()
+    }
+  }
   run
 }
 

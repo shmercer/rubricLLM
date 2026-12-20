@@ -150,7 +150,7 @@ resume_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   }
   backend <- scoring_run_backend(run, backend)
   status <- scoring_batch_status(run, backend, checked = TRUE)
-  if (study && missing(max_io_steps)) bounds <- head(bounds, -2L)
+  if (study && missing(max_io_steps)) bounds <- utils::head(bounds, -2L)
   if (study && missing(deadline_seconds)) bounds <- bounds[!seq_along(bounds) %in% 1:2]
   remote <- if (study) study_batch_original_args(run, backend, status, advancing = TRUE)
   response <- batch_call("resume", run, backend, c(bounds, remote), api_key = api_key, timeout = timeout)

@@ -5,6 +5,10 @@ scoring_receipt_rejection_categories <- c("usage", "validation", "unsupported_ca
                                           "retry_account_unverified", "not_found")
 scoring_receipt_error_message <- "Scoring command did not complete. Inspect the original store."
 
+scoring_receipt_run_id <- function(id) {
+  result_string(id) && grepl("\\A[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}\\z", id, perl = TRUE)
+}
+
 live_run_outcome <- function(process, run, keys) {
   envelope <- read_scoring_receipt(process, run$mode)
   # Only the run ID is variable text once the entire stdout object is validated.
@@ -15,14 +19,16 @@ live_run_outcome <- function(process, run, keys) {
     backend_process_error("JudgmentLLM returned unsafe process output.",
                           "rubricllm_backend_output_invalid")
   }
-  if (is.null(envelope)) {
+  if (is.null(envelope) ||
+      (ordinary_decisions_handle(run) && !is.null(envelope$run_id) &&
+       !identical(envelope$run_id, run$run_id))) {
     stop(errorCondition(paste("JudgmentLLM run returned no compatible scoring receipt.",
                              "Inspect the original store and use the reviewed scoring receipt wheel."),
                         class = "rubricllm_backend_protocol_error", command = "run",
                         exit_status = process$status, run = run))
   }
   run[c("run_id", "run_status", "outcome", "exit_status", "category", "retryable", "counts")] <-
-    list(envelope$run_id, envelope$run_status, live_exit_outcome(process$status), process$status,
+    list(envelope$run_id %||% run$run_id, envelope$run_status, live_exit_outcome(process$status), process$status,
          envelope$error$category, envelope$error$retryable, envelope$data$counts[live_count_fields])
   scoring_run(run)
 }
@@ -38,7 +44,7 @@ read_scoring_receipt <- function(process, mode) {
       !result_has_fields(envelope$artifacts, character()) ||
       !live_run_identity(envelope$run_id, envelope$run_status)) return(NULL)
   id <- envelope$run_id
-  if (!is.null(id) && !grepl("\\A[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}\\z", id, perl = TRUE)) {
+  if (!is.null(id) && !scoring_receipt_run_id(id)) {
     return(NULL)
   }
 

@@ -97,9 +97,9 @@ cannot establish that identity.
 
 For bound Decisions, status and recovery verify the original
 preparation identity and seal before using the run. Status is read-only
-and does not require receipt synchronization. A lost prepare or
-start reply can be recovered from the original directory in a fresh R
-session. An unverifiable preparation signals
+and does not require receipt synchronization. If R saved the original
+seal before the call was interrupted, reopen the original directory in
+a fresh R session to verify the run. An unverifiable preparation signals
 \code{rubricllm_run_identity_error} and requires reconciliation. Stock mock
 and supported OpenAI, Gemini and TypeSafe Jev Decisions recovery use the same
 sealed start. Use the reviewed wheel for the original grouping and the
@@ -115,6 +115,9 @@ grouping and limits. Preserve the staged configuration and source files
 for ordinary resume. Explicit snapshot recovery uses the sealed
 configuration even if the staged file still exists. Pass the same mock
 fixture again if one was used.
+Decisions continuation requires the original preparation seal saved
+before dispatch. If R stopped before saving it, keep the store for
+reconciliation. Start in a new directory only for confirmed unsent work.
 Recovery can use the provider and incur charges for eligible unfinished
 work. For an explicit retry, JudgmentLLM checks request membership,
 eligibility and operation identity, and retains earlier attempts in the

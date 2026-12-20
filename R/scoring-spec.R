@@ -124,6 +124,9 @@ read_scoring_spec <- function(path) {
 #' @param cache_breakpoints V3 ordered list of one to four named lists with an
 #'   `after` selector (`"assessment"`, `"exemplar"`, `"output_instructions"`).
 #'   Only `"exemplar"` needs an `exemplar_id`.
+#' @param anthropic_cache_ttl Optional V3 lifetime, `"5m"` or `"1h"`, for
+#'   explicit-cache Anthropic Messages native Batch previews. Omit to use
+#'   JudgmentLLM's default. Previewing sends no requests.
 #' @param output_instructions Optional V4 nonblank replacement text, preserved
 #'   verbatim. `NULL` uses the backend default.
 #' @param exemplar_ids_by_trait V4 named list of ordered exemplar ID vectors.
@@ -156,7 +159,7 @@ execution_spec <- function(mode = NULL, grouping = NULL, groups = NULL,
 prompt_spec <- function(preset = NULL, file = NULL, advanced = NULL, limits = NULL,
                         output_order = NULL, structured_output = NULL, native_mechanism = NULL,
                         cache_breakpoints = NULL, exemplar_ids_by_trait = NULL,
-                        output_instructions = NULL) {
+                        output_instructions = NULL, anthropic_cache_ttl = NULL) {
   scoring_section(scoring_arguments(match.call(), environment()), "prompt", prompt_wire)
 }
 
@@ -208,6 +211,14 @@ scoring_wire <- function(spec, rebase = FALSE) {
   } else scoring_value(rubric, "path", "rubric")
   route <- scoring_fields(spec[c("provider", "endpoint", "model")], "",
                           list(provider = "id", endpoint = "id", model = "id"))
+  if (!is.null(prompt$anthropic_cache_ttl) &&
+      !(identical(route$provider, "anthropic") && identical(route$endpoint, "messages") &&
+        route$model %in% c("claude-haiku-5-5", "claude-sonnet-5-5") &&
+        identical(execution$mode, "batch_native") && identical(execution$cache_policy, "explicit") &&
+        identical(prompt$native_mechanism, "anthropic.messages.output_config.format") &&
+        length(prompt$cache_breakpoints))) {
+    scoring_invalid("prompt.anthropic_cache_ttl", "requires explicit Anthropic Messages native Batch with cache breakpoints")
+  }
   input <- scoring_input(spec[["input"]], route, execution$mode)
   wire <- c(list(schema_version = as.integer(version), task_kind = "rubric",
                  input = input, rubric = rubric), route)
@@ -264,7 +275,8 @@ scoring_version_rules <- function(version, generation, execution, prompt, prompt
     }
   } else {
     if (length(generation) || any(c("grouping", "groups", "max_traits_per_request") %in% names(execution)) ||
-        any(c("preset", "output_order", "structured_output", "native_mechanism", "cache_breakpoints") %in% prompt_fields)) {
+        any(c("preset", "output_order", "structured_output", "native_mechanism", "cache_breakpoints",
+              "anthropic_cache_ttl") %in% prompt_fields)) {
       scoring_invalid("spec", "generative controls require schema_version = 3")
     }
     if (identical(execution$mode, "batch_native") || isTRUE(execution$explanations) ||

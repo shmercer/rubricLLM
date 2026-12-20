@@ -50,9 +50,9 @@
 #'
 #'   For bound Decisions, status and recovery verify the original
 #'   preparation identity and seal before using the run. Status is read-only
-#'   and does not require receipt synchronization. A lost prepare or
-#'   start reply can be recovered from the original directory in a fresh R
-#'   session. An unverifiable preparation signals
+#'   and does not require receipt synchronization. If R saved the original
+#'   seal before the call was interrupted, reopen the original directory in
+#'   a fresh R session to verify the run. An unverifiable preparation signals
 #'   `rubricllm_run_identity_error` and requires reconciliation. Stock mock
 #'   and supported OpenAI, Gemini and TypeSafe Jev Decisions recovery use the same
 #'   sealed start. Use the reviewed wheel for the original grouping and the
@@ -68,6 +68,9 @@
 #'   for ordinary resume. Explicit snapshot recovery uses the sealed
 #'   configuration even if the staged file still exists. Pass the same mock
 #'   fixture again if one was used.
+#'   Decisions continuation requires the original preparation seal saved
+#'   before dispatch. If R stopped before saving it, keep the store for
+#'   reconciliation. Start in a new directory only for confirmed unsent work.
 #'   Recovery can use the provider and incur charges for eligible unfinished
 #'   work. For an explicit retry, JudgmentLLM checks request membership,
 #'   eligibility and operation identity, and retains earlier attempts in the
@@ -255,7 +258,9 @@ reject_batch_in_live_lifecycle <- function(run) {
 
 scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
   reject_batch_in_live_lifecycle(run)
+  if (unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
   if (grouped_decisions_handle(run)) {
+    require_saved_decisions_seal(run)
     if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
     backend <- scoring_run_backend(run, backend)
     return(prove_grouped_decisions(run, backend, inspect = inspect))
@@ -290,6 +295,12 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
     run_id <- record[["run_id"]]
   }
   status <- scoring_lifecycle_call(c("runs", "status"), run, backend, run_id = run_id)
+  # A legacy receipt may lack a schema marker or its staged configuration.
+  # Backend status may identify a Decisions run, but cannot provide its seal
+  # as authorization for any action.
+  if (!is.null(status$data[["saved_run"]]) || !is.null(status$data[["decisions"]])) {
+    require_saved_decisions_seal(run)
+  }
   list(run = run, backend = backend, status = status)
 }
 
@@ -310,11 +321,12 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
   args <- c(command, if (!is.null(run_id)) c("--run", run_id),
             "--store", run$store, extra, "--json")
   process <- tryCatch(
-    if (identical(name, "resume")) {
+    if (name %in% c("resume", "runs resume")) {
       provider <- if (run$provider != "mock") run$provider
-      run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout)
+      run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout,
+                                     stderr_callback = stderr_callback)
     } else if (identical(name, "runs start") && bound_rubric_decisions_route(run)) {
-      run_backend_credential_process(backend$executable, args, run$provider,
+      run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      check_configured = TRUE, timeout = timeout,
                                      stderr_callback = stderr_callback)
     } else {
@@ -403,6 +415,6 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
     } else if (outcome %in% c("completed", "partial") ||
                !result_has_fields(response$data, character())) invalid()
   }
-  if (outcome == "partial" && !command %in% c("resume", "runs start")) invalid()
+  if (outcome == "partial" && !command %in% c("resume", "runs resume", "runs start")) invalid()
   response
 }

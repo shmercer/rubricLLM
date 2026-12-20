@@ -1,7 +1,7 @@
 # Run with the installed package and hash-verified console under socket isolation.
 library(rubricLLM)
 
-check_prepared_preview <- function(console) {
+check_prepared_preview <- function(console, require_prompt_text = FALSE, discover = FALSE) {
   directory <- tempfile("prepared-preview-")
   dir.create(directory)
   before <- setwd(directory)
@@ -38,7 +38,7 @@ check_prepared_preview <- function(console) {
         request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
   }
   prepared <- function(spec, trait = NULL, item = "007") {
-    preview_scoring(spec, item, trait, backend = console, prepared = TRUE)$data
+    preview_scoring(spec, item, trait, backend = if (!discover) console, prepared = TRUE)$data
   }
   direct <- function(spec) {
     config <- file.path(directory, "direct.json")
@@ -51,10 +51,10 @@ check_prepared_preview <- function(console) {
     stopifnot(result$status == 0L)
     jsonlite::parse_json(result$stdout)$data
   }
-  verify_prompt <- function(prepared, rendered) {
-    bytes <- charToRaw(enc2utf8(rendered$text))
-    stopifnot(identical(prepared$prompt$sha256, digest::digest(bytes, algo = "sha256", serialize = FALSE)),
-              length(bytes) == prepared$prompt$byte_length)
+  verify_bytes <- function(text, commitment) {
+    bytes <- charToRaw(enc2utf8(text))
+    stopifnot(identical(commitment$sha256, digest::digest(bytes, algo = "sha256", serialize = FALSE)),
+              length(bytes) == commitment$byte_length)
   }
   routes <- list(
     c("openai", "decisions", "gpt-6-luna", "live"),
@@ -83,7 +83,13 @@ check_prepared_preview <- function(console) {
               identical(first$exemplar_ids, list("008")), identical(last$exemplar_ids, list()))
     for (request in result$requests) {
       rendered <- preview_scoring(spec, "007", request$tasks[[1L]]$trait_id, console)$data
-      verify_prompt(request, rendered)
+      verify_bytes(rendered$text, request$prompt)
+      verify_bytes(request$payload_text, request$payload)
+      if (require_prompt_text || "prompt_text" %in% names(request)) {
+        verify_bytes(request[["prompt_text"]], request$prompt)
+        stopifnot(identical(request[["prompt_text"]], rendered$text),
+                  !identical(request[["prompt_text"]], request$payload_text))
+      }
       stopifnot(identical(rendered$shared_input, essay))
       openai <- route[[1L]] == "openai"
       input <- if (route[[1L]] == "typesafe") request$body$state else request$body$input
@@ -107,6 +113,17 @@ check_prepared_preview <- function(console) {
     }
     plan <- plan_scoring(spec, console)$data
     stopifnot(plan$logical_tasks == 3L, plan$requests == 2L)
+    if (require_prompt_text) {
+      independent <- spec
+      independent$execution$request_grouping <- list(mode = "single")
+      single <- prepared(independent)
+      stopifnot(identical(single$availability, "exact"), length(single$requests) == 3L,
+                all(vapply(single$requests, function(request) length(request$tasks) == 1L, logical(1))))
+      for (request in single$requests) {
+        verify_bytes(request[["prompt_text"]], request$prompt)
+        verify_bytes(request$payload_text, request$payload)
+      }
+    }
     cat(sprintf("Prepared %s/%s %s: native bodies and commitments match the installed console.\n",
                 route[[1L]], route[[2L]], route[[4L]]))
   }
@@ -140,4 +157,6 @@ check_prepared_preview <- function(console) {
   cat("Prepared preview: redacted failures, minimal capture, withholding, and protected template enforcement.\n")
 }
 
-check_prepared_preview(commandArgs(trailingOnly = TRUE)[[1L]])
+args <- commandArgs(trailingOnly = TRUE)
+check_prepared_preview(args[[1L]], require_prompt_text = "--require-prompt-text" %in% args[-1L],
+                       discover = "--discover" %in% args[-1L])

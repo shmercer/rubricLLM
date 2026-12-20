@@ -128,6 +128,12 @@ task. Unsuccessful attempts remain visible in the long tables.
 
 ## Run your own study
 
+To rehearse the full workflow with actual local synthetic scoring, open
+the [editable offline
+study](https://github.com/shmercer/rubricLLM/blob/main/inst/examples/synthetic-study.R)
+in RStudio. It uses the ordinary public scoring functions, saves results
+for analysis, and shows how to reopen a saved run after restarting R.
+
 1.  Read your writing samples with character IDs, as above.
 2.  Import or build a rubric and add [optional scored
     exemplars](https://github.com/shmercer/rubricLLM/blob/main/vignettes/reference-examples-and-exemplars.Rmd).

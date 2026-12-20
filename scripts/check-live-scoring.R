@@ -35,15 +35,18 @@ check_live_scoring <- function(backend, probe) {
   marker <- file.path(probe, "live-handoff")
   on.exit(unlink(marker), add = TRUE)
   receipts <- file.path(probe, "launches")
-  launches <- function() length(readLines(receipts))
-  score_once <- function(...) {
-    before <- launches()
+  commands <- function() readLines(file.path(probe, "scoring-commands"))
+  score_once <- function(..., identity_probe = TRUE) {
+    before <- length(readLines(receipts))
     result <- tryCatch(score_responses(..., backend = backend, timeout = 30), error = identity)
-    # One credential-free version probe and one scoring process for all inputs.
-    count <- launches() - before
-    if (count != 2L) {
+    expected <- c("--version", if (identity_probe) "installed-identity --json",
+                  "run --json --scoring-receipt")
+    observed <- commands()
+    observed <- observed[seq_along(observed) > before]
+    if (!identical(observed, expected)) {
       detail <- if (inherits(result, "error")) conditionMessage(result) else result$outcome
-      stop(sprintf("Expected two console launches, saw %d. Scoring returned %s", count, detail),
+      stop(sprintf("Expected [%s], observed [%s]. Scoring returned %s",
+                   paste(expected, collapse = ", "), paste(observed, collapse = ", "), detail),
            call. = FALSE)
     }
     result
@@ -104,7 +107,7 @@ check_live_scoring <- function(backend, probe) {
   rejected$provider <- "openai"
   rejected$endpoint <- "responses"
   writeLines("openai", marker)
-  error <- score_once(rejected, "rejected", api_key = "synthetic-live-child-only")
+  error <- score_once(rejected, "rejected", api_key = "synthetic-live-child-only", identity_probe = FALSE)
   stopifnot(inherits(error, "rubricllm_backend_command_error"), identical(error$exit_status, 2L),
             identical(error$category, "validation"), is.null(error$run$run_id),
             identical(error$run, read_scoring_run("rejected")),
@@ -186,7 +189,8 @@ check_live_scoring <- function(backend, probe) {
   check_bulk_scoring(spec, backend, score_once, export)
 
   check_no_live_sentinels(root)
-  cat("Live R scoring: complete, partial, failure, malformed receipt and scoped configured credentials.\n")
+  cat("Live R scoring: exact local probe commands and one typed scoring launch per case.\n")
+  cat("Complete, partial, failure, malformed receipt and scoped configured credentials verified.\n")
 }
 
 check_bulk_scoring <- function(spec, backend, score_once, export) {
@@ -302,217 +306,32 @@ reopen_live_scoring <- function(backend, probe) {
             identical(failure$outcome, "failed"), nzchar(failure$run_id),
             partial$run_id != failure$run_id)
   complete <- read_scoring_run(file.path(root, "complete"))
-  status <- scoring_status(complete, backend)
-  resumed <- resume_scoring(complete, backend)
-  stopifnot(identical(complete$run_id, status$run_id), identical(status$run_id, resumed$run_id),
-            identical(resumed$status, "ok"), identical(resumed$run_status, "completed"),
-            identical(status$data$attempts, resumed$data$attempts),
-            identical(status$data$decisions$known_invocations, resumed$data$decisions$known_invocations),
-            identical(status$data$submission_certainty, resumed$data$submission_certainty))
-  failed <- scoring_status(failure, backend)
-  stopifnot(identical(failed$status, "ok"), identical(failed$run_id, failure$run_id))
-
-  accepted <- read_scoring_run(file.path(root, "lost-acknowledgement"))
-  partial_audit <- export_live_audit(accepted, backend)
-  recovered <- resume_scoring(accepted, backend,
-                              mock_fixture = file.path(root, "source files", "lost acknowledgement.json"))
-  stopifnot(identical(recovered$run_id, accepted$run_id),
-            identical(recovered$run_status, "completed"),
-            identical(recovered$data$attempts, accepted$counts$attempts),
-            identical(recovered$data$unresolved_submissions, 0L),
-            identical(recovered$data$successful_results, 4L))
-  full_audit <- export_live_audit(accepted, backend)
-  partial_usage <- scoring_usage(partial_audit)
-  full_usage <- scoring_usage(full_audit)
-  stopifnot(partial_audit$manifest$result_high_water_mark == 0L,
-            full_audit$manifest$result_high_water_mark == 4L,
-            identical(partial_usage$submission_id, full_usage$submission_id),
-            sum(full_usage$n_score_slots) == 4L,
-            all(is.na(full_usage$input_tokens)), all(is.na(full_usage$reported_cost_amount)),
-            inherits(tryCatch(scoring_usage(list(partial_audit, full_audit)), error = identity),
-                     "error"))
-
   interrupted <- read_scoring_run(file.path(root, "interrupted"))
-  stopifnot(identical(interrupted$outcome, "unknown"), is.null(interrupted$run_id))
-  candidate <- scoring_status(interrupted, backend)
-  inspection <- candidate$candidate_status
-  stopifnot(identical(candidate$candidate_run_id, inspection$run_id),
-            inspection$data$submission_certainty$unknown > 0L)
-  fixture <- file.path(root, "source files", "uncertain fixture.json")
-  receipts <- file.path(probe, "launches")
-  malformed <- read_scoring_run(file.path(root, "malformed"))
-  candidate <- scoring_status(malformed, backend)$candidate_status
-  stopifnot(identical(candidate$run_status, "completed"), candidate$data$attempts == 4L)
-  launches <- length(readLines(receipts))
-  blocked_resume <- tryCatch(resume_scoring(interrupted, backend, mock_fixture = fixture),
-                             error = identity)
-  blocked_stop <- tryCatch(stop_scoring(interrupted, backend), error = identity)
-  blocked_malformed <- tryCatch(resume_scoring(malformed, backend), error = identity)
-  stopifnot(inherits(blocked_resume, "rubricllm_run_identity_error"),
-            inherits(blocked_stop, "rubricllm_run_identity_error"),
-            inherits(blocked_malformed, "rubricllm_run_identity_error"),
-            identical(launches, length(readLines(receipts))),
-            identical(read_scoring_run(interrupted$store), interrupted))
-
-  uncertain <- read_scoring_run(file.path(root, "uncertain"))
-  before <- scoring_status(uncertain, backend)
-  stopifnot(identical(before$run_id, uncertain$run_id),
-            before$data$unresolved_submissions > 0L, identical(before$data$results, 0L))
-  still_uncertain <- resume_scoring(uncertain, backend, mock_fixture = fixture)
-  stopifnot(identical(still_uncertain$status, "partial"),
-            identical(still_uncertain$run_id, before$run_id),
-            identical(still_uncertain$data$attempts, before$data$attempts),
-            identical(still_uncertain$data$submission_certainty, before$data$submission_certainty),
-            identical(still_uncertain$data$unresolved_submissions, before$data$unresolved_submissions))
-  stopped <- stop_scoring(uncertain, backend)
-  stopifnot(identical(stopped$command, "runs cancel"), identical(stopped$run_id, before$run_id),
-            identical(stopped$run_status, "cancelled"),
-            identical(stopped$data$submission_certainty, before$data$submission_certainty))
-  # The unsupported live remote operation must never launch the console.
-  launches <- length(readLines(receipts))
-  unsupported <- tryCatch(cancel_scoring(uncertain), error = identity)
-  stopifnot(inherits(unsupported, "rubricllm_scoring_cancel_unsupported"),
-            identical(launches, length(readLines(receipts))))
-  after <- resume_scoring(uncertain, backend, mock_fixture = fixture)
-  stopifnot(identical(after$status, "partial"), identical(after$run_id, before$run_id),
-            identical(after$run_status, "cancelled"),
-            identical(after$data$attempts, before$data$attempts),
-            identical(after$data$unresolved_submissions, before$data$unresolved_submissions),
-            identical(after$data$results, before$data$results),
-            identical(read_scoring_run(uncertain$store), uncertain))
-
+  accepted <- read_scoring_run(file.path(root, "lost-acknowledgement"))
   bulk <- read_scoring_run(file.path(root, "bulk"))
-  status <- scoring_status(bulk, backend)
-  resumed <- resume_scoring(bulk, backend, mock_fixture = file.path(root, "source files", "bulk fixture.json"))
-  stopifnot(identical(bulk$mode, "bulk_live"), inherits(bulk, "rubricllm_partial_run"),
-            identical(status$run_id, bulk$run_id), identical(resumed$run_id, bulk$run_id),
-            identical(resumed$status, "partial"), identical(resumed$data$attempts, 2L),
-            identical(resumed$data$decisions$known_invocations, 2L),
-            identical(resumed$data$decisions$input_tokens, 20L),
-            identical(read_scoring_run(bulk$store), bulk))
-  # At this pin, a grouped managed bulk-live subset retry can commit an
-  # operation and stall before recording a result. Refuse it before dispatch.
-  launches <- length(readLines(receipts))
-  bulk_retry <- tryCatch(resume_scoring(bulk, backend, retry_task_ids = "007", retry_id = "008"),
-                         error = identity)
-  stopifnot(inherits(bulk_retry, "rubricllm_scoring_retry_unsupported"),
-            identical(bulk_retry$run, bulk), identical(length(readLines(receipts)), launches))
-  check_explicit_retry(partial, backend, file.path(root, "source files", "partial fixture.json"))
-  check_frozen_resume(complete, read_scoring_run(file.path(root, "minimal")), backend,
-                      file.path(root, "source files", "responses.jsonl"),
-                      file.path(root, "source files", "rubric.json"))
+  stopifnot(identical(complete$outcome, "completed"), identical(complete$counts$completed_tasks, 4L),
+            identical(interrupted$outcome, "unknown"), is.null(interrupted$run_id),
+            identical(accepted$outcome, "partial"), accepted$counts$unresolved_submissions > 0L,
+            identical(bulk$mode, "bulk_live"), identical(bulk$counts$attempts, 2L))
 
-  # The startup probe in the actual CLI checks resume only sees the selected
-  # explicit key, and each local status command starts with zero provider keys.
-  marker <- file.path(probe, "live-handoff")
-  writeLines("openai", marker)
-  on.exit(unlink(marker))
-  Sys.setenv(OPENAI_API_KEY = "synthetic-live-parent", GEMINI_API_KEY = "synthetic-live-unrelated")
-  unavailable <- read_scoring_run(file.path(root, "unavailable"))
+  receipts <- file.path(probe, "launches")
   launches <- length(readLines(receipts))
-  retry <- tryCatch(
-    resume_scoring(unavailable, backend, api_key = "synthetic-live-child-only",
-                   retry_task_ids = "007", retry_id = "008"),
-    error = identity
-  )
-  stopifnot(inherits(retry, "rubricllm_scoring_retry_unsupported"),
-            identical(retry$run, unavailable), identical(length(readLines(receipts)), launches))
-  cat("OpenAI Decisions explicit retry was refused without launching the installed console.\n")
-  status <- scoring_status(unavailable, backend)
-  rejected <- tryCatch(resume_scoring(unavailable, backend, api_key = "synthetic-live-child-only"),
-                       error = identity)
-  stopifnot(inherits(rejected, "rubricllm_backend_command_error"),
-            identical(status$run_id, unavailable$run_id),
-            identical(rejected$run$run_id, unavailable$run_id),
-            identical(Sys.getenv("OPENAI_API_KEY"), "synthetic-live-parent"),
-            identical(Sys.getenv("GEMINI_API_KEY"), "synthetic-live-unrelated"),
-            !any(grepl("synthetic-live-", capture.output(str(rejected)), fixed = TRUE)))
+  handles <- list(complete, interrupted, accepted, bulk)
+  found <- list_scoring_runs(root, backend = backend)
+  for (run in handles) {
+    row <- found[found$location == run$store, ]
+    stopifnot(nrow(row) == 1L, identical(row$verification, "unverifiable"),
+              grepl("no trusted original Decisions seal", row$detail, fixed = TRUE))
+    for (operation in list(scoring_status, resume_scoring, stop_scoring, publish_scoring_results)) {
+      blocked <- tryCatch(operation(run, backend = backend), error = identity)
+      stopifnot(inherits(blocked, "rubricllm_run_identity_error"))
+    }
+    destination <- tempfile()
+    blocked <- tryCatch(export_scoring_results(run, destination, backend = backend), error = identity)
+    stopifnot(inherits(blocked, "rubricllm_run_identity_error"), !file.exists(destination))
+    stopifnot(identical(read_scoring_run(run$store), run))
+  }
+  stopifnot(identical(length(readLines(receipts)), launches))
   check_no_live_sentinels(root)
-  cat("Fresh R process: candidate stayed read-only; saved IDs supported same-run recovery and local stop; scoped resume rejection.\n")
-}
-
-check_explicit_retry <- function(run, backend, fixture) {
-  before <- export_live_scoring(run, backend)$results
-  failed <- before$task_id[before$status == "invalid"]
-  selected <- before$task_id[before$status == "invalid" & before$item_id == "007"]
-  completed <- before$task_id[before$status == "complete" & before$item_id == "009"]
-  attempt <- function(tasks, id, allow_completed) {
-    resume_scoring(run, backend, mock_fixture = fixture, timeout = 30,
-                   retry_task_ids = tasks, retry_id = id, allow_completed = allow_completed)
-  }
-  reject <- function(tasks, id, allow_completed = FALSE) {
-    result <- tryCatch(attempt(tasks, id, allow_completed), error = identity)
-    stopifnot(inherits(result, "rubricllm_backend_command_error"), result$exit_status == 2L,
-              identical(result$category, "validation"), identical(result$response$run_id, run$run_id))
-    result$response$data
-  }
-  stopifnot(length(selected) == 1L, length(completed) == 1L, length(failed) == 2L,
-            identical(reject(failed, "006")$retry_operations, 0L),
-            identical(reject(completed, "008")$retry_operations, 0L))
-  retry <- attempt(selected, "007", FALSE)
-  audit <- export_live_audit(run, backend)
-  usage <- scoring_usage(audit)
-  repeated <- attempt(selected, "007", FALSE)
-  repeated_usage <- scoring_usage(export_live_audit(run, backend, usage_only = TRUE))
-  stopifnot(identical(retry$run_id, run$run_id), identical(retry$status, "partial"),
-            identical(retry$data$retry_operation_id, "007"), identical(retry$data$retry_operations, 1L),
-            identical(retry$data$attempts, 3L), identical(repeated$data$attempts, retry$data$attempts),
-            identical(repeated$data$retry_operation_id, retry$data$retry_operation_id),
-            identical(reject(completed, "007", TRUE)$retry_operations, 1L))
-
-  after <- export_live_scoring(run, backend)$results
-  added <- after[!after$attempt_id %in% before$attempt_id, ]
-  stopifnot(nrow(after) == nrow(before) + 1L, nrow(added) == 1L, all(before$attempt_id %in% after$attempt_id),
-            identical(added$task_id, selected),
-            identical(added$request_uid, before$request_uid[before$task_id == selected]),
-            identical(added$status, "invalid"), is.na(added$primary_score),
-            is.null(added$probabilities[[1L]]))
-  retry_rows <- usage[usage$request_uid == added$request_uid, ]
-  stopifnot(audit$manifest$totals$physical_requests == 2L,
-            audit$manifest$totals$known_invocations == 3L,
-            nrow(usage) == 3L, nrow(retry_rows) == 2L,
-            !anyDuplicated(usage$submission_id), sum(usage$n_score_slots) == 5L,
-            length(unique(unlist(usage$task_ids))) == 4L,
-            identical(retry_rows$task_ids[[match(added$attempt_id, retry_rows$attempt_id)]], selected),
-            identical(usage[names(usage) != "bundle_id"], repeated_usage[names(usage) != "bundle_id"]))
-  authorized <- attempt(completed, "008", TRUE)
-  stopifnot(identical(authorized$data$retry_operation_id, "008"),
-            identical(authorized$data$retry_operations, 2L), identical(authorized$data$attempts, 4L),
-            identical(read_scoring_run(run$store), run))
-  cat("Explicit V4 live retry: one original request, exact task membership, idempotent retry ID and retained attempts.\n")
-}
-
-check_frozen_resume <- function(full, minimal, backend, input, rubric) {
-  config <- file.path(full$store, "scoring.json")
-  recover <- function() {
-    reopened <- resume_scoring(full, backend, use_frozen_snapshot = TRUE)
-    stopifnot(identical(reopened$run_id, full$run_id), identical(reopened$status, "ok"),
-              identical(reopened$data$attempts, full$counts$attempts),
-              identical(read_scoring_run(full$store), full))
-  }
-  local({
-    hidden_rubric <- paste0(rubric, ".moved")
-    original_config <- readLines(config)
-    stopifnot(file.rename(rubric, hidden_rubric), file.exists(input), !file.exists(rubric))
-    on.exit(stopifnot(file.rename(hidden_rubric, rubric)))
-    recover()
-    stopifnot(identical(readLines(config), original_config))
-  })
-  cat("Frozen V4 live recovery restored the sealed config with scoring.json present and its referenced rubric absent.\n")
-
-  hidden_input <- paste0(input, ".moved")
-  stopifnot(file.rename(input, hidden_input))
-  on.exit(stopifnot(file.rename(hidden_input, input)))
-  refuse <- function(run, frozen) {
-    result <- tryCatch(resume_scoring(run, backend, use_frozen_snapshot = frozen), error = identity)
-    stopifnot(inherits(result, "rubricllm_backend_command_error"), result$exit_status == 1L,
-              identical(result$category, "execution"), identical(result$response$run_id, run$run_id))
-  }
-  refuse(full, FALSE)
-  refuse(minimal, TRUE)
-  hidden_config <- paste0(config, ".moved")
-  stopifnot(file.rename(config, hidden_config))
-  on.exit(stopifnot(file.rename(hidden_config, config)), add = TRUE)
-  recover()
-  cat("Frozen V4 live recovery used the original full capture; minimal capture still required the original source.\n")
+  cat("Fresh R reopened historical receipts; discovery and refused unsealed operations launched no console.\n")
 }

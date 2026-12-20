@@ -280,6 +280,18 @@ first planned request for the response if you omit the trait.
 
 ## Inspect explicit-cache diagnostics
 
+With the reviewed shared console, use `preview_scoring(prepared = TRUE)`
+on an explicit-cache Responses native Batch configuration for GPT-6 Luna
+or GPT-6.1 Terra, or a Messages native Batch configuration for Haiku 5.5
+or Sonnet 5.5. Set cache breakpoints in `prompt_spec()` and select the essay
+and optionally a trait. Anthropic also accepts `anthropic_cache_ttl = "5m"`
+or `"1h"` in that prompt specification. Edit the input and preview it again
+to see which exact protected prefix bytes and cohort memberships changed.
+The preview uses local preparation. It reports estimates and cohort counts
+for the bounded local preview. Use physical usage records for cache counts
+reported by the provider in an executed run. New specifications default to
+cache OFF.
+
 If your scoring specification uses `cache_policy = "explicit"`, call
 `preview_scoring()` with that specification and omit the item and trait.
 The report shows where the reusable parts of the prompt end and can include

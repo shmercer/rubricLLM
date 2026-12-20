@@ -32,9 +32,12 @@ def verify_live_handoff(probe):
     if args[:1] == ["run"] and len(args) > 1 and args[-2:] != ["--json", "--scoring-receipt"]:
         if (probe / "scoring-receipt").exists():
             raise ValueError("The scoring launch did not request the typed receipt.")
-    if not marker.exists():
+    local_probe = (probe / "scoring-receipt").exists() and args in (
+        ["--version"], ["installed-identity", "--json"]
+    )
+    if not marker.exists() and not local_probe:
         return
-    route = marker.read_text(encoding="utf-8").strip()
+    route = marker.read_text(encoding="utf-8").strip() if marker.exists() else None
     expected = None
     if route == "openai" and args[:1] in (["run"], ["resume"]):
         expected = "synthetic-live-child-only"
@@ -109,6 +112,18 @@ if __name__ == "sitecustomize":
         verify_startup(expected)
         verify_live_handoff(probe)
         verify_batch_handoff(probe)
+        if (probe / "scoring-receipt").exists():
+            args = sys.argv[1:]
+            if args == ["--version"]:
+                command = "--version"
+            elif args == ["installed-identity", "--json"]:
+                command = "installed-identity --json"
+            elif args[:1] == ["run"] and args[-2:] == ["--json", "--scoring-receipt"]:
+                command = "run --json --scoring-receipt"
+            else:
+                command = "other"
+            with (probe / "scoring-commands").open("a", encoding="utf-8") as output:
+                output.write(f"{command}\n")
         with (probe / "launches").open("a", encoding="utf-8") as output:
             output.write("verified\n")
     # Python can continue after ordinary sitecustomize exceptions.
