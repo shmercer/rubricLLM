@@ -97,6 +97,14 @@ include \code{prompt_text}, the native schema at \code{body$text$format$schema},
 \code{batch_member} with the commitment to the LF-terminated Batch row.
 Messages Batch entries expose the native schema at
 \code{body$output_config$format$schema} and a commitment to the framed member.
+Gemini Developer Batch entries expose their schema at
+\code{body$generationConfig$responseJsonSchema}. Exact Batch previews
+verify the selected essay's complete physical grouping and its native
+score and explanation fields against the requested rubric. Selecting
+one trait in a grouped run verifies the entire containing request.
+The current OpenAI managed backend uses explicit-only mode with zero
+breakpoints when cache is off. Historical Responses previews can omit
+that newer wire option.
 In explicit-cache previews, \code{cache} records marked byte commitments,
 cohort counts, effective lifetime and available estimates for the
 bounded inspection. The preview makes no provider requests.
@@ -131,7 +139,8 @@ invoice information. The compact view omits backend messages and
 assessment text. The original envelope remains available for scripted use.
 
 Responses Batch prepared preview requires native Responses JSON Schema, a
-built-in or simple template, cache off, and no requested service tier.
+built-in or simple template, and no requested service tier. Use cache off
+with the historical Responses wheels.
 Its limits include 1 MiB of source files, 64 physical requests, and 768
 logical tasks for the whole plan, even when a trait selects one request.
 Exactness describes local initial preparation.

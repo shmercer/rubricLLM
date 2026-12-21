@@ -52,7 +52,12 @@ prepared_preview_selection <- function(wire, item_id, trait) {
   }
   list(item_id = unname(item_id), trait = trait, provider = wire$provider, endpoint = wire$endpoint,
        model = wire$model, mode = mode, wire_format = protocol, capture = wire$capture, pin = pin,
-       cache_breakpoints = breakpoints, cache_ttl = ttl)
+       cache_breakpoints = breakpoints, cache_ttl = ttl, rubric = wire$rubric,
+       grouping = wire$execution$grouping %||% "independent", groups = wire$execution$groups,
+       max_traits = wire$execution$max_traits_per_request,
+       question_grouping = wire$execution$request_grouping,
+       explanations = isTRUE(wire$execution$explanations),
+       output_order = wire$prompt$output_order %||% "together")
 }
 
 prepared_preview_unsupported <- function(message) {
@@ -68,7 +73,9 @@ prepared_preview_backend_required <- function(pin) {
   ))
 }
 
-check_prepared_preview_backend <- function(backend, pin, verify_identity = FALSE) {
+check_prepared_preview_backend <- function(backend, pin, verify_identity = FALSE,
+                                           observe_identity = FALSE) {
+  identity <- NULL
   if (verify_identity) {
     identity <- installed_backend_identity(backend)
     pins <- unique(c(pin, study_batch_backend_role, managed_study_backend_roles))
@@ -83,6 +90,8 @@ check_prepared_preview_backend <- function(backend, pin, verify_identity = FALSE
       !grepl("(^|[[:space:]])--prepared([[:space:]]|$)", help$stdout)) {
     prepared_preview_backend_required(pin)
   }
+  if (!verify_identity && observe_identity) identity <- installed_backend_identity(backend)
+  invisible(identity)
 }
 
 prepared_preview_error <- function(command, status, error, selection) {
@@ -126,11 +135,53 @@ read_prepared_preview <- function(data, selection) {
       !identical(data$preparation_run_id, "preview") || !identical(data[route], selection[route]) ||
       !length(data$requests) || (!is.null(selection$trait) && length(data$requests) != 1L)) return(NULL)
 
+  # Read the rubric only for an exact response. Unavailable reports intentionally
+  # do not disclose source or request membership.
+  traits <- tryCatch({
+    rubric <- if (is.character(selection$rubric)) {
+      read_rubric(selection$rubric)
+    } else rubric_from_wire(selection$rubric)
+    stats::setNames(rubric$traits, vapply(rubric$traits, `[[`, "", "trait_id"))
+  }, error = function(e) NULL)
+  if (!length(traits)) return(NULL)
+  selection$traits <- traits
   data$requests <- lapply(data$requests, read_prepared_entry, selection = selection)
   if (any(vapply(data$requests, is.null, logical(1))) ||
       anyDuplicated(vapply(data$requests, `[[`, "", "request_uid")) ||
-      anyDuplicated(vapply(data$requests, `[[`, "", "attempt_id"))) return(NULL)
+      anyDuplicated(vapply(data$requests, `[[`, "", "attempt_id")) ||
+      !valid_prepared_membership(data$requests, selection)) return(NULL)
   data
+}
+
+valid_prepared_membership <- function(requests, selection) {
+  collect <- function(field) lapply(requests, function(request) vapply(request$tasks, `[[`, "", field))
+  members <- collect("trait_id")
+  traits <- unlist(members, use.names = FALSE)
+  if (anyDuplicated(unlist(collect("task_id"), use.names = FALSE)) ||
+      anyDuplicated(traits) || !all(traits %in% names(selection$traits))) return(FALSE)
+  ids <- names(selection$traits)
+  if (!identical(selection$mode, "batch_native")) {
+    grouping <- selection$question_grouping
+    if (is.null(grouping) || identical(grouping$mode, "single")) {
+      if (any(lengths(members) != 1L)) return(FALSE)
+    } else if (!is.null(grouping$max_questions_per_request) &&
+               any(lengths(members) > as.numeric(grouping$max_questions_per_request))) return(FALSE)
+    if (is.null(selection$trait)) return(setequal(traits, ids))
+    return(selection$trait %in% traits)
+  }
+  groups <- switch(selection$grouping,
+    independent = as.list(ids),
+    grouped = if (is.null(selection$groups)) list(ids) else lapply(selection$groups, unlist),
+    auto = {
+      if (is.null(selection$max_traits)) return(FALSE)
+      limit <- as.numeric(selection$max_traits)
+      unname(split(ids, (seq_along(ids) - 1L) %/% limit))
+    })
+  if (!is.null(selection$trait)) {
+    groups <- Filter(function(group) selection$trait %in% group, groups)
+  }
+  length(groups) == length(members) &&
+    all(vapply(members, function(member) any(vapply(groups, identical, logical(1), member)), logical(1)))
 }
 
 prepared_byte_commitment <- function(x) {
@@ -189,7 +240,14 @@ read_prepared_entry <- function(entry, selection) {
       !identical(body[["model"]], selection$model) ||
       !prepared_bytes_match(body[[input_field]], partition$shared_input) ||
       !valid_prepared_questions(entry$tasks, partition$questions, body[["questions"]],
-                                selection$provider)) return(NULL)
+                                selection$provider) ||
+      !all(vapply(partition$questions, function(question) {
+        trait <- selection$traits[[question$trait_id]]
+        if (is.null(trait)) return(FALSE)
+        scale <- trait_coding(trait)
+        identical(vapply(question$scale_mapping, `[[`, "", "label"), scale$label) &&
+          all(vapply(question$scale_mapping, `[[`, numeric(1), "numeric_value") == scale$numeric_value)
+      }, logical(1)))) return(NULL)
   # The prepared prompt artifact joins these already rendered strings with two LFs.
   instructions <- vapply(body[["questions"]], `[[`, "", "instructions")
   prompt <- paste(c(body[[input_field]], instructions), collapse = "\n\n")
@@ -220,7 +278,7 @@ read_prepared_batch_entry <- function(entry, selection) {
     if (!object(generation) ||
         !identical(generation[["responseMimeType"]], "application/json") ||
         !object(generation[["responseJsonSchema"]]) ||
-        !identical(generation[["responseJsonSchema"]][["type"]], "object") ||
+        !valid_prepared_rubric_schema(generation[["responseJsonSchema"]], entry$tasks, selection) ||
         !prepared_batch_row_matches(entry, selection$wire_format)) return(NULL)
     entry$body <- body
     return(entry)
@@ -248,13 +306,15 @@ read_prepared_batch_entry <- function(entry, selection) {
   format <- output[["format"]]
   if (!object(format) || !identical(format[["type"]], "json_schema") ||
       (!anthropic && !identical(format[["strict"]], TRUE)) || !object(format[["schema"]]) ||
-      !identical(format[["schema"]][["type"]], "object")) return(NULL)
+      !valid_prepared_rubric_schema(format[["schema"]], entry$tasks, selection)) return(NULL)
   marker <- if (anthropic) "cache_control" else "prompt_cache_breakpoint"
-  if (!anthropic && (explicit || "prompt_cache_options" %in% names(body)) &&
+  if (!anthropic && (explicit || isTRUE(selection$current_openai) || "prompt_cache_options" %in% names(body)) &&
       !identical(body[["prompt_cache_options"]], list(mode = "explicit"))) return(NULL)
-  if (!is.null(body[["cache_control"]]) || !is.null(content[[length(content)]][[marker]])) return(NULL)
+  if (any(c("cache_control", marker) %in% names(body)) ||
+      marker %in% names(content[[length(content)]])) return(NULL)
   if (explicit && !valid_prepared_cache(entry$cache, content, input_text, selection, anthropic)) return(NULL)
-  if ((explicit || anthropic) && !prepared_batch_row_matches(entry, selection$wire_format)) return(NULL)
+  if ((explicit || anthropic || isTRUE(selection$current_openai)) &&
+      !prepared_batch_row_matches(entry, selection$wire_format)) return(NULL)
   entry$body <- body
   entry
 }

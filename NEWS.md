@@ -5,6 +5,11 @@
   Messages. Retain Package E run recovery and expose observed cache-write
   classes and retained estimates alongside physical request usage.
 
+* Verify the complete rubric membership and native score and explanation
+  schema of an exact preview. A grouped trait selector retains its entire
+  request. Batch summaries report retained cost estimates and observed
+  Anthropic write subdivisions separately.
+
 * Document the shared RStudio install, original-run continuation and detached
   result recovery. Hosted installed tests exercise an interrupted synthetic
   Decisions run and an original Messages Batch workflow.

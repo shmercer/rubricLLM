@@ -1,14 +1,3 @@
-preflight_envelope <- function(command, data, error = NULL) {
-  list(schema_version = 1L, command = command,
-       status = if (is.null(error)) "ok" else "error",
-       run_id = NULL, run_status = NULL, artifacts = setNames(list(), character()),
-       data = data, error = error)
-}
-
-preflight_process <- function(envelope, status = 0L) {
-  list(status = status, stdout = rubric_encode_json(envelope), stderr = "private stderr fixture")
-}
-
 generative_preview <- function() {
   schema_text <- '{"type":"object"}'
   list(renderer_version = 3L, text = " Caf\u00e9.\r\nTwo lines. \n", exemplar_ids = list("008"),
@@ -161,7 +150,9 @@ test_that("prepared preview stages exact arguments and keeps failures and unavai
 })
 
 test_that("prepared preview verifies the combined prompt and the original native key order", {
-  spec <- scoring_spec("gemini", "decisions", "gemini-decision-1", "items.jsonl", "rubric.json", 4L)
+  spec <- scoring_spec("gemini", "decisions", "gemini-decision-1", "items.jsonl",
+    prepared_fixture_rubric(c("01", "02")), 4L,
+    execution = execution_spec(request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
   commitment <- function(text) {
     bytes <- charToRaw(enc2utf8(text))
     list(sha256 = digest::digest(bytes, algo = "sha256", serialize = FALSE), byte_length = length(bytes))
@@ -290,7 +281,7 @@ test_that("Responses Batch prepared preview requires a scoped console and exact 
 })
 
 test_that("Terra prepared preview validates the exact UTF-8 text and typed Batch evidence", {
-  spec <- scoring_spec("openai", "responses", "gpt-6.1-terra", "items.csv", "rubric.yaml",
+  spec <- scoring_spec("openai", "responses", "gpt-6.1-terra", "items.csv", prepared_fixture_rubric("02"),
     prompt = prompt_spec(structured_output = "native", native_mechanism = "openai.responses.text.format"),
     execution = execution_spec(mode = "batch_native"), capture = "full")
   prompt <- "  Synthetic caf\u00e9.\r\nQuote: \"\u96ea\"\n "
@@ -300,7 +291,7 @@ test_that("Terra prepared preview validates the exact UTF-8 text and typed Batch
   }
   body <- list(model = spec$model, input = list(list(role = "user",
     content = list(list(type = "input_text", text = prompt)))),
-    text = list(format = list(type = "json_schema", strict = TRUE, schema = list(type = "object"))))
+    text = list(format = list(type = "json_schema", strict = TRUE, schema = prepared_fixture_schema("02"))))
   # Preserve whitespace in the body string to exercise byte hashing before decoding.
   payload <- paste0("  ", rubric_encode_json(body), "\n")
   hash <- commitment(prompt)$sha256
@@ -320,6 +311,7 @@ test_that("Terra prepared preview validates the exact UTF-8 text and typed Batch
   envelope <- preflight_envelope("templates preview", data)
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    installed_backend_identity = function(...) NULL,
     run_backend_process = function(executable, args, ...) {
       if (identical(args, c("templates", "preview", "--help"))) {
         return(list(status = 0L, stdout = "  --prepared  Inspect offline."))

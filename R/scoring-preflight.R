@@ -63,6 +63,14 @@
 #'     `batch_member` with the commitment to the LF-terminated Batch row.
 #'     Messages Batch entries expose the native schema at
 #'     `body$output_config$format$schema` and a commitment to the framed member.
+#'     Gemini Developer Batch entries expose their schema at
+#'     `body$generationConfig$responseJsonSchema`. Exact Batch previews
+#'     verify the selected essay's complete physical grouping and its native
+#'     score and explanation fields against the requested rubric. Selecting
+#'     one trait in a grouped run verifies the entire containing request.
+#'     The current OpenAI managed backend uses explicit-only mode with zero
+#'     breakpoints when cache is off. Historical Responses previews can omit
+#'     that newer wire option.
 #'     In explicit-cache previews, `cache` records marked byte commitments,
 #'     cohort counts, effective lifetime and available estimates for the
 #'     bounded inspection. The preview makes no provider requests.
@@ -91,7 +99,8 @@
 #'   assessment text. The original envelope remains available for scripted use.
 #'
 #'   Responses Batch prepared preview requires native Responses JSON Schema, a
-#'   built-in or simple template, cache off, and no requested service tier.
+#'   built-in or simple template, and no requested service tier. Use cache off
+#'   with the historical Responses wheels.
 #'   Its limits include 1 MiB of source files, 64 physical requests, and 768
 #'   logical tasks for the whole plan, even when a trait selects one request.
 #'   Exactness describes local initial preparation.
@@ -193,8 +202,12 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     stop(e)
   })
   if (prepared) {
-    check_prepared_preview_backend(backend, selection$pin,
-                                   verify_identity = automatic || length(selection$cache_breakpoints) > 0L)
+    openai_batch <- identical(selection$wire_format, "openai-native-batch-v1")
+    identity <- check_prepared_preview_backend(backend, selection$pin,
+      verify_identity = automatic || length(selection$cache_breakpoints) > 0L,
+      observe_identity = openai_batch)
+    selection$current_openai <- openai_batch && !is.null(identity) &&
+      backend_identity_matches(identity, read_backend_pin(managed_study_backend_role))
     options <- c(options, "--prepared")
   }
 

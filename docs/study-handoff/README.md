@@ -26,6 +26,12 @@ run folder and saved original and cumulative cut references. Reopen each cut
 separately before exporting. Join using character essay and trait IDs. Keep
 unscored observations in the coverage report.
 
+Use `summary(scoring_batch_provenance(run))` for physical usage and cost
+coverage. Reported provider charges and retained cost estimates appear
+separately. The summary preserves observed zeros and unavailable values.
+When reported, the five-minute and one-hour Messages cache-write counters
+describe parts of the aggregate cache-write count.
+
 ## Historical exact witnesses
 
 The sections below preserve earlier pins, artifactual outputs and command-line
