@@ -29,7 +29,7 @@ spec <- scoring_spec(
 
 # 1. Check setup, save the invented inputs, and inspect the planned assessment.
 if (FALSE) {
-  setup <- check_setup(quiet = FALSE)
+  setup <- rubricLLM::check_setup(quiet = FALSE)
   stopifnot(identical(setup$build$status, "verified"))
   stopifnot(!file.exists(input))
   write.csv(data.frame(item_id = responses$ID, text = responses$text),

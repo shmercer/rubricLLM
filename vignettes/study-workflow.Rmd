@@ -23,14 +23,26 @@ the local synthetic route. The script shows how to find the original run
 after restarting R and how to copy and reopen the research results.
 
 ```{r synthetic-script, eval=FALSE}
-file.copy(system.file("examples", "synthetic-study.R", package = "rubricLLM",
-                      mustWork = TRUE), ".")
-file.edit("synthetic-study.R")
+script <- "rubricLLM-synthetic-study.R"
+if (dir.exists(script)) stop("Choose a project where this script path is available.")
+if (!file.exists(script) &&
+    !file.copy(system.file("examples", "synthetic-study.R", package = "rubricLLM",
+                           mustWork = TRUE), script, overwrite = FALSE)) {
+  stop("Could not copy the rubricLLM example. Check that the project is writable.")
+}
+file.edit(script)
 ```
 
-Run the sections in a writable RStudio project after setting up a reviewed
-local JudgmentLLM console. The synthetic scoring call uses no credentials
-or network connection.
+An existing editable copy is opened as-is. Run the sections in a writable
+RStudio project after setting up a reviewed local JudgmentLLM console. The
+synthetic scoring call uses no credentials or network connection.
+
+After restarting R in the same project, source the editable copy to restore
+the example variables. This step does not start scoring.
+
+```{r synthetic-restart, eval=FALSE}
+source("rubricLLM-synthetic-study.R")
+```
 
 ## Start with your essays and rubric
 

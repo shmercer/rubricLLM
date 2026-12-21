@@ -6,6 +6,9 @@
   `publish_scoring_results(destination = ...)` and reopen their verified rows
   and physical usage from the saved scoring reference.
 
+* Keep the editable rubric rehearsal separate from the pairwiseLLM example
+  in a shared project. Reopening the guide preserves local edits.
+
 * Resolve the Batch terminal diagnostics directory before verifying published
   artifacts, including on systems that use aliased temporary paths.
 
