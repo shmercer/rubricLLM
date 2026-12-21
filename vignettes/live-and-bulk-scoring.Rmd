@@ -169,38 +169,54 @@ They send no new requests.
 
 ## Save one result cut and reopen it in R
 
-Once the original requests have settled, save a verified result cut and pin
-it in the run directory. This is a local export. It leaves the execution
-receipt intact. Uncertain sends block publication. Settled unsuccessful
-results can still appear with missing scores.
+Once the original requests have settled, publish a verified result cut
+outside the active run directory. Publication leaves the execution receipt
+intact. Uncertain sends block publication. Settled unsuccessful results can
+still appear with missing scores. Use one of the following publication paths,
+then save its reference.
 
 ```{r decisions-publish-cut, eval=FALSE}
 study_dir <- file.path(getwd(), "library-decisions-study")
 destination <- file.path(study_dir, "decisions-cut")
 digest <- publish_scoring_results(saved, save_reference = TRUE, destination = destination)
-saveRDS(list(run = saved, digest = digest), file.path(study_dir, "decisions-cut-ref.rds"))
 ```
 
-The managed export uses a separate directory. If R loses the reply, keep the
-original destination and call `publish_scoring_results(saved, save_reference = TRUE,
-destination = destination, recover = TRUE)` to verify its existing receipt.
-If the message instead supplies a sealed cut ID, use that ID with `cut_id`
-and a fresh destination. Leave `save_reference = FALSE` when the run already
-has a pinned export. These actions recover the original selection. For a
-historical in-store cut, use the original compatible build and omit
-`destination`.
+If R loses the reply, use the same destination and recover its existing receipt
+instead of starting another publication.
 
-For detached analysis, keep `decisions-cut-ref.rds` next to the
-`decisions-cut` folder. In fresh R, open that exact cut with the saved
-reference and digest. Reopening verifies the installed backend locally and
-uses no provider credentials. For ordinary reopening from the active run
-directory, you can also use `scoring_results(run_dir)`.
+```{r decisions-recover-cut, eval=FALSE, purl=FALSE}
+digest <- publish_scoring_results(saved, save_reference = TRUE,
+                                  destination = destination, recover = TRUE)
+```
+
+If the failure reports a sealed cut ID, assign that ID to `sealed_cut_id`
+and publish the named selection to a fresh directory. This keeps any existing
+pinned reference intact.
+
+```{r decisions-regenerate-cut, eval=FALSE, purl=FALSE}
+destination <- file.path(study_dir, "decisions-cut-recovered")
+digest <- publish_scoring_results(saved, destination = destination, cut_id = sealed_cut_id)
+```
+
+After any success, save the original run handle, returned digest and chosen
+export name together. Keep the reference file next to the export folder.
+
+```{r decisions-save-detached-reference, eval=FALSE}
+saveRDS(list(run = saved, digest = digest, folder = basename(destination)),
+        file.path(study_dir, "decisions-cut-ref.rds"))
+```
+
+In fresh R, read that file and open the recorded folder. Reopening checks the
+compatible installed backend locally and uses no provider credentials.
+To reopen through the original active directory, use `scoring_results(run_dir)`
+when that run has a saved reference. For a historical in-store cut, use its
+reviewed backend and omit the managed `destination` argument.
 
 ```{r decisions-reopen-cut, eval=FALSE}
 library(rubricLLM)
 study_dir <- file.path(getwd(), "library-decisions-study")
 ref <- readRDS(file.path(study_dir, "decisions-cut-ref.rds"))
-cut <- scoring_results(ref$run, ref$digest, destination = file.path(study_dir, "decisions-cut"))
+cut <- scoring_results(ref$run, ref$digest, destination = file.path(study_dir, ref$folder))
 summary(cut)
 
 scores <- as_score_table(cut)
