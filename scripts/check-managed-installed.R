@@ -110,9 +110,18 @@ switch(phase,
   },
   `batch-reopen` = {
     reopened <- scoring_batch_coverage("batch-store", readRDS("batch-cut.rds"))
+    results <- reopened$results
+    usage <- reopened$usage
+    keys <- paste(results$item_id, results$trait_id)
+    expected <- as.vector(outer(c("001", "1", "003", "4"), c("01", "02"), paste))
+    scores <- c("01" = 4, "02" = 7)
     stopifnot(reopened$overall$planned_scores == 8L, reopened$overall$admitted_scores == 8L,
-              nrow(reopened$usage) == 4L, !anyNA(reopened$usage$observation_id),
-              !anyDuplicated(reopened$usage$observation_id))
+              nrow(results) == 8L, setequal(keys, expected),
+              all(results$primary_score == unname(scores[results$trait_id])),
+              all(results$explanation == "A supporting phrase."),
+              nrow(usage) == 4L, !anyNA(usage$observation_id), !anyDuplicated(usage$observation_id),
+              !anyDuplicated(usage$attempt_id), setequal(usage$attempt_id, results$attempt_id),
+              all(usage$input_tokens == 7), all(usage$output_tokens == 3))
   },
   stop("Unknown managed CI phase: ", phase)
 )

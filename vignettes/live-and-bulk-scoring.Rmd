@@ -175,8 +175,10 @@ receipt intact. Uncertain sends block publication. Settled unsuccessful
 results can still appear with missing scores.
 
 ```{r decisions-publish-cut, eval=FALSE}
-destination <- file.path(getwd(), "library-decisions-study", "decisions-cut")
-publish_scoring_results(saved, save_reference = TRUE, destination = destination)
+study_dir <- file.path(getwd(), "library-decisions-study")
+destination <- file.path(study_dir, "decisions-cut")
+digest <- publish_scoring_results(saved, save_reference = TRUE, destination = destination)
+saveRDS(list(run = saved, digest = digest), file.path(study_dir, "decisions-cut-ref.rds"))
 ```
 
 The managed export uses a separate directory. If R loses the reply, keep the
@@ -188,16 +190,17 @@ has a pinned export. These actions recover the original selection. For a
 historical in-store cut, use the original compatible build and omit
 `destination`.
 
-In fresh R, point to the original run directory for ordinary reopening.
-For detached reading, keep the original saved run handle, cut digest and
-export together. Use `scoring_results(saved, digest, destination = destination)`
-with those saved values. Reopening checks the compatible installed backend
-locally and uses no provider credentials.
+For detached analysis, keep `decisions-cut-ref.rds` next to the
+`decisions-cut` folder. In fresh R, open that exact cut with the saved
+reference and digest. Reopening verifies the installed backend locally and
+uses no provider credentials. For ordinary reopening from the active run
+directory, you can also use `scoring_results(run_dir)`.
 
 ```{r decisions-reopen-cut, eval=FALSE}
 library(rubricLLM)
-run_dir <- file.path(getwd(), "library-decisions-study", "decisions-run")
-cut <- scoring_results(run_dir)
+study_dir <- file.path(getwd(), "library-decisions-study")
+ref <- readRDS(file.path(study_dir, "decisions-cut-ref.rds"))
+cut <- scoring_results(ref$run, ref$digest, destination = file.path(study_dir, "decisions-cut"))
 summary(cut)
 
 scores <- as_score_table(cut)
