@@ -1,5 +1,11 @@
 # rubricLLM 0.0.0.9000
 
+* Use the shared managed JudgmentLLM installation for new study Decisions and
+  ordinary provider Batch stores. Check the installed payload and native runtime
+  with `rubricllm_backend(managed = TRUE)`. Save portable Decisions cuts with
+  `publish_scoring_results(destination = ...)` and reopen their verified rows
+  and physical usage from the saved scoring reference.
+
 * Resolve the Batch terminal diagnostics directory before verifying published
   artifacts, including on systems that use aliased temporary paths.
 

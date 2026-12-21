@@ -5,9 +5,9 @@
 \alias{scoring_results}
 \title{Publish and reopen verified Decisions rubric results}
 \usage{
-publish_scoring_results(run, backend = NULL, save_reference = FALSE)
+publish_scoring_results(run, backend = NULL, save_reference = FALSE, destination = NULL)
 
-scoring_results(run, handoff_sha256, backend = NULL)
+scoring_results(run, handoff_sha256, backend = NULL, destination = NULL)
 }
 \arguments{
 \item{run}{The original live or managed bulk-live Decisions handle from
@@ -27,6 +27,10 @@ digest without saving a reference.}
 
 \item{handoff_sha256}{The digest returned by \code{\link[=publish_scoring_results]{publish_scoring_results()}}.
 Omit it to read the result reference saved for the original run.}
+
+\item{destination}{Separate output directory for a managed Decisions export.
+To reopen it without the active store, supply the original run handle,
+publication digest and export directory explicitly.}
 }
 \value{
 \code{publish_scoring_results()} returns a character SHA-256 digest.
@@ -49,13 +53,15 @@ Publish and reopen verified Decisions rubric results
 }
 \details{
 Both operations run offline without provider credentials.
-Publication explicitly writes derived result artifacts in the original
-store. The common backend supports snapshots with partial or zero
+Managed publication writes the cut to the supplied separate directory.
+Historical publication writes derived artifacts in the original store.
+The common backend supports snapshots with partial or zero
 committed results. An earlier console may require a settled run.
 Invalid or unsuccessful trait results are included.
 
 \code{save_reference = TRUE} saves the verified digest in
-\code{rubricllm-result-reference.json} beside the original run handle.
+\code{rubricllm-managed-result.json} for managed runs or
+\code{rubricllm-result-reference.json} for historical runs beside the handle.
 A repeat verifies and returns the saved digest. The reference stays
 pinned to one cut even when other cuts are published. Pass an explicit
 digest to reopen a historical cut or to use a digest saved separately.
@@ -63,9 +69,9 @@ A missing, malformed or mismatched reference stops an implicit selection.
 The Linux helper bounds reference reads and checks file identity during
 validation and synchronization.
 
-Reopening verifies the saved cut in the original store generation
-without querying the execution registry or writing files. Keep the
-original directory on stable local Linux storage (verified on ext4).
+Managed reopening checks the sealed export against the original handle.
+Historical reopening verifies the saved cut in the original store on
+stable local Linux storage (verified on ext4).
 The backend caps the receipt at 16 KiB, metadata at 1 MiB per file and
 each JSONL file at 16 MiB. R checks the exact bytes it consumes against
 the verified cut and preserves missing scores, selections and explanations.

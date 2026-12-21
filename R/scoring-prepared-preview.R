@@ -66,7 +66,7 @@ prepared_preview_backend_required <- function(pin) {
 check_prepared_preview_backend <- function(backend, pin, verify_identity = FALSE) {
   if (verify_identity) {
     identity <- installed_backend_identity(backend)
-    pins <- unique(c(pin, study_batch_backend_role))
+    pins <- unique(c(pin, study_batch_backend_role, managed_study_backend_role))
     if (!any(vapply(pins, function(role) backend_identity_matches(identity, read_backend_pin(role)),
                     logical(1)))) prepared_preview_backend_required(pin)
   }

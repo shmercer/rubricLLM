@@ -1,5 +1,7 @@
 common_study_backend <- function(backend) {
-  backend_identity_matches(installed_backend_identity(backend), read_backend_pin(study_batch_backend_role))
+  identity <- installed_backend_identity(backend)
+  backend_identity_matches(identity, read_backend_pin(study_batch_backend_role)) ||
+    backend_identity_matches(identity, read_backend_pin(managed_study_backend_role))
 }
 
 ordinary_decisions_handle <- function(run) identical(run[["decisions_reference_version"]], 1L)

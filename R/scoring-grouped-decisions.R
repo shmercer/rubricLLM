@@ -50,6 +50,7 @@ rubric_decisions_backend_roles <- function(run, openai_roles) {
 }
 
 grouped_decisions_can_start <- function(run, backend) {
+  if (!is.null(run$managed_backend_payload_sha256)) return(TRUE)
   if (jev_bound_decisions_route(run)) {
     verify_decisions_backend(backend, run, rubric_decisions_backend_roles(run))
     return(TRUE)
@@ -136,14 +137,20 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
       "Use live or bulk-live mode."
     ))
   }
-  grouped_receipt_helper()
+  requested_managed <- is.list(backend) && !is.null(backend[["managed"]])
+  if (!common && !requested_managed) grouped_receipt_helper()
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  if (independent || jev_bound_decisions_route(wire)) {
+  managed <- if (requested_managed) verify_managed_backend(backend) else if (common) {
+    managed_backend_for_run(backend)
+  }
+  if (common && is.null(managed)) grouped_receipt_helper()
+  if (is.null(managed) && (independent || jev_bound_decisions_route(wire))) {
     roles <- rubric_decisions_backend_roles(wire, independent_decisions_results_roles)
     verify_decisions_backend(backend, roles = roles)
   }
-  run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE)
+  run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE,
+                           managed = managed)
   handle_path <- file.path(run$store, "run-handle.json")
   config <- file.path(run$store, "scoring.json")
   guarded <- if (common) {
@@ -153,7 +160,9 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
   identity <- scoring_lifecycle_call(c("runs", "prepare-identity"), run, backend)
   run$preparation_identity <- identity$data$preparation_identity
   write_live_handle(run, handle_path)
-  sync_grouped_receipts(run, c("scoring.json", "run-handle.json"))
+  receipts <- c("scoring.json", "run-handle.json")
+  if (is.null(managed)) sync_grouped_receipts(run, receipts) else
+    sync_managed_scoring_receipts(backend, run, receipts)
 
   prepared <- scoring_lifecycle_call(c("runs", "prepare"), run, backend,
     extra = c("--config", config, "--preparation-identity", run$preparation_identity, guarded),
@@ -263,12 +272,13 @@ prove_grouped_decisions <- function(run, backend, status = NULL, inspect = FALSE
       grouped_decisions_identity_error(run)
     }
   } else {
-    run <- publish_grouped_decisions_proof(run, seal)
+    run <- if (is.null(run$managed_backend_payload_sha256)) publish_grouped_decisions_proof(run, seal) else
+      publish_grouped_decisions_proof(run, seal, backend)
   }
   list(run = run, backend = backend, status = status)
 }
 
-publish_grouped_decisions_proof <- function(run, seal) {
+publish_grouped_decisions_proof <- function(run, seal, backend = NULL) {
   path <- grouped_decisions_proof_path(run)
   if (is.na(fs::file_info(path, follow = FALSE, fail = FALSE)$type)) {
     receipt <- grouped_decisions_proof_address(run)
@@ -287,7 +297,9 @@ publish_grouped_decisions_proof <- function(run, seal) {
   saved <- read_grouped_decisions_receipt(run, function() grouped_decisions_identity_error(run))
   if (!identical(saved$source_manifest_sha256, seal)) grouped_decisions_identity_error(run)
   # A receipt published by another session may still need synchronization.
-  sync_grouped_receipts(run, c("run-handle.json", basename(path)))
+  receipts <- c("run-handle.json", basename(path))
+  if (is.null(backend)) sync_grouped_receipts(run, receipts) else
+    sync_managed_scoring_receipts(backend, run, receipts)
   saved
 }
 

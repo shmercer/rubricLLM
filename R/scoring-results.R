@@ -9,6 +9,9 @@
 #' @param save_reference Logical. Set to `TRUE` to save one result reference
 #'   beside the original run handle. The default returns the publication
 #'   digest without saving a reference.
+#' @param destination Separate output directory for a managed Decisions export.
+#'   To reopen it without the active store, supply the original run handle,
+#'   publication digest and export directory explicitly.
 #' @param backend `NULL` to use the `rubricllm.backend` option, then
 #'   `RUBRICLLM_BACKEND`, then the first executable `judgmentllm` on `PATH`.
 #'   An explicit executable path or [rubricllm_backend()] descriptor takes
@@ -29,13 +32,15 @@
 #'   `assessments`, with indicators for committed results and admitted scores.
 #'   Use [summary()][summary.rubric_scoring_results] for an offline overview.
 #' @details Both operations run offline without provider credentials.
-#'   Publication explicitly writes derived result artifacts in the original
-#'   store. The common backend supports snapshots with partial or zero
+#'   Managed publication writes the cut to the supplied separate directory.
+#'   Historical publication writes derived artifacts in the original store.
+#'   The common backend supports snapshots with partial or zero
 #'   committed results. An earlier console may require a settled run.
 #'   Invalid or unsuccessful trait results are included.
 #'
 #'   `save_reference = TRUE` saves the verified digest in
-#'   `rubricllm-result-reference.json` beside the original run handle.
+#'   `rubricllm-managed-result.json` for managed runs or
+#'   `rubricllm-result-reference.json` for historical runs beside the handle.
 #'   A repeat verifies and returns the saved digest. The reference stays
 #'   pinned to one cut even when other cuts are published. Pass an explicit
 #'   digest to reopen a historical cut or to use a digest saved separately.
@@ -43,9 +48,9 @@
 #'   The Linux helper bounds reference reads and checks file identity during
 #'   validation and synchronization.
 #'
-#'   Reopening verifies the saved cut in the original store generation
-#'   without querying the execution registry or writing files. Keep the
-#'   original directory on stable local Linux storage (verified on ext4).
+#'   Managed reopening checks the sealed export against the original handle.
+#'   Historical reopening verifies the saved cut in the original store on
+#'   stable local Linux storage (verified on ext4).
 #'   The backend caps the receipt at 16 KiB, metadata at 1 MiB per file and
 #'   each JSONL file at 16 MiB. R checks the exact bytes it consumes against
 #'   the verified cut and preserves missing scores, selections and explanations.
@@ -56,9 +61,24 @@
 #'   the selected backend's installed payload fingerprint. A missing or
 #'   incompatible selection stops the operation. Only use trusted consoles.
 #' @export
-publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE) {
+publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE, destination = NULL) {
   if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
   run <- decisions_results_handle(run)
+  if (!is.null(run$managed_backend_payload_sha256)) {
+    backend <- decisions_results_backend(run, backend)
+    original <- if (save_reference) read_managed_scoring_reference(run, allow_missing = TRUE)
+    destination <- managed_scoring_export_directory(run, destination %||% original$destination)
+    if (!is.null(original) && !identical(destination, original$destination)) {
+      decisions_result_reference_error("A different managed export is already saved for this run.", run)
+    }
+    cut <- if (is.null(original)) {
+      decisions_results_call("publish-decisions", run, backend, destination = destination)
+    } else decisions_results_call("open-decisions", run, backend, original$handoff_sha256, destination)
+    verify_decisions_result_source(cut, read_decisions_handoff(cut, run), run)
+    if (save_reference) save_managed_scoring_reference(run, backend, destination, cut$digest)
+    return(cut$digest)
+  }
+  managed_scoring_export_directory(run, destination)
   saved_run <- run
   reference <- if (save_reference) read_decisions_result_reference(run, allow_missing = TRUE)
   saved <- reference$digest
@@ -79,21 +99,37 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE)
 
 #' @rdname publish_scoring_results
 #' @export
-scoring_results <- function(run, handoff_sha256, backend = NULL) {
+scoring_results <- function(run, handoff_sha256, backend = NULL, destination = NULL) {
   if (!missing(handoff_sha256) && !result_sha256(handoff_sha256)) {
     stop("Supply the SHA-256 digest from publish_scoring_results().", call. = FALSE)
   }
-  run <- decisions_results_handle(run)
-  if (missing(handoff_sha256)) handoff_sha256 <- read_decisions_result_reference(run)$digest
+  portable <- !missing(handoff_sha256) && !is.null(destination) &&
+    inherits(run, "rubricllm_run") && result_sha256(run$managed_backend_payload_sha256)
+  run <- decisions_results_handle(run, portable = portable)
+  if (missing(handoff_sha256)) {
+    if (!is.null(run$managed_backend_payload_sha256)) {
+      record <- read_managed_scoring_reference(run)
+      destination <- destination %||% record$destination
+      if (!identical(managed_scoring_export_directory(run, destination), record$destination)) {
+        decisions_result_reference_error("Use the saved managed export directory.", run)
+      }
+      handoff_sha256 <- record$handoff_sha256
+    } else handoff_sha256 <- read_decisions_result_reference(run)$digest
+  }
+  destination <- managed_scoring_export_directory(run, destination)
   backend <- decisions_results_backend(run, backend)
-  cut <- decisions_results_call("open-decisions", run, backend, handoff_sha256)
+  cut <- if (is.null(destination)) {
+    decisions_results_call("open-decisions", run, backend, handoff_sha256)
+  } else decisions_results_call("open-decisions", run, backend, handoff_sha256, destination)
   receipt <- read_decisions_handoff(cut, run)
   verify_decisions_result_source(cut, receipt, run)
   read_decisions_results(cut, receipt, run)
 }
 
 verify_decisions_result_source <- function(cut, receipt, run) {
-  source <- read_decisions_metadata(file.path(cut$directory, "manifest.json"),
+  source_path <- if (isTRUE(cut$portable)) decisions_object_path(receipt$source_manifest_sha256) else
+    "manifest.json"
+  source <- read_decisions_metadata(file.path(cut$directory, source_path),
                                     receipt$source_manifest_sha256, 1024L^2)
   if (grouped_decisions_handle(run) &&
       !identical(source[["preparation_identity"]], run$preparation_identity)) {
@@ -187,8 +223,14 @@ save_decisions_result_reference <- function(run, digest, snapshot) {
   invisible(NULL)
 }
 
-decisions_results_handle <- function(run) {
-  run <- scoring_saved_handle(run)
+decisions_results_handle <- function(run, portable = FALSE) {
+  if (portable) {
+    if (is.null(run$run_id) || !live_run_identity(run$run_id, run$run_status) ||
+        !valid_grouped_decisions_identity(run$preparation_identity) ||
+        !result_string(run$store) || !fs::is_absolute_path(run$store)) {
+      decisions_cut_invalid("Use the original sealed scoring handle for this export.")
+    }
+  } else run <- scoring_saved_handle(run)
   offline <- identical(run$provider, "mock") && identical(run$endpoint, "synthetic")
   if (!(bound_rubric_decisions_route(run) || offline) || !run$mode %in% live_modes) {
     decisions_results_unsupported(
@@ -216,7 +258,58 @@ decisions_results_unsupported <- function(message, run) {
 decisions_control_fields <- c("schema_version", "command", "status", "run_id",
                               "run_status", "artifacts", "data", "error")
 
+managed_scoring_reference_name <- "rubricllm-managed-result.json"
+
+read_managed_scoring_reference <- function(run, allow_missing = FALSE) {
+  path <- file.path(run$store, managed_scoring_reference_name)
+  info <- fs::file_info(path, follow = FALSE, fail = FALSE)
+  if (allow_missing && is.na(info$type)) return(NULL)
+  invalid <- function() {
+    decisions_result_reference_error("Could not verify the saved managed Decisions export reference.", run)
+  }
+  if (!isTRUE(info$type == "file") || !isTRUE(info$size <= 16384L)) invalid()
+  bytes <- read_audit_bytes(path, info$size)
+  if (length(bytes) != info$size) invalid()
+  report <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL)
+  address <- decisions_result_reference_identity(run)
+  if (!result_has_fields(report, c(names(address), "destination", "handoff_sha256")) ||
+      !identical(report[names(address)], address) || !result_sha256(report$handoff_sha256) ||
+      !result_string(report$destination) || !fs::is_absolute_path(report$destination)) invalid()
+  report
+}
+
+save_managed_scoring_reference <- function(run, backend, destination, digest) {
+  path <- file.path(run$store, managed_scoring_reference_name)
+  document <- c(decisions_result_reference_identity(run),
+                list(destination = destination, handoff_sha256 = digest))
+  staged <- tempfile(".rubricllm-export-", tmpdir = run$store)
+  on.exit(unlink(staged))
+  write_live_document(rubric_encode_json(document), staged, run)
+  link_grouped_decisions_proof(staged, path)
+  if (!identical(read_managed_scoring_reference(run), document)) {
+    decisions_result_reference_error("A different managed export is already saved for this run.", run)
+  }
+  sync_managed_scoring_receipts(backend, run, managed_scoring_reference_name)
+}
+
+managed_scoring_export_directory <- function(run, destination) {
+  if (is.null(run$managed_backend_payload_sha256)) {
+    if (!is.null(destination)) decisions_cut_invalid("A separate export directory requires a managed run.")
+    return(NULL)
+  }
+  if (is.null(destination)) decisions_cut_invalid("Supply the separate managed export directory.")
+  path <- path.expand(scoring_value(destination, "path", "destination"))
+  parent <- normalizePath(dirname(path), winslash = "/", mustWork = TRUE)
+  if (dir.exists(path)) normalizePath(path, winslash = "/", mustWork = TRUE) else
+    file.path(parent, basename(path))
+}
+
 decisions_results_backend <- function(run, backend) {
+  if (!is.null(run$managed_backend_payload_sha256)) {
+    backend <- scoring_run_backend(run, backend)
+    backend$decisions_snapshots <- TRUE
+    return(backend)
+  }
   if (!identical(unname(Sys.info()[["sysname"]]), "Linux")) {
     decisions_results_unsupported("Decisions result handoff requires Linux.", run)
   }
@@ -282,11 +375,13 @@ decisions_extra_cut_marks <- function(run, version = decisions_handoff_version(r
   if (version >= 3L) c("usage_high_water_mark", "event_high_water_mark")
 }
 
-decisions_results_call <- function(operation, run, backend, digest = NULL) {
+decisions_results_call <- function(operation, run, backend, digest = NULL, destination = NULL) {
   command <- paste("results", operation)
   snapshot <- operation == "publish-decisions" && isTRUE(backend$decisions_snapshots)
   reply <- run_backend_process(
-    backend$executable, c("results", operation, "--run", run$run_id, "--store", run$store,
+    backend$executable, c("results", operation, "--run", run$run_id,
+                          if (is.null(destination) || snapshot) c("--store", run$store),
+                          if (!is.null(destination)) c("--destination", destination),
                           if (!is.null(digest)) c("--handoff-sha256", digest),
                           if (snapshot) "--snapshot", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
@@ -329,13 +424,18 @@ decisions_results_call <- function(operation, run, backend, digest = NULL) {
       !result_has_fields(response$artifacts, "handoff") ||
       !result_string(response$artifacts$handoff)) invalid()
 
-  path <- response$artifacts$handoff
+  path <- batch_path(response$artifacts$handoff)
   directory <- dirname(dirname(dirname(path)))
   digest <- data$handoff_sha256
-  if (!fs::path_has_parent(directory, run$store) ||
-      (v5 && !identical(dirname(directory), file.path(run$store, "runs"))) ||
-      !identical(path, file.path(directory, decisions_object_path(digest)))) invalid()
+  location <- if (!is.null(destination)) {
+    v5 && identical(directory, destination)
+  } else {
+    fs::path_has_parent(directory, run$store) &&
+      (!v5 || identical(dirname(directory), file.path(run$store, "runs")))
+  }
+  if (!location || !identical(path, file.path(directory, decisions_object_path(digest)))) invalid()
   list(path = path, directory = directory, digest = digest, version = version,
+       portable = !is.null(destination),
        coverage = data$coverage, result_high_water_mark = data$result_high_water_mark)
 }
 

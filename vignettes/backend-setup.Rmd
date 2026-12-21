@@ -65,6 +65,27 @@ already in the R session. Presence gives no information about authentication,
 endpoint or model permission, or billing. Setup checking leaves installation
 and configuration under your control and makes no network requests.
 
+## Shared managed study installation
+
+Install the exact wheel and the platform runtime listed under
+`managed_study_backend` in `compatibility.json` using the backend's offline
+managed installer. Use the same console path in both R packages when a study
+combines direct scoring and comparative judgments.
+
+```{r managed-study-setup, eval=FALSE}
+console <- "/path/to/the/managed/judgmentllm"
+rubricllm_backend(console, managed = TRUE)
+check_setup(executable = console, details = TRUE)
+```
+
+Create each active study directory on a qualified local filesystem under a
+private directory owned by your account. Keep its saved run reference. Use
+the original active directory and installation for status, recovery and
+explicit Batch actions. Store verified backups and portable Decisions cuts in
+separate directories. The portable cut contains scientific rows and physical
+usage for offline reading. A backup or copied directory has no provider
+submission authority.
+
 For recovery-safe direct Decisions on Linux, use the verified
 `jev_decisions_results_backend` wheel for OpenAI, Gemini Developer and
 TypeSafe Jev. It supports grouped and independent results and grouped OpenAI
