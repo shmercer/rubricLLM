@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* Document the shared RStudio install, original-run continuation and detached
+  result recovery. Hosted installed tests exercise an interrupted synthetic
+  Decisions run and an original Messages Batch workflow.
+
 * Use the shared managed JudgmentLLM installation for new study Decisions and
   ordinary provider Batch stores. Check the installed payload and native runtime
   with `rubricllm_backend(managed = TRUE)`. Save portable Decisions cuts with

@@ -131,9 +131,10 @@ observations alongside unsuccessful or unresolved work.
 
 ## Inspect or resume the original run
 
-In fresh R, use the same project folder or set `run_dir` to the full path
-you saved. After an interruption or dropped reply, inspect this directory
-before deciding what to do.
+In fresh R or RStudio, select the same reviewed installation and load the
+saved reference from the original active `run_dir`. Keep that directory on
+the qualified local volume. After an interruption or dropped reply, inspect
+the original run before explicitly continuing it.
 
 ```{r decisions-status, eval=FALSE}
 library(rubricLLM)
@@ -179,14 +180,19 @@ publish_scoring_results(saved, save_reference = TRUE, destination = destination)
 ```
 
 The managed export uses a separate directory. If R loses the reply, keep the
-directory and call `publish_scoring_results(saved, save_reference = TRUE,
-destination = destination, recover = TRUE)` to verify the existing receipt.
-If JudgmentLLM reports a sealed cut ID, use `cut_id` to regenerate that
-selection. For a historical in-store cut, omit `destination`.
+original destination and call `publish_scoring_results(saved, save_reference = TRUE,
+destination = destination, recover = TRUE)` to verify its existing receipt.
+If the message instead supplies a sealed cut ID, use that ID with `cut_id`
+and a fresh destination. Leave `save_reference = FALSE` when the run already
+has a pinned export. These actions recover the original selection. For a
+historical in-store cut, use the original compatible build and omit
+`destination`.
 
-In fresh R, point to the original run directory again. Reopening checks the
-compatible installed backend locally. It needs neither provider credentials
-nor the original input files. Keep the run and its saved result reference.
+In fresh R, point to the original run directory for ordinary reopening.
+For detached reading, keep the original saved run handle, cut digest and
+export together. Use `scoring_results(saved, digest, destination = destination)`
+with those saved values. Reopening checks the compatible installed backend
+locally and uses no provider credentials.
 
 ```{r decisions-reopen-cut, eval=FALSE}
 library(rubricLLM)
