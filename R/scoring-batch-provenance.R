@@ -274,7 +274,7 @@ check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
       (!is.null(run) && batch_direct_responses(run) && batch_settled_backend_role %in% roles)) {
     roles <- c(roles, openai_wave_backend_role)
   }
-  if (study_batch_backend_role %in% roles) roles <- c(roles, managed_study_backend_role)
+  if (study_batch_backend_role %in% roles) roles <- c(roles, managed_study_backend_roles)
   pins <- lapply(unique(roles), read_backend_pin)
   unsupported <- function(detail) {
     batch_unsupported(paste0(detail, " Select the JudgmentLLM console from the reviewed ",
@@ -307,7 +307,7 @@ check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
   if (!any(vapply(pins, function(pin) backend_identity_matches(identity, pin), logical(1)))) {
     unsupported("The selected JudgmentLLM build does not match the reviewed package payload fingerprint.")
   }
-  if (backend_identity_matches(identity, read_backend_pin(managed_study_backend_role))) {
+  if (!is.null(managed_backend_pin(identity))) {
     verify_managed_backend(backend)
   }
   verification <- identity$named_batch_audit_verification

@@ -200,6 +200,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   )
   if (diagnostic_cut &&
       (backend_identity_matches(identity, read_backend_pin(study_batch_backend_role)) ||
+       !is.null(managed_backend_pin(identity)) ||
        backend_identity_matches(identity, read_backend_pin(batch_terminal_outcomes_backend_role)))) {
     attempts <- read_batch_terminal_outcomes(run, backend, schedule, attempts, scratch)
   }

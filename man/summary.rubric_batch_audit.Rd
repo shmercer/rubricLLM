@@ -27,11 +27,18 @@ total. A total is \code{NA} if any prepared member lacks the counter, or
 if the cut is empty. Cache and reasoning counters can overlap other
 counters. For original waves and combined retry cuts, \code{known_total} also
 gives the subtotal from attempts reporting that counter. An empty
-set of reports gives an unavailable subtotal.
+set of reports gives an unavailable subtotal. Observed Anthropic
+5-minute and 1-hour cache-write counters appear separately and do
+not add to the aggregate cache-write count.
 \item \code{reported_charges} counts attempts by exact reported decimal amount,
 currency and source. \code{n_observed_attempts_without_reported_charge}
-counts observed attempts without a reported amount. \code{estimated_cost}
-is \code{NA} because the verified usage reader supplies no cost estimate.
+counts observed attempts without a reported amount.
+\item \code{estimated_cost} groups retained estimates by exact decimal amount,
+currency, pricing source and date. It is \code{NA} when no estimates were
+retained. \code{n_attempts_reporting_estimated_cost} counts estimated
+attempts, and \code{n_observed_attempts_without_estimated_cost} counts
+observed attempts without an estimate. Provider charges and
+estimates are independent summaries.
 }
 }
 \description{

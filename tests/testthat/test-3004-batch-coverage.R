@@ -77,6 +77,43 @@ test_that("the Batch usage summary preserves reported zero and partial coverage"
                    batch_audit_summary(audit, usage)$tokens)
 })
 
+test_that("the Batch usage summary reports retained estimates and separate TTL write counts", {
+  usage <- as.data.frame(stats::setNames(rep(list(rep(NA_real_, 4L)), length(batch_usage_counters)),
+                                        batch_usage_counters))
+  usage$observation_id <- c("obs1", "obs2", "obs3", NA)
+  usage$member_state <- c("response", "response", "response", "pending")
+  usage$cache_write_tokens <- c(10, 5, 0, NA)
+  usage$cache_write_5m_tokens <- c(3, NA, 0, NA)
+  usage$cache_write_1h_tokens <- c(7, NA, NA, NA)
+  usage$reported_cost_amount <- c("0.23", NA, NA, NA)
+  usage$reported_cost_currency <- c("USD", NA, NA, NA)
+  usage$reported_cost_source <- c("provider", NA, NA, NA)
+  usage$estimated_cost_amount <- c("0.000100", "0.000100", NA, NA)
+  usage$estimated_cost_currency <- c("USD", "USD", NA, NA)
+  usage$estimated_cost_source <- c("reviewed rates", "reviewed rates", NA, NA)
+  usage$estimated_cost_pricing_date <- c("2026-12-20", "2026-12-20", NA, NA)
+  audit <- list(manifest = list(run_id = "test", bundle_id = "cut"),
+                results = rubric_result_frame(list()))
+  overview <- batch_audit_summary(audit, usage, known_tokens = TRUE)
+  tokens <- overview$tokens[match(c("cache_write_tokens", "cache_write_5m_tokens",
+                                   "cache_write_1h_tokens"), overview$tokens$counter), ]
+  expect_identical(tokens$n_attempts_reporting, c(3, 2, 1))
+  expect_identical(tokens$known_total, c(15, 3, 7))
+  expect_true(all(is.na(tokens$total)))
+  expect_identical(overview$reported_charges$reported_cost_amount, "0.23")
+  expect_identical(overview$estimated_cost$estimated_cost_amount, "0.000100")
+  expect_identical(overview$estimated_cost$estimated_cost_currency, "USD")
+  expect_identical(overview$estimated_cost$estimated_cost_source, "reviewed rates")
+  expect_identical(overview$estimated_cost$estimated_cost_pricing_date, "2026-12-20")
+  expect_identical(overview$estimated_cost$n_attempts, 2L)
+  expect_equal(overview$n_attempts_reporting_estimated_cost, 2)
+  expect_equal(overview$n_observed_attempts_without_estimated_cost, 1)
+  output <- paste(capture.output(print(overview)), collapse = "\n")
+  expect_match(output, "Retained cost estimates", fixed = TRUE)
+  expect_match(output, "0.000100", fixed = TRUE)
+  expect_match(output, "1 observed attempts without an estimate", fixed = TRUE)
+})
+
 test_that("historical Haiku coverage fails before opening a backend", {
   run <- list(mode = "batch_native", provider = "anthropic", endpoint = "messages",
               model = "claude-haiku-5-5", batch = list(create_receipt = list()))

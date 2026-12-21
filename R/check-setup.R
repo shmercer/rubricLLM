@@ -128,7 +128,7 @@ setup_build_status <- function(backend, details) {
          message = paste("The installed package fingerprint matches no reviewed JudgmentLLM build.",
                          "See the Backend Setup guide for reviewed builds."))
   }
-  if (managed_study_backend_role %in% roles) {
+  if (any(managed_study_backend_roles %in% roles)) {
     managed <- tryCatch(verify_managed_backend(backend),
                         rubricllm_managed_backend_unavailable = function(e) NULL,
                         rubricllm_backend_process_error = function(e) NULL)

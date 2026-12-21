@@ -16,11 +16,18 @@
 #'     if the cut is empty. Cache and reasoning counters can overlap other
 #'     counters. For original waves and combined retry cuts, `known_total` also
 #'     gives the subtotal from attempts reporting that counter. An empty
-#'     set of reports gives an unavailable subtotal.
+#'     set of reports gives an unavailable subtotal. Observed Anthropic
+#'     5-minute and 1-hour cache-write counters appear separately and do
+#'     not add to the aggregate cache-write count.
 #'   * `reported_charges` counts attempts by exact reported decimal amount,
 #'     currency and source. `n_observed_attempts_without_reported_charge`
-#'     counts observed attempts without a reported amount. `estimated_cost`
-#'     is `NA` because the verified usage reader supplies no cost estimate.
+#'     counts observed attempts without a reported amount.
+#'   * `estimated_cost` groups retained estimates by exact decimal amount,
+#'     currency, pricing source and date. It is `NA` when no estimates were
+#'     retained. `n_attempts_reporting_estimated_cost` counts estimated
+#'     attempts, and `n_observed_attempts_without_estimated_cost` counts
+#'     observed attempts without an estimate. Provider charges and
+#'     estimates are independent summaries.
 #' @details The summary uses the verified cut in memory. A grouped response
 #'   contributes one set of physical usage counters. An observed retry
 #'   contributes its own counters. Reported zeros remain zero. Use
@@ -41,8 +48,10 @@ summary.rubric_batch_audit <- function(object, ...) {
 }
 
 batch_audit_summary <- function(object, usage, known_tokens = FALSE) {
-  counters <- usage[batch_usage_counters]
-  n_reporting <- unname(colSums(!is.na(counters)))
+  ttl <- usage[intersect(c("cache_write_5m_tokens", "cache_write_1h_tokens"), names(usage))]
+  counters <- c(usage[batch_usage_counters],
+                Filter(function(counter) any(!is.na(counter)), ttl))
+  n_reporting <- unname(vapply(counters, function(counter) sum(!is.na(counter)), numeric(1)))
   known <- unname(vapply(counters, sum, numeric(1), na.rm = TRUE))
   known[n_reporting == 0L] <- NA_real_
   tokens <- data.frame(
@@ -54,13 +63,15 @@ batch_audit_summary <- function(object, usage, known_tokens = FALSE) {
 
   observed <- !is.na(usage$observation_id)
   reported <- !is.na(usage$reported_cost_amount)
-  charges <- usage[reported, c("reported_cost_amount", "reported_cost_currency",
-                               "reported_cost_source")]
-  charge_groups <- unique(charges)
-  charge_group <- match(analysis_key(charges, names(charges)),
-                        analysis_key(charge_groups, names(charges)))
-  row.names(charge_groups) <- NULL
-  charge_groups$n_attempts <- tabulate(charge_group, nrow(charge_groups))
+  estimated <- if ("estimated_cost_amount" %in% names(usage)) {
+    !is.na(usage$estimated_cost_amount)
+  } else rep(FALSE, nrow(usage))
+  charges <- batch_charge_groups(usage[reported, c("reported_cost_amount",
+    "reported_cost_currency", "reported_cost_source")])
+  estimates <- if (any(estimated)) {
+    batch_charge_groups(usage[estimated, c("estimated_cost_amount",
+      "estimated_cost_currency", "estimated_cost_source", "estimated_cost_pricing_date")])
+  } else NA_real_
 
   structure(list(
     run_id = object$manifest$run_id,
@@ -71,10 +82,20 @@ batch_audit_summary <- function(object, usage, known_tokens = FALSE) {
     members = table(usage$member_state),
     n_observed_attempts = sum(observed),
     tokens = tokens,
-    reported_charges = charge_groups,
+    reported_charges = charges,
     n_observed_attempts_without_reported_charge = sum(observed & !reported),
-    estimated_cost = NA_real_
+    estimated_cost = estimates,
+    n_attempts_reporting_estimated_cost = sum(estimated),
+    n_observed_attempts_without_estimated_cost = sum(observed & !estimated)
   ), class = "summary_rubric_batch_audit")
+}
+
+batch_charge_groups <- function(charges) {
+  groups <- unique(charges)
+  index <- match(analysis_key(charges, names(charges)), analysis_key(groups, names(groups)))
+  row.names(groups) <- NULL
+  groups$n_attempts <- tabulate(index, nrow(groups))
+  groups
 }
 
 #' @export
@@ -100,6 +121,16 @@ print.summary_rubric_batch_audit <- function(x, ...) {
     print(charges, row.names = FALSE)
   }
   cat(x$n_observed_attempts_without_reported_charge, "observed attempts without a reported charge\n")
-  cat("Estimated cost unavailable\n")
+  if (is.data.frame(x$estimated_cost)) {
+    cat("\nRetained cost estimates\n")
+    estimates <- stats::setNames(x$estimated_cost,
+      c("Amount", "Currency", "Pricing source", "Pricing date", "Attempts"))
+    print(estimates, row.names = FALSE)
+  } else {
+    cat("Estimated cost unavailable\n")
+  }
+  if (!is.null(x$n_observed_attempts_without_estimated_cost)) {
+    cat(x$n_observed_attempts_without_estimated_cost, "observed attempts without an estimate\n")
+  }
   invisible(x)
 }

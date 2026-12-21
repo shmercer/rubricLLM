@@ -1,5 +1,15 @@
 # rubricLLM 0.0.0.9000
 
+* Inspect exact native Batch requests for Anthropic Messages and Gemini
+  Developer. Prepare opt-in explicit caching locally for Responses and
+  Messages. Retain Package E run recovery and expose observed cache-write
+  classes and retained estimates alongside physical request usage.
+
+* Verify the complete rubric membership and native score and explanation
+  schema of an exact preview. A grouped trait selector retains its entire
+  request. Batch summaries report retained cost estimates and observed
+  Anthropic write subdivisions separately.
+
 * Document the shared RStudio install, original-run continuation and detached
   result recovery. Hosted installed tests exercise an interrupted synthetic
   Decisions run and an original Messages Batch workflow.

@@ -239,6 +239,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     if (long_pass) batch_wait_seconds(deadline_seconds, "deadline_seconds", maximum = 30)
     stop(e)
   })
+  batch_require_qualified_cache(run)
   if (!batch_execution_route(run)) {
     batch_unsupported("This run's route has no supported native Batch collector in rubricLLM.", run)
   }

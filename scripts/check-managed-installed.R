@@ -1,10 +1,18 @@
 # Invoked once per phase by JudgmentLLM's offline managed CI driver.
 library(rubricLLM)
 phase <- commandArgs(TRUE)[[1L]]
-console <- Sys.getenv("MANAGED_R_CONSOLE")
+console <- normalizePath(Sys.getenv("MANAGED_R_CONSOLE"), mustWork = TRUE)
 stopifnot(identical(normalizePath(getNamespaceInfo(asNamespace("rubricLLM"), "path")),
                     normalizePath(file.path(Sys.getenv("MANAGED_R_LIBRARY"), "rubricLLM"))))
 options(rubricllm.backend = console)
+
+check_installed_case <- function(file, name) {
+  path <- system.file("tests", "testthat", file, package = "rubricLLM", mustWork = TRUE)
+  result <- as.data.frame(testthat::test_file(path, package = "rubricLLM", desc = name,
+                                           stop_on_failure = TRUE, stop_on_warning = TRUE))
+  stopifnot(nrow(result) == 1L, identical(result$test, name), !result$skipped, result$passed > 0)
+  cat("Verified installed test:", name, "(", result$passed, "assertions)\n")
+}
 
 make_rubric <- function() {
   rubric_spec("park", "Park proposals", list(
@@ -13,6 +21,68 @@ make_rubric <- function() {
   ))
 }
 samples <- c("Add a bench by the gate.", "Plant a maple.", "Leave room to walk.", "Paint the sign.")
+batch_spec <- function(provider, policy = "off") {
+  route <- switch(provider,
+    anthropic = c("messages", "claude-haiku-5-5", "anthropic.messages.output_config.format"),
+    gemini = c("models.generate_content", "gemini-3.5-flash-lite",
+               "gemini.generate_content.response_json_schema"),
+    openai = c("responses", "gpt-6-luna", "openai.responses.text.format"))
+  inputs <- rubric_responses(data.frame(ID = c("001", "1", "003", "4"), text = samples))
+  scoring_spec(provider, route[[1L]], route[[2L]], inputs, make_rubric(),
+    capture = "full", generation = generation_spec(max_output_tokens = 500L),
+    execution = execution_spec("batch_native", grouping = "grouped", explanations = TRUE,
+                               cache_policy = policy),
+    prompt = prompt_spec(structured_output = "native", native_mechanism = route[[3L]],
+      cache_breakpoints = if (policy == "explicit") list(list(after = "output_instructions"))))
+}
+
+preview_batch_case <- function(spec, provider, policy = "off") {
+  preview <- preview_scoring(spec, item_id = "001", prepared = TRUE)$data
+  stopifnot(identical(preview$availability, "exact"), length(preview$requests) == 1L)
+  entry <- preview$requests[[1L]]
+  schema <- switch(provider,
+    anthropic = entry$body$output_config$format$schema,
+    gemini = entry$body$generationConfig$responseJsonSchema,
+    openai = entry$body$text$format$schema)
+  stopifnot(identical(preview$provider, provider),
+            identical(entry$body, jsonlite::parse_json(entry$payload_text)),
+            identical(schema$type, "object"),
+            identical(vapply(entry$tasks, `[[`, "", "trait_id"), c("01", "02")),
+            grepl(samples[[1L]], entry$prompt_text, fixed = TRUE))
+  if (provider == "openai") {
+    stopifnot(identical(entry$body$prompt_cache_options, list(mode = "explicit")))
+  }
+  if (policy == "explicit") {
+    prefix <- entry$cache$prefixes[[1L]]
+    prefix_text <- rawToChar(charToRaw(enc2utf8(entry$prompt_text))[seq_len(prefix$prefix$byte_length)])
+    stopifnot(identical(entry$cache$qualification, "offline_candidate"),
+              identical(prefix$matching_requests, 4L),
+              !any(vapply(samples, grepl, logical(1L), x = prefix_text, fixed = TRUE)))
+  } else {
+    stopifnot(is.null(entry$cache))
+  }
+  cat("Verified installed exact preview:", provider, policy, "\n")
+}
+
+prepare_batch_case <- function(provider, folder, policy = "off") {
+  spec <- batch_spec(provider, policy)
+  preview_batch_case(spec, provider, policy)
+  run <- prepare_scoring_batch(spec, folder, max_job_requests = 2L)
+  status <- scoring_status(folder)
+  stopifnot(run$outcome == "prepared", identical(status$run_id, run$run_id),
+            identical(status$data$source_manifest_sha256, run$batch$manifest_sha256),
+            status$data$batch$accepted_jobs == 0L, status$data$batch$unresolved_operations == 0L,
+            status$data$batch$jobs == 2L)
+  cat("Verified installed local preparation:", provider, policy, "\n")
+  run
+}
+
+assert_refused <- function(action, message) {
+  error <- tryCatch(action(), error = identity)
+  stopifnot(inherits(error, "rubricllm_scoring_batch_unsupported"),
+            grepl(message, conditionMessage(error), fixed = TRUE))
+}
+
 reopen <- function(run, digest, folder) scoring_results(run, digest, destination = folder)
 collect <- function(advance = FALSE) {
   collect_scoring_batch("batch-store", advance_waves = advance, wait_seconds = 12,
@@ -22,12 +92,26 @@ collect <- function(advance = FALSE) {
 switch(phase,
   setup = {
     options(rubricllm.backend = NULL)
+    pin <- jsonlite::read_json(system.file("compatibility.json", package = "rubricLLM",
+                                          mustWork = TRUE))$managed_study_backend
+    setup <- check_setup(details = TRUE, quiet = TRUE)$build
     stopifnot(identical(rubricllm_backend(managed = TRUE)$executable, console),
-              check_setup(details = TRUE, quiet = TRUE)$build$status == "verified")
+              setup$status == "verified", "managed_study_backend" %in% setup$roles,
+              identical(setup$package_payload_sha256, pin$package_payload_sha256))
+    cat("Verified managed backend payload", setup$package_payload_sha256, "\n")
     Sys.setenv(RUBRICLLM_BACKEND = console)
     stopifnot(identical(rubricllm_backend(managed = TRUE)$executable, console),
               check_setup(details = TRUE, quiet = TRUE)$build$status == "verified")
     print(sessionInfo())
+    preview_batch_case(batch_spec("openai"), "openai")
+    gemini <- prepare_batch_case("gemini", "gemini-store")
+    assert_refused(function() retry_scoring_batch(gemini$store, item_ids = "001"),
+                   "Gemini Developer Batch production retry is not enabled")
+    cat("Verified refusal of Gemini Developer retry dispatch\n")
+    check_installed_case("test-0113-prepared-membership.R",
+                        "prepared scoring verifies complete physical grouping and native rubric schema")
+    check_installed_case("test-0113-prepared-membership.R",
+                        "prepared Decisions grouping applies numeric wire question limits")
   },
   interrupt = {
     utils::write.csv(data.frame(item_id = c("01", "002", "3"), text = samples[1:3]),
@@ -78,23 +162,15 @@ switch(phase,
     stopifnot(identical(cut$results, settled$results), identical(cut$usage, settled$usage))
   },
   publication = {
-    name <- "discovered managed scoring can recover its exact detached publication"
-    path <- system.file("tests", "testthat", "test-2000-live-scoring.R",
-                        package = "rubricLLM", mustWork = TRUE)
-    result <- as.data.frame(testthat::test_file(path, package = "rubricLLM", desc = name,
-                                             stop_on_failure = TRUE, stop_on_warning = TRUE))
-    stopifnot(nrow(result) == 1L, identical(result$test, name), !result$skipped, result$passed > 0)
+    check_installed_case("test-2000-live-scoring.R",
+                        "discovered managed scoring can recover its exact detached publication")
   },
   `batch-prepare` = {
-    input <- rubric_responses(data.frame(ID = c("001", "1", "003", "4"), text = samples))
-    spec <- scoring_spec("anthropic", "messages", "claude-haiku-5-5", input, make_rubric(),
-      capture = "full", generation = generation_spec(max_output_tokens = 500L),
-      execution = execution_spec("batch_native", grouping = "grouped", explanations = TRUE, cache_policy = "off"),
-      prompt = prompt_spec(structured_output = "native", native_mechanism = "anthropic.messages.output_config.format"))
-    run <- prepare_scoring_batch(spec, "batch-store", max_job_requests = 2L)
-    before <- scoring_status("batch-store")
-    stopifnot(run$outcome == "prepared", before$data$batch$accepted_jobs == 0L,
-              before$data$batch$jobs == 2L)
+    prepare_batch_case("anthropic", "batch-store")
+    explicit <- lapply(c("openai", "anthropic"), function(provider) {
+      prepare_batch_case(provider, paste0(provider, "-explicit-store"), "explicit")
+    })
+    saveRDS(explicit, "explicit-preparations.rds")
   },
   `batch-submit` = {
     run <- submit_scoring_batch("batch-store")
@@ -127,6 +203,22 @@ switch(phase,
               nrow(usage) == 4L, !anyNA(usage$observation_id), !anyDuplicated(usage$observation_id),
               !anyDuplicated(usage$attempt_id), setequal(usage$attempt_id, results$attempt_id),
               all(usage$input_tokens == 7), all(usage$output_tokens == 3))
+
+    for (run in readRDS("explicit-preparations.rds")) {
+      status <- scoring_status(run$store)
+      stopifnot(identical(status$run_id, run$run_id), status$data$batch$jobs == 2L,
+                identical(status$data$source_manifest_sha256, run$batch$manifest_sha256),
+                status$data$batch$accepted_jobs == 0L, status$data$batch$unresolved_operations == 0L)
+      for (action in list(submit_scoring_batch, collect_scoring_batch, resume_scoring_batch,
+                          retry_scoring_batch)) {
+        assert_refused(function() action(run$store), "Provider operations require separate qualification")
+      }
+    }
+    cat("Verified fresh explicit-cache reopening and refusal of unqualified operations\n")
+    check_installed_case("test-3004-batch-coverage.R",
+                        "the Batch usage summary reports retained estimates and separate TTL write counts")
+    check_installed_case("test-3007-batch-terminal-outcomes.R",
+                        "terminal diagnostics are joined to original attempts at the verified cut")
   },
   stop("Unknown managed CI phase: ", phase)
 )

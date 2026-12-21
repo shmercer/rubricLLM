@@ -1,10 +1,11 @@
 test_that("prepared cache evidence binds the selected markers to the exact native blocks", {
-  spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.csv", "rubric.yaml",
+  spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.csv", prepared_fixture_rubric("02"),
     capture = "full", execution = execution_spec(mode = "batch_native", cache_policy = "explicit"),
     prompt = prompt_spec(structured_output = "native", native_mechanism = "openai.responses.text.format",
                          cache_breakpoints = list(list(after = "assessment")))
   )
   selection <- prepared_preview_selection(scoring_wire(spec), "001", "02")
+  selection$traits <- setNames(spec$rubric$traits, "02")
   commitment <- function(text) {
     bytes <- charToRaw(enc2utf8(text))
     list(sha256 = digest::digest(bytes, algo = "sha256", serialize = FALSE),
@@ -16,7 +17,8 @@ test_that("prepared cache evidence binds the selected markers to the exact nativ
   body <- list(model = spec$model, input = list(list(role = "user", content = list(
     list(type = "input_text", text = prefix, prompt_cache_breakpoint = list(mode = "explicit")),
     list(type = "input_text", text = suffix)
-  ))), text = list(format = list(type = "json_schema", strict = TRUE, schema = list(type = "object"))))
+  ))), prompt_cache_options = list(mode = "explicit"),
+    text = list(format = list(type = "json_schema", strict = TRUE, schema = prepared_fixture_schema("02"))))
   payload <- rubric_encode_json(body)
   hash <- commitment(prefix)$sha256
   framed <- function(payload) {

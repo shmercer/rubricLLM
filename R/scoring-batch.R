@@ -186,6 +186,12 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   eligible <- batch_study_route(wire) && identical(wire$prompt$structured_output, "native")
   managed <- if (eligible) managed_backend_for_run(backend)
   study <- eligible && (!is.null(managed) || common_study_backend(backend))
+  explicit <- identical(wire$execution$cache_policy, "explicit")
+  if (explicit && (!wire$provider %in% c("openai", "anthropic") ||
+      is.null(managed) ||
+      !backend_identity_matches(managed, read_backend_pin(managed_study_backend_role)))) {
+    batch_unsupported("Explicit caching requires the verified managed Responses or Messages backend for offline preparation.")
+  }
   timeout <- timeout %||% if (study) 3600 else 30
   live_timeout(timeout)
   options <- batch_study_options(wire, backend, max_job_requests, max_job_input_bytes,
@@ -198,7 +204,7 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   # durable wave lifecycle as larger runs. Other routes do this by default.
   if (study && identical(wire$provider, "openai") && !length(options) &&
       identical(wire$prompt$structured_output, "native") && identical(wire$capture, "full") &&
-      identical(wire$execution$cache_policy, "off") &&
+      wire$execution$cache_policy %in% c("off", "explicit") &&
       !is.null(wire$generation$max_output_tokens) && is.null(wire$generation$temperature) &&
       is.null(wire$generation$top_p)) {
     options <- c("--max-job-requests", "5000")
@@ -227,7 +233,7 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   }
   if (response$status != "ok") batch_protocol_error("batch prepare", run)
   if (!batch_without_submissions(response$data$batch)) batch_protocol_error("batch prepare", run)
-  prepared <- save_batch_preparation(run, response, backend)
+  prepared <- save_batch_preparation(run, response, backend, explicit = explicit)
   if (stream && !batch_gemini_stream_run(prepared)) batch_protocol_error("batch prepare", run)
   prepared
 }
@@ -237,6 +243,7 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
 submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
                                  mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L) {
   run <- scoring_saved_handle(run)
+  batch_require_qualified_cache(run)
   if (!batch_execution_route(run)) {
     batch_unsupported("This run's route has no supported native Batch submission on the pinned backend.", run)
   }
@@ -365,6 +372,12 @@ batch_submit_bounds <- function(timeout, deadline_seconds, max_io_steps) {
   }
   c("--deadline-seconds", trimws(formatC(deadline_seconds, format = "g", digits = 17, decimal.mark = ".")),
     "--max-io-steps", formatC(max_io_steps, format = "f", digits = 0, decimal.mark = "."))
+}
+
+batch_require_qualified_cache <- function(run) {
+  if (isTRUE(run$batch[["offline_explicit_cache"]])) {
+    batch_unsupported("This explicit-cache Batch is prepared locally. Provider operations require separate qualification.", run)
+  }
 }
 
 batch_without_submissions <- function(batch) {
@@ -709,10 +722,19 @@ save_batch_handle <- function(run, response, success, path = file.path(run$store
   run
 }
 
-save_batch_preparation <- function(run, response, backend) {
+save_batch_preparation <- function(run, response, backend, explicit = NULL) {
   manifest <- batch_manifest_path(response$artifacts, run)
   run$batch <- list(manifest = manifest, manifest_sha256 = batch_manifest_digest(manifest, run),
                     summary = response$data$batch, accepted_jobs = list())
+  if (isTRUE(explicit) || (is.null(explicit) && !is.null(run$managed_backend_payload_sha256))) {
+    sealed <- read_batch_sealed_json(manifest, run$batch$manifest_sha256, run)
+    prepared_explicit <- identical(sealed$execution[["cache_policy"]], "explicit")
+    if ((isTRUE(explicit) && !prepared_explicit) ||
+        (prepared_explicit && !identical(sealed[["cache_policy_version"]], 3L))) {
+      batch_protocol_error("Batch explicit-cache seal", run)
+    }
+    if (prepared_explicit) run$batch$offline_explicit_cache <- TRUE
+  }
   capacity <- batch_study_capacity(run, response$data)
   if (!is.null(capacity)) {
     check_study_batch_backend(run, backend)
@@ -755,6 +777,12 @@ read_scoring_batch_handle <- function(run, invalid) {
   haiku <- batch_ordinary_haiku(run)
   proved_haiku <- haiku && "create_proof_sha256" %in% names(batch)
   fields <- c("manifest", "manifest_sha256", "summary", "accepted_jobs")
+  if ("offline_explicit_cache" %in% names(batch)) {
+    if (!identical(batch$offline_explicit_cache, TRUE) ||
+        !run$provider %in% c("openai", "anthropic") ||
+        !identical(run$outcome, "prepared")) invalid()
+    fields <- c(fields, "offline_explicit_cache")
+  }
   if (batch_study_waves(run)) {
     if (!batch_study_route(run) || !result_count(batch$study_jobs) ||
         !identical(batch$study_jobs, batch$summary$jobs) ||
