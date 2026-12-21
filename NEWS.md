@@ -9,6 +9,9 @@
 * Resolve the Batch terminal diagnostics directory before verifying published
   artifacts, including on systems that use aliased temporary paths.
 
+* Start each backend subprocess timeout after executable and argument resolution.
+  This avoids premature timeouts during offline Batch coverage and retry inspection.
+
 * Use the shared JudgmentLLM build from #290 for the direct-scoring and
   comparative study workflows.
 

@@ -27,7 +27,6 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
             max_output_bytes < .Machine$integer.max,
             max_output_bytes == floor(max_output_bytes),
             is.null(stderr_callback) || is.function(stderr_callback))
-  deadline <- proc.time()[["elapsed"]] + timeout
   launch_error <- function() {
     backend_process_error(
       paste0("Could not start JudgmentLLM. Check the executable and its ",
@@ -49,6 +48,10 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
     }
     args <- c(executable, args)
   }
+  # A caller can resolve its backend while evaluating a launch argument.
+  # Give that separate work its own timeout before starting this child's clock.
+  force(args)
+  deadline <- proc.time()[["elapsed"]] + timeout
   process <- NULL
   stderr_pipe <- NULL
   completed <- FALSE
