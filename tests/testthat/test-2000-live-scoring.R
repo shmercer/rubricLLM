@@ -223,6 +223,7 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
   commands <- character()
   winner <- raw()
   local_mocked_bindings(
+    installed_backend_identity = function(...) NULL,
     grouped_receipt_helper = function(...) "synthetic-helper",
     sync_grouped_receipts = function(run, files) {
       if ("preparation-proof.json" %in% files && !sync_proof) {
@@ -326,6 +327,7 @@ test_that("the recovery-safe first call requires publication and retains a parti
   commands <- character()
   publish <- FALSE
   local_mocked_bindings(
+    installed_backend_identity = function(...) NULL,
     grouped_receipt_helper = function(...) "synthetic-helper",
     sync_grouped_receipts = function(...) NULL,
     link_grouped_decisions_proof = function(from, to) publish && file.link(from, to),
@@ -532,6 +534,7 @@ test_that("bound auto grouping with a cap of one requires the original preparati
     request_grouping = list(mode = "auto", max_questions_per_request = 1L))
   launches <- character()
   local_mocked_bindings(
+    installed_backend_identity = function(...) NULL,
     grouped_receipt_helper = function(...) "synthetic-helper",
     common_study_backend = function(...) FALSE,
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
@@ -554,6 +557,7 @@ test_that("grouped preparation never launches if the identity cannot be synchron
   store <- file.path(withr::local_tempdir(), "grouped")
   launches <- character()
   local_mocked_bindings(
+    installed_backend_identity = function(...) NULL,
     grouped_receipt_helper = function(...) "synthetic-helper",
     sync_grouped_receipts = function(run, files) {
       expect_identical(files, c("scoring.json", "run-handle.json"))
@@ -580,7 +584,9 @@ test_that("grouped scoring fails closed without a receipt sync helper", {
   local_mocked_bindings(
     backend_exec_helper = function() NULL,
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) stop("Unexpected backend lookup")
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    installed_backend_identity = function(...) NULL,
+    run_backend_process = function(...) stop("Unexpected scoring operation")
   )
   expect_error(grouped_test_launch(spec, store), class = "rubricllm_run_storage_error")
   expect_false(dir.exists(store))
@@ -751,4 +757,58 @@ test_that("only validated receipt tokens can match a selected credential", {
   error <- expect_error(live_run_outcome(reply, good, keys = scoring_test_id),
                         class = "rubricllm_backend_output_invalid")
   expect_false(grepl(scoring_test_id, conditionMessage(error), fixed = TRUE))
+})
+
+test_that("discovered managed scoring can recover its exact detached publication", {
+  executable <- Sys.getenv("PACKAGE_E_MANAGED_TEST_CONSOLE")
+  skip_if(!nzchar(executable), "Use the exact installed managed console.")
+  withr::local_options(list(rubricllm.backend = NULL))
+  withr::local_envvar(c(RUBRICLLM_BACKEND = NA))
+  withr::local_path(dirname(executable))
+  project <- withr::local_tempdir(tmpdir = path.expand("~"))
+  input <- file.path(project, "items.csv")
+  write.csv(data.frame(item_id = "001", text = "The path stayed dry."), input, row.names = FALSE)
+  rubric <- rubric_spec("water", "Water observations", list(
+    rubric_trait("claim", "Claim", "State an explanation.", c(Absent = 0, Present = 4))
+  ))
+  spec <- scoring_spec("mock", "synthetic", "offline-live",
+    input = list(path = input, format = "csv"), rubric = rubric, schema_version = 4L,
+    execution = execution_spec("live",
+      request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
+  run <- score_responses(spec, file.path(project, "run"), recovery_safe = TRUE)
+  expect_identical(run$outcome, "completed")
+  expect_identical(run$managed_backend_payload_sha256,
+    read_backend_pin(managed_study_backend_role)$package_payload_sha256)
+  destination <- file.path(project, "detached")
+  process <- run_backend_process
+  lose_reply <- TRUE
+  publication_calls <- 0L
+  local_mocked_bindings(run_backend_process = function(executable, args, ...) {
+    result <- process(executable, args, ...)
+    if (identical(head(args, 2L), c("results", "publish-decisions"))) {
+      publication_calls <<- publication_calls + 1L
+      if (lose_reply) backend_process_error("Lost publication reply.", "rubricllm_backend_timeout")
+    }
+    result
+  })
+  expect_error(publish_scoring_results(run, destination = destination),
+               class = "rubricllm_backend_timeout")
+  lose_reply <- FALSE
+  digest <- publish_scoring_results(run, destination = destination, recover = TRUE, save_reference = TRUE)
+  expect_identical(scoring_results(run)$handoff_sha256, digest)
+  expect_equal(publication_calls, 1L)
+  expect_error(publish_scoring_results(run, destination = file.path(project, "missing"),
+                                      recover = TRUE),
+               class = "rubricllm_result_reference_error")
+  blocked <- file.path(project, "blocked")
+  dir.create(blocked)
+  writeLines("earlier receipt", file.path(blocked, "handoff.json"))
+  failure <- expect_error(publish_scoring_results(run, destination = blocked),
+                          class = "rubricllm_backend_command_error")
+  expect_match(failure$cut_id, "^[a-f0-9]{64}$")
+  recovered_dir <- file.path(project, "recovered")
+  regenerated <- publish_scoring_results(run, destination = recovered_dir, cut_id = failure$cut_id)
+  expect_identical(scoring_results(run, regenerated, destination = recovered_dir)$results,
+                   scoring_results(run)$results)
+  expect_identical(readLines(file.path(blocked, "handoff.json")), "earlier receipt")
 })

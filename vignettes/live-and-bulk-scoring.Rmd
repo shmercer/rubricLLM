@@ -174,8 +174,15 @@ receipt intact. Uncertain sends block publication. Settled unsuccessful
 results can still appear with missing scores.
 
 ```{r decisions-publish-cut, eval=FALSE}
-publish_scoring_results(saved, save_reference = TRUE)
+destination <- file.path(getwd(), "library-decisions-study", "decisions-cut")
+publish_scoring_results(saved, save_reference = TRUE, destination = destination)
 ```
+
+The managed export uses a separate directory. If R loses the reply, keep the
+directory and call `publish_scoring_results(saved, save_reference = TRUE,
+destination = destination, recover = TRUE)` to verify the existing receipt.
+If JudgmentLLM reports a sealed cut ID, use `cut_id` to regenerate that
+selection. For a historical in-store cut, omit `destination`.
 
 In fresh R, point to the original run directory again. Reopening checks the
 compatible installed backend locally. It needs neither provider credentials

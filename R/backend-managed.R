@@ -28,9 +28,9 @@ verify_managed_backend <- function(backend, pin = read_backend_pin(managed_study
   identity
 }
 
-managed_backend_for_run <- function(backend) {
+managed_backend_for_run <- function(backend, identity = installed_backend_identity(backend)) {
   pin <- read_backend_pin(managed_study_backend_role)
-  if (backend_identity_matches(installed_backend_identity(backend), pin)) {
+  if (backend_identity_matches(identity, pin)) {
     verify_managed_backend(backend, pin)
   }
 }

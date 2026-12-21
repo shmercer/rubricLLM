@@ -90,8 +90,11 @@ if (FALSE) {
 
   # Run this line explicitly to continue this synthetic run.
   resumed <- resume_scoring(original)
-  cut <- publish_scoring_results(original)
-  snapshot <- scoring_results(original, cut)
+  publication <- if (!is.null(original$managed_backend_payload_sha256)) {
+    tempfile("synthetic-interruption-cut-", tmpdir = project)
+  }
+  cut <- publish_scoring_results(original, destination = publication)
+  snapshot <- scoring_results(original, cut, destination = publication)
   print(snapshot$coverage)
 }
 

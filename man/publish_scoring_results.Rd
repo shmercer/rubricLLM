@@ -5,7 +5,14 @@
 \alias{scoring_results}
 \title{Publish and reopen verified Decisions rubric results}
 \usage{
-publish_scoring_results(run, backend = NULL, save_reference = FALSE, destination = NULL)
+publish_scoring_results(
+  run,
+  backend = NULL,
+  save_reference = FALSE,
+  destination = NULL,
+  cut_id = NULL,
+  recover = FALSE
+)
 
 scoring_results(run, handoff_sha256, backend = NULL, destination = NULL)
 }
@@ -25,12 +32,23 @@ precedence. The common reviewed backend is
 beside the original run handle. The default returns the publication
 digest without saving a reference.}
 
-\item{handoff_sha256}{The digest returned by \code{\link[=publish_scoring_results]{publish_scoring_results()}}.
-Omit it to read the result reference saved for the original run.}
-
 \item{destination}{Separate output directory for a managed Decisions export.
 To reopen it without the active store, supply the original run handle,
 publication digest and export directory explicitly.}
+
+\item{cut_id}{Optional exact managed cut ID reported by JudgmentLLM when
+publication did not complete. Use the original run and a separate
+export directory to regenerate the sealed selection.}
+
+\item{recover}{Set to \code{TRUE} to verify a managed receipt already published in
+the trusted directory reserved for the original attempt. This reads the
+named receipt and returns its verified digest without selecting a new cut.
+If the receipt is absent and a sealed ID was reported, use \code{cut_id}
+instead. Keep the original store and destination for reconciliation if
+neither is available.}
+
+\item{handoff_sha256}{The digest returned by \code{\link[=publish_scoring_results]{publish_scoring_results()}}.
+Omit it to read the result reference saved for the original run.}
 }
 \value{
 \code{publish_scoring_results()} returns a character SHA-256 digest.

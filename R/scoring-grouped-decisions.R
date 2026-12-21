@@ -138,17 +138,14 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
     ))
   }
   requested_managed <- is.list(backend) && !is.null(backend[["managed"]])
-  probe_managed <- common || !is.null(backend)
-  if (!probe_managed) grouped_receipt_helper()
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  managed <- if (requested_managed) verify_managed_backend(backend) else if (probe_managed) {
-    managed_backend_for_run(backend)
-  }
-  if (probe_managed && is.null(managed)) grouped_receipt_helper()
+  identity <- if (!requested_managed) installed_backend_identity(backend)
+  managed <- if (requested_managed) verify_managed_backend(backend) else managed_backend_for_run(backend, identity)
+  if (is.null(managed)) grouped_receipt_helper()
   if (is.null(managed) && (independent || jev_bound_decisions_route(wire))) {
     roles <- rubric_decisions_backend_roles(wire, independent_decisions_results_roles)
-    verify_decisions_backend(backend, roles = roles)
+    verify_decisions_backend(backend, roles = roles, identity = identity)
   }
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE,
                            managed = managed)

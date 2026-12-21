@@ -12,6 +12,15 @@
 #' @param destination Separate output directory for a managed Decisions export.
 #'   To reopen it without the active store, supply the original run handle,
 #'   publication digest and export directory explicitly.
+#' @param cut_id Optional exact managed cut ID reported by JudgmentLLM when
+#'   publication did not complete. Use the original run and a separate
+#'   export directory to regenerate the sealed selection.
+#' @param recover Set to `TRUE` to verify a managed receipt already published in
+#'   the trusted directory reserved for the original attempt. This reads the
+#'   named receipt and returns its verified digest without selecting a new cut.
+#'   If the receipt is absent and a sealed ID was reported, use `cut_id`
+#'   instead. Keep the original store and destination for reconciliation if
+#'   neither is available.
 #' @param backend `NULL` to use the `rubricllm.backend` option, then
 #'   `RUBRICLLM_BACKEND`, then the first executable `judgmentllm` on `PATH`.
 #'   An explicit executable path or [rubricllm_backend()] descriptor takes
@@ -61,9 +70,16 @@
 #'   the selected backend's installed payload fingerprint. A missing or
 #'   incompatible selection stops the operation. Only use trusted consoles.
 #' @export
-publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE, destination = NULL) {
+publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE, destination = NULL,
+                                    cut_id = NULL, recover = FALSE) {
   if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
-  run <- decisions_results_handle(run)
+  if (!live_flag(recover)) stop("`recover` must be TRUE or FALSE.", call. = FALSE)
+  if (!is.null(cut_id) && (!result_sha256(cut_id) || recover)) {
+    stop("Supply an exact managed cut ID without `recover = TRUE`.", call. = FALSE)
+  }
+  portable <- recover && !save_reference && !is.null(destination) &&
+    inherits(run, "rubricllm_run") && result_sha256(run$managed_backend_payload_sha256)
+  run <- decisions_results_handle(run, portable = portable)
   if (!is.null(run$managed_backend_payload_sha256)) {
     backend <- decisions_results_backend(run, backend)
     original <- if (save_reference) read_managed_scoring_reference(run, allow_missing = TRUE)
@@ -71,13 +87,22 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE,
     if (!is.null(original) && !identical(destination, original$destination)) {
       decisions_result_reference_error("A different managed export is already saved for this run.", run)
     }
+    if (!is.null(original) && !is.null(cut_id)) {
+      decisions_result_reference_error("This run already has a pinned managed export. To regenerate another cut, use a separate destination with save_reference = FALSE.", run)
+    }
     cut <- if (is.null(original)) {
-      decisions_results_call("publish-decisions", run, backend, destination = destination)
+      if (recover) {
+        digest <- managed_scoring_publication_digest(run, destination)
+        decisions_results_call("open-decisions", run, backend, digest, destination)
+      } else if (!is.null(cut_id)) {
+        decisions_results_call("publish-decisions", run, backend, destination = destination, cut_id = cut_id)
+      } else decisions_results_call("publish-decisions", run, backend, destination = destination)
     } else decisions_results_call("open-decisions", run, backend, original$handoff_sha256, destination)
     verify_decisions_result_source(cut, read_decisions_handoff(cut, run), run)
     if (save_reference) save_managed_scoring_reference(run, backend, destination, cut$digest)
     return(cut$digest)
   }
+  if (recover || !is.null(cut_id)) decisions_cut_invalid("Recovery requires the original managed run.")
   managed_scoring_export_directory(run, destination)
   saved_run <- run
   reference <- if (save_reference) read_decisions_result_reference(run, allow_missing = TRUE)
@@ -260,6 +285,20 @@ decisions_control_fields <- c("schema_version", "command", "status", "run_id",
 
 managed_scoring_reference_name <- "rubricllm-managed-result.json"
 
+managed_scoring_publication_digest <- function(run, destination) {
+  path <- file.path(destination, "handoff.json")
+  invalid <- function() decisions_result_reference_error(
+    "No verifiable receipt in the reserved export directory. Use its exact sealed cut ID if available.", run)
+  resolved <- tryCatch(as.character(audit_resolved_path(path, "Decisions publication receipt")),
+                       error = function(e) NULL)
+  if (!identical(resolved, path)) invalid()
+  size <- tryCatch(audit_regular_file_size(path, "Decisions publication receipt"), error = function(e) NULL)
+  if (is.null(size) || size <= 0 || size > 16384L) invalid()
+  bytes <- read_audit_bytes(path, size)
+  if (length(bytes) != size) invalid()
+  digest::digest(bytes, algo = "sha256", serialize = FALSE)
+}
+
 read_managed_scoring_reference <- function(run, allow_missing = FALSE) {
   path <- file.path(run$store, managed_scoring_reference_name)
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
@@ -342,7 +381,8 @@ decisions_backend_hint <- function(roles) {
   )
 }
 
-verify_decisions_backend <- function(backend, run = NULL, roles) {
+verify_decisions_backend <- function(backend, run = NULL, roles,
+                                     identity = installed_backend_identity(backend)) {
   pins <- lapply(roles, read_backend_pin)
   hint <- decisions_backend_hint(roles)
   if (all(vapply(pins, is.null, logical(1)))) {
@@ -350,7 +390,6 @@ verify_decisions_backend <- function(backend, run = NULL, roles) {
       paste("This rubricLLM build has no accepted Decisions backend pin for these roles.", hint), run
     )
   }
-  identity <- installed_backend_identity(backend)
   if (is.null(identity)) {
     decisions_results_unsupported(paste(
       "The selected JudgmentLLM console did not provide compatible installed build identity.", hint
@@ -375,14 +414,17 @@ decisions_extra_cut_marks <- function(run, version = decisions_handoff_version(r
   if (version >= 3L) c("usage_high_water_mark", "event_high_water_mark")
 }
 
-decisions_results_call <- function(operation, run, backend, digest = NULL, destination = NULL) {
+decisions_results_call <- function(operation, run, backend, digest = NULL, destination = NULL,
+                                   cut_id = NULL) {
   command <- paste("results", operation)
-  snapshot <- operation == "publish-decisions" && isTRUE(backend$decisions_snapshots)
+  publish <- operation == "publish-decisions"
+  snapshot <- publish && isTRUE(backend$decisions_snapshots) && is.null(cut_id)
   reply <- run_backend_process(
     backend$executable, c("results", operation, "--run", run$run_id,
-                          if (is.null(destination) || snapshot) c("--store", run$store),
+                          if (is.null(destination) || publish) c("--store", run$store),
                           if (!is.null(destination)) c("--destination", destination),
                           if (!is.null(digest)) c("--handoff-sha256", digest),
+                          if (!is.null(cut_id)) c("--cut-id", cut_id),
                           if (snapshot) "--snapshot", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
     max_output_bytes = 16384L
@@ -400,18 +442,31 @@ decisions_results_call <- function(operation, run, backend, digest = NULL, desti
       (is.null(response$run_id) || identical(response$run_id, run$run_id)) &&
       !length(response$artifacts) && result_string(response$error$category) &&
       live_flag(response$error$retryable)) {
-    hint <- if (snapshot) "Check the saved preparation and retry publication when the local executor is idle." else
+    id <- if (publish && !is.null(destination) && identical(response$run_id, run$run_id) &&
+        identical(response$error$category, "execution") && result_string(response$error$message)) {
+      prefix <- "Decisions export publication did not complete. Recover cut "
+      tail <- " with --cut-id and use a new destination if it contains another cut."
+      if (startsWith(response$error$message, prefix) && endsWith(response$error$message, tail)) {
+        recovered <- substr(response$error$message, nchar(prefix) + 1L, nchar(response$error$message) - nchar(tail))
+        if (result_sha256(recovered)) recovered
+      }
+    }
+    hint <- if (!is.null(id)) {
+      sprintf("Recover the sealed cut with cut_id = \"%s\".", id)
+    } else if (publish && !is.null(destination)) {
+      "Verify the receipt with recover = TRUE, or supply the original sealed cut_id."
+    } else if (snapshot) "Check the saved preparation and retry publication when the local executor is idle." else
       if (is.null(digest)) "Check that every original request has a settled result." else
       "Use the exact digest saved from publication and the original run store."
     stop(errorCondition(sprintf("JudgmentLLM %s rejected this cut. %s", command, hint),
                         class = "rubricllm_backend_command_error", command = command,
                         run = run, exit_status = reply$status, category = response$error$category,
-                        retryable = response$error$retryable))
+                        retryable = response$error$retryable, cut_id = id))
   }
   data <- response$data
   version <- data$handoff_version
   v5 <- identical(version, 5L)
-  allowed_versions <- if (snapshot || ordinary_decisions_handle(run)) 5L else
+  allowed_versions <- if (snapshot || !is.null(cut_id) || ordinary_decisions_handle(run)) 5L else
     c(decisions_handoff_version(run), if (isTRUE(backend$decisions_snapshots)) 5L)
   if (!identical(reply$status, 0L) || !identical(response$status, "ok") ||
       !identical(response$run_id, run$run_id) || !is.null(response$error) ||
