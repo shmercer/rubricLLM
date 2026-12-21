@@ -50,7 +50,10 @@ observation IDs link to the audit records. \code{n_results} and the
 that cut. Grouped trait results share a single usage row. Token counts
 preserve reported zeros and use \code{NA} for unavailable values.
 Reported cost retains the decimal string, currency and source when
-supplied. Unavailable cost fields are \code{NA_character_}.
+supplied. Retained estimates have separate amount, currency, source, and date.
+Unavailable cost fields are \code{NA_character_}. Messages write counters for the
+observed 5-minute and 1-hour classes are separate columns within the
+aggregate. Use them for pricing rather than adding them to the aggregate.
 }
 \description{
 Report verified provider Batch member usage offline

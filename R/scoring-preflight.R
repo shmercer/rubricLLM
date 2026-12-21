@@ -15,10 +15,10 @@
 #'   Jev in live or managed bulk-live mode. Use the reviewed
 #'   `consolidated_native_batch_backend` wheel for Decisions with retained
 #'   prompt text or `prepared_preview_backend` for the earlier Decisions view.
-#'   The shared reviewed wheel also supports V3 cache-off OpenAI Responses
-#'   native Batch and explicit-cache native Batch on GPT-6.1 Terra,
-#'   GPT-6 Luna, Claude Haiku 5.5 and Claude Sonnet 5.5. An explicit-cache
-#'   preview requires the shared reviewed build. For a scoped historical installation, use the
+#'   Use the current managed wheel to inspect exact V3 native Batch requests
+#'   on the supported Responses, Messages and Gemini Developer study models.
+#'   Responses and Messages also support offline explicit-cache previews.
+#'   For a scoped historical installation, use the
 #'   `terra_batch_preview_backend` wheel for `gpt-6.1-terra` or the
 #'   `luna_batch_preview_backend` wheel for `gpt-6-luna`. Supply `item_id`.
 #'   The ordinary setup can discover a reviewed compatible console. For a

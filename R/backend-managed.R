@@ -1,10 +1,19 @@
 managed_study_backend_role <- "managed_study_backend"
+managed_study_backend_roles <- c(managed_study_backend_role, "managed_study_backend_package_e")
+
+managed_backend_pin <- function(identity) {
+  for (role in managed_study_backend_roles) {
+    pin <- read_backend_pin(role)
+    if (backend_identity_matches(identity, pin)) return(pin)
+  }
+  NULL
+}
 
 managed_backend_error <- function(detail) {
   stop(errorCondition(detail, class = "rubricllm_managed_backend_unavailable"))
 }
 
-verify_managed_backend <- function(backend, pin = read_backend_pin(managed_study_backend_role)) {
+verify_managed_backend <- function(backend, pin = NULL) {
   reply <- run_backend_process(
     backend$executable, c("installed-identity", "--managed", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
@@ -12,6 +21,7 @@ verify_managed_backend <- function(backend, pin = read_backend_pin(managed_study
   )
   report <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
   identity <- report$data
+  pin <- pin %||% managed_backend_pin(identity)
   platform <- switch(unname(Sys.info()[["sysname"]]), Linux = "linux", Darwin = "darwin",
                      Windows = "win32", "unsupported")
   runtime <- pin$runtimes[[platform]]
@@ -29,8 +39,8 @@ verify_managed_backend <- function(backend, pin = read_backend_pin(managed_study
 }
 
 managed_backend_for_run <- function(backend, identity = installed_backend_identity(backend)) {
-  pin <- read_backend_pin(managed_study_backend_role)
-  if (backend_identity_matches(identity, pin)) {
+  pin <- managed_backend_pin(identity)
+  if (!is.null(pin)) {
     verify_managed_backend(backend, pin)
   }
 }

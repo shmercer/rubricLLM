@@ -751,3 +751,39 @@ test_that("known Decisions plan versions preserve counts and route-specific evid
   v3$requests <- "1"
   expect_error(parse(v3, 3L), class = "rubricllm_backend_protocol_error")
 })
+
+test_that("installed native direct previews and explicit preparation remain offline", {
+  console <- Sys.getenv("RUBRICLLM_TEST_STUDY_BATCH")
+  skip_if(!nzchar(console), "Use the verified common study console and pinned provider SDKs.")
+  withr::local_options(list(rubricllm.backend = console))
+  root <- withr::local_tempdir()
+  responses <- rubric_responses(data.frame(ID = c("001", "007"),
+    text = c("The garden provides shade.", "The garden collects rain.")))
+  rubric <- rubric_spec("garden", "Garden proposal", list(
+    rubric_trait("evidence", "Evidence", "Does it name an observation?", c(No = 0, Yes = 1))
+  ))
+  for (provider in c("anthropic", "gemini")) {
+    route <- if (provider == "anthropic") {
+      c("messages", "claude-haiku-5-5", "anthropic.messages.output_config.format")
+    } else c("models.generate_content", "gemini-3.5-flash-lite",
+             "gemini.generate_content.response_json_schema")
+    spec <- scoring_spec(provider, route[[1L]], route[[2L]], responses, rubric,
+      capture = "full", generation = generation_spec(max_output_tokens = 512L),
+      execution = execution_spec("batch_native", grouping = "grouped", explanations = FALSE, cache_policy = "off"),
+      prompt = prompt_spec(structured_output = "native", native_mechanism = route[[3L]]))
+    view <- preview_scoring(spec, item_id = "001", prepared = TRUE)
+    entry <- view$data$requests[[1L]]
+    expect_identical(view$data$availability, "exact")
+    expect_identical(entry$tasks[[1L]]$item_id, "001")
+    expect_identical(entry$tasks[[1L]]$trait_id, "evidence")
+    expect_true(is.list(entry$body))
+    if (provider == "anthropic") {
+      spec$execution$cache_policy <- "explicit"
+      spec$prompt$cache_breakpoints <- list(list(after = "output_instructions"))
+      run <- prepare_scoring_batch(spec, file.path(root, provider), max_job_requests = 1L)
+      expect_identical(scoring_status(run)$data$batch$accepted_jobs, 0L)
+      expect_identical(scoring_status(run)$data$batch$jobs, 2L)
+      expect_error(submit_scoring_batch(run), "Provider operations require separate qualification")
+    }
+  }
+})

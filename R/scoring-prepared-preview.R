@@ -15,24 +15,29 @@ prepared_preview_selection <- function(wire, item_id, trait) {
   anthropic_batch <- batch && identical(wire$provider, "anthropic") &&
     identical(wire$endpoint, "messages") &&
     wire$model %in% c("claude-haiku-5-5", "claude-sonnet-5-5")
+  gemini_batch <- batch && identical(wire$provider, "gemini") &&
+    identical(wire$endpoint, "models.generate_content") &&
+    wire$model %in% c("gemini-3.5-flash-lite", "gemini-3.8-flash")
   policy <- wire$execution$cache_policy %||% "off"
   explicit <- identical(policy, "explicit")
-  if (openai_batch || (anthropic_batch && explicit)) {
-    mechanism <- if (openai_batch) "openai.responses.text.format" else
-      "anthropic.messages.output_config.format"
+  if (openai_batch || anthropic_batch || gemini_batch) {
+    mechanism <- if (gemini_batch) "gemini.generate_content.response_json_schema" else
+      if (openai_batch) "openai.responses.text.format" else "anthropic.messages.output_config.format"
     breakpoints <- wire$prompt$cache_breakpoints
     if (!identical(wire$prompt$structured_output, "native") ||
         !identical(wire$prompt$native_mechanism, mechanism) ||
         isTRUE(wire$prompt$advanced) || !is.null(wire$execution$tier) ||
         !is.null(wire$execution$bulk_limits) ||
-        !(explicit && length(breakpoints) > 0L || identical(policy, "off") && is.null(breakpoints))) {
+        !(explicit && !gemini_batch && length(breakpoints) > 0L ||
+          identical(policy, "off") && is.null(breakpoints))) {
       prepared_preview_unsupported(paste(
         "Batch prepared preview requires native JSON Schema, no requested tier or bulk limits,",
         "and a built-in or simple template. Supply cache breakpoints only with explicit caching."
       ))
     }
-    protocol <- if (openai_batch) "openai-native-batch-v1" else "anthropic-native-batch-v1"
-    pin <- if (explicit) study_batch_backend_role else batch_pin
+    protocol <- if (gemini_batch) "gemini-developer-batch-preparation-v1" else
+      if (openai_batch) "openai-native-batch-v1" else "anthropic-native-batch-v1"
+    pin <- if (explicit || !openai_batch) study_batch_backend_role else batch_pin
     ttl <- if (explicit) {
       if (openai_batch) "30m" else wire$prompt$anthropic_cache_ttl %||% "5m"
     }
@@ -66,7 +71,7 @@ prepared_preview_backend_required <- function(pin) {
 check_prepared_preview_backend <- function(backend, pin, verify_identity = FALSE) {
   if (verify_identity) {
     identity <- installed_backend_identity(backend)
-    pins <- unique(c(pin, study_batch_backend_role, managed_study_backend_role))
+    pins <- unique(c(pin, study_batch_backend_role, managed_study_backend_roles))
     if (!any(vapply(pins, function(role) backend_identity_matches(identity, read_backend_pin(role)),
                     logical(1)))) prepared_preview_backend_required(pin)
   }
@@ -204,13 +209,32 @@ read_prepared_batch_entry <- function(entry, selection) {
 
   body <- tryCatch(jsonlite::parse_json(entry$payload_text), error = function(e) NULL)
   object <- function(x) is.list(x) && !is.null(names(x)) && !anyDuplicated(names(x))
-  if (!object(body) || !identical(body[["model"]], selection$model)) return(NULL)
+  if (!object(body)) return(NULL)
+  if (identical(selection$wire_format, "gemini-developer-batch-preparation-v1")) {
+    messages <- body[["contents"]]
+    if (!preview_array(messages, object) || length(messages) != 1L ||
+        !setequal(names(messages[[1L]]), c("role", "parts")) ||
+        !identical(messages[[1L]][["role"]], "user") ||
+        !identical(messages[[1L]][["parts"]], list(list(text = entry$prompt_text)))) return(NULL)
+    generation <- body[["generationConfig"]]
+    if (!object(generation) ||
+        !identical(generation[["responseMimeType"]], "application/json") ||
+        !object(generation[["responseJsonSchema"]]) ||
+        !identical(generation[["responseJsonSchema"]][["type"]], "object") ||
+        !prepared_batch_row_matches(entry, selection$wire_format)) return(NULL)
+    entry$body <- body
+    return(entry)
+  }
+  if (!identical(body[["model"]], selection$model)) return(NULL)
   anthropic <- identical(selection$wire_format, "anthropic-native-batch-v1")
   input <- body[[if (anthropic) "messages" else "input"]]
   if (!preview_array(input, object) || length(input) != 1L) return(NULL)
   message <- input[[1L]]
   content <- message[["content"]]
   explicit <- length(selection$cache_breakpoints) > 0L
+  if (anthropic && !explicit && result_string(content)) {
+    content <- list(list(type = "text", text = content))
+  }
   block_type <- if (anthropic) "text" else "input_text"
   if (!identical(message[["role"]], "user") ||
       length(content) != 1L + length(selection$cache_breakpoints) ||
@@ -226,19 +250,30 @@ read_prepared_batch_entry <- function(entry, selection) {
       (!anthropic && !identical(format[["strict"]], TRUE)) || !object(format[["schema"]]) ||
       !identical(format[["schema"]][["type"]], "object")) return(NULL)
   marker <- if (anthropic) "cache_control" else "prompt_cache_breakpoint"
+  if (!anthropic && (explicit || "prompt_cache_options" %in% names(body)) &&
+      !identical(body[["prompt_cache_options"]], list(mode = "explicit"))) return(NULL)
   if (!is.null(body[["cache_control"]]) || !is.null(content[[length(content)]][[marker]])) return(NULL)
-  if (explicit && (!valid_prepared_cache(entry$cache, content, input_text, selection, anthropic) ||
-                   !prepared_batch_row_matches(entry, anthropic))) return(NULL)
+  if (explicit && !valid_prepared_cache(entry$cache, content, input_text, selection, anthropic)) return(NULL)
+  if ((explicit || anthropic) && !prepared_batch_row_matches(entry, selection$wire_format)) return(NULL)
   entry$body <- body
   entry
 }
 
-prepared_batch_row_matches <- function(entry, anthropic) {
+prepared_batch_row_matches <- function(entry, protocol) {
   member <- entry$batch_member
   if (!result_sha256(member$member_key)) return(FALSE)
-  framing <- if (anthropic) '","params":' else '","method":"POST","url":"/v1/responses","body":'
-  row <- paste0('{"custom_id":"', member$member_key, framing, entry$payload_text,
-                if (anthropic) "}" else "}\n")
+  row <- switch(protocol,
+    "anthropic-native-batch-v1" = paste0(
+      '{"custom_id":"', member$member_key, '","params":', entry$payload_text, '}'
+    ),
+    "openai-native-batch-v1" = paste0(
+      '{"custom_id":"', member$member_key, '","method":"POST","url":"/v1/responses","body":',
+      entry$payload_text, "}\n"
+    ),
+    "gemini-developer-batch-preparation-v1" = paste0(
+      '{"key":"', member$member_key, '","request":', entry$payload_text, "}\n"
+    )
+  )
   prepared_bytes_match(row, list(sha256 = member$row_sha256, byte_length = member$row_bytes))
 }
 

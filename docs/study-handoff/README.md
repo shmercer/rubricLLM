@@ -1,5 +1,37 @@
 # Direct scoring for the study
 
+Use the approved private RStudio bundle and the installed example for current
+managed scoring. Open the bundle's project, finish setup, and source the
+editable script. Sourcing defines the practice inputs and workflow. Run one
+section at a time. The script includes offline exact preview, deliberate
+submission, status and collection, saved original and cumulative reports,
+eligibility inspection, and scientific and usage exports.
+
+If you do not already have the editable script, copy it from the installed
+package into your RStudio project:
+
+```r
+script <- "direct-rubric-study.R"
+if (!file.exists(script)) {
+  stopifnot(file.copy(system.file("examples", "native-batch-walkthrough.R",
+                                package = "rubricLLM", mustWork = TRUE), script))
+}
+file.edit(script)
+```
+
+For the offline Decisions rehearsal, copy and edit the installed
+`synthetic-study.R` example. It also demonstrates credential-free reopening
+of the portable results. For a previously saved Batch run, keep the original
+run folder and saved original and cumulative cut references. Reopen each cut
+separately before exporting. Join using character essay and trait IDs. Keep
+unscored observations in the coverage report.
+
+## Historical exact witnesses
+
+The sections below preserve earlier pins, artifactual outputs and command-line
+instructions solely for reproducing their retained results. Start new work
+with the installed RStudio scripts above.
+
 The offline walkthrough prepares a local Batch store with invented essays and,
 in a separate R session, exports a previously saved synthetic run. The Sonnet
 example used for export was collected earlier with explanations. It has its

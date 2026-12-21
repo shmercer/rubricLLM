@@ -199,7 +199,7 @@ saved_run_status_row <- function(run, backend, root) {
     row$detail <- "The saved run requires a different JudgmentLLM version."
     return(row)
   }
-  managed <- managed_study_backend_role %in% backend$roles
+  managed <- any(managed_study_backend_roles %in% backend$roles)
   if (!managed && !study_batch_backend_role %in% backend$roles) {
     row$detail <- "This installation has no reviewed non-writing discovery check for this reference."
     return(row)

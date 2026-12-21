@@ -140,6 +140,7 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   live_timeout(timeout)
 
   run <- scoring_saved_handle(run)
+  batch_require_qualified_cache(run)
   study <- batch_study_waves(run)
   if (study && run$provider == "gemini") {
     if (!inspect) batch_unsupported("Gemini Developer Batch production retry is not enabled.", run)

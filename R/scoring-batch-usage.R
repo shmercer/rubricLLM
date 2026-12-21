@@ -9,7 +9,10 @@
 #'   that cut. Grouped trait results share a single usage row. Token counts
 #'   preserve reported zeros and use `NA` for unavailable values.
 #'   Reported cost retains the decimal string, currency and source when
-#'   supplied. Unavailable cost fields are `NA_character_`.
+#'   supplied. Retained estimates have separate amount, currency, source, and date.
+#'   Unavailable cost fields are `NA_character_`. Messages write counters for the
+#'   observed 5-minute and 1-hour classes are separate columns within the
+#'   aggregate. Use them for pricing rather than adding them to the aggregate.
 #' @details Omit `bundle_id` to reopen the exact settled reference saved by
 #'   `collect_scoring_batch(save_reference = TRUE)`. A missing or
 #'   unverifiable settled reference raises an error. Supply an explicit ID
@@ -123,7 +126,22 @@ batch_usage_rows <- function(audit) {
       value
     }, numeric(1))
   }), batch_usage_counters)
+  for (minutes in c("5m", "1h")) {
+    field <- paste0("cache_creation.ephemeral_", minutes, "_input_tokens")
+    counts[[paste0("cache_write_", minutes, "_tokens")]] <- vapply(usage, function(record) {
+      if (!identical(record[["usage_source"]], "anthropic.messages.usage")) return(NA_real_)
+      rows <- Filter(function(row) identical(row[["field"]], field), record[["breakdown"]])
+      if (!length(rows)) return(NA_real_)
+      value <- rows[[1L]][["value"]]
+      if (length(rows) != 1L || !result_count(value) ||
+          (!is.null(record[["cache_write_tokens"]]) && value > record[["cache_write_tokens"]])) {
+        invalid(field)
+      }
+      as.numeric(value)
+    }, numeric(1))
+  }
   cost <- lapply(usage, `[[`, "reported_cost")
+  estimates <- lapply(usage, `[[`, "estimated_cost")
   result_ids <- lapply(audit$members, function(member) {
     vapply(member[["result_ids"]], function(id) {
       if (!result_count(id) || id < 1 || id > manifest$cut$result_high_water_mark) {
@@ -150,9 +168,23 @@ batch_usage_rows <- function(audit) {
     parent_receipt_sha256 = parent, member_state = member_state,
     n_results = n_results, result_ids = I(result_ids),
     provider_outcome = text_field(usage, "provider_outcome"),
-    usage_source = text_field(usage, "usage_source"), as.data.frame(counts),
+    usage_provider = text_field(usage, "provider"),
+    usage_endpoint = text_field(usage, "endpoint"),
+    requested_model = text_field(usage, "requested_model"),
+    usage_source = text_field(usage, "usage_source"),
+    usage_semantics_version = vapply(usage, function(record) {
+      version <- record[["semantics_version"]]
+      if (is.null(version)) return(NA_integer_)
+      if (!version %in% c(1L, 2L)) invalid("usage semantics")
+      as.integer(version)
+    }, integer(1)),
+    as.data.frame(counts),
     reported_cost_amount = text_field(cost, "amount"),
     reported_cost_currency = text_field(cost, "currency"),
-    reported_cost_source = text_field(cost, "source")
+    reported_cost_source = text_field(cost, "source"),
+    estimated_cost_amount = text_field(estimates, "amount"),
+    estimated_cost_currency = text_field(estimates, "currency"),
+    estimated_cost_source = text_field(estimates, "pricing_source"),
+    estimated_cost_pricing_date = text_field(estimates, "pricing_date")
   )
 }
