@@ -58,7 +58,10 @@ switch(phase,
     digest <- publish_scoring_results(prior$run, save_reference = TRUE, destination = "settled")
     cut <- reopen(prior$run, digest, "settled")
     saved <- reopen(prior$run, prior$digest, "partial")
+    expected_assessments <- as.vector(outer(c("01", "002", "3"), c("01", "02"), paste))
     stopifnot(identical(saved$results, prior$results), nrow(cut$results) == 6L,
+              setequal(paste(cut$results$item_id, cut$results$trait_id), expected_assessments),
+              all(cut$results$status == "complete"), all(is.finite(cut$results$primary_score)),
               nrow(cut$usage) == 3L, !anyDuplicated(cut$usage$attempt_id),
               identical(prior$results, cut$results[cut$results$attempt_id %in% prior$results$attempt_id, ]),
               all(cut$results$attempt_id %in% cut$usage$attempt_id))
