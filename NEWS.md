@@ -1,10 +1,23 @@
 # rubricLLM 0.0.0.9000
 
+* Document the shared RStudio install, original-run continuation and detached
+  result recovery. Hosted installed tests exercise an interrupted synthetic
+  Decisions run and an original Messages Batch workflow.
+
+* Use the shared managed JudgmentLLM installation for new study Decisions and
+  ordinary provider Batch stores. Check the installed payload and native runtime
+  with `rubricllm_backend(managed = TRUE)`. Save portable Decisions cuts with
+  `publish_scoring_results(destination = ...)` and reopen their verified rows
+  and physical usage from the saved scoring reference.
+
 * Keep the editable rubric rehearsal separate from the pairwiseLLM example
   in a shared project. Reopening the guide preserves local edits.
 
 * Resolve the Batch terminal diagnostics directory before verifying published
   artifacts, including on systems that use aliased temporary paths.
+
+* Start each backend subprocess timeout after executable and argument resolution.
+  This avoids premature timeouts during offline Batch coverage and retry inspection.
 
 * Use the shared JudgmentLLM build from #290 for the direct-scoring and
   comparative study workflows.

@@ -125,6 +125,7 @@ study_batch_original_args <- function(run, backend, status, advancing = FALSE) {
     }
     return(args)
   }
+  if (!is.null(backend$managed)) return(args)
   protocols <- c("anthropic-messages-original-only-v1", "anthropic-messages-original-audit-v1")
   if (!all(vapply(protocols, function(id) scoring_progress_capability(backend, id), logical(1)))) {
     batch_unsupported("The installed JudgmentLLM console must support owned original Anthropic audit cuts.", run)

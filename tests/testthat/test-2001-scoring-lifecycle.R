@@ -37,6 +37,25 @@ lifecycle_test_process <- function(response, exit = 0L) {
   list(status = exit, stdout = rubric_encode_json(response), stderr = "synthetic stderr")
 }
 
+test_that("managed synthetic Decisions start delivers advisory progress", {
+  run <- lifecycle_test_run()
+  run$provider <- "mock"
+  run$endpoint <- "synthetic"
+  received <- NULL
+  consume <- function(bytes) received <<- bytes
+  local_mocked_bindings(run_backend_process = function(executable, args, timeout, stderr_callback) {
+    expect_identical(executable, "fixture")
+    expect_true("--decisions-progress" %in% args)
+    stderr_callback(charToRaw("advisory progress\n"))
+    lifecycle_test_response(run, "runs start", "completed")
+  })
+  reply <- scoring_lifecycle_call(c("runs", "start"), run,
+    list(executable = "fixture", version = "0.1.0a3"), extra = "--decisions-progress",
+    stderr_callback = consume)
+  expect_identical(reply$run_status, "completed")
+  expect_identical(received, charToRaw("advisory progress\n"))
+})
+
 test_that("live status, resume and stop use the original identity and distinct CLI operations", {
   run <- lifecycle_test_run()
   handle <- file.path(run$store, "run-handle.json")

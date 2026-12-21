@@ -10,6 +10,7 @@
 #' @param executable `NULL` to discover the backend, or a single file path.
 #'   Use an absolute path or an explicit relative path such as
 #'   `./.venv/bin/judgmentllm`. On Windows select the console `.exe`.
+#' @param managed Require the exact shared managed wheel and native runtime.
 #' @return A list with `executable` (an absolute path) and `version` (the
 #'   checked version string).
 #' @details Install the reviewed JudgmentLLM wheel in a separate environment
@@ -23,7 +24,8 @@
 #'   rubricLLM's installed launch helper executes the selected path directly.
 #'   A missing or incompatible helper requires reinstalling rubricLLM.
 #' @export
-rubricllm_backend <- function(executable = NULL) {
+rubricllm_backend <- function(executable = NULL, managed = FALSE) {
+  if (!live_flag(managed)) stop("Supply TRUE or FALSE for managed.", call. = FALSE)
   executable <- find_backend_executable(executable)
   pin <- read_backend_pin()
   result <- run_backend_process(
@@ -39,7 +41,9 @@ rubricllm_backend <- function(executable = NULL) {
     ))
   }
   version <- check_backend_version(result$stdout, pin$version)
-  list(executable = executable, version = version)
+  backend <- list(executable = executable, version = version)
+  if (managed) backend$managed <- verify_managed_backend(backend)
+  backend
 }
 
 find_backend_executable <- function(executable) {

@@ -183,8 +183,9 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   fixture <- live_fixture_args(wire, mock_fixture)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  study <- batch_study_route(wire) && identical(wire$prompt$structured_output, "native") &&
-    backend_identity_matches(installed_backend_identity(backend), read_backend_pin(study_batch_backend_role))
+  eligible <- batch_study_route(wire) && identical(wire$prompt$structured_output, "native")
+  managed <- if (eligible) managed_backend_for_run(backend)
+  study <- eligible && (!is.null(managed) || common_study_backend(backend))
   timeout <- timeout %||% if (study) 3600 else 30
   live_timeout(timeout)
   options <- batch_study_options(wire, backend, max_job_requests, max_job_input_bytes,
@@ -209,7 +210,7 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   roles <- if (stream) gemini_batch_stream_role else ordinary_gemini_batch_roles
   if (gemini) check_named_batch_audit_backend(backend, 4L, NULL, roles)
   run_id <- new_scoring_run_id()
-  run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id)
+  run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id, managed = managed)
   if (gemini && !dir.create(batch_gemini_marker(run, stream), mode = "0700", showWarnings = FALSE)) {
     stop(errorCondition("Could not record the Gemini preparation route.",
                         class = "rubricllm_run_storage_error", run = run))

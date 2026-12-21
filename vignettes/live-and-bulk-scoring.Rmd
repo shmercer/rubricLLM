@@ -11,15 +11,26 @@ vignette: >
 ---
 
 Use this guide to score essays against your own rubric with native Decisions
-and keep one saved run for analysis. First review your rubric and configure
-one small OpenAI run in R. This first section needs only the installed R
-package and can run without a backend, an API key or an internet connection.
+and keep one saved run for analysis.
+
+## Set up the managed backend
+
+Follow [Backend Setup](backend-setup.html) to install the managed JudgmentLLM
+bundle and restart R or RStudio before creating the study below. Use the
+qualified local storage described there for x86-64 Linux, Intel macOS or
+standard-user x86-64 Windows. Check that R selects the managed backend.
+
+```{r decisions-backend, eval=FALSE}
+rubricLLM::check_setup(quiet = FALSE)
+rubricLLM::rubricllm_backend(managed = TRUE)
+```
 
 ## Configure one OpenAI Decisions run in R
 
 Start with two invented responses and an authored rubric. Replace these with
 your own approved study inputs when ready. If you keep your rubric in
 Markdown, use `read_rubric("my-rubric.md")` in place of the rubric below.
+You can run this configuration example with the R package alone.
 See [Creating and Editing Rubrics](creating-and-editing-rubrics.html).
 
 ```{r decisions-inputs}
@@ -89,11 +100,7 @@ write.csv(essays, response_file, row.names = FALSE, fileEncoding = "UTF-8")
 write_rubric(rubric, file.path(project_dir, "rubric.md"))
 ```
 
-Use a compatible JudgmentLLM installation from
-[Backend Setup](backend-setup.html). The
-[reviewed Decisions installation](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#bound-jev-decisions-pin)
-supports recovery-safe starts on Linux. Planning, validation and preview
-use the installed backend locally without a key.
+Planning, validation and preview use the installed backend locally without a key.
 
 ```{r decisions-plan, eval=FALSE}
 print_scoring_preflight(plan_scoring(spec))
@@ -131,9 +138,10 @@ observations alongside unsuccessful or unresolved work.
 
 ## Inspect or resume the original run
 
-In fresh R, use the same project folder or set `run_dir` to the full path
-you saved. After an interruption or dropped reply, inspect this directory
-before deciding what to do.
+In fresh R or RStudio, select the same managed installation and load the
+saved reference from the original active `run_dir`. Keep that directory on
+the qualified local volume. After an interruption or dropped reply, inspect
+the original run before explicitly continuing it.
 
 ```{r decisions-status, eval=FALSE}
 library(rubricLLM)
@@ -163,29 +171,68 @@ resumed <- resume_scoring(saved)
 resumed$run_status
 ```
 
-To inspect or analyze a completed run later, use the read-only steps below.
+To inspect or analyze the recorded results, use the local steps below.
 They send no new requests.
 
 ## Save one result cut and reopen it in R
 
-Once the original requests have settled, save a verified result cut and pin
-it in the run directory. This is a local export. It leaves the execution
-receipt intact. Uncertain sends block publication. Settled unsuccessful
-results can still appear with missing scores.
+Publish a verified snapshot outside the active run directory. A managed cut
+can contain partial results or zero admitted scores if the backend can verify
+the recorded state of the original run. Publication leaves the execution
+receipt intact. A settled cut may include unsuccessful results with missing
+scores. An unsettled cut records the verified results so far and can include
+unresolved sends. Missing scores or an unresolved send alone do not establish
+that another attempt is safe.
+
+If the original seal or retained evidence is insufficient to verify the
+snapshot, publication fails. Keep the original run and inputs and inspect
+its status before taking further action. Save the reference from a
+successful publication.
 
 ```{r decisions-publish-cut, eval=FALSE}
-publish_scoring_results(saved, save_reference = TRUE)
+study_dir <- file.path(getwd(), "library-decisions-study")
+destination <- file.path(study_dir, "decisions-cut")
+digest <- publish_scoring_results(saved, save_reference = TRUE, destination = destination)
 ```
 
-In fresh R, point to the original run directory again. Reopening checks the
-compatible installed backend locally. It needs neither provider credentials
-nor the original input files. Keep the run and its saved result reference.
+If R loses the reply, use the same destination and recover its existing receipt
+instead of starting another publication.
+
+```{r decisions-recover-cut, eval=FALSE, purl=FALSE}
+digest <- publish_scoring_results(saved, save_reference = TRUE,
+                                  destination = destination, recover = TRUE)
+```
+
+If the failure reports a sealed cut ID, assign that ID to `sealed_cut_id`
+and publish the named selection to a fresh directory. This keeps any existing
+pinned reference intact.
+
+```{r decisions-regenerate-cut, eval=FALSE, purl=FALSE}
+destination <- file.path(study_dir, "decisions-cut-recovered")
+digest <- publish_scoring_results(saved, destination = destination, cut_id = sealed_cut_id)
+```
+
+After any success, save the original run handle, returned digest and chosen
+export name together. Keep the reference file next to the export folder.
+
+```{r decisions-save-detached-reference, eval=FALSE}
+saveRDS(list(run = saved, digest = digest, folder = basename(destination)),
+        file.path(study_dir, "decisions-cut-ref.rds"))
+```
+
+In fresh R, read that file and open the recorded folder. Reopening checks the
+compatible installed backend locally and uses no provider credentials.
+To reopen through the original active directory, use `scoring_results(run_dir)`
+when that run has a saved reference.
 
 ```{r decisions-reopen-cut, eval=FALSE}
 library(rubricLLM)
-run_dir <- file.path(getwd(), "library-decisions-study", "decisions-run")
-cut <- scoring_results(run_dir)
+study_dir <- file.path(getwd(), "library-decisions-study")
+ref <- readRDS(file.path(study_dir, "decisions-cut-ref.rds"))
+cut <- scoring_results(ref$run, ref$digest, destination = file.path(study_dir, ref$folder))
 summary(cut)
+cut$coverage[c("execution_settled", "admitted_assessments", "unresolved_attempts")]
+cut$assessments
 
 scores <- as_score_table(cut)
 scores[c("item_id", "trait_id", "status", "provider_expected_index",
@@ -204,6 +251,14 @@ probability by the authored rubric code. For example, Support probabilities of 0
 score of 5.05 on codes 0, 2 and 7. `category_label` is the reported
 selection and `modal_category_label` is the most probable category.
 Unavailable results stay missing.
+
+### Historical in-store cuts
+
+For a historical run, follow its
+[reviewed installation instructions](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#bound-jev-decisions-pin).
+The earlier receipt-bound Decisions workflow was verified on local Linux
+ext4. Use that run's reviewed backend and omit `destination` when reopening
+an in-store cut. Older consoles can require settled execution to publish.
 
 ## Count physical requests and reported usage
 

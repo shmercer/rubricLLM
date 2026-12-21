@@ -127,10 +127,12 @@ else:
         wrong.chmod(0o700)
 
         def phase(name, *args):
+            # Preparation checks the grouped and independent fixture configurations.
+            timeout = 300 if name in {"prepare", "prepare-audit"} else 180
             subprocess.run([
                 "Rscript", "--vanilla", scripts / "check-ordinary-sonnet-batch.R",
                 wrapper, home / study, root, name, wrong, *args,
-            ], stdin=subprocess.DEVNULL, check=True, timeout=180)
+            ], stdin=subprocess.DEVNULL, check=True, timeout=timeout)
             assert not (root / "forbidden-io").exists()
 
         phase("prepare-audit" if audit_only or settled else "prepare")

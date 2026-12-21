@@ -106,6 +106,27 @@ test_that("a legacy copy at the saved path never receives original-run authority
   expect_true(all(is.na(rows$status)))
 })
 
+test_that("managed Batch discovery verifies the installed runtime before reading the audit", {
+  root <- withr::local_tempdir()
+  run <- discovery_test_run(file.path(root, "batch"))
+  run$mode <- "batch_native"
+  run$batch <- list()
+  backend <- list(version = run$backend_version, roles = managed_study_backend_role)
+  verified <- FALSE
+  local_mocked_bindings(
+    verify_managed_backend = function(backend) verified <<- TRUE,
+    saved_run_batch_evidence = function(run, backend, scratch) {
+      expect_true(verified)
+      list(scope = "including follow-up jobs", planned_tasks = 8L, completed = 3L,
+           failed = 0L, cancelled = 0L, unresolved = FALSE)
+    }
+  )
+  row <- saved_run_status_row(run, backend, root)
+  expect_identical(row$planned_tasks, 8)
+  expect_false(row$provider_outcome_unresolved)
+  expect_true(is.na(row$run_id) && is.na(row$status))
+})
+
 test_that("a verified Batch audit reports failed jobs without probing current status", {
   run <- discovery_test_run(file.path(withr::local_tempdir(), "study-batch"))
   run$mode <- "batch_native"

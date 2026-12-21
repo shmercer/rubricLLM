@@ -223,7 +223,8 @@ cancel_scoring <- function(run) {
   ))
 }
 
-scoring_identity_fields <- c("schema_version", "run_id", "backend_version", "provider", "endpoint", "model", "mode")
+scoring_identity_fields <- c("schema_version", "run_id", "backend_version", "provider", "endpoint", "model", "mode",
+                             "managed_backend_payload_sha256")
 
 scoring_saved_handle <- function(run) {
   if (!inherits(run, "rubricllm_run")) return(read_scoring_run(run))
@@ -311,6 +312,12 @@ scoring_run_backend <- function(run, backend) {
     stop(errorCondition("Use the backend version recorded in the original scoring handle.",
                         class = "rubricllm_unsupported_backend_version", run = run))
   }
+  if (!is.null(run$managed_backend_payload_sha256)) {
+    backend$managed <- verify_managed_backend(backend)
+    if (!identical(backend$managed$package_payload_sha256, run$managed_backend_payload_sha256)) {
+      managed_backend_error("Use the exact managed JudgmentLLM backend recorded for this run.")
+    }
+  }
   backend
 }
 
@@ -329,6 +336,8 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      check_configured = TRUE, timeout = timeout,
                                      stderr_callback = stderr_callback)
+    } else if (!is.null(stderr_callback)) {
+      run_backend_process(backend$executable, args, timeout = timeout, stderr_callback = stderr_callback)
     } else {
       run_backend_process(backend$executable, args, timeout = timeout)
     },

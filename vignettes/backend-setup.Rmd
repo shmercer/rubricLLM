@@ -7,35 +7,33 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-rubricLLM installs as an R package and calls the standalone JudgmentLLM
-console for backend operations. Install the reviewed JudgmentLLM wheel in a
-separate virtual environment with the dependencies for your intended route.
-Check the supported version and exact SHA-256 in
-`system.file("compatibility.json", package = "rubricLLM")`.
+## Set up a study in R or RStudio
 
-With a verified wheel and dependencies in a local wheelhouse, run the
-following from a terminal. Adjust the wheelhouse path as needed.
+Install the reviewed R packages in your project library. Ask the study
+maintainer for the matching offline JudgmentLLM bundle and its installation
+command. Follow [Install JudgmentLLM for R](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/install-judgmentllm-for-r.md).
+The installer checks the build and runtime and prints a selection command
+for both R packages. There is no public managed bundle download for every
+platform yet.
 
-```sh
-# Linux or macOS
-python3 -m venv .venv
-.venv/bin/python -m pip install --no-index --find-links wheelhouse judgmentllm==0.1.0a3
+Restart R or RStudio. Paste the printed selection if the shared console is
+not already on your PATH. Confirm that both packages find the same reviewed
+executable and verify managed support.
+
+```{r managed-study-setup, eval=FALSE}
+rubricLLM::check_setup(quiet = FALSE)
+pairwiseLLM::check_setup(quiet = FALSE)
+rubricLLM::rubricllm_backend(managed = TRUE)
+pairwiseLLM::pairwisellm_backend(managed = TRUE)
 ```
 
-```powershell
-# Windows PowerShell
-py -m venv .venv
-.venv\Scripts\python.exe -m pip install --no-index --find-links wheelhouse judgmentllm==0.1.0a3
-```
+Use a private active run directory on qualified local storage. Keep its
+saved reference and use the original installation for status, recovery and
+explicit Batch actions. Save a detached cut for offline analysis. Start
+with the editable synthetic study in
+[Live and Bulk Scoring](live-and-bulk-scoring.html).
 
-Include the reviewed provider extra where required, for example
-`"judgmentllm[openai]==0.1.0a3"` for Responses preflight and OpenAI
-verification. Select the console in R.
-
-```{r, eval=FALSE}
-library(rubricLLM)
-check_setup()
-```
+## Diagnostics
 
 Set `options(rubricllm.backend = "/absolute/path/to/judgmentllm")` for the
 session or set `RUBRICLLM_BACKEND` to the console path. Discovery tries the
@@ -55,15 +53,24 @@ unusable selection and an unsupported version. The build status is
 `verified` when the console reports an installed package fingerprint that
 matches a reviewed build, `unrecognized` for a fingerprint with no match, or
 `unavailable` if the console can't provide usable build identity. Several
-reviewed builds share the same version. The fingerprint comes from installed
-package metadata. Verify the wheel before installation and check the guide
-for your workflow to select its supported build. Use `details = TRUE` to include the console path,
-payload fingerprint and matching compatibility records where available.
+reviewed builds share the same version. The fingerprint comes from installed package metadata. Use
+`details = TRUE` to include the console path, payload fingerprint and
+matching compatibility records where available. For a joint workflow,
+compare the two reported executable paths and managed identities.
 
 The optional provider check uses the selected provider's API-key variables
 already in the R session. Presence gives no information about authentication,
 endpoint or model permission, or billing. Setup checking leaves installation
 and configuration under your control and makes no network requests.
+
+## Historical workflow installation
+
+For a saved historical workflow, obtain its reviewed backend and use the
+original compatibility entry in
+`system.file("compatibility.json", package = "rubricLLM")`.
+The [technical backend guide](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/linux-offline-installer.md#historical-installation)
+explains historical bundles. The workflows below retain their original
+backend requirements.
 
 For recovery-safe direct Decisions on Linux, use the verified
 `jev_decisions_results_backend` wheel for OpenAI, Gemini Developer and

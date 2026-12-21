@@ -211,6 +211,24 @@ test_that("a stalled child times out and an R interrupt cleans up the child", {
   expect_false(child$is_alive())
 })
 
+test_that("backend resolution completes before starting a child timeout", {
+  timeout <- 5
+  started_after <- NULL
+  collect <- collect_backend_output
+  local_mocked_bindings(collect_backend_output = function(process, deadline, ...) {
+    expect_gte(deadline, started_after + timeout)
+    collect(process, deadline, ...)
+  })
+  result <- run_backend_process({
+    Sys.sleep(0.05)
+    test_rscript()
+  }, {
+    started_after <- proc.time()[["elapsed"]]
+    c("--vanilla", "-e", "cat('ready')")
+  }, timeout = timeout)
+  expect_identical(result, list(status = 0L, stdout = "ready", stderr = ""))
+})
+
 test_that("timeout cleanup reaches a marked descendant after its leader exits", {
   skip_if_not(Sys.info()[["sysname"]] == "Linux")
   pid_file <- withr::local_tempfile()

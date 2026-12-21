@@ -4,12 +4,14 @@
 \alias{rubricllm_backend}
 \title{Find and verify the installed JudgmentLLM backend}
 \usage{
-rubricllm_backend(executable = NULL)
+rubricllm_backend(executable = NULL, managed = FALSE)
 }
 \arguments{
 \item{executable}{\code{NULL} to discover the backend, or a single file path.
 Use an absolute path or an explicit relative path such as
 \code{./.venv/bin/judgmentllm}. On Windows select the console \code{.exe}.}
+
+\item{managed}{Require the exact shared managed wheel and native runtime.}
 }
 \value{
 A list with \code{executable} (an absolute path) and \code{version} (the

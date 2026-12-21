@@ -17,9 +17,9 @@
 #'   identity and verified seal before starting an eligible V4 Decisions run.
 #' @param progress Logical scalar or `NULL`. The default (`NULL`) requests
 #'   progress in interactive R. Use `FALSE` for quiet scoring or `TRUE` to
-#'   request it in scripts as well. A compatible backend supports progress for
-#'   ordinary grouped V4 OpenAI Decisions on POSIX and for recovery-safe grouped
-#'   V4 OpenAI Decisions on Linux. Both support live and managed bulk-live.
+#'   request it in scripts as well. The reviewed managed backend supports
+#'   advisory Decisions progress in live and bulk-live modes. On Windows,
+#'   recovery-safe scoring displays the last verified update after the reply.
 #' @return A `rubricllm_run` handle. It records the store, exact character run
 #'   ID, backend version, requested route and mode, backend run state, exit
 #'   status, and available result counts. A partial handle also inherits from
@@ -77,9 +77,8 @@
 #'   Older builds support local preparation for eligible grouped Gemini
 #'   runs with `outcome = "prepared"`. Bound Jev requires the reviewed
 #'   Jev payload before staging. Unsupported configurations and synchronization
-#'   failures stop the bound path before dispatch. Grouped OpenAI Decisions
-#'   can report recovery-safe progress. Gemini, Jev and independent bound
-#'   OpenAI runs use quiet execution.
+#'   failures stop the bound path before dispatch. The reviewed managed
+#'   backend can report recovery-safe progress for each eligible route.
 #'
 #'   After a lost reply, keep the original store and inputs. In a fresh R
 #'   session, inspect the original preparation with [scoring_status()] and use
@@ -194,18 +193,20 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   run
 }
 
-stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE) {
+stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE, managed = NULL) {
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
     stop("Supply a new run directory with an existing parent.", call. = FALSE)
   }
   store <- normalizePath(run_dir, winslash = "/", mustWork = TRUE)
+  if (!is.null(managed)) initialize_managed_scoring_store(backend, store)
   run <- scoring_run(list(
     schema_version = if (bound) 2L else 1L, store = store, backend_version = backend$version,
     provider = wire$provider, endpoint = wire$endpoint, model = wire$model, mode = wire$execution$mode,
     run_id = run_id, run_status = NULL, outcome = "unknown", exit_status = NULL,
     category = NULL, retryable = NULL, counts = NULL
   ))
+  if (!is.null(managed)) run$managed_backend_payload_sha256 <- managed$package_payload_sha256
   if (identical(run$mode, "batch_native")) {
     run["batch"] <- list(NULL)
   }
@@ -373,6 +374,9 @@ read_scoring_run_file <- function(path, store, invalid, wrong_location = invalid
   if (is.list(run) && identical(run[["mode"]], "batch_native")) fields <- c(fields, "batch")
   bound <- is.list(run) && grouped_decisions_handle(run)
   ordinary <- is.list(run) && ordinary_decisions_handle(run)
+  if ("managed_backend_payload_sha256" %in% names(run)) {
+    fields <- c(fields, "managed_backend_payload_sha256")
+  }
   if (bound) fields <- c(fields, "preparation_identity")
   if (ordinary) fields <- c(fields, "decisions_reference_version", "ordinary_store_identity")
   if (!result_has_fields(run, fields) ||
@@ -385,6 +389,8 @@ read_scoring_run_file <- function(path, store, invalid, wrong_location = invalid
       !live_run_identity(run$run_id, run$run_status) ||
       !result_string(run$outcome)) return(invalid())
   if (!identical(run$store, store)) return(wrong_location())
+  if ("managed_backend_payload_sha256" %in% names(run) &&
+      !result_sha256(run$managed_backend_payload_sha256)) return(invalid())
   if (ordinary) {
     if (bound || !grouped_decisions_route(run) || !run$mode %in% live_modes ||
         !scoring_receipt_run_id(run$run_id)) return(invalid())
