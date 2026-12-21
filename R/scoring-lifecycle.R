@@ -336,6 +336,8 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      check_configured = TRUE, timeout = timeout,
                                      stderr_callback = stderr_callback)
+    } else if (!is.null(stderr_callback)) {
+      run_backend_process(backend$executable, args, timeout = timeout, stderr_callback = stderr_callback)
     } else {
       run_backend_process(backend$executable, args, timeout = timeout)
     },

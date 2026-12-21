@@ -349,9 +349,11 @@ start_grouped_decisions <- function(target, timeout, progress, api_key = NULL) {
   display <- NULL
   drain_display <- FALSE
   on.exit(scoring_progress_stop(display, drain_display), add = TRUE)
-  common_progress <- common_study_backend(target$backend) &&
+  windows_progress <- .Platform$OS.type == "windows" &&
+    !is.null(run$managed_backend_payload_sha256) &&
     (isTRUE(progress) || (is.null(progress) && rubric_interactive()))
-  windows_progress <- common_progress && .Platform$OS.type == "windows"
+  common_progress <- windows_progress ||
+    (scoring_progress_requested(progress) && common_study_backend(target$backend))
   if (!windows_progress && (common_progress || bound_decisions_progress_supported(target, progress))) {
     suspendInterrupts(display <- scoring_progress_display())
   }
