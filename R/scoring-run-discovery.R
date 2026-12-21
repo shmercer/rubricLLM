@@ -199,7 +199,8 @@ saved_run_status_row <- function(run, backend, root) {
     row$detail <- "The saved run requires a different JudgmentLLM version."
     return(row)
   }
-  if (!study_batch_backend_role %in% backend$roles) {
+  managed <- managed_study_backend_role %in% backend$roles
+  if (!managed && !study_batch_backend_role %in% backend$roles) {
     row$detail <- "This installation has no reviewed non-writing discovery check for this reference."
     return(row)
   }
@@ -211,11 +212,11 @@ saved_run_status_row <- function(run, backend, root) {
   }
 
   bound <- grouped_decisions_handle(run)
-  evidence <- tryCatch(
+  evidence <- tryCatch({
+    if (managed) verify_managed_backend(backend)
     if (bound) grouped_decisions_preparation_seal(run, backend) else
-      saved_run_batch_evidence(run, backend, scratch),
-    error = identity
-  )
+      saved_run_batch_evidence(run, backend, scratch)
+  }, error = identity)
   if (inherits(evidence, "error")) {
     if (identical(evidence$category, "unsupported_capability")) {
       row$verification <- "incompatible"
