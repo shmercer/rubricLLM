@@ -349,12 +349,19 @@ start_grouped_decisions <- function(target, timeout, progress, api_key = NULL) {
   display <- NULL
   drain_display <- FALSE
   on.exit(scoring_progress_stop(display, drain_display), add = TRUE)
-  common_progress <- scoring_progress_requested(progress) &&
-    common_study_backend(target$backend)
-  if (common_progress || bound_decisions_progress_supported(target, progress)) {
+  common_progress <- common_study_backend(target$backend) &&
+    (isTRUE(progress) || (is.null(progress) && rubric_interactive()))
+  windows_progress <- common_progress && .Platform$OS.type == "windows"
+  if (!windows_progress && (common_progress || bound_decisions_progress_supported(target, progress))) {
     suspendInterrupts(display <- scoring_progress_display())
   }
-  callback <- if (!is.null(display)) {
+  final_progress <- NULL
+  callback <- if (windows_progress) {
+    scoring_progress_reader(function(line) {
+      final_progress <<- line
+      character()
+    }, preparing = "opening the original preparation", decisions_mode = run$mode)
+  } else if (!is.null(display)) {
     scoring_progress_reader(display$write_input, preparing = "opening the original preparation",
                             decisions_mode = if (common_progress) run$mode)
   }
@@ -367,6 +374,7 @@ start_grouped_decisions <- function(target, timeout, progress, api_key = NULL) {
   if (response$status == "ok" && response$run_status != "completed") {
     grouped_decisions_identity_error(run)
   }
+  if (!is.null(final_progress)) message(final_progress, appendLF = FALSE)
   drain_display <- TRUE
   response
 }

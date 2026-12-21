@@ -83,6 +83,9 @@ scoring_progress_reader <- function(write, preparing = "preparing sources", deci
 }
 
 scoring_progress_line <- function(bytes, preparing, decisions_mode = NULL) {
+  if (length(bytes) && bytes[[length(bytes)]] == as.raw(13L)) {
+    bytes <- bytes[-length(bytes)]
+  }
   if (any(bytes < as.raw(32L) | bytes > as.raw(126L) | bytes == as.raw(92L))) return(NULL)
   event <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL,
                     warning = function(w) NULL)

@@ -8,7 +8,7 @@ verify_managed_backend <- function(backend, pin = read_backend_pin(managed_study
   reply <- run_backend_process(
     backend$executable, c("installed-identity", "--managed", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-    timeout = 5, max_output_bytes = 4096L
+    timeout = 30, max_output_bytes = 4096L
   )
   report <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
   identity <- report$data

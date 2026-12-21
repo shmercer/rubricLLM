@@ -56,6 +56,29 @@ test_that("a display error or short write ends reporting and retains interrupts"
   expect_s3_class(tryCatch(feed(reader), interrupt = identity), "interrupt")
 })
 
+test_that("Windows progress drains separately from the control reply", {
+  skip_if_not(.Platform$OS.type == "windows")
+  skip_if_not_installed("processx", "3.9.0")
+  launcher <- file.path(R.home(), "bin", "Rscript.exe")
+  fixture <- tempfile(fileext = ".R")
+  withr::defer(unlink(fixture))
+  writeLines(c(
+    'writeLines("private diagnostic", stderr())',
+    paste0("writeLines(", sQuote(scoring_progress_test_frame, q = FALSE), ", stderr())"),
+    'writeLines("control")'
+  ), fixture)
+  rendered <- character()
+  reader <- scoring_progress_reader(function(line) {
+    rendered <<- c(rendered, line)
+    raw()
+  })
+  reply <- run_backend_process(launcher, c("--vanilla", fixture), stderr_callback = reader)
+  expect_match(rendered, "^Scoring executing")
+  expect_identical(reply$status, 0L)
+  expect_match(reply$stdout, "^control\r?\n$")
+  expect_identical(reply$stderr, "")
+})
+
 test_that("scoring progress probes the selected backend only for eligible calls", {
   token <- "openai-decisions-grouped-rubric-scoring-receipt-progress-v1"
   wire <- list(schema_version = 4L, provider = "openai", endpoint = "decisions",

@@ -26,7 +26,7 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
             is.finite(max_output_bytes), max_output_bytes >= 1,
             max_output_bytes < .Machine$integer.max,
             max_output_bytes == floor(max_output_bytes),
-            is.null(stderr_callback) || (is.function(stderr_callback) && .Platform$OS.type == "unix"))
+            is.null(stderr_callback) || is.function(stderr_callback))
   deadline <- proc.time()[["elapsed"]] + timeout
   launch_error <- function() {
     backend_process_error(
@@ -69,7 +69,9 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
     # Windows polling can decode buffered bytes before the first raw read.
     process <- tryCatch(suppressWarnings({
       # processx's "|" uses a socket on POSIX. Batch progress requires a pipe.
-      if (!is.null(stderr_callback)) stderr_pipe <- processx::conn_create_proc_pipepair("binary")
+      if (unix && !is.null(stderr_callback)) {
+        stderr_pipe <- processx::conn_create_proc_pipepair("binary")
+      }
       processx::process$new(
         command, args, env = env, stdout = "|",
         stderr = if (is.null(stderr_pipe)) "|" else stderr_pipe[[1L]], encoding = "binary",
@@ -151,10 +153,10 @@ backend_launcher_format <- function(executable) {
 
 collect_backend_output <- function(process, deadline, limit, stderr_callback = NULL,
                                    stderr_pipe = NULL) {
-  streaming <- !is.null(stderr_pipe)
+  explicit_pipe <- !is.null(stderr_pipe)
   reads <- list(stdout = process$read_output_bytes, stderr = process$read_error_bytes)
   stderr_open <- process$is_incomplete_error
-  if (streaming) {
+  if (explicit_pipe) {
     reads$stderr <- function(n) processx::conn_read_bytes(stderr_pipe, n)
     stderr_open <- function() processx::conn_is_incomplete(stderr_pipe)
   }
@@ -175,7 +177,7 @@ collect_backend_output <- function(process, deadline, limit, stderr_callback = N
       next
     }
     stderr_ready <- TRUE
-    if (streaming) {
+    if (explicit_pipe) {
       # The explicit pipe's read end is blocking. Read only when poll signals data or EOF.
       ready <- processx::poll(list(process, stderr_pipe), wait_ms)
       stderr_ready <- identical(ready[[2L]], "ready")
@@ -183,7 +185,7 @@ collect_backend_output <- function(process, deadline, limit, stderr_callback = N
       process$poll_io(wait_ms)
     }
     for (stream in names(reads)) {
-      drain <- stream == "stderr" && streaming
+      drain <- stream == "stderr" && !is.null(stderr_callback)
       if (drain && !stderr_ready) next
       size <- if (drain) 8192L else min(8192L, limit + 1L - sizes[[stream]])
       bytes <- reads[[stream]](size)

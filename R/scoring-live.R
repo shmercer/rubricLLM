@@ -17,9 +17,9 @@
 #'   identity and verified seal before starting an eligible V4 Decisions run.
 #' @param progress Logical scalar or `NULL`. The default (`NULL`) requests
 #'   progress in interactive R. Use `FALSE` for quiet scoring or `TRUE` to
-#'   request it in scripts as well. A compatible backend supports progress for
-#'   ordinary grouped V4 OpenAI Decisions on POSIX and for recovery-safe grouped
-#'   V4 OpenAI Decisions on Linux. Both support live and managed bulk-live.
+#'   request it in scripts as well. The reviewed managed backend supports
+#'   advisory Decisions progress in live and bulk-live modes. On Windows,
+#'   recovery-safe scoring displays the last verified update after the reply.
 #' @return A `rubricllm_run` handle. It records the store, exact character run
 #'   ID, backend version, requested route and mode, backend run state, exit
 #'   status, and available result counts. A partial handle also inherits from
@@ -77,9 +77,8 @@
 #'   Older builds support local preparation for eligible grouped Gemini
 #'   runs with `outcome = "prepared"`. Bound Jev requires the reviewed
 #'   Jev payload before staging. Unsupported configurations and synchronization
-#'   failures stop the bound path before dispatch. Grouped OpenAI Decisions
-#'   can report recovery-safe progress. Gemini, Jev and independent bound
-#'   OpenAI runs use quiet execution.
+#'   failures stop the bound path before dispatch. The reviewed managed
+#'   backend can report recovery-safe progress for each eligible route.
 #'
 #'   After a lost reply, keep the original store and inputs. In a fresh R
 #'   session, inspect the original preparation with [scoring_status()] and use
