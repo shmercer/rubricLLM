@@ -11,15 +11,26 @@ vignette: >
 ---
 
 Use this guide to score essays against your own rubric with native Decisions
-and keep one saved run for analysis. First review your rubric and configure
-one small OpenAI run in R. This first section needs only the installed R
-package and can run without a backend, an API key or an internet connection.
+and keep one saved run for analysis.
+
+## Set up the managed backend
+
+Follow [Backend Setup](backend-setup.html) to install the managed JudgmentLLM
+bundle and restart R or RStudio before creating the study below. Use the
+qualified local storage described there for x86-64 Linux, Intel macOS or
+standard-user x86-64 Windows. Check that R selects the managed backend.
+
+```{r decisions-backend, eval=FALSE}
+rubricLLM::check_setup(quiet = FALSE)
+rubricLLM::rubricllm_backend(managed = TRUE)
+```
 
 ## Configure one OpenAI Decisions run in R
 
 Start with two invented responses and an authored rubric. Replace these with
 your own approved study inputs when ready. If you keep your rubric in
 Markdown, use `read_rubric("my-rubric.md")` in place of the rubric below.
+You can run this configuration example with the R package alone.
 See [Creating and Editing Rubrics](creating-and-editing-rubrics.html).
 
 ```{r decisions-inputs}
@@ -89,16 +100,7 @@ write.csv(essays, response_file, row.names = FALSE, fileEncoding = "UTF-8")
 write_rubric(rubric, file.path(project_dir, "rubric.md"))
 ```
 
-Follow [Backend Setup](backend-setup.html) to install the managed JudgmentLLM
-bundle and restart R or RStudio. Use the qualified local storage described
-there for x86-64 Linux, Intel macOS or standard-user x86-64 Windows. Check
-that R selects the managed backend before planning. Planning, validation and
-preview use the installed backend locally without a key.
-
-```{r decisions-backend, eval=FALSE}
-rubricLLM::check_setup(quiet = FALSE)
-rubricLLM::rubricllm_backend(managed = TRUE)
-```
+Planning, validation and preview use the installed backend locally without a key.
 
 ```{r decisions-plan, eval=FALSE}
 print_scoring_preflight(plan_scoring(spec))
