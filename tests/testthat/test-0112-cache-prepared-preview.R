@@ -16,7 +16,8 @@ test_that("prepared cache evidence binds the selected markers to the exact nativ
   body <- list(model = spec$model, input = list(list(role = "user", content = list(
     list(type = "input_text", text = prefix, prompt_cache_breakpoint = list(mode = "explicit")),
     list(type = "input_text", text = suffix)
-  ))), text = list(format = list(type = "json_schema", strict = TRUE, schema = list(type = "object"))))
+  ))), prompt_cache_options = list(mode = "explicit"),
+    text = list(format = list(type = "json_schema", strict = TRUE, schema = list(type = "object"))))
   payload <- rubric_encode_json(body)
   hash <- commitment(prefix)$sha256
   framed <- function(payload) {
