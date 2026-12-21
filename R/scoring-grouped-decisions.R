@@ -138,13 +138,14 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
     ))
   }
   requested_managed <- is.list(backend) && !is.null(backend[["managed"]])
-  if (!common && !requested_managed) grouped_receipt_helper()
+  probe_managed <- common || !is.null(backend)
+  if (!probe_managed) grouped_receipt_helper()
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- rubricllm_backend(backend)
-  managed <- if (requested_managed) verify_managed_backend(backend) else if (common) {
+  managed <- if (requested_managed) verify_managed_backend(backend) else if (probe_managed) {
     managed_backend_for_run(backend)
   }
-  if (common && is.null(managed)) grouped_receipt_helper()
+  if (probe_managed && is.null(managed)) grouped_receipt_helper()
   if (is.null(managed) && (independent || jev_bound_decisions_route(wire))) {
     roles <- rubric_decisions_backend_roles(wire, independent_decisions_results_roles)
     verify_decisions_backend(backend, roles = roles)
@@ -153,7 +154,7 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
                            managed = managed)
   handle_path <- file.path(run$store, "run-handle.json")
   config <- file.path(run$store, "scoring.json")
-  guarded <- if (common) {
+  guarded <- if (common || !is.null(managed)) {
     c("--expect-provider", run$provider, "--expect-endpoint", run$endpoint,
       "--expect-config-sha256", digest::digest(config, algo = "sha256", file = TRUE))
   }
