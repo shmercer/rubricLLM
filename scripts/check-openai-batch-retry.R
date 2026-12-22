@@ -15,7 +15,8 @@ expect_error <- function(expr, class) {
   invisible(error)
 }
 collect <- function() collect_scoring_batch(store, save_reference = TRUE,
-                                             deadline_seconds = 2, progress = FALSE)
+                                             deadline_seconds = 15, max_polls = 1L,
+                                             progress = FALSE)
 settle <- function() {
   for (i in seq_len(4L)) {
     answer <- collect()
@@ -151,9 +152,11 @@ switch(args[[1L]],
     }
     saveRDS(answer$data$create_receipt, "accepted.rds")
   },
-  collect = {
+  pending_collection = {
     partial <- collect()
-    stopifnot(partial$status == "partial", is.null(attr(partial, "result_reference")))
+    bundle_id <- attr(partial, "bundle_id")
+    stopifnot(partial$status == "partial", is.null(attr(partial, "result_reference")),
+              is.character(bundle_id), length(bundle_id) == 1L, nzchar(bundle_id))
     if (sequence) {
       prior <- scoring_batch_provenance(store, include_retries = TRUE)
       stopifnot(identical(prior$manifest$bundle_id, readRDS("selected-id.rds")))
@@ -161,8 +164,10 @@ switch(args[[1L]],
       expect_error(scoring_batch_provenance(store, include_retries = TRUE),
                    "rubricllm_result_reference_error")
     }
-    partial_audit <- scoring_batch_provenance(store, attr(partial, "bundle_id"), include_retries = TRUE)
+    partial_audit <- scoring_batch_provenance(store, bundle_id, include_retries = TRUE)
     stopifnot(partial_audit$verification == "verified")
+  },
+  collect = {
     final <- settle()
     stopifnot(!is.null(attr(final, "result_reference")))
     saveRDS(attr(final, "result_reference")$bundle_id, "combined-id.rds")
