@@ -15,7 +15,8 @@ prepare_scoring_batch(
   max_job_input_bytes = NULL,
   queue_input_tokens = NULL,
   queue_utilization_percent = NULL,
-  timeout = NULL
+  timeout = NULL,
+  batch_capacity = NULL
 )
 
 submit_scoring_batch(
@@ -56,8 +57,14 @@ reports the effective limits and any earlier split in \code{\link[=scoring_statu
 
 \item{queue_input_tokens, queue_utilization_percent}{Optional positive
 whole-number OpenAI Responses input-token queue allowance and utilization
-percentage (1 to 100). The backend uses its model baseline and default
-utilization when omitted.}
+percentage (1 to 100).}
+
+\item{batch_capacity}{Optional list with \code{basis} (\code{"total"} or
+\code{"available"}) and positive whole-number \code{amount}. Messages uses
+physical requests. Responses and Gemini use estimated input tokens.
+Use the total limit or the available allowance for this saved run.
+Omit the list to rely on provider acceptance. Requires managed native
+Batch with cache off. Use one queue allowance.}
 
 \item{timeout}{Positive finite time limit in seconds for the R subprocess.
 Preparation defaults to 3,600 seconds on the consolidated study build

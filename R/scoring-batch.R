@@ -20,8 +20,13 @@
 #'   reports the effective limits and any earlier split in [scoring_status()].
 #' @param queue_input_tokens,queue_utilization_percent Optional positive
 #'   whole-number OpenAI Responses input-token queue allowance and utilization
-#'   percentage (1 to 100). The backend uses its model baseline and default
-#'   utilization when omitted.
+#'   percentage (1 to 100).
+#' @param batch_capacity Optional list with `basis` (`"total"` or
+#'   `"available"`) and positive whole-number `amount`. Messages uses
+#'   physical requests. Responses and Gemini use estimated input tokens.
+#'   Use the total limit or the available allowance for this saved run.
+#'   Omit the list to rely on provider acceptance. Requires managed native
+#'   Batch with cache off. Use one queue allowance.
 #' @param mock_fixture Optional path to a synthetic CLI fixture. Supply it
 #'   consistently across preparation and submission for `mock/synthetic`.
 #' @param api_key Optional explicit key for submission. It is passed only in
@@ -170,7 +175,8 @@
 prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = NULL,
                                   gemini_stream_result_file = FALSE, max_job_requests = NULL,
                                   max_job_input_bytes = NULL, queue_input_tokens = NULL,
-                                  queue_utilization_percent = NULL, timeout = NULL) {
+                                  queue_utilization_percent = NULL, timeout = NULL,
+                                  batch_capacity = NULL) {
   if (!live_flag(gemini_stream_result_file)) {
     stop("`gemini_stream_result_file` must be TRUE or FALSE.", call. = FALSE)
   }
@@ -187,6 +193,21 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   managed <- if (eligible) managed_backend_for_run(backend)
   study <- eligible && (!is.null(managed) || common_study_backend(backend))
   explicit <- identical(wire$execution$cache_policy, "explicit")
+  if (!is.null(batch_capacity)) {
+    if (is.null(managed) || explicit ||
+        !is.null(queue_input_tokens) || !is.null(queue_utilization_percent)) {
+      batch_unsupported("Use batch_capacity with managed cache-off native Batch and omit the separate queue options.")
+    }
+    if (!is.list(batch_capacity) || length(batch_capacity) != 2L ||
+        !setequal(names(batch_capacity), c("basis", "amount")) ||
+        !result_string(batch_capacity$basis) ||
+        !batch_capacity$basis %in% c("total", "available") ||
+        !result_count(batch_capacity$amount) ||
+        batch_capacity$amount < 1 || batch_capacity$amount > 2^53 - 1) {
+      stop("`batch_capacity` needs basis 'total' or 'available' and a positive whole-number amount.", call. = FALSE)
+    }
+    wire$execution$batch_capacity <- batch_capacity
+  }
   if (explicit && (!wire$provider %in% c("openai", "anthropic") ||
       is.null(managed) ||
       !backend_identity_matches(managed, read_backend_pin(managed_study_backend_role)))) {

@@ -31,7 +31,8 @@ batch_spec <- function(provider, policy = "off") {
   scoring_spec(provider, route[[1L]], route[[2L]], inputs, make_rubric(),
     capture = "full", generation = generation_spec(max_output_tokens = 500L),
     execution = execution_spec("batch_native", grouping = "grouped", explanations = TRUE,
-                               cache_policy = policy),
+                               cache_policy = policy,
+                               concurrency = if (provider == "anthropic" && policy == "off") 1L),
     prompt = prompt_spec(structured_output = "native", native_mechanism = route[[3L]],
       cache_breakpoints = if (policy == "explicit") list(list(after = "output_instructions"))))
 }

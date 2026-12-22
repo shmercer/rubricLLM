@@ -19,6 +19,9 @@
   original jobs for managed native Batch. Plain resume reconciles and
   collects existing managed work.
 
+* Allow an optional provider queue allowance when preparing managed native
+  Batch. Job sizing and local operation limits remain separate settings.
+
 * Inspect exact native Batch requests for Anthropic Messages and Gemini
   Developer. Prepare opt-in explicit caching locally for Responses and
   Messages. Retain Package E run recovery and expose observed cache-write

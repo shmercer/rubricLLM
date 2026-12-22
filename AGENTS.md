@@ -17,3 +17,5 @@ Complete each supported workflow in public R and use installed public R calls
 for researcher-facing live acceptance. Preserve offline inspection, scientific
 validation, optional enforced limits, request identity and safe recovery.
 Expose admitted experimental features through ordinary public configuration.
+Pass optional native Batch queue capacity to the backend and preserve the
+distinction between collect-only and operations that advance saved work.
