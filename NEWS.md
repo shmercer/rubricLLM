@@ -10,6 +10,10 @@
   Resume untouched work from the saved scoring directory and reopen verified
   rubric results and physical usage without provider credentials.
 
+* Clarify that timed collection with `advance_waves = TRUE` starts queued
+  original jobs for managed native Batch. Plain resume reconciles and
+  collects existing managed work.
+
 * Inspect exact native Batch requests for Anthropic Messages and Gemini
   Developer. Prepare opt-in explicit caching locally for Responses and
   Messages. Retain Package E run recovery and expose observed cache-write
