@@ -1,5 +1,8 @@
 # rubricLLM 0.0.0.9000
 
+* Reduce idle CPU use while waiting for JudgmentLLM to return results or report
+  progress.
+
 * Use normal provider credentials with supported public scoring, submission
   and eligible continuation calls. The private Package G backend adds
   candidate native grouped score-only support for Luna Responses, Haiku
