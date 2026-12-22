@@ -68,7 +68,9 @@ JudgmentLLM offline candidate. New runs use \code{"off"} by default.}
 
 \item{tier}{Optional requested service tier string. JudgmentLLM checks scope.}
 
-\item{concurrency}{Optional positive whole-number concurrency.}
+\item{concurrency}{Optional positive whole-number concurrency.
+For managed Anthropic Messages Batch, this limits outstanding original
+jobs in the saved run. Omitting it uses one outstanding job.}
 
 \item{bulk_limits}{Optional named list with \code{requests_per_minute} and
 \code{tokens_per_minute} (positive whole numbers or \code{NULL}). Supply the block
