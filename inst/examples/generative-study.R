@@ -100,6 +100,8 @@ if (FALSE) {
   collect_scoring_batch(batch_dir, backend, advance_waves = FALSE, progress = progress)
   collect_scoring_batch(batch_dir, backend, wait_seconds = 300, advance_waves = TRUE,
                         progress = progress, save_reference = TRUE)
+  # A bounded wait can end with results still pending. Check the same run.
+  scoring_status(batch, backend)
 }
 
 # 6. Once the named original Batch cut is settled, inspect retry eligibility
