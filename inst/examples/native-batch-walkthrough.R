@@ -100,6 +100,9 @@ if (FALSE) {
   }
 }
 
+# Use scoring_status(run_dir) to inspect saved originals and provider status.
+# Keep the saved run after an uncertain acknowledgement and collect accepted
+# jobs without advancement while the uncertain operation is reconciled.
 # Advance remaining original jobs when you intend to send them.
 if (FALSE) {
   collect_scoring_batch(run_dir, wait_seconds = 300,
