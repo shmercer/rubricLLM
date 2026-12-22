@@ -25,6 +25,11 @@
 #'   and quiet or scripted controls as [score_responses()]. Resume can show
 #'   progress for a verified recovery-safe grouped OpenAI Decisions run on
 #'   Linux using a reviewed console that advertises grouped bound progress.
+#'   A sealed generative run can report physical requests in flight and the
+#'   peak observed within the invocation.
+#' @param max_new_requests Optional positive integer for a sealed generative
+#'   run. Pause after admitting at most this many new physical requests in
+#'   this call. Reconcile the original store before explicitly continuing.
 #' @return For status, resume and local stop, the version-1 CLI control
 #'   envelope with `backend_version` and `exit_status` attributes. When the
 #'   saved receipt lacks an ID, `scoring_status()` can return a list with
@@ -120,7 +125,8 @@ scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
 #' @export
 resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
                            mock_fixture = NULL, retry_task_ids = NULL, retry_id = NULL,
-                           allow_completed = FALSE, use_frozen_snapshot = FALSE, progress = NULL) {
+                           allow_completed = FALSE, use_frozen_snapshot = FALSE, progress = NULL,
+                           max_new_requests = NULL) {
   live_timeout(timeout)
   if (!is.null(progress) && !live_flag(progress)) {
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
@@ -135,6 +141,20 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
     }
   }
   run <- scoring_saved_handle(run)
+  if (!is.null(max_new_requests) &&
+      (!original_scoring_run(run) || !result_count(max_new_requests) ||
+       max_new_requests < 1 || max_new_requests > .Machine$integer.max)) {
+    stop("Supply a positive integer new-request limit for a sealed generative run.", call. = FALSE)
+  }
+  if (original_scoring_run(run)) {
+    if (length(retry_args) || isTRUE(use_frozen_snapshot) ||
+        !is.null(mock_fixture) || !is.null(api_key)) {
+      stop("Sealed generative continuation uses original requests, original inputs, and the configured credential.",
+           call. = FALSE)
+    }
+    return(start_original_scoring(scoring_lifecycle_target(run, backend), timeout,
+                                  progress, max_new_requests))
+  }
   if (grouped_decisions_handle(run)) {
     if (!is.null(retry_task_ids) || isTRUE(use_frozen_snapshot) ||
         !is.null(mock_fixture) || !is.null(api_key)) {
@@ -230,6 +250,13 @@ scoring_saved_handle <- function(run) {
   if (!inherits(run, "rubricllm_run")) return(read_scoring_run(run))
   saved <- read_scoring_run(run[["store"]])
   if (!identical(unclass(run)[scoring_identity_fields], unclass(saved)[scoring_identity_fields]) ||
+      !identical(original_scoring_run(run), original_scoring_run(saved)) ||
+      (original_scoring_run(saved) &&
+       (!identical(run$original_live$configuration_file_sha256,
+                   saved$original_live$configuration_file_sha256) ||
+        (!is.null(run$original_live$source_manifest_sha256) &&
+         !identical(run$original_live$source_manifest_sha256,
+                    saved$original_live$source_manifest_sha256)))) ||
       (grouped_decisions_handle(saved) &&
        ((!is.null(run$preparation_identity) && !identical(run$preparation_identity, saved$preparation_identity)) ||
         (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, saved$source_manifest_sha256)))) ||
@@ -296,6 +323,11 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
     run_id <- record[["run_id"]]
   }
   status <- scoring_lifecycle_call(c("runs", "status"), run, backend, run_id = run_id)
+  if (original_scoring_run(run)) {
+    verify_original_scoring_reference(run, status)
+  } else if (!is.null(status$data[["generative_run"]])) {
+    identity_error("Use the original generative scoring reference to reopen this run.")
+  }
   # A legacy receipt may lack a schema marker or its staged configuration.
   # Backend status may identify a Decisions run, but cannot provide its seal
   # as authorization for any action.
@@ -332,7 +364,8 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
       provider <- if (run$provider != "mock") run$provider
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout,
                                      stderr_callback = stderr_callback)
-    } else if (identical(name, "runs start") && bound_rubric_decisions_route(run)) {
+    } else if (identical(name, "runs start") &&
+               (bound_rubric_decisions_route(run) || original_scoring_run(run))) {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      check_configured = TRUE, timeout = timeout,
                                      stderr_callback = stderr_callback)

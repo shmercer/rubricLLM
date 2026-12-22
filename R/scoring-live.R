@@ -14,12 +14,14 @@
 #'   CLI's `--mock-fixture` option on the unbound `mock` / `synthetic` path.
 #'   Omit it for sealed Decisions start.
 #' @param recovery_safe Logical. Set to `TRUE` to require a durable preparation
-#'   identity and verified seal before starting an eligible V4 Decisions run.
+#'   identity and verified seal before starting an eligible V4 Decisions or
+#'   V3 generative live run. For a separate no-send preparation use
+#'   [prepare_scoring_live()].
 #' @param progress Logical scalar or `NULL`. The default (`NULL`) requests
 #'   progress in interactive R. Use `FALSE` for quiet scoring or `TRUE` to
 #'   request it in scripts as well. The reviewed managed backend supports
-#'   advisory Decisions progress in live and bulk-live modes. On Windows,
-#'   recovery-safe scoring displays the last verified update after the reply.
+#'   advisory progress in live and bulk-live modes. Original generative bulk
+#'   runs can report physical requests in flight and the observed peak.
 #' @return A `rubricllm_run` handle. It records the store, exact character run
 #'   ID, backend version, requested route and mode, backend run state, exit
 #'   status, and available result counts. A partial handle also inherits from
@@ -58,7 +60,12 @@
 #'   first committed result group and later commits at least ten seconds apart.
 #'   JudgmentLLM sets this cadence independently of provider and scheduler timing.
 #'
-#'   `recovery_safe = TRUE` requires explicit V4 request grouping in `"live"`
+#'   For V3 generative recovery, use a supported route with cache off and
+#'   an explicit original V3 store. [prepare_scoring_live()] stages a run for
+#'   separate inspection and execution. [read_scoring_live_results()] reopens
+#'   a verified cut and its physical usage.
+#'
+#'   V4 Decisions with `recovery_safe = TRUE` requires explicit request grouping in `"live"`
 #'   or `"bulk_live"` and the installed Linux receipt-sync helper on
 #'   persistent local storage. Receipt synchronization was verified on ext4.
 #'   Use the verified `jev_decisions_results_backend` wheel in
@@ -126,6 +133,14 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
   if (scoring_value(recovery_safe, "bool", "recovery_safe")) {
+    if (identical(wire$schema_version, 3L)) {
+      if (!is.null(api_key) || !is.null(mock_fixture)) {
+        scoring_invalid("credentials", "use the configured credential for sealed V3 execution")
+      }
+      run <- stage_original_scoring(wire, run_dir, backend, timeout)
+      resume_scoring(run, backend, timeout = timeout, progress = progress)
+      return(read_scoring_run(run$store))
+    }
     return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture, progress))
   }
   fixture_args <- live_fixture_args(wire, mock_fixture)
@@ -346,7 +361,7 @@ read_scoring_run <- function(run_dir) {
       run <- outcome
     }
   }
-  prepared <- bound && identical(run$outcome, "prepared")
+  prepared <- (bound || original_scoring_run(run)) && identical(run$outcome, "prepared")
   if (prepared) {
     if (!identical(run$exit_status, 0L) || !identical(run$run_status, "submitted")) invalid()
   } else if (!identical(run$outcome, live_exit_outcome(run$exit_status))) invalid()
@@ -374,11 +389,13 @@ read_scoring_run_file <- function(path, store, invalid, wrong_location = invalid
   if (is.list(run) && identical(run[["mode"]], "batch_native")) fields <- c(fields, "batch")
   bound <- is.list(run) && grouped_decisions_handle(run)
   ordinary <- is.list(run) && ordinary_decisions_handle(run)
+  original <- is.list(run) && original_scoring_run(run)
   if ("managed_backend_payload_sha256" %in% names(run)) {
     fields <- c(fields, "managed_backend_payload_sha256")
   }
   if (bound) fields <- c(fields, "preparation_identity")
   if (ordinary) fields <- c(fields, "decisions_reference_version", "ordinary_store_identity")
+  if (original) fields <- c(fields, "original_live")
   if (!result_has_fields(run, fields) ||
       (!bound && !identical(run$schema_version, 1L)) ||
       (bound && (!grouped_decisions_route(run) || !credential_choice(run$mode, live_modes))) ||
@@ -391,6 +408,16 @@ read_scoring_run_file <- function(path, store, invalid, wrong_location = invalid
   if (!identical(run$store, store)) return(wrong_location())
   if ("managed_backend_payload_sha256" %in% names(run) &&
       !result_sha256(run$managed_backend_payload_sha256)) return(invalid())
+  if (original && (
+      !original_scoring_route(run) || !run$mode %in% live_modes || is.null(run$run_id) ||
+      !result_sha256(run$managed_backend_payload_sha256) ||
+      !result_has_fields(run$original_live,
+                         c("reference_version", "configuration_file_sha256", "source_manifest_sha256")) ||
+      !result_sha256(run$original_live$configuration_file_sha256) ||
+      (!is.null(run$original_live$source_manifest_sha256) &&
+       !result_sha256(run$original_live$source_manifest_sha256)) ||
+      (!identical(run$outcome, "unknown") && is.null(run$original_live$source_manifest_sha256))
+  )) return(invalid())
   if (ordinary) {
     if (bound || !grouped_decisions_route(run) || !run$mode %in% live_modes ||
         !scoring_receipt_run_id(run$run_id)) return(invalid())

@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* Prepare and inspect original V3 generative live and managed bulk-live runs.
+  Resume untouched work from the saved scoring directory and reopen verified
+  rubric results and physical usage without provider credentials.
+
 * Inspect exact native Batch requests for Anthropic Messages and Gemini
   Developer. Prepare opt-in explicit caching locally for Responses and
   Messages. Retain Package E run recovery and expose observed cache-write

@@ -19,7 +19,8 @@ resume_scoring(
   retry_id = NULL,
   allow_completed = FALSE,
   use_frozen_snapshot = FALSE,
-  progress = NULL
+  progress = NULL,
+  max_new_requests = NULL
 )
 
 stop_scoring(run, backend = NULL)
@@ -64,7 +65,13 @@ requires ordinary resume with the unchanged original sources.}
 \item{progress}{Logical scalar or \code{NULL}. Use the same interactive default
 and quiet or scripted controls as \code{\link[=score_responses]{score_responses()}}. Resume can show
 progress for a verified recovery-safe grouped OpenAI Decisions run on
-Linux using a reviewed console that advertises grouped bound progress.}
+Linux using a reviewed console that advertises grouped bound progress.
+A sealed generative run can report physical requests in flight and the
+peak observed within the invocation.}
+
+\item{max_new_requests}{Optional positive integer for a sealed generative
+run. Pause after admitting at most this many new physical requests in
+this call. Reconcile the original store before explicitly continuing.}
 }
 \value{
 For status, resume and local stop, the version-1 CLI control

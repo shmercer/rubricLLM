@@ -1,6 +1,7 @@
-#' Report request-level Decisions rubric usage offline
+#' Report request-level rubric usage offline
 #'
-#' @param audit A verified cut from [scoring_results()], a `mock/synthetic`
+#' @param audit A verified cut from [scoring_results()] or
+#'   [read_scoring_live_results()], a `mock/synthetic`
 #'   Decisions v1 rubric bundle from
 #'   [read_rubric_audit()], or a list of those bundles with one snapshot per run.
 #'   Use `read_rubric_audit(..., usage_only = TRUE)` for a larger question
@@ -37,6 +38,7 @@
 #' @seealso [read_rubric_audit()], [read_rubric_results()]
 #' @export
 scoring_usage <- function(audit) {
+  if (inherits(audit, "rubric_scoring_live_results")) return(audit$usage)
   if (inherits(audit, "rubric_scoring_results")) {
     return(structure(audit$usage, handoff_sha256 = audit$handoff_sha256))
   }

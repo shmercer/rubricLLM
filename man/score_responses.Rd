@@ -42,13 +42,15 @@ CLI's \code{--mock-fixture} option on the unbound \code{mock} / \code{synthetic}
 Omit it for sealed Decisions start.}
 
 \item{recovery_safe}{Logical. Set to \code{TRUE} to require a durable preparation
-identity and verified seal before starting an eligible V4 Decisions run.}
+identity and verified seal before starting an eligible V4 Decisions or
+V3 generative live run. For a separate no-send preparation use
+\code{\link[=prepare_scoring_live]{prepare_scoring_live()}}.}
 
 \item{progress}{Logical scalar or \code{NULL}. The default (\code{NULL}) requests
 progress in interactive R. Use \code{FALSE} for quiet scoring or \code{TRUE} to
 request it in scripts as well. The reviewed managed backend supports
-advisory Decisions progress in live and bulk-live modes. On Windows,
-recovery-safe scoring displays the last verified update after the reply.}
+advisory progress in live and bulk-live modes. Original generative bulk
+runs can report physical requests in flight and the observed peak.}
 
 \item{x}{A scoring handle.}
 
@@ -98,7 +100,12 @@ Ordinary live reports phase changes. Managed bulk-live can also report the
 first committed result group and later commits at least ten seconds apart.
 JudgmentLLM sets this cadence independently of provider and scheduler timing.
 
-\code{recovery_safe = TRUE} requires explicit V4 request grouping in \code{"live"}
+For V3 generative recovery, use a supported route with cache off and
+an explicit original V3 store. \code{\link[=prepare_scoring_live]{prepare_scoring_live()}} stages a run for
+separate inspection and execution. \code{\link[=read_scoring_live_results]{read_scoring_live_results()}} reopens
+a verified cut and its physical usage.
+
+V4 Decisions with \code{recovery_safe = TRUE} requires explicit request grouping in \code{"live"}
 or \code{"bulk_live"} and the installed Linux receipt-sync helper on
 persistent local storage. Receipt synchronization was verified on ext4.
 Use the verified \code{jev_decisions_results_backend} wheel in

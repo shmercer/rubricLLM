@@ -2,12 +2,13 @@
 % Please edit documentation in R/scoring-usage.R
 \name{scoring_usage}
 \alias{scoring_usage}
-\title{Report request-level Decisions rubric usage offline}
+\title{Report request-level rubric usage offline}
 \usage{
 scoring_usage(audit)
 }
 \arguments{
-\item{audit}{A verified cut from \code{\link[=scoring_results]{scoring_results()}}, a \code{mock/synthetic}
+\item{audit}{A verified cut from \code{\link[=scoring_results]{scoring_results()}} or
+\code{\link[=read_scoring_live_results]{read_scoring_live_results()}}, a \code{mock/synthetic}
 Decisions v1 rubric bundle from
 \code{\link[=read_rubric_audit]{read_rubric_audit()}}, or a list of those bundles with one snapshot per run.
 Use \code{read_rubric_audit(..., usage_only = TRUE)} for a larger question
@@ -26,7 +27,7 @@ Verified Gemini and Jev cuts include a \code{transport_rejection} list-column wi
 the original definitive rejection evidence or \code{NULL} for each submission.
 }
 \description{
-Report request-level Decisions rubric usage offline
+Report request-level rubric usage offline
 }
 \details{
 For a verified cut, returns its already verified physical usage.
