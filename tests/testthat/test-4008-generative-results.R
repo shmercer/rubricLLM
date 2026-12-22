@@ -68,7 +68,9 @@ live_result_fixture <- function(root, settled = TRUE, scheduled = TRUE, invalid_
       list(schema_version = 1L, media_type = "application/x-ndjson")))
   }
   files <- list(companion("physical.jsonl", vapply(physical, json, "")), list(name = "physical.csv"))
-  if (scheduled) files[[3L]] <- companion("assessments.jsonl", vapply(plan, json, ""))
+  if (scheduled) files[[3L]] <- companion("assessments.jsonl", vapply(plan, function(x) {
+    json(c(list(schema_version = 1L), x))
+  }, ""))
   # Corrupt a member digest through otherwise valid file metadata and framing.
   if (invalid_last) results[[2L]] <- sub('"status":"invalid"', '"status":"errored"', results[[2L]], fixed = TRUE)
   result <- artifact(results)

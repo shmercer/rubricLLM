@@ -195,7 +195,9 @@ original_scoring_assessments <- function(entry, directory, work, links, fail) {
   chunks <- list()
   original_scoring_scan(path, entry$rows, fail, function(lines, at) {
     rows <- lapply(lines, result_json, where = "Generative planned assessment")
-    if (!all(vapply(rows, result_has_fields, logical(1), fields))) fail()
+    if (!all(vapply(rows, function(row) {
+      result_has_fields(row, c("schema_version", fields)) && identical(row$schema_version, 1L)
+    }, logical(1)))) fail()
     chunks[[length(chunks) + 1L]] <<- as.data.frame(stats::setNames(lapply(fields, function(field) {
       original_scoring_text(rows, field, fail, required = TRUE)
     }), fields))
