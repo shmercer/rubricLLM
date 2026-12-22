@@ -50,7 +50,8 @@ original_scoring_run <- function(run) {
 
 original_scoring_diagnostic <- function(command, error) {
   if (identical(command, "runs prepare") && identical(error$category, "unsupported_capability")) {
-    native <- c("Native output requires reviewed exact-scope qualification.",
+    native <- c("Native output is unavailable for this provider, model, schema and settings.",
+                "Native output requires reviewed exact-scope qualification.",
                 "The reviewed native output scope excludes this assessment shape.")
     if (is.character(error$message) && length(error$message) == 1L && error$message %in% native) {
       return(error$message)
