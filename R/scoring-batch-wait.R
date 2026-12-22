@@ -46,9 +46,9 @@
 #'   approved credential. R passes the original store's `scoring.json` to JudgmentLLM to verify and reconstruct
 #'   the sealed requests.
 #' @param deadline_seconds Optional positive finite deadline in seconds for
-#'   one collection pass. JudgmentLLM defaults to 30 seconds and caps this
-#'   setting at 30 seconds when `wait_seconds` is supplied. Sealed collection caps each pass
-#'   at 30 seconds for both short and extended waits.
+#'   one collection pass. Historical sealed collection caps each pass at 30
+#'   seconds. New managed Batch runs can use a longer bounded pass within
+#'   the overall wait. Omit this argument to use the backend's route default.
 #' @param max_polls Optional positive whole-number ceiling for polling rounds,
 #'   up to 30. An extended wait uses at most one round per pass.
 #' @param max_io_steps,max_result_rows Optional positive whole-number limits
@@ -58,7 +58,9 @@
 #'   Historical collection defaults are 1,024 steps and 128 rows.
 #'   For sealed collection these are also per-pass ceilings, with or without
 #'   an extended wait. For expanded Anthropic waves, JudgmentLLM derives
-#'   defaults and ceilings from the original seal.
+#'   defaults and ceilings from the original seal. New managed Gemini
+#'   Developer runs default to 128 rows or the sealed requests per job,
+#'   whichever is larger.
 #' @param progress A logical scalar or `NULL` (default). `NULL` shows progress
 #'   in interactive POSIX R sessions with a progress-capable console.
 #'   Use `FALSE` for quiet collection or `TRUE` to request progress in either
