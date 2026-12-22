@@ -334,9 +334,23 @@ token-per-minute cap. See
 
 With the private Package G backend, use a supported V3 route, native output,
 grouped score-only scoring and `cache_policy = "off"`. Configure the provider
-key in the R environment and call `score_responses()` with
-`recovery_safe = TRUE`, or use `prepare_scoring_live()` followed by
-`resume_scoring()`. Set `mode = "bulk_live"` and the desired bounded
-concurrency in `execution_spec()` for managed execution. Use the saved
-directory with `scoring_status()` or `read_scoring_live_results()`.
+key in the R environment. `score_responses()` uses the saved workflow by
+default on the compatible installed backend. Use `recovery_safe = TRUE` to
+require this workflow, or stage without sending with `prepare_scoring_live()`
+and start separately with `resume_scoring()`. Set `mode = "bulk_live"` and the
+desired concurrency in `execution_spec()` for managed execution. Keep the
+original directory and inputs. Inspect the run with `scoring_status()` and
+reopen its science, planned coverage and usage with `read_scoring_live_results()`.
 [Public execution and candidate scope](https://github.com/shmercer/judgmentLLM/blob/main/docs/public-execution.md)
+
+Copy the installed example into a writable local RStudio project and run the
+sections you intend to use. It includes ordinary live, managed bulk-live and
+native Batch for the same editable rubric, with separate preparation,
+continuation, collection, retry and credential-free result reopening steps.
+Keep the active stores in a private directory on the qualified local volume.
+On Windows, choose a short path outside redirected folders.
+
+```{r generative-study-example, eval=FALSE}
+file.copy(system.file("examples", "generative-study.R", package = "rubricLLM"),
+          "generative-study.R")
+```

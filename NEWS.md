@@ -10,6 +10,10 @@
   Resume untouched work from the saved scoring directory and reopen verified
   rubric results and physical usage without provider credentials.
 
+* Use saved-run recovery by default for compatible generative scoring through
+  the reviewed installation. Earlier and explicitly selected workflows keep
+  their existing execution behavior.
+
 * Verify study-scale generative result cuts in bounded blocks. Reopen the
   complete normalized table or process it in chunks. Check every originally
   planned response and trait, and read physical attribution, usage and

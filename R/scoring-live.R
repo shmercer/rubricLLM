@@ -13,10 +13,11 @@
 #' @param mock_fixture Optional path to a synthetic fixture for the installed
 #'   CLI's `--mock-fixture` option on the unbound `mock` / `synthetic` path.
 #'   Omit it for sealed Decisions start.
-#' @param recovery_safe Logical. Set to `TRUE` to require a durable preparation
-#'   identity and verified seal before starting an eligible V4 Decisions or
-#'   V3 generative live run. For a separate no-send preparation use
-#'   [prepare_scoring_live()].
+#' @param recovery_safe `NULL` selects saved-run recovery for compatible
+#'   generative configurations and installations. Set `TRUE` to require
+#'   verified preparation before starting a supported generative or Decisions
+#'   run. Set `FALSE` to retain the earlier workflow selection. For a separate
+#'   no-send generative preparation use [prepare_scoring_live()].
 #' @param progress Logical scalar or `NULL`. The default (`NULL`) requests
 #'   progress in interactive R. Use `FALSE` for quiet scoring or `TRUE` to
 #'   request it in scripts as well. The reviewed managed backend supports
@@ -34,7 +35,7 @@
 #'   through [resume_scoring()] uses the verified saved seal. Keep the staged
 #'   inputs and original local directory.
 #'
-#'   Ordinary scoring blocks until one backend `run` command returns its
+#'   The earlier scoring workflow blocks until one backend `run` command returns its
 #'   typed scoring receipt. The version probe is credential-free. Scoring with
 #'   a real provider can send assessment data and incur charges. Use the `mock`
 #'   provider for offline exercises.
@@ -60,10 +61,17 @@
 #'   first committed result group and later commits at least ten seconds apart.
 #'   JudgmentLLM sets this cadence independently of provider and scheduler timing.
 #'
-#'   For V3 generative recovery, use a supported route with cache off and
-#'   an explicit original V3 store. [prepare_scoring_live()] stages a run for
-#'   separate inspection and execution. [read_scoring_live_results()] reopens
-#'   a verified cut and its physical usage.
+#'   The default uses saved-run recovery for V3 Responses, Messages and
+#'   Gemini Developer requests with cache off and a configured provider key
+#'   when the selected backend advertises the saved workflow. Verification
+#'   and preparation failures stop before dispatch. An earlier console that
+#'   lacks the workflow keeps its earlier execution path and reports the
+#'   choice before running. A supplied `api_key` or `mock_fixture` also
+#'   selects the earlier workflow, subject to its usual restrictions. Set
+#'   `recovery_safe = TRUE` to require the saved workflow and use the original
+#'   configured provider key for continuation. [prepare_scoring_live()]
+#'   stages a run for separate inspection and execution.
+#'   [read_scoring_live_results()] reopens a verified cut and its usage.
 #'
 #'   V4 Decisions with `recovery_safe = TRUE` requires explicit request grouping in `"live"`
 #'   or `"bulk_live"` and the installed Linux receipt-sync helper on
@@ -121,7 +129,7 @@
 #' @seealso [validate_scoring()], [scoring_status()], [read_rubric_results()]
 #' @export
 score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
-                            timeout = 3600, mock_fixture = NULL, recovery_safe = FALSE,
+                            timeout = 3600, mock_fixture = NULL, recovery_safe = NULL,
                             progress = NULL) {
   wire <- scoring_wire(spec, rebase = TRUE)
   mode <- wire$execution$mode
@@ -132,7 +140,19 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   if (!is.null(progress) && !live_flag(progress)) {
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
-  if (scoring_value(recovery_safe, "bool", "recovery_safe")) {
+  if (!is.null(recovery_safe)) {
+    recovery_safe <- scoring_value(recovery_safe, "bool", "recovery_safe")
+  } else if (identical(wire$schema_version, 3L) && original_scoring_route(wire) &&
+             identical(wire$execution$cache_policy %||% "off", "off") &&
+             is.null(api_key) && is.null(mock_fixture)) {
+    if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
+    backend <- rubricllm_backend(backend)
+    recovery_safe <- scoring_progress_capability(backend, "generative-original-live-v1")
+    if (!recovery_safe) {
+      message("The selected backend uses the earlier generative workflow. Use a reviewed backend with saved-run recovery to preserve the original preparation before dispatch.")
+    }
+  }
+  if (isTRUE(recovery_safe)) {
     if (identical(wire$schema_version, 3L)) {
       if (!is.null(api_key) || !is.null(mock_fixture)) {
         scoring_invalid("credentials", "use the configured credential for sealed V3 execution")

@@ -13,7 +13,7 @@ score_responses(
   api_key = NULL,
   timeout = 3600,
   mock_fixture = NULL,
-  recovery_safe = FALSE,
+  recovery_safe = NULL,
   progress = NULL
 )
 
@@ -41,10 +41,11 @@ For recovery-safe scoring it applies separately to prepare and start.}
 CLI's \code{--mock-fixture} option on the unbound \code{mock} / \code{synthetic} path.
 Omit it for sealed Decisions start.}
 
-\item{recovery_safe}{Logical. Set to \code{TRUE} to require a durable preparation
-identity and verified seal before starting an eligible V4 Decisions or
-V3 generative live run. For a separate no-send preparation use
-\code{\link[=prepare_scoring_live]{prepare_scoring_live()}}.}
+\item{recovery_safe}{\code{NULL} selects saved-run recovery for compatible
+generative configurations and installations. Set \code{TRUE} to require
+verified preparation before starting a supported generative or Decisions
+run. Set \code{FALSE} to retain the earlier workflow selection. For a separate
+no-send generative preparation use \code{\link[=prepare_scoring_live]{prepare_scoring_live()}}.}
 
 \item{progress}{Logical scalar or \code{NULL}. The default (\code{NULL}) requests
 progress in interactive R. Use \code{FALSE} for quiet scoring or \code{TRUE} to
@@ -74,7 +75,7 @@ interruption, reopen that directory with \code{\link[=read_scoring_run]{read_sco
 through \code{\link[=resume_scoring]{resume_scoring()}} uses the verified saved seal. Keep the staged
 inputs and original local directory.
 
-Ordinary scoring blocks until one backend \code{run} command returns its
+The earlier scoring workflow blocks until one backend \code{run} command returns its
 typed scoring receipt. The version probe is credential-free. Scoring with
 a real provider can send assessment data and incur charges. Use the \code{mock}
 provider for offline exercises.
@@ -100,10 +101,17 @@ Ordinary live reports phase changes. Managed bulk-live can also report the
 first committed result group and later commits at least ten seconds apart.
 JudgmentLLM sets this cadence independently of provider and scheduler timing.
 
-For V3 generative recovery, use a supported route with cache off and
-an explicit original V3 store. \code{\link[=prepare_scoring_live]{prepare_scoring_live()}} stages a run for
-separate inspection and execution. \code{\link[=read_scoring_live_results]{read_scoring_live_results()}} reopens
-a verified cut and its physical usage.
+The default uses saved-run recovery for V3 Responses, Messages and
+Gemini Developer requests with cache off and a configured provider key
+when the selected backend advertises the saved workflow. Verification
+and preparation failures stop before dispatch. An earlier console that
+lacks the workflow keeps its earlier execution path and reports the
+choice before running. A supplied \code{api_key} or \code{mock_fixture} also
+selects the earlier workflow, subject to its usual restrictions. Set
+\code{recovery_safe = TRUE} to require the saved workflow and use the original
+configured provider key for continuation. \code{\link[=prepare_scoring_live]{prepare_scoring_live()}}
+stages a run for separate inspection and execution.
+\code{\link[=read_scoring_live_results]{read_scoring_live_results()}} reopens a verified cut and its usage.
 
 V4 Decisions with \code{recovery_safe = TRUE} requires explicit request grouping in \code{"live"}
 or \code{"bulk_live"} and the installed Linux receipt-sync helper on
