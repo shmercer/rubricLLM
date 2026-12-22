@@ -37,7 +37,9 @@ A generative cut includes \code{store}, \code{provider}, \code{endpoint},
 \code{attempt_state}, \code{submission_state}, \code{submission_certainty},
 \code{invocation_kind}, \code{observation_kind}, \code{usage_source} and
 \code{usage_semantics_version}. A prepared attempt remains in the table before
-evidence of invocation or usage exists. Estimated charges, when supplied,
+evidence of invocation or usage exists. A prepared submission can already
+have an ID. Use \code{submission_certainty} to count accepted submissions.
+Estimated charges, when supplied,
 use the separate \verb{estimated_cost_*} fields. Keep the \code{store}, \code{run_id} and
 \code{source_manifest_sha256} together when combining independent executions.
 A verified Decisions table carries its exact cut digest in

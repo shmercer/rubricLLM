@@ -23,7 +23,9 @@
 #'   `attempt_state`, `submission_state`, `submission_certainty`,
 #'   `invocation_kind`, `observation_kind`, `usage_source` and
 #'   `usage_semantics_version`. A prepared attempt remains in the table before
-#'   evidence of invocation or usage exists. Estimated charges, when supplied,
+#'   evidence of invocation or usage exists. A prepared submission can already
+#'   have an ID. Use `submission_certainty` to count accepted submissions.
+#'   Estimated charges, when supplied,
 #'   use the separate `estimated_cost_*` fields. Keep the `store`, `run_id` and
 #'   `source_manifest_sha256` together when combining independent executions.
 #'   A verified Decisions table carries its exact cut digest in
