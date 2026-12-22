@@ -1,5 +1,9 @@
 # R-facing credentials and secure backend handoff
 
+## Execution intent
+
+Set the provider API key in the R environment and call the documented scoring, submission or continuation function. Supported ordinary API-key runs use that key directly. The backend handles route validation and binds the credential privately for eligible original-run continuation. Preparation, preview, local status and result reopening do not use provider credentials. [JudgmentLLM public execution contract](https://github.com/shmercer/judgmentLLM/blob/main/docs/public-execution.md)
+
 Required R1 feature, [#35](https://github.com/shmercer/rubricLLM/issues/35). Model the user experience on pairwiseLLM's R/api_keys.R. JudgmentLLM remains authoritative for credential resolution, endpoint/account scope, authentication, SDK clients and recovery. No new live-testing or credential-access authorization.
 
 ## User-facing setup

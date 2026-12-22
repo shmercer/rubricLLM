@@ -1,5 +1,11 @@
 # rubricLLM 0.0.0.9000
 
+* Use normal provider credentials with supported public scoring, submission
+  and eligible continuation calls. The private Package G backend adds
+  candidate native grouped score-only support for Luna Responses, Haiku
+  Messages and Gemini Flash-Lite GenerateContent in live and managed
+  bulk-live. Provider qualification is tracked separately.
+
 * Prepare and inspect original V3 generative live and managed bulk-live runs.
   Resume untouched work from the saved scoring directory and reopen verified
   rubric results and physical usage without provider credentials.
