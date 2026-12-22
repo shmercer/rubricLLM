@@ -61,6 +61,18 @@ test_that("native Batch prepares durable response input in a new store only", {
   expect_identical(calls, 1L)
 })
 
+test_that("native Batch validates optional accepted-result collection status", {
+  summary <- list(schema_version = 1L, jobs = 3L, accepted_jobs = 2L,
+                  unresolved_operations = 0L, missing_members = 2L, conflicts = 0L,
+                  local_stop = FALSE, cancel_all = FALSE, recovery_required = TRUE)
+  expect_true(batch_summary(summary))
+  expect_true(batch_summary(c(summary, list(accepted_collection_pending = TRUE))))
+  expect_true(batch_summary(c(summary, list(accepted_collection_pending = FALSE))))
+  expect_false(batch_summary(c(summary, list(accepted_collection_pending = NULL))))
+  expect_false(batch_summary(c(summary, list(accepted_collection_pending = 1L))))
+  expect_false(batch_summary(c(summary, list(undocumented_field = TRUE))))
+})
+
 test_that("collection forwards wait controls and keeps the original receipt", {
   store <- file.path(withr::local_tempdir(), "store")
   controls <- NULL

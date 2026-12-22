@@ -690,7 +690,8 @@ batch_manifest_digest <- function(path, run) {
 
 batch_summary <- function(summary) {
   counts <- c("jobs", "accepted_jobs", "unresolved_operations", "missing_members", "conflicts")
-  flags <- c("local_stop", "cancel_all", "recovery_required")
+  flags <- c("local_stop", "cancel_all", "recovery_required",
+             intersect("accepted_collection_pending", names(summary)))
   result_has_fields(summary, c("schema_version", counts, flags)) &&
     identical(summary[["schema_version"]], 1L) &&
     all(vapply(summary[counts], result_count, logical(1))) &&
