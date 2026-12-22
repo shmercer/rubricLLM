@@ -15,7 +15,8 @@ Use \code{read_rubric_audit(..., usage_only = TRUE)} for a larger question
 companion when you need only the usage report.}
 }
 \value{
-A data frame with one row per physical submission in audit order.
+A data frame with one row per physical attempt for generative cuts
+or per physical submission for Decisions cuts, in audit order.
 \code{source_manifest_sha256} and \code{run_id} scope the local IDs, and \code{bundle_id}
 identifies the selected snapshot. \code{request_uid} and \code{attempt_id} link to
 normalized results. \code{task_ids} lists the logical score slots assigned to
@@ -31,7 +32,16 @@ Report request-level rubric usage offline
 }
 \details{
 For a verified cut, returns its already verified physical usage.
-The table carries the exact cut digest in \code{attr(x, "handoff_sha256")}.
+A generative cut includes \code{store}, \code{provider}, \code{endpoint},
+\code{requested_model}, \code{reported_model}, \code{submission_id}, \code{observation_id},
+\code{attempt_state}, \code{submission_state}, \code{submission_certainty},
+\code{invocation_kind}, \code{observation_kind}, \code{usage_source} and
+\code{usage_semantics_version}. A prepared attempt remains in the table before
+evidence of invocation or usage exists. Estimated charges, when supplied,
+use the separate \verb{estimated_cost_*} fields. Keep the \code{store}, \code{run_id} and
+\code{source_manifest_sha256} together when combining independent executions.
+A verified Decisions table carries its exact cut digest in
+\code{attr(x, "handoff_sha256")}.
 This view also supports the synthetic Decisions v1 format from the
 general JudgmentLLM \verb{0.1.0a3} pin in \code{compatibility.json}.
 A retry with a new \code{submission_id} contributes its own row. The

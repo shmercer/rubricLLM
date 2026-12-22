@@ -6,7 +6,8 @@
 #'   [read_rubric_audit()], or a list of those bundles with one snapshot per run.
 #'   Use `read_rubric_audit(..., usage_only = TRUE)` for a larger question
 #'   companion when you need only the usage report.
-#' @return A data frame with one row per physical submission in audit order.
+#' @return A data frame with one row per physical attempt for generative cuts
+#'   or per physical submission for Decisions cuts, in audit order.
 #'   `source_manifest_sha256` and `run_id` scope the local IDs, and `bundle_id`
 #'   identifies the selected snapshot. `request_uid` and `attempt_id` link to
 #'   normalized results. `task_ids` lists the logical score slots assigned to
@@ -17,7 +18,16 @@
 #'   Verified Gemini and Jev cuts include a `transport_rejection` list-column with
 #'   the original definitive rejection evidence or `NULL` for each submission.
 #' @details For a verified cut, returns its already verified physical usage.
-#'   The table carries the exact cut digest in `attr(x, "handoff_sha256")`.
+#'   A generative cut includes `store`, `provider`, `endpoint`,
+#'   `requested_model`, `reported_model`, `submission_id`, `observation_id`,
+#'   `attempt_state`, `submission_state`, `submission_certainty`,
+#'   `invocation_kind`, `observation_kind`, `usage_source` and
+#'   `usage_semantics_version`. A prepared attempt remains in the table before
+#'   evidence of invocation or usage exists. Estimated charges, when supplied,
+#'   use the separate `estimated_cost_*` fields. Keep the `store`, `run_id` and
+#'   `source_manifest_sha256` together when combining independent executions.
+#'   A verified Decisions table carries its exact cut digest in
+#'   `attr(x, "handoff_sha256")`.
 #'   This view also supports the synthetic Decisions v1 format from the
 #'   general JudgmentLLM `0.1.0a3` pin in `compatibility.json`.
 #'   A retry with a new `submission_id` contributes its own row. The
@@ -53,7 +63,7 @@ scoring_usage <- function(audit) {
       result_string(bundle$manifest[["run_id"]]) &&
       is.list(bundle$physical) && is.list(bundle$questions)
   }, logical(1)))) {
-    stop("Supply a verified cut from scoring_results(), a synthetic (mock/synthetic) Decisions v1 rubric audit bundle from read_rubric_audit(), or a list of bundles.",
+    stop("Supply a verified generative or Decisions cut, a synthetic (mock/synthetic) Decisions v1 rubric audit bundle from read_rubric_audit(), or a list of those bundles.",
          call. = FALSE)
   }
 

@@ -82,12 +82,13 @@ original_scoring_target <- function(run, backend) {
   target
 }
 
-original_scoring_query <- function(target, command, extra = character(), max_bytes = 1024L * 1024L) {
+original_scoring_query <- function(target, command, extra = character(), max_bytes = 1024L * 1024L,
+                                   timeout = 30) {
   run <- target$run
   process <- run_backend_process(
     target$backend$executable,
     c(command, "--run", run$run_id, "--store", run$store, extra, "--json"),
-    max_output_bytes = max_bytes
+    max_output_bytes = max_bytes, timeout = timeout
   )
   report <- result_json(process$stdout, "Original live response")
   if (!identical(process$status, 0L) || !identical(report$schema_version, 1L) ||

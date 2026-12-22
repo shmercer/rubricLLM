@@ -4,18 +4,37 @@
 \alias{read_scoring_live_results}
 \title{Read a verified generative scoring snapshot}
 \usage{
-read_scoring_live_results(run, backend = NULL)
+read_scoring_live_results(
+  run,
+  backend = NULL,
+  on_chunk = NULL,
+  chunk_size = 1024L,
+  timeout = 3600
+)
 }
 \arguments{
 \item{run}{A saved original generative scoring handle or its directory.}
 
 \item{backend}{An installed backend returned by \code{\link[=rubricllm_backend]{rubricllm_backend()}}, an
 executable path, or \code{NULL} for backend discovery.}
+
+\item{on_chunk}{Optional function that receives each verified data frame of
+normalized results in canonical export order. The callback runs after the
+full cut has been checked. Omit it to return a complete results data frame.}
+
+\item{chunk_size}{Maximum number of rows in a results chunk.}
+
+\item{timeout}{Seconds to wait for each local backend provenance or export
+command. R-side verification and chunk delivery run after publication.}
 }
 \value{
 The normalized rubric \code{results}, physical \code{usage} and verified
-\code{provenance} for one committed cut. Usage is per attempt, with unavailable
-token or billing fields left missing.
+\code{provenance} for one committed cut. \code{results} is \code{NULL} with \code{on_chunk}.
+On a backend that verifies the original assessment schedule, \code{assessments}
+lists all response and trait slots in preparation order, including missing
+and unsuccessful assessments. \code{coverage} provides overall, by-essay and
+by-trait counts. Both fields are \code{NULL} with older backend cuts that lack
+the schedule. See \code{\link[=scoring_usage]{scoring_usage()}} for physical usage fields.
 }
 \description{
 Read a verified generative scoring snapshot
@@ -23,7 +42,27 @@ Read a verified generative scoring snapshot
 \details{
 Reading the original store needs no provider credentials. Call
 this in a fresh R session with the saved handle or original directory.
-Use \code{\link[=export_scoring_results]{export_scoring_results()}} for portable normalized results.
+The reader uses checked temporary files and bounds individual JSONL
+records to 16 MiB. There is no aggregate file-size limit. Both forms keep
+the compact links, assessment and usage tables in memory. Materializing
+\code{results} also requires memory for all normalized data and list-columns.
+The callback form uses temporary disk for normalized result chunks and
+retains only one results chunk at a time. Use \code{\link[=export_scoring_results]{export_scoring_results()}}
+for portable normalized results.
+}
+\examples{
+\dontrun{
+cut <- read_scoring_live_results("my-saved-run")
+cut$coverage$by_essay
+saveRDS(list(coverage = cut$coverage, assessments = cut$assessments,
+             usage = scoring_usage(cut), provenance = cut$provenance),
+        "scoring-report.rds")
+parts <- 0L
+index <- read_scoring_live_results("my-saved-run", on_chunk = function(rows) {
+  parts <<- parts + 1L
+  saveRDS(rows, sprintf("scoring-results-\%04d.rds", parts))
+})
+}
 }
 \seealso{
 \code{\link[=scoring_usage]{scoring_usage()}}, \code{\link[=scoring_status]{scoring_status()}}

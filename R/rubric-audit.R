@@ -333,7 +333,7 @@ read_audit_usage_questions <- function(path, artifact, rows, mismatch) {
   snapshot <- file.path(directory, "questions.jsonl")
   chunk_size <- 64L * 1024L
   # Verify a private copy so the decoder reads the same bytes even if the source changes.
-  copy_audit_question_bytes(path, snapshot, artifact[["byte_length"]], chunk_size, mismatch)
+  copy_audit_bytes(path, snapshot, artifact[["byte_length"]], chunk_size, mismatch)
   if (digest::digest(snapshot, algo = "sha256", file = TRUE) != artifact[["sha256"]]) mismatch()
 
   stream <- file(snapshot, "rb")
@@ -365,7 +365,7 @@ read_audit_usage_questions <- function(path, artifact, rows, mismatch) {
   as.list(unlist(chunks, recursive = FALSE, use.names = FALSE))
 }
 
-copy_audit_question_bytes <- function(path, snapshot, size, chunk_size, mismatch) {
+copy_audit_bytes <- function(path, snapshot, size, chunk_size, mismatch) {
   input <- file(path, "rb")
   on.exit(close(input))
   output <- file(snapshot, "wb")

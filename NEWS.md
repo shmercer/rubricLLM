@@ -10,6 +10,11 @@
   Resume untouched work from the saved scoring directory and reopen verified
   rubric results and physical usage without provider credentials.
 
+* Verify study-scale generative result cuts in bounded blocks. Reopen the
+  complete normalized table or process it in chunks. Check every originally
+  planned response and trait, and read physical attribution, usage and
+  available charge evidence once per attempt.
+
 * Clarify that timed collection with `advance_waves = TRUE` starts queued
   original jobs for managed native Batch. Plain resume reconciles and
   collects existing managed work.
