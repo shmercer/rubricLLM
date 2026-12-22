@@ -30,10 +30,16 @@ source(script)
 
 Preparation is local. Use the same steps for one job or several. The
 backend chooses job sizes and reports the effective limits in
-`scoring_status()`. To set smaller targets, pass `max_job_requests`
-or `max_job_input_bytes` to `prepare_scoring_batch()`. OpenAI Responses
-also accepts `queue_input_tokens` and `queue_utilization_percent` if you
-have a queue allowance you want to use.
+`scoring_status()`. Pass `max_job_requests` or `max_job_input_bytes` to
+`prepare_scoring_batch()` to change the targets. Managed Anthropic Messages
+defaults to 5,000 physical requests or 32 MiB of encoded input per job,
+whichever comes first, and accepts targets up to 25,000 requests and 128 MiB.
+For Messages, set `batch_concurrency <- 2L` in the example to allow two
+outstanding original jobs when you advance the run. Omission uses one.
+With the four example essays, pass `max_job_requests = 2L` to
+`prepare_scoring_batch()` to see two planned jobs. OpenAI Responses also
+accepts `queue_input_tokens` and `queue_utilization_percent` if you have a
+queue allowance you want to use.
 
 Submit once. After a restart, open the same directory and check
 `scoring_status(run_dir)`. Plain collection reads accepted jobs.

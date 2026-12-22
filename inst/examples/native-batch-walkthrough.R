@@ -2,6 +2,9 @@
 library(rubricLLM)
 
 provider <- "openai" # "anthropic" or "gemini"
+# For managed Anthropic Messages, set 2L to allow two outstanding originals.
+# NULL uses the route's default. Timed collection can advance queued jobs.
+batch_concurrency <- NULL
 # Change to "explicit" on Responses or Messages for offline review only.
 cache_policy <- "off"
 cache_breakpoints <- if (cache_policy == "explicit") list(list(after = "output_instructions"))
@@ -55,15 +58,18 @@ draft <- prompt_template(paste(
   "{{ rubric }}", "{{ exemplars }}", "{{ output_instructions }}", "{{ response }}",
   sep = "\n\n"
 ))
-batch_spec <- function() scoring_spec(provider, route[[1L]], route[[2L]], responses, rubric,
-  capture = "full", exemplars = examples,
-  # The example caps length for rehearsal. Optional provider controls stay unset.
-  generation = generation_spec(max_output_tokens = 8192L),
-  execution = execution_spec("batch_native", grouping = "grouped",
-                             explanations = TRUE, cache_policy = cache_policy),
-  prompt = prompt_spec(file = prompt_file, structured_output = "native",
-                       native_mechanism = route[[3L]], cache_breakpoints = cache_breakpoints)
-)
+batch_spec <- function() {
+  execution <- list(mode = "batch_native", grouping = "grouped",
+                    explanations = TRUE, cache_policy = cache_policy)
+  if (!is.null(batch_concurrency)) execution$concurrency <- batch_concurrency
+  scoring_spec(provider, route[[1L]], route[[2L]], responses, rubric,
+    capture = "full", exemplars = examples,
+    # The example caps length for rehearsal. Optional provider controls stay unset.
+    generation = generation_spec(max_output_tokens = 8192L),
+    execution = do.call(execution_spec, execution),
+    prompt = prompt_spec(file = prompt_file, structured_output = "native",
+                         native_mechanism = route[[3L]], cache_breakpoints = cache_breakpoints))
+}
 
 # Run the lines in each section as needed. Submit and advance can incur charges.
 if (FALSE) {
