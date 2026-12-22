@@ -1,5 +1,6 @@
 managed_study_backend_role <- "managed_study_backend"
-managed_study_backend_roles <- c(managed_study_backend_role, "managed_study_backend_package_e")
+managed_study_backend_roles <- c(managed_study_backend_role, "managed_study_backend_package_f",
+                                 "managed_study_backend_package_e")
 
 managed_backend_pin <- function(identity) {
   for (role in managed_study_backend_roles) {
