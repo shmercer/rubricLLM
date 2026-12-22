@@ -432,8 +432,8 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
         !result_string(error$message) || !live_flag(error$retryable) ||
         (outcome == "interrupted") != (error$category == "interrupted") ||
         (outcome == "partial") != (error$category == "partial_completion")) invalid()
-    # Diagnostic text is not needed to preserve the durable outcome.
-    response$error$message <- "See the original store for lifecycle evidence."
+    safe_message <- if (original_scoring_run(run)) original_scoring_diagnostic(command, error)
+    response$error$message <- safe_message %||% "See the original store for lifecycle evidence."
   }
 
   if (grouped_decisions_handle(run) && outcome == "completed" &&
