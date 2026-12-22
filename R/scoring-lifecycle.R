@@ -392,6 +392,9 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     error <- response$error
     kind <- if (error$category == "interrupted") "rubricllm_scoring_interrupted"
     hint <- if (name == "runs prepare-identity") grouped_decisions_backend_hint else "Inspect the original store."
+    if (original_scoring_run(run)) {
+      hint <- original_scoring_diagnostic(name, error) %||% hint
+    }
     stop(errorCondition(
       sprintf("JudgmentLLM %s returned %s (exit %d). %s",
               name, error$category, process$status, hint),

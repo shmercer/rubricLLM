@@ -48,6 +48,19 @@ original_scoring_run <- function(run) {
   is.list(run$original_live) && identical(run$original_live$reference_version, 1L)
 }
 
+original_scoring_diagnostic <- function(command, error) {
+  if (identical(command, "runs prepare") && identical(error$category, "unsupported_capability")) {
+    native <- c("Native output requires reviewed exact-scope qualification.",
+                "The reviewed native output scope excludes this assessment shape.")
+    if (is.character(error$message) && length(error$message) == 1L && error$message %in% native) {
+      return(error$message)
+    }
+  }
+  original_key <- "Continue this original generative live run with its original provider credential."
+  if (identical(command, "runs start") && identical(error$category, "validation") &&
+      identical(error$message, original_key)) original_key
+}
+
 original_scoring_route <- function(wire) {
   paste(wire$provider, wire$endpoint) %in%
     c("openai responses", "anthropic messages", "gemini models.generate_content")
