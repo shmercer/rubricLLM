@@ -95,12 +95,17 @@ collect <- function(advance = FALSE) {
 switch(phase,
   setup = {
     options(rubricllm.backend = NULL)
-    pin <- jsonlite::read_json(system.file("compatibility.json", package = "rubricLLM",
-                                          mustWork = TRUE))$managed_study_backend
+    pins <- jsonlite::read_json(system.file("compatibility.json", package = "rubricLLM",
+                                           mustWork = TRUE))
     setup <- check_setup(details = TRUE, quiet = TRUE)$build
+    role <- if ("managed_study_backend_g2" %in% setup$roles) {
+      "managed_study_backend_g2"
+    } else {
+      "managed_study_backend"
+    }
     stopifnot(identical(rubricllm_backend(managed = TRUE)$executable, console),
-              setup$status == "verified", "managed_study_backend" %in% setup$roles,
-              identical(setup$package_payload_sha256, pin$package_payload_sha256))
+              setup$status == "verified", role %in% setup$roles,
+              identical(setup$package_payload_sha256, pins[[role]]$package_payload_sha256))
     cat("Verified managed backend payload", setup$package_payload_sha256, "\n")
     Sys.setenv(RUBRICLLM_BACKEND = console)
     stopifnot(identical(rubricllm_backend(managed = TRUE)$executable, console),
