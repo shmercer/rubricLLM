@@ -212,17 +212,25 @@ switch(phase,
               !anyDuplicated(usage$attempt_id), setequal(usage$attempt_id, results$attempt_id),
               all(usage$input_tokens == 7), all(usage$output_tokens == 3))
 
+    ordinary <- "managed_study_backend_g2" %in% check_setup(details = TRUE, quiet = TRUE)$build$roles
     for (run in readRDS("explicit-preparations.rds")) {
       status <- scoring_status(run$store)
       stopifnot(identical(status$run_id, run$run_id), status$data$batch$jobs == 2L,
                 identical(status$data$source_manifest_sha256, run$batch$manifest_sha256),
                 status$data$batch$accepted_jobs == 0L, status$data$batch$unresolved_operations == 0L)
-      for (action in list(submit_scoring_batch, collect_scoring_batch, resume_scoring_batch,
-                          retry_scoring_batch)) {
-        assert_refused(function() action(run$store), "Provider operations require separate qualification")
+      if (ordinary) {
+        stopifnot(!nzchar(Sys.getenv("OPENAI_API_KEY")), !nzchar(Sys.getenv("ANTHROPIC_API_KEY")))
+        stopifnot(inherits(tryCatch(submit_scoring_batch(run$store), error = identity), "error"))
+        after <- scoring_status(run$store)
+        stopifnot(after$data$batch$accepted_jobs == 0L, after$data$batch$unresolved_operations == 0L)
+      } else {
+        for (action in list(submit_scoring_batch, collect_scoring_batch, resume_scoring_batch,
+                            retry_scoring_batch)) {
+          assert_refused(function() action(run$store), "Provider operations require separate qualification")
+        }
       }
     }
-    cat("Verified fresh explicit-cache reopening and refusal of unqualified operations\n")
+    cat("Verified fresh explicit-cache reopening and credential-free admission boundaries\n")
     check_installed_case("test-3004-batch-coverage.R",
                         "the Batch usage summary reports retained estimates and separate TTL write counts")
     check_installed_case("test-3007-batch-terminal-outcomes.R",
