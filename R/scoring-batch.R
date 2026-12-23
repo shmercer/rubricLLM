@@ -732,14 +732,7 @@ batch_command_error <- function(response, run) {
   ) paste0(error$message, ".") else {
     "Inspect retry eligibility and use the same saved run and selection to recover an interrupted retry."
   }
-  failure <- response$data$storage_failure
-  if (is.list(failure) && result_string(failure$phase) && result_string(failure$location)) {
-    available <- if (result_count(failure$available_bytes)) {
-      sprintf(" %s available.", scoring_storage_size(failure$available_bytes))
-    } else ""
-    guidance <- paste0("Storage stopped while ", failure$phase, " at ", failure$location, ".",
-                       available, " Free space and continue with the original saved run.")
-  }
+  guidance <- scoring_storage_guidance(response$data$storage_failure) %||% guidance
   stop(errorCondition(
     sprintf("JudgmentLLM %s returned %s (exit %d). %s",
             response$command, error$category, exit_status, guidance),

@@ -16,3 +16,13 @@ scoring_storage_advisory <- function(estimate) {
     ))
   }
 }
+
+scoring_storage_guidance <- function(failure) {
+  if (!is.list(failure) || !result_string(failure$phase) ||
+      !result_string(failure$location)) return(NULL)
+  available <- if (result_count(failure$available_bytes)) {
+    sprintf(" %s available.", scoring_storage_size(failure$available_bytes))
+  } else ""
+  paste0("Storage stopped while ", failure$phase, " at ", failure$location, ".",
+         available, " Free space and continue with the original saved run.")
+}

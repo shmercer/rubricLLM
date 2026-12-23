@@ -287,6 +287,8 @@ test_that("resume scopes credentials and preserves interruption and failure evid
   withr::local_envvar(GOOGLE_API_KEY = "synthetic-parent-primary",
                      GEMINI_API_KEY = "synthetic-parent-alias", OPENAI_API_KEY = "synthetic-unrelated")
   simulate <- "handled"
+  storage_failure <- list(phase = "persisting a received live response",
+                          location = run$store, available_bytes = 0L)
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env = backend_process_env(), ...) {
@@ -300,6 +302,12 @@ test_that("resume scopes credentials and preserves interruption and failure evid
       expect_false(any(grepl(key, args, fixed = TRUE)))
       switch(simulate,
         handled = lifecycle_test_response(run, "resume", "running", 130L, "interrupted"),
+        storage = {
+          reply <- jsonlite::parse_json(lifecycle_test_response(run, "resume", NULL, 1L,
+                                                                 "execution")$stdout)
+          reply$data <- list(storage_failure = storage_failure)
+          lifecycle_test_process(reply, 1L)
+        },
         interrupt = signalCondition(structure(list(), class = c("interrupt", "condition"))),
         wrong_id = {
           other <- run
@@ -315,6 +323,14 @@ test_that("resume scopes credentials and preserves interruption and failure evid
   expect_identical(handled$response$data$submission_certainty$unknown, 1L)
   expect_identical(handled$response$run_status, "running")
   expect_identical(handled$exit_status, 130L)
+  simulate <- "storage"
+  storage <- expect_error(resume_scoring(run, api_key = key), "persisting a received live response",
+                          class = "rubricllm_backend_command_error")
+  expect_match(conditionMessage(storage), run$store, fixed = TRUE)
+  expect_match(conditionMessage(storage), "original saved run")
+  expect_identical(storage$exit_status, 1L)
+  expect_identical(storage$response$data$storage_failure, storage_failure)
+  expect_identical(storage$run$run_id, run$run_id)
   simulate <- "interrupt"
   interrupted <- tryCatch(resume_scoring(run, api_key = key), interrupt = identity)
   expect_s3_class(interrupted, "rubricllm_scoring_interrupted")
