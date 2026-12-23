@@ -56,6 +56,11 @@
 #'   `batch$accepted_bundle_id`. Reopen the handle in a fresh R
 #'   session with [read_scoring_run()] and inspect current local counts with
 #'   [scoring_status()].
+#'
+#'   Managed preparation can attach an advisory storage estimate as the
+#'   `storage_estimate` attribute. A forecast shortage emits an informational
+#'   message. If a write fails, free space at the reported location and
+#'   continue collection with the original saved run.
 #' @details The consolidated JudgmentLLM build supports ordinary Responses,
 #'   Messages and Gemini Developer study Batch. Preparation uses the same
 #'   public steps for one job and several jobs. JudgmentLLM partitions the
@@ -256,6 +261,9 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   if (!batch_without_submissions(response$data$batch)) batch_protocol_error("batch prepare", run)
   prepared <- save_batch_preparation(run, response, backend, explicit = explicit)
   if (stream && !batch_gemini_stream_run(prepared)) batch_protocol_error("batch prepare", run)
+  estimate <- response$data$storage_estimate
+  scoring_storage_advisory(estimate)
+  if (!is.null(estimate)) attr(prepared, "storage_estimate") <- estimate
   prepared
 }
 
@@ -625,8 +633,8 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
       invalid()
     }
   } else if (is.null(response$run_status)) {
-    if (outcome %in% c("completed", "partial") ||
-        length(response$artifacts) || length(response$data)) invalid()
+    if (outcome %in% c("completed", "partial") || length(response$artifacts) ||
+        length(setdiff(names(response$data), "storage_failure"))) invalid()
   } else {
     if (!identical(batch_path(response$artifacts$store), run$store)) invalid()
     if (command != "results provenance") {
@@ -723,6 +731,14 @@ batch_command_error <- function(response, run) {
     batch_openai_waves(run) && error$message != "See the original store for Batch evidence."
   ) paste0(error$message, ".") else {
     "Inspect retry eligibility and use the same saved run and selection to recover an interrupted retry."
+  }
+  failure <- response$data$storage_failure
+  if (is.list(failure) && result_string(failure$phase) && result_string(failure$location)) {
+    available <- if (result_count(failure$available_bytes)) {
+      sprintf(" %.0f bytes available.", failure$available_bytes)
+    } else ""
+    guidance <- paste0("Storage stopped while ", failure$phase, " at ", failure$location, ".",
+                       available, " Free space and continue with the original saved run.")
   }
   stop(errorCondition(
     sprintf("JudgmentLLM %s returned %s (exit %d). %s",

@@ -78,6 +78,11 @@
 #'     preparation metadata.
 #'   * `print_scoring_preflight()` prints a compact view and invisibly returns
 #'     the original envelope.
+#'
+#'   Supported plans and exact prepared previews report an advisory storage
+#'   estimate in `data$storage_estimate`. Values describe additional retained
+#'   and peak bytes and available space at the named location. A forecast
+#'   shortage is informational and requires no storage settings.
 #' @details All three commands require the reviewed installed backend. They
 #'   operate locally without credentials, provider requests, or durable runs.
 #'   Relative response, rubric, exemplar, template, and output paths refer to
@@ -239,8 +244,10 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
   } else {
     run_backend_process(backend$executable, args, env = env)
   }
-  parse_scoring_preflight(process, command_name, wire$schema_version, backend$version,
-                          cache_report, trait, selection, gemini_batch_preview)
+  report <- parse_scoring_preflight(process, command_name, wire$schema_version, backend$version,
+                                    cache_report, trait, selection, gemini_batch_preview)
+  scoring_storage_advisory(report$data$storage_estimate)
+  report
 }
 
 scoring_rebase_paths <- function(wire, base) {

@@ -105,6 +105,11 @@ session with \code{\link[=read_scoring_run]{read_scoring_run()}} and inspect cur
 Prepare and explicitly submit a native Batch run
 }
 \details{
+Managed preparation can attach an advisory storage estimate as the
+\code{storage_estimate} attribute. A forecast shortage emits an informational
+message. If a write fails, free space at the reported location and
+continue collection with the original saved run.
+
 The consolidated JudgmentLLM build supports ordinary Responses,
 Messages and Gemini Developer study Batch. Preparation uses the same
 public steps for one job and several jobs. JudgmentLLM partitions the
