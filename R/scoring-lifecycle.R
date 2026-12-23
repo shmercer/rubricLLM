@@ -425,6 +425,7 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     if (original_scoring_run(run)) {
       hint <- original_scoring_diagnostic(name, error) %||% hint
     }
+    hint <- scoring_storage_guidance(response$data$storage_failure) %||% hint
     stop(errorCondition(
       sprintf("JudgmentLLM %s returned %s (exit %d). %s",
               name, error$category, process$status, hint),
@@ -487,8 +488,13 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
           !is.list(response$data$runs) || !is.null(names(response$data$runs)) ||
           length(response$data$runs) > 2L ||
           (!is.null(response$data$next_cursor) && !result_string(response$data$next_cursor))) invalid()
-    } else if (outcome %in% c("completed", "partial") ||
-               !result_has_fields(response$data, character())) invalid()
+    } else {
+      empty <- result_has_fields(response$data, character())
+      storage <- identical(outcome, "failed") && identical(error$category, "execution") &&
+        result_has_fields(response$data, "storage_failure") &&
+        !is.null(scoring_storage_guidance(response$data$storage_failure))
+      if (outcome %in% c("completed", "partial") || !(empty || storage)) invalid()
+    }
   }
   if (outcome == "partial" && !command %in% c("resume", "runs resume", "runs start")) invalid()
   response

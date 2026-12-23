@@ -876,9 +876,37 @@ test_that("discovered managed scoring can recover its exact detached publication
   failure <- expect_error(publish_scoring_results(run, destination = blocked),
                           class = "rubricllm_backend_command_error")
   expect_match(failure$cut_id, "^[a-f0-9]{64}$")
+  expect_identical(failure$destination, blocked)
   recovered_dir <- file.path(project, "recovered")
   regenerated <- publish_scoring_results(run, destination = recovered_dir, cut_id = failure$cut_id)
   expect_identical(scoring_results(run, regenerated, destination = recovered_dir)$results,
                    scoring_results(run)$results)
   expect_identical(readLines(file.path(blocked, "handoff.json")), "earlier receipt")
+
+  fault_console <- Sys.getenv("PACKAGE_G_PUBLICATION_FAILURE_CONSOLE")
+  if (nzchar(fault_console)) {
+    shortage <- file.path(project, "storage-shortage")
+    error <- expect_error(publish_scoring_results(run, backend = fault_console, destination = shortage),
+                          class = "rubricllm_backend_command_error")
+    expect_identical(error$run$run_id, run$run_id)
+    expect_identical(error$run$store, run$store)
+    expect_identical(error$destination, shortage)
+    expect_match(error$cut_id, "^[a-f0-9]{64}$")
+    expect_identical(error$exit_status, 1L)
+    expect_identical(error$storage_failure$cut_id, error$cut_id)
+    expect_identical(error$storage_failure$phase, "publishing a managed Decisions cut")
+    expect_identical(error$storage_failure$location, shortage)
+    expect_match(conditionMessage(error), error$cut_id, fixed = TRUE)
+    expect_false(file.exists(file.path(shortage, "handoff.json")))
+    restored <- publish_scoring_results(run, destination = error$destination, cut_id = error$cut_id)
+    expect_identical(restored, publish_scoring_results(run, destination = error$destination,
+                                                      cut_id = error$cut_id))
+    restored_receipt <- file.path(error$destination, "handoff.json")
+    bytes <- readBin(restored_receipt, "raw", n = file.info(restored_receipt)$size)
+    expect_identical(paste0(openssl::sha256(bytes)), restored)
+    reopened <- scoring_results(run, restored, destination = error$destination)
+    earlier <- scoring_results(run)
+    expect_identical(reopened$results, earlier$results)
+    expect_identical(reopened$usage, earlier$usage)
+  }
 })

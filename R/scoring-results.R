@@ -442,8 +442,13 @@ decisions_results_call <- function(operation, run, backend, digest = NULL, desti
       (is.null(response$run_id) || identical(response$run_id, run$run_id)) &&
       !length(response$artifacts) && result_string(response$error$category) &&
       live_flag(response$error$retryable)) {
-    id <- if (publish && !is.null(destination) && identical(response$run_id, run$run_id) &&
-        identical(response$error$category, "execution") && result_string(response$error$message)) {
+    managed_failure <- publish && !is.null(destination) &&
+      identical(response$run_id, run$run_id) && identical(response$error$category, "execution")
+    failure <- if (managed_failure && is.list(response$data)) response$data$storage_failure
+    storage_hint <- scoring_storage_guidance(failure)
+    id <- if (!is.null(storage_hint) && result_sha256(failure$cut_id)) {
+      failure$cut_id
+    } else if (managed_failure && result_string(response$error$message)) {
       prefix <- "Decisions export publication did not complete. Recover cut "
       tail <- " with --cut-id and use a new destination if it contains another cut."
       if (startsWith(response$error$message, prefix) && endsWith(response$error$message, tail)) {
@@ -451,6 +456,7 @@ decisions_results_call <- function(operation, run, backend, digest = NULL, desti
         if (result_sha256(recovered)) recovered
       }
     }
+    if (!is.null(id) && !is.null(cut_id) && !identical(id, cut_id)) invalid()
     hint <- if (!is.null(id)) {
       sprintf("Recover the sealed cut with cut_id = \"%s\".", id)
     } else if (publish && !is.null(destination)) {
@@ -458,10 +464,13 @@ decisions_results_call <- function(operation, run, backend, digest = NULL, desti
     } else if (snapshot) "Check the saved preparation and retry publication when the local executor is idle." else
       if (is.null(digest)) "Check that every original request has a settled result." else
       "Use the exact digest saved from publication and the original run store."
-    stop(errorCondition(sprintf("JudgmentLLM %s rejected this cut. %s", command, hint),
+    stop(errorCondition(paste(c(sprintf("JudgmentLLM %s rejected this cut.", command),
+                               storage_hint, hint), collapse = " "),
                         class = "rubricllm_backend_command_error", command = command,
                         run = run, exit_status = reply$status, category = response$error$category,
-                        retryable = response$error$retryable, cut_id = id))
+                        retryable = response$error$retryable, cut_id = id,
+                        destination = destination,
+                        storage_failure = if (!is.null(storage_hint)) failure))
   }
   data <- response$data
   version <- data$handoff_version
