@@ -16,11 +16,11 @@ managed_backend_error <- function(detail) {
   stop(errorCondition(detail, class = "rubricllm_managed_backend_unavailable"))
 }
 
-verify_managed_backend <- function(backend, pin = NULL) {
+verify_managed_backend <- function(backend, pin = NULL, deadline = NULL) {
   reply <- run_backend_process(
     backend$executable, c("installed-identity", "--managed", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-    timeout = 30, max_output_bytes = 4096L
+    timeout = 30, max_output_bytes = 4096L, deadline = deadline
   )
   report <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
   identity <- report$data
@@ -56,16 +56,18 @@ verify_managed_backend <- function(backend, pin = NULL) {
   identity
 }
 
-managed_backend_for_run <- function(backend, identity = installed_backend_identity(backend)) {
+managed_backend_for_run <- function(backend, identity = installed_backend_identity(backend, deadline),
+                                    deadline = NULL) {
   pin <- managed_backend_pin(identity)
   if (!is.null(pin)) {
-    verify_managed_backend(backend, pin)
+    verify_managed_backend(backend, pin, deadline)
   }
 }
 
-initialize_managed_scoring_store <- function(backend, store) {
+initialize_managed_scoring_store <- function(backend, store, deadline = NULL) {
   reply <- run_backend_process(backend$executable, c("runs", "init", "--store", store, "--json"),
-                               env = backend_process_env(), timeout = 30, max_output_bytes = 4096L)
+                               env = backend_process_env(), timeout = 30, max_output_bytes = 4096L,
+                               deadline = deadline)
   report <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
   if (identical(reply$status, 2L) &&
       result_has_fields(report, c("schema_version", "command", "status", "run_id",

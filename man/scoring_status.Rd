@@ -42,7 +42,8 @@ to read the next page. The default reads the first page.}
 in the resume subprocess environment. Use the original provider/account
 context for recovery.}
 
-\item{timeout}{Positive finite time limit in seconds for the resume process.}
+\item{timeout}{Positive finite time limit in seconds. For saved V3 runs it
+covers backend discovery, verification and continuation together.}
 
 \item{mock_fixture}{Original synthetic fixture file, if supplied to
 \code{\link[=score_responses]{score_responses()}}.}
@@ -84,7 +85,8 @@ can return \code{status = "partial"} with unresolved work. Inspect
 \code{run_status}. The saved handle remains the receipt of the original launch.
 For Gemini named caching, \code{data$gemini_cache_usage}, when available,
 reports confirmed resources, unresolved and rejected creation attempts,
-reported prefix tokens and estimated storage token-seconds. Actual charges
+and any creation intents proven to remain unsent. It also reports prefix
+tokens and estimated storage token-seconds when available. Actual charges
 can remain unknown. Keep the saved run if cache creation is unresolved.
 }
 \description{

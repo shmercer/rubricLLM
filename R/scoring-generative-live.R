@@ -15,8 +15,8 @@
 #' @seealso [read_scoring_run()], [scoring_status()], [resume_scoring()]
 #' @export
 prepare_scoring_live <- function(spec, run_dir, backend = NULL, timeout = 3600, progress = NULL) {
-  live_timeout(timeout)
-  stage_original_scoring(scoring_wire(spec, rebase = TRUE), run_dir, backend, timeout, progress)
+  deadline <- scoring_deadline(timeout)
+  stage_original_scoring(scoring_wire(spec, rebase = TRUE), run_dir, backend, deadline, progress)
 }
 
 #' @rdname prepare_scoring_live
@@ -26,16 +26,16 @@ prepare_scoring_live <- function(spec, run_dir, backend = NULL, timeout = 3600, 
 #' @export
 preview_scoring_live <- function(run, item_id, trait = NULL, backend = NULL,
                                  progress = NULL, timeout = 3600) {
+  deadline <- scoring_deadline(timeout)
   report_progress <- scoring_work_progress(progress, "Prepared scoring preview")
-  live_timeout(timeout)
   if (!is.null(report_progress)) report_progress("Checking the original preparation")
-  target <- original_scoring_target(run, backend)
+  target <- original_scoring_target(run, backend, deadline)
   args <- c("--item-id", assessment_text(item_id, "item_id", 1L, "id"),
             if (!is.null(trait)) c("--trait", assessment_text(trait, "trait", 1L, "id")),
             "--expected-seal", target$seal)
   report <- original_scoring_query(target, c("runs", "preview"), args,
                                    max_bytes = 16L * 1024L^2 + 4096L, timeout = timeout,
-                                   on_poll = report_progress)$data
+                                   on_poll = report_progress, deadline = deadline)$data
   if (!identical(report$prepared_request_preview_version, 1L) ||
       !credential_choice(report$availability, c("exact", "minimal_capture", "withheld")) ||
       (identical(report$availability, "exact") &&
@@ -48,19 +48,25 @@ preview_scoring_live <- function(run, item_id, trait = NULL, backend = NULL,
           prepared_byte_commitment(request$payload) && prepared_byte_commitment(request$prompt) &&
             prepared_bytes_match(request$payload_text, request$payload) &&
             prepared_bytes_match(request$prompt_text, request$prompt) &&
-            valid_saved_gemini_cache_preview(request$gemini_named_cache, target$run)
+            (is.null(request$gemini_named_cache) ||
+               valid_gemini_cache_preview(request$gemini_named_cache, target$run, request$prompt_text))
         }, logical(1)))))) original_scoring_error(target$run)
   if (!is.null(report_progress)) report_progress("Prepared request verified")
   report
 }
 
-valid_saved_gemini_cache_preview <- function(cache, run) {
-  is.null(cache) ||
-    (identical(run$provider, "gemini") && identical(run$endpoint, "models.generate_content") &&
-       result_has_fields(cache, c("version", "protected_prefix", "ttl_seconds", "final_provider_wire")) &&
-       identical(cache$version, 1L) && prepared_byte_commitment(cache$protected_prefix) &&
-       cache$protected_prefix$byte_length > 0 && result_count(cache$ttl_seconds) && cache$ttl_seconds > 0 &&
-       identical(cache$final_provider_wire, "deferred_until_cache_binding"))
+valid_gemini_cache_preview <- function(cache, route, prompt_text, ttl_seconds = NULL) {
+  if (!identical(route$provider, "gemini") || !identical(route$endpoint, "models.generate_content") ||
+      !result_has_fields(cache, c("version", "protected_prefix", "ttl_seconds", "final_provider_wire")) ||
+      !identical(cache$version, 1L) || !prepared_byte_commitment(cache$protected_prefix) ||
+      !result_count(cache$ttl_seconds) || cache$ttl_seconds <= 0 ||
+      (!is.null(ttl_seconds) && cache$ttl_seconds != ttl_seconds) ||
+      !identical(cache$final_provider_wire, "deferred_until_cache_binding")) return(FALSE)
+  bytes <- charToRaw(enc2utf8(prompt_text))
+  prefix <- cache$protected_prefix
+  prefix$byte_length > 0 && prefix$byte_length < length(bytes) &&
+    identical(digest::digest(bytes[seq_len(prefix$byte_length)], algo = "sha256", serialize = FALSE),
+              prefix$sha256)
 }
 
 original_scoring_run <- function(run) {
@@ -86,6 +92,11 @@ original_scoring_route <- function(wire) {
     c("openai responses", "anthropic messages", "gemini models.generate_content")
 }
 
+scoring_original_live_wire <- function(wire) {
+  wire$execution$original_only <- TRUE
+  wire
+}
+
 original_scoring_error <- function(run) {
   stop(errorCondition(
     "The original generative run reference or staged configuration could not be verified.",
@@ -93,21 +104,21 @@ original_scoring_error <- function(run) {
   ))
 }
 
-original_scoring_target <- function(run, backend) {
+original_scoring_target <- function(run, backend, deadline = NULL) {
   run <- scoring_saved_handle(run)
   if (!original_scoring_run(run)) original_scoring_error(run)
-  target <- scoring_lifecycle_target(run, backend, inspect = TRUE)
+  target <- scoring_lifecycle_target(run, backend, inspect = TRUE, deadline = deadline)
   target$seal <- verify_original_scoring_reference(run, target$status)
   target
 }
 
 original_scoring_query <- function(target, command, extra = character(), max_bytes = 1024L * 1024L,
-                                   timeout = 30, on_poll = NULL) {
+                                   timeout = 30, on_poll = NULL, deadline = NULL) {
   run <- target$run
   process <- run_backend_process(
     target$backend$executable,
     c(command, "--run", run$run_id, "--store", run$store, extra, "--json"),
-    max_output_bytes = max_bytes, timeout = timeout, on_poll = on_poll
+    max_output_bytes = max_bytes, timeout = timeout, on_poll = on_poll, deadline = deadline
   )
   report <- result_json(process$stdout, "Original live response")
   if (!identical(process$status, 0L) || !identical(report$schema_version, 1L) ||
@@ -119,7 +130,7 @@ original_scoring_query <- function(target, command, extra = character(), max_byt
   report
 }
 
-stage_original_scoring <- function(wire, run_dir, backend, timeout, progress = NULL) {
+stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = NULL) {
   report_progress <- scoring_work_progress(progress, "Scoring preparation")
   if (!is.null(report_progress)) report_progress("Checking the local scoring contract")
   if (!identical(wire$schema_version, 3L) || !original_scoring_route(wire) ||
@@ -127,24 +138,24 @@ stage_original_scoring <- function(wire, run_dir, backend, timeout, progress = N
     scoring_invalid("spec", "requires a supported V3 live route")
   }
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
-  backend <- rubricllm_backend(backend, managed = TRUE)
+  backend <- discover_scoring_backend(backend, managed = TRUE, deadline = deadline)
   identity <- backend$managed
   if (identical(wire$execution$cache_policy, "explicit")) {
-    features <- backend_ordinary_capabilities(backend)
+    features <- backend_ordinary_capabilities(backend, deadline)
     if (!("ordinary-native-live" %in% features &&
           backend_ordinary_cache_feature(wire$provider, "live") %in% features)) {
       scoring_invalid("cache_policy", "explicit caching needs a backend that supports this live route")
     }
   }
-  if (!scoring_progress_capability(backend, "generative-original-live-v1")) {
+  if (!scoring_progress_capability(backend, "generative-original-live-v1", deadline)) {
     managed_backend_error("Use the reviewed JudgmentLLM backend with original generative live execution.")
   }
-  wire$execution$original_only <- TRUE
+  wire <- scoring_original_live_wire(wire)
   # The verified managed installation supplies the native runtime. This
   # operation explicitly stages a V3 store without creating managed authority.
   if (!is.null(report_progress)) report_progress("Staging the original inputs")
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(),
-                           progress = report_progress)
+                           progress = report_progress, deadline = deadline)
   config <- file.path(run$store, "scoring.json")
   run$managed_backend_payload_sha256 <- identity$package_payload_sha256
   run$original_live <- list(
@@ -155,9 +166,10 @@ stage_original_scoring <- function(wire, run_dir, backend, timeout, progress = N
   path <- file.path(run$store, "run-handle.json")
   write_live_handle(run, path)
   if (!is.null(report_progress)) report_progress("Sealing the original requests")
+  remaining <- scoring_remaining_time(deadline, run)
   status <- scoring_lifecycle_call(c("runs", "prepare"), run, backend,
-                                  extra = c("--config", config), timeout = timeout,
-                                  on_poll = report_progress)
+                                  extra = c("--config", config), timeout = remaining,
+                                  on_poll = report_progress, deadline = deadline)
   run <- save_original_scoring_seal(run, status)
   if (!is.null(report_progress)) report_progress("Original reference saved")
   run
@@ -196,7 +208,12 @@ save_original_scoring_seal <- function(run, status) {
   run
 }
 
-start_original_scoring <- function(target, timeout, progress, max_new_requests = NULL) {
+resume_original_scoring <- function(run, backend, deadline, progress, max_new_requests = NULL) {
+  target <- scoring_lifecycle_target(run, backend, deadline = deadline)
+  start_original_scoring(target, deadline, progress, max_new_requests)
+}
+
+start_original_scoring <- function(target, deadline, progress, max_new_requests = NULL) {
   run <- target$run
   if (is.null(run$original_live$source_manifest_sha256)) {
     run <- save_original_scoring_seal(run, target$status)
@@ -205,6 +222,7 @@ start_original_scoring <- function(target, timeout, progress, max_new_requests =
   if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file") ||
       !identical(digest::digest(config, algo = "sha256", file = TRUE),
                  run$original_live$configuration_file_sha256)) original_scoring_error(run)
+  scoring_remaining_time(deadline, run)
   if (target$status$run_status %in% c("completed", "cancelled") &&
       identical(target$status$data$unresolved_submissions, 0L)) return(target$status)
   report_progress <- scoring_work_progress(progress, "Scoring execution")
@@ -221,8 +239,10 @@ start_original_scoring <- function(target, timeout, progress, max_new_requests =
                             preparing = "verifying original inputs", generative_mode = run$mode)
   }
   if (!is.null(report_progress)) report_progress("Continuing eligible original work")
+  remaining <- scoring_remaining_time(deadline, run)
   response <- scoring_lifecycle_call(
-    c("runs", "start"), run, target$backend, timeout = timeout, stderr_callback = callback,
+    c("runs", "start"), run, target$backend, timeout = remaining, stderr_callback = callback,
+    deadline = deadline,
     on_poll = if (is.null(callback)) report_progress,
     extra = c("--preparation-seal", run$original_live$source_manifest_sha256,
               if (!is.null(max_new_requests)) {

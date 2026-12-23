@@ -43,7 +43,7 @@ The backend's default is standard validation (\code{FALSE}).}
 \item{progress}{Logical scalar or \code{NULL} for interactive progress. Set
 \code{TRUE} for phase and elapsed-time messages in scripts, or \code{FALSE} for quiet operation.}
 
-\item{timeout}{Seconds to allow for the local JudgmentLLM command.}
+\item{timeout}{Seconds for offline inspection, including discovery and staging.}
 
 \item{item_id}{One exact character response ID, including any leading zeros.
 Omit only to request the redacted report for an explicit-cache configuration.}

@@ -32,7 +32,8 @@ must exist. Keep this directory to inspect the run later.}
 \item{backend}{\code{NULL} for \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery, an executable
 path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_backend()}}.}
 
-\item{timeout}{Positive finite time limit in seconds for the scoring process.
+\item{timeout}{Positive finite time limit in seconds. For saved V3 scoring
+it covers backend discovery, original preparation and execution together.
 For recovery-safe scoring it applies separately to prepare and start.}
 
 \item{progress}{Logical scalar or \code{NULL}. The default (\code{NULL}) requests

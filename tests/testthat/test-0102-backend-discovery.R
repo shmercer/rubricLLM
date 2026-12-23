@@ -290,7 +290,7 @@ test_that("managed discovery tries compatible PATH candidates and honors explici
   local_mocked_bindings(
     backend_path_locations = function() c("/old/console", "/compatible/console"),
     resolve_backend_file = identity,
-    verified_backend_console = function(executable, managed) {
+    verified_backend_console = function(executable, managed, ...) {
       seen <<- c(seen, executable)
       expect_true(managed)
       if (executable == "/old/console") managed_backend_error("Incompatible installation")
@@ -312,7 +312,7 @@ test_that("saved managed discovery finds the recorded build through PATH", {
     backend_path_locations = function() c("/new/console", "/original/console"),
     resolve_backend_file = identity,
     rubricllm_backend = function(path) list(executable = path, version = "0.1.0a3"),
-    verify_managed_backend = function(backend) list(package_payload_sha256 =
+    verify_managed_backend = function(backend, ...) list(package_payload_sha256 =
       if (backend$executable == "/original/console") run$managed_backend_payload_sha256 else strrep("b", 64L))
   )
   expect_identical(scoring_run_backend(run, NULL)$executable, "/original/console")
@@ -333,11 +333,11 @@ test_that("new ordinary scoring prefers the current managed build even after the
     read_backend_pin = function(role) current,
     backend_path_locations = function() paths,
     resolve_backend_file = identity,
-    verified_backend_console = function(executable, managed) {
+    verified_backend_console = function(executable, managed, ...) {
       list(executable = executable, version = current$version,
            managed = if (managed) installation(executable))
     },
-    verify_managed_backend = function(backend, pin) {
+    verify_managed_backend = function(backend, pin, ...) {
       observed <- installation(backend$executable)
       if (!backend_identity_matches(observed, pin)) managed_backend_error("Different build")
       observed

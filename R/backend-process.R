@@ -18,7 +18,7 @@ backend_process_error <- function(message, class, ...) {
 # captured stderr. Stdout retains its usual independent capture limit.
 run_backend_process <- function(executable, args, env = backend_process_env(),
                                 timeout = 30, max_output_bytes = 1048576L,
-                                stderr_callback = NULL, on_poll = NULL) {
+                                stderr_callback = NULL, on_poll = NULL, deadline = NULL) {
   stopifnot(is.character(env), length(env) > 0L, !anyNA(env),
             !is.null(names(env)), all(nzchar(names(env))), !anyNA(names(env)),
             is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0,
@@ -28,6 +28,7 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
             max_output_bytes == floor(max_output_bytes),
             is.null(stderr_callback) || is.function(stderr_callback),
             is.null(on_poll) || is.function(on_poll))
+  scoring_remaining_time(deadline)
   launch_error <- function() {
     backend_process_error(
       paste0("Could not start JudgmentLLM. Check the executable and its ",
@@ -49,10 +50,9 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
     }
     args <- c(executable, args)
   }
-  # A caller can resolve its backend while evaluating a launch argument.
-  # Give that separate work its own timeout before starting this child's clock.
+  # Routine process caps apply within any deadline shared by the caller.
   force(args)
-  deadline <- proc.time()[["elapsed"]] + timeout
+  deadline <- min(deadline %||% Inf, scoring_elapsed_time() + timeout)
   process <- NULL
   stderr_pipe <- NULL
   completed <- FALSE
@@ -76,13 +76,14 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
       if (unix && !is.null(stderr_callback)) {
         stderr_pipe <- processx::conn_create_proc_pipepair("binary")
       }
+      scoring_remaining_time(deadline)
       processx::process$new(
         command, args, env = env, stdout = "|",
         stderr = if (is.null(stderr_pipe)) "|" else stderr_pipe[[1L]], encoding = "binary",
         poll_connection = if (unix) TRUE else NULL,
         cleanup = TRUE, cleanup_tree = TRUE, windows_hide_window = TRUE
       )
-    }),
+    }), rubricllm_backend_timeout = function(e) stop(e),
       error = function(e) launch_error()
     )
     if (!is.null(stderr_pipe)) close(stderr_pipe[[1L]])
@@ -123,7 +124,7 @@ backend_exec_started <- function(process, deadline) {
   channel <- process$get_poll_connection()
   status <- raw()
   while (processx::conn_is_incomplete(channel)) {
-    remaining <- deadline - proc.time()[["elapsed"]]
+    remaining <- deadline - scoring_elapsed_time()
     if (remaining <= 0) {
       backend_process_error("The JudgmentLLM process timed out.",
                             "rubricllm_backend_timeout")
@@ -170,7 +171,7 @@ collect_backend_output <- function(process, deadline, limit, stderr_callback = N
     open <- vapply(channels, processx::conn_is_incomplete, logical(1))
     pipes_open <- any(open)
     if (!pipes_open && !process$is_alive()) break
-    remaining <- deadline - proc.time()[["elapsed"]]
+    remaining <- deadline - scoring_elapsed_time()
     if (remaining <= 0) {
       backend_process_error("The JudgmentLLM process timed out.",
                             "rubricllm_backend_timeout")

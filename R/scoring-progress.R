@@ -33,15 +33,16 @@ scoring_progress_requested <- function(progress, os_type = .Platform$OS.type) {
   os_type == "unix" && (isTRUE(progress) || (is.null(progress) && rubric_interactive()))
 }
 
-scoring_progress_capability <- function(backend, capability) {
+scoring_progress_capability <- function(backend, capability, deadline = NULL) {
   capabilities <- tryCatch({
     reply <- run_backend_process(
       backend$executable, "--capabilities",
       env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-      timeout = 5, max_output_bytes = 4096L
+      timeout = 5, max_output_bytes = 4096L, deadline = deadline
     )
     if (identical(reply$status, 0L)) jsonlite::parse_json(reply$stdout)
   }, error = function(e) NULL, warning = function(w) NULL)
+  scoring_remaining_time(deadline)
   is.list(capabilities) && is.null(names(capabilities)) &&
     all(vapply(capabilities, result_string, logical(1))) &&
     capability %in% capabilities

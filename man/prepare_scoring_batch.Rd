@@ -62,6 +62,7 @@ whole-number OpenAI Responses input-token queue allowance and utilization
 percentage (1 to 100).}
 
 \item{timeout}{Positive finite time limit in seconds for the R subprocess.
+An explicit Batch preparation limit also covers discovery and input staging.
 Preparation defaults to 3,600 seconds on the consolidated study build
 and 30 seconds on earlier builds.
 Allow at least five seconds beyond \code{deadline_seconds} for startup and

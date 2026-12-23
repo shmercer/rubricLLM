@@ -32,6 +32,7 @@
 #' @param api_key Optional explicit key for submission. It is passed only in
 #'   the selected route's child environment.
 #' @param timeout Positive finite time limit in seconds for the R subprocess.
+#'   An explicit Batch preparation limit also covers discovery and input staging.
 #'   Preparation defaults to 3,600 seconds on the consolidated study build
 #'   and 30 seconds on earlier builds.
 #'   Allow at least five seconds beyond `deadline_seconds` for startup and
@@ -193,6 +194,7 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
                                   max_job_input_bytes = NULL, queue_input_tokens = NULL,
                                   queue_utilization_percent = NULL, timeout = NULL,
                                   batch_capacity = NULL, progress = NULL) {
+  deadline <- if (!is.null(timeout)) scoring_deadline(timeout)
   report_progress <- scoring_work_progress(progress, "Batch preparation")
   if (!live_flag(gemini_stream_result_file)) {
     stop("`gemini_stream_result_file` must be TRUE or FALSE.", call. = FALSE)
@@ -206,15 +208,17 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   fixture <- live_fixture_args(wire, mock_fixture)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   native <- original_scoring_route(wire) && identical(wire$prompt$structured_output, "native")
-  backend <- if (native) ordinary_scoring_backend(backend) else rubricllm_backend(backend)
+  backend <- if (native) {
+    ordinary_scoring_backend(backend, deadline)
+  } else if (is.null(deadline)) rubricllm_backend(backend) else discover_scoring_backend(backend, deadline = deadline)
   features <- if (native) {
-    backend_ordinary_capabilities(backend)
+    backend_ordinary_capabilities(backend, deadline)
   }
   ordinary <- "ordinary-native-batch" %in% features
   eligible <- batch_study_route(wire, ordinary = ordinary) &&
     identical(wire$prompt$structured_output, "native")
-  managed <- if (eligible) backend$managed %||% managed_backend_for_run(backend)
-  study <- eligible && (!is.null(managed) || common_study_backend(backend))
+  managed <- if (eligible) backend$managed %||% managed_backend_for_run(backend, deadline = deadline)
+  study <- eligible && (!is.null(managed) || common_study_backend(backend, deadline))
   explicit <- identical(wire$execution$cache_policy, "explicit")
   ordinary_cache <- ordinary && !is.null(managed) &&
     backend_ordinary_cache_feature(wire$provider, "batch") %in% features
@@ -264,16 +268,17 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   if (!is.null(report_progress)) report_progress("Staging scoring inputs")
   run_id <- new_scoring_run_id()
   run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id, managed = managed,
-                           progress = report_progress)
+                           progress = report_progress, deadline = deadline)
   if (gemini && !dir.create(batch_gemini_marker(run, stream), mode = "0700", showWarnings = FALSE)) {
     stop(errorCondition("Could not record the Gemini preparation route.",
                         class = "rubricllm_run_storage_error", run = run))
   }
+  remaining <- min(timeout, scoring_remaining_time(deadline, run))
   response <- batch_call("prepare", run, backend,
                          c("--config", file.path(run$store, "scoring.json"), fixture, options,
                            if (gemini) "--enable-remote",
                            if (stream) "--gemini-stream-result-file"),
-                         timeout = timeout,
+                         timeout = remaining, deadline = deadline,
                          progress = progress, reporter = report_progress)
   if (response$status == "error") {
     if (is.null(response$run_id)) run <- save_batch_handle(run, response, "prepared")
@@ -518,7 +523,7 @@ scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE,
 batch_call <- function(action, run, backend, extra = character(), api_key = NULL, env = NULL,
                         timeout = if (batch_study_waves(run) &&
                           action %in% c("provenance", "rubric-schedule", "terminal-outcomes", "retry")) 3600 else 30,
-                        progress = NULL, max_output_bytes = 1048576L, reporter = NULL) {
+                        progress = NULL, max_output_bytes = 1048576L, reporter = NULL, deadline = NULL) {
   refresh <- action == "haiku_refresh"
   command <- switch(action, provenance = c("results", "provenance"),
                     haiku_refresh = c("batch", "status"), c("batch", action))
@@ -551,12 +556,12 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      timeout = timeout,
                                      env = env %||% backend_credential_env(run$provider, api_key),
-                                     stderr_callback = stderr_callback, on_poll = reporter,
+                                     stderr_callback = stderr_callback, on_poll = reporter, deadline = deadline,
                                      check_configured = retry_dispatch || batch_original_waves(run))
     } else {
       run_backend_process(backend$executable, args, timeout = timeout,
                           max_output_bytes = max_output_bytes, stderr_callback = stderr_callback,
-                          on_poll = reporter)
+                          on_poll = reporter, deadline = deadline)
     }
   },
     rubricllm_backend_process_error = function(e) {

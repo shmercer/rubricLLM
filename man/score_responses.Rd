@@ -34,7 +34,8 @@ path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_back
 \item{api_key}{Optional explicit key for the selected route. It goes only
 in the scoring subprocess environment. The backend resolves credentials.}
 
-\item{timeout}{Positive finite time limit in seconds for the scoring process.
+\item{timeout}{Positive finite time limit in seconds. For saved V3 scoring
+it covers backend discovery, original preparation and execution together.
 For recovery-safe scoring it applies separately to prepare and start.}
 
 \item{mock_fixture}{Optional path to a synthetic fixture for the installed

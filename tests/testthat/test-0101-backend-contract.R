@@ -33,7 +33,8 @@ test_that("invalid version output is rejected without echoing it", {
 test_that("ordinary capability discovery is versioned, offline and model-independent", {
   envelope <- list(schema_version = 1L, status = "ok", command = "capabilities",
                    artifacts = structure(list(), names = character()), data = list(capability_contract_version = 1L,
-                               features = list("ordinary-native-batch", "openai-explicit-cache-batch")))
+                               features = list("ordinary-native-batch", "openai-explicit-cache-batch",
+                                               "gemini-explicit-cache-live", "gemini-explicit-cache-batch")))
   local_mocked_bindings(
     run_backend_process = function(executable, args, env, timeout, ...) {
       expect_identical(args, c("capabilities", "--json"))
@@ -41,8 +42,10 @@ test_that("ordinary capability discovery is versioned, offline and model-indepen
       list(status = 0L, stdout = rubric_encode_json(envelope))
     }
   )
-  expect_identical(backend_ordinary_capabilities(list(executable = "test-console")),
-                   c("ordinary-native-batch", "openai-explicit-cache-batch"))
+  advertised <- backend_ordinary_capabilities(list(executable = "test-console"))
+  expect_identical(advertised, unlist(envelope$data$features))
+  expect_true(backend_ordinary_cache_feature("gemini", "live") %in% advertised)
+  expect_true(backend_ordinary_cache_feature("gemini", "batch") %in% advertised)
   input <- list(provider = "openai", endpoint = "responses", mode = "batch_native",
                 model = "gpt-6-luna-fixture-new")
   expect_true(batch_study_route(input, ordinary = TRUE))

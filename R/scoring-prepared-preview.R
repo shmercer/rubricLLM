@@ -28,7 +28,7 @@ prepared_preview_selection <- function(wire, item_id, trait, ordinary = FALSE) {
         !identical(wire$prompt$native_mechanism, mechanism) ||
         (!ordinary && (isTRUE(wire$prompt$advanced) || !is.null(wire$execution$tier) ||
                        !is.null(wire$execution$bulk_limits))) ||
-        !(explicit && !gemini_batch && length(breakpoints) > 0L ||
+        !(explicit && (if (gemini_batch) ordinary && length(breakpoints) == 1L else length(breakpoints) > 0L) ||
           identical(policy, "off") && is.null(breakpoints))) {
       prepared_preview_unsupported(paste(
         "Batch prepared preview requires native JSON Schema, no requested tier or bulk limits,",
@@ -38,7 +38,7 @@ prepared_preview_selection <- function(wire, item_id, trait, ordinary = FALSE) {
     protocol <- if (gemini_batch) "gemini-developer-batch-preparation-v1" else
       if (openai_batch) "openai-native-batch-v1" else "anthropic-native-batch-v1"
     pin <- if (explicit || !openai_batch || is.null(batch_pin)) study_batch_backend_role else batch_pin
-    ttl <- if (explicit) {
+    ttl <- if (explicit && !gemini_batch) {
       if (openai_batch) "30m" else wire$prompt$anthropic_cache_ttl %||% "5m"
     }
   } else if (wire$schema_version != 4L || is.null(protocol) || !mode %in% c("live", "bulk_live")) {
@@ -53,6 +53,8 @@ prepared_preview_selection <- function(wire, item_id, trait, ordinary = FALSE) {
   list(item_id = unname(item_id), trait = trait, provider = wire$provider, endpoint = wire$endpoint,
        model = wire$model, mode = mode, wire_format = protocol, capture = wire$capture, pin = pin,
        cache_breakpoints = breakpoints, cache_ttl = ttl, rubric = wire$rubric,
+       gemini_named_cache = gemini_batch && explicit,
+       gemini_cache_ttl_seconds = wire$prompt$gemini_cache_ttl_seconds,
        grouping = wire$execution$grouping %||% "independent", groups = wire$execution$groups,
        max_traits = wire$execution$max_traits_per_request,
        question_grouping = wire$execution$request_grouping,
@@ -74,23 +76,23 @@ prepared_preview_backend_required <- function(pin) {
 }
 
 check_prepared_preview_backend <- function(backend, pin, verify_identity = FALSE,
-                                           observe_identity = FALSE) {
+                                           observe_identity = FALSE, deadline = NULL) {
   identity <- NULL
   if (verify_identity) {
-    identity <- installed_backend_identity(backend)
+    identity <- installed_backend_identity(backend, deadline = deadline)
     pins <- unique(c(pin, study_batch_backend_role, managed_study_backend_roles))
     if (!any(vapply(pins, function(role) backend_identity_matches(identity, read_backend_pin(role)),
                     logical(1)))) prepared_preview_backend_required(pin)
   }
   help <- run_backend_process(
     backend$executable, c("templates", "preview", "--help"),
-    env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"), timeout = 5
+    env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"), timeout = 5, deadline = deadline
   )
   if (!identical(help$status, 0L) ||
       !grepl("(^|[[:space:]])--prepared([[:space:]]|$)", help$stdout)) {
     prepared_preview_backend_required(pin)
   }
-  if (!verify_identity && observe_identity) identity <- installed_backend_identity(backend)
+  if (!verify_identity && observe_identity) identity <- installed_backend_identity(backend, deadline = deadline)
   invisible(identity)
 }
 
@@ -201,10 +203,12 @@ read_prepared_entry <- function(entry, selection) {
   hashes <- c("dependency_sha256", "membership_sha256", "response_sha256")
   batch <- identical(selection$mode, "batch_native")
   explicit <- length(selection$cache_breakpoints) > 0L
+  gemini_cache <- isTRUE(selection$gemini_named_cache)
   has_prompt_text <- "prompt_text" %in% names(entry)
   fields <- c("request_uid", "attempt_id", "tasks", "exemplar_ids", "prompt", "payload", "payload_text",
               "output_format", "decisions", "batch_member", "left_response_sha256", "right_response_sha256",
-              if (batch || has_prompt_text) "prompt_text", if (explicit) "cache")
+              if (batch || has_prompt_text) "prompt_text",
+              if (gemini_cache) "gemini_named_cache" else if (explicit) "cache")
   if (!result_has_fields(entry, c(fields, hashes)) ||
       !all(vapply(entry[hashes], result_sha256, logical(1))) ||
       !result_string(entry$request_uid) || !result_string(entry$attempt_id) ||
@@ -270,6 +274,10 @@ read_prepared_batch_entry <- function(entry, selection) {
   object <- function(x) is.list(x) && !is.null(names(x)) && !anyDuplicated(names(x))
   if (!object(body)) return(NULL)
   if (identical(selection$wire_format, "gemini-developer-batch-preparation-v1")) {
+    if (isTRUE(selection$gemini_named_cache) &&
+        !valid_gemini_cache_preview(entry$gemini_named_cache, selection, entry$prompt_text,
+                                    selection$gemini_cache_ttl_seconds)) return(NULL)
+    if ("cachedContent" %in% names(body)) return(NULL)
     messages <- body[["contents"]]
     if (!preview_array(messages, object) || length(messages) != 1L ||
         !setequal(names(messages[[1L]]), c("role", "parts")) ||

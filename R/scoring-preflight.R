@@ -5,7 +5,7 @@
 #'   executable path, or a descriptor returned by [rubricllm_backend()].
 #' @param progress Logical scalar or `NULL` for interactive progress. Set
 #'   `TRUE` for phase and elapsed-time messages in scripts, or `FALSE` for quiet operation.
-#' @param timeout Seconds to allow for the local JudgmentLLM command.
+#' @param timeout Seconds for offline inspection, including discovery and staging.
 #' @param exhaustive_rendering Logical. Use `TRUE` to ask JudgmentLLM to
 #'   render every actual request during validation, including grouped requests.
 #'   The backend's default is standard validation (`FALSE`).
@@ -182,7 +182,7 @@ preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL,
 run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait = NULL,
                                   options = character(), prepared = FALSE, progress = NULL,
                                   timeout = 3600) {
-  live_timeout(timeout)
+  deadline <- scoring_deadline(timeout)
   report_progress <- scoring_work_progress(progress, "Scoring preflight")
   if (!is.null(report_progress)) report_progress("Validating scoring inputs")
   wire <- if (prepared) {
@@ -194,6 +194,11 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     scoring_wire(spec, rebase = TRUE)
   }
   command_name <- paste(command, collapse = " ")
+  if (command_name == "validate" && identical(wire$schema_version, 3L) &&
+      identical(wire$provider, "gemini") && identical(wire$endpoint, "models.generate_content") &&
+      credential_choice(wire$execution$mode, live_modes) && identical(wire$execution$cache_policy, "explicit")) {
+    wire <- scoring_original_live_wire(wire)
+  }
   batch_candidate <- prepared && identical(wire$execution$mode, "batch_native") &&
     original_scoring_route(wire)
   selection <- if (prepared) prepared_preview_selection(wire, item_id, trait, ordinary = batch_candidate)
@@ -212,22 +217,26 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
   if (is.list(backend) && result_string(backend[["executable"]])) {
     backend <- backend[["executable"]]
   }
-  discover <- if (original_scoring_route(wire) || grouped_decisions_route(wire)) {
-    ordinary_scoring_backend
-  } else rubricllm_backend
-  backend <- tryCatch(discover(backend), rubricllm_backend_not_found = function(e) {
+  backend <- tryCatch({
+    if (original_scoring_route(wire) || grouped_decisions_route(wire)) {
+      ordinary_scoring_backend(backend, deadline)
+    } else discover_scoring_backend(backend, deadline = deadline)
+  }, rubricllm_backend_not_found = function(e) {
     if (prepared && automatic) prepared_preview_backend_required(selection$pin)
     stop(e)
   })
   if (prepared) {
-    ordinary <- batch_candidate &&
-      "ordinary-native-batch" %in% backend_ordinary_capabilities(backend)
+    features <- if (batch_candidate) backend_ordinary_capabilities(backend, deadline)
+    ordinary <- "ordinary-native-batch" %in% features
     if (batch_candidate && !ordinary) selection <- prepared_preview_selection(wire, item_id, trait)
-    if (ordinary && is.null(backend$managed)) verify_managed_backend(backend)
+    if (isTRUE(selection$gemini_named_cache) && !"gemini-explicit-cache-batch" %in% features) {
+      prepared_preview_unsupported("The reviewed backend does not advertise explicit Gemini Batch caching.")
+    }
+    if (ordinary && is.null(backend$managed)) verify_managed_backend(backend, deadline = deadline)
     openai_batch <- identical(selection$wire_format, "openai-native-batch-v1")
     identity <- check_prepared_preview_backend(backend, selection$pin,
       verify_identity = !ordinary && (automatic || length(selection$cache_breakpoints) > 0L),
-      observe_identity = openai_batch)
+      observe_identity = openai_batch, deadline = deadline)
     selection$current_openai <- openai_batch && (ordinary ||
       backend_identity_matches(identity, read_backend_pin(managed_study_backend_role)))
     options <- c(options, "--prepared")
@@ -244,10 +253,10 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
   }
   tryCatch(
     {
-      wire <- stage_scoring_input(wire, directory, progress = report_progress)
+      wire <- stage_scoring_input(wire, directory, progress = report_progress, deadline = deadline)
       writeLines(enc2utf8(rubric_encode_json(wire)), config, useBytes = TRUE)
     },
-    warning = write_failed, error = write_failed
+    warning = write_failed, rubricllm_backend_timeout = function(e) stop(e), error = write_failed
   )
   env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1")
   if (identical(wire$execution$cache_policy, "explicit") &&
@@ -257,12 +266,13 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
   }
   args <- c(command, "--config", config, selectors, options, "--json")
   if (!is.null(report_progress)) report_progress("Checking the local scoring contract")
+  remaining <- scoring_remaining_time(deadline)
   process <- if (prepared) {
-    run_backend_process(backend$executable, args, env = env, timeout = timeout,
-                        on_poll = report_progress, max_output_bytes = 16L * 1024L^2)
+    run_backend_process(backend$executable, args, env = env, timeout = remaining,
+                        on_poll = report_progress, max_output_bytes = 16L * 1024L^2, deadline = deadline)
   } else {
-    run_backend_process(backend$executable, args, env = env, timeout = timeout,
-                        on_poll = report_progress)
+    run_backend_process(backend$executable, args, env = env, timeout = remaining,
+                        on_poll = report_progress, deadline = deadline)
   }
   report <- parse_scoring_preflight(process, command_name, wire$schema_version, backend$version,
                                     cache_report, trait, selection, gemini_batch_preview)

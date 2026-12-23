@@ -19,7 +19,8 @@ scoring_input <- function(input, route, mode) {
 }
 
 # The destination is inside a directory created exclusively for this operation.
-stage_scoring_input <- function(wire, directory, run = NULL, progress = NULL) {
+stage_scoring_input <- function(wire, directory, run = NULL, progress = NULL, deadline = NULL) {
+  scoring_remaining_time(deadline, run)
   responses <- wire$input
   if (!inherits(responses, "rubric_responses")) return(wire)
 
@@ -29,6 +30,7 @@ stage_scoring_input <- function(wire, directory, run = NULL, progress = NULL) {
     on.exit(close(output))
     total <- nrow(responses)
     for (start in seq.int(1L, total, by = 1024L)) {
+      scoring_remaining_time(deadline, run)
       end <- min(total, start + 1023L)
       lines <- vapply(seq.int(start, end), function(i) {
         jsonlite::toJSON(list(item_id = responses$ID[[i]], text = responses$text[[i]]),

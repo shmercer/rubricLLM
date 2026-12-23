@@ -7,7 +7,8 @@
 #' @param api_key Optional explicit key for the original route. It goes only
 #'   in the resume subprocess environment. Use the original provider/account
 #'   context for recovery.
-#' @param timeout Positive finite time limit in seconds for the resume process.
+#' @param timeout Positive finite time limit in seconds. For saved V3 runs it
+#'   covers backend discovery, verification and continuation together.
 #' @param mock_fixture Original synthetic fixture file, if supplied to
 #'   [score_responses()].
 #' @param retry_task_ids Optional character vector of distinct task IDs from
@@ -40,7 +41,8 @@
 #'   `run_status`. The saved handle remains the receipt of the original launch.
 #'   For Gemini named caching, `data$gemini_cache_usage`, when available,
 #'   reports confirmed resources, unresolved and rejected creation attempts,
-#'   reported prefix tokens and estimated storage token-seconds. Actual charges
+#'   and any creation intents proven to remain unsent. It also reports prefix
+#'   tokens and estimated storage token-seconds when available. Actual charges
 #'   can remain unknown. Keep the saved run if cache creation is unresolved.
 #' @details `scoring_status()` reads committed local state without credentials
 #'   or the original assessment files. If the launch outcome is unknown or
@@ -160,10 +162,12 @@ scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
 valid_gemini_cache_usage <- function(usage, provider) {
   if (is.null(usage)) return(TRUE)
   counts <- c("create_intents", "confirmed_resources", "unresolved_creates",
-              "rejected_creates", "resources_with_usage")
+              "rejected_creates", "resources_with_usage", intersect("unsent_creates", names(usage)))
   estimates <- c("confirmed_prefix_tokens", "estimated_storage_token_seconds")
+  schema <- intersect("schema_version", names(usage))
   if (!identical(provider, "gemini") ||
-      !result_has_fields(usage, c("usage_version", counts, estimates, "actual_charge_usd")) ||
+      !result_has_fields(usage, c(schema, "usage_version", counts, estimates, "actual_charge_usd")) ||
+      (length(schema) && !identical(usage$schema_version, 1L)) ||
       !identical(usage$usage_version, 1L) ||
       !all(vapply(usage[counts], result_count, logical(1))) ||
       !all(vapply(usage[estimates], function(value) is.null(value) || result_count(value), logical(1)))) {
@@ -172,7 +176,8 @@ valid_gemini_cache_usage <- function(usage, provider) {
   charge <- usage$actual_charge_usd
   (is.null(charge) || (result_number(charge) && charge >= 0)) &&
     usage$resources_with_usage <= usage$confirmed_resources &&
-    sum(usage$confirmed_resources, usage$unresolved_creates, usage$rejected_creates) <= usage$create_intents
+    sum(usage$confirmed_resources, usage$unresolved_creates, usage$rejected_creates,
+        usage$unsent_creates %||% 0L) <= usage$create_intents
 }
 
 gemini_cache_recovery_guidance <- function(data) {
@@ -193,7 +198,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
                            mock_fixture = NULL, retry_task_ids = NULL, retry_id = NULL,
                            allow_completed = FALSE, use_frozen_snapshot = FALSE, progress = NULL,
                            max_new_requests = NULL) {
-  live_timeout(timeout)
+  deadline <- scoring_deadline(timeout)
   if (!is.null(progress) && !live_flag(progress)) {
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
@@ -218,8 +223,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
       stop("Sealed generative continuation uses original requests, original inputs, and the configured credential.",
            call. = FALSE)
     }
-    return(start_original_scoring(scoring_lifecycle_target(run, backend), timeout,
-                                  progress, max_new_requests))
+    return(resume_original_scoring(run, backend, deadline, progress, max_new_requests))
   }
   if (grouped_decisions_handle(run)) {
     if (!is.null(retry_task_ids) || isTRUE(use_frozen_snapshot) ||
@@ -350,7 +354,7 @@ reject_batch_in_live_lifecycle <- function(run) {
   }
 }
 
-scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
+scoring_lifecycle_target <- function(run, backend, inspect = FALSE, deadline = NULL) {
   reject_batch_in_live_lifecycle(run)
   if (unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
   if (grouped_decisions_handle(run)) {
@@ -372,7 +376,7 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
     }
   }
 
-  backend <- scoring_run_backend(run, backend)
+  backend <- scoring_run_backend(run, backend, deadline)
   if (is.null(run_id)) {
     page <- scoring_lifecycle_call(c("runs", "list"), run, backend, extra = c("--limit", "2"))
     records <- page$data[["runs"]]
@@ -388,7 +392,7 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
     }
     run_id <- record[["run_id"]]
   }
-  status <- scoring_lifecycle_call(c("runs", "status"), run, backend, run_id = run_id)
+  status <- scoring_lifecycle_call(c("runs", "status"), run, backend, run_id = run_id, deadline = deadline)
   if (original_scoring_run(run)) {
     verify_original_scoring_reference(run, status)
   } else if (!is.null(status$data[["generative_run"]])) {
@@ -403,23 +407,26 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
   list(run = run, backend = backend, status = status)
 }
 
-scoring_run_backend <- function(run, backend) {
+scoring_run_backend <- function(run, backend, deadline = NULL) {
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
-  check <- function(path) check_scoring_run_backend(run, rubricllm_backend(path))
+  check <- function(path) {
+    selected <- if (is.null(deadline)) rubricllm_backend(path) else discover_scoring_backend(path, deadline = deadline)
+    check_scoring_run_backend(run, selected, deadline)
+  }
   if (!is.null(run$managed_backend_payload_sha256) && implicit_backend_selection(backend)) {
-    matched <- find_compatible_backend(check)
+    matched <- find_compatible_backend(check, deadline = deadline)
     if (!is.null(matched)) return(matched)
   }
   check(backend)
 }
 
-check_scoring_run_backend <- function(run, backend) {
+check_scoring_run_backend <- function(run, backend, deadline = NULL) {
   if (!identical(backend$version, run$backend_version)) {
     stop(errorCondition("Use the backend version recorded in the original scoring handle.",
                         class = "rubricllm_unsupported_backend_version", run = run))
   }
   if (!is.null(run$managed_backend_payload_sha256)) {
-    backend$managed <- verify_managed_backend(backend)
+    backend$managed <- verify_managed_backend(backend, deadline = deadline)
     if (!identical(backend$managed$package_payload_sha256, run$managed_backend_payload_sha256)) {
       managed_backend_error("Use the exact managed JudgmentLLM backend recorded for this run.")
     }
@@ -429,7 +436,7 @@ check_scoring_run_backend <- function(run, backend) {
 
 scoring_lifecycle_call <- function(command, run, backend, extra = character(),
                                    api_key = NULL, timeout = 30, run_id = run$run_id,
-                                   stderr_callback = NULL, on_poll = NULL) {
+                                   stderr_callback = NULL, on_poll = NULL, deadline = NULL) {
   name <- paste(command, collapse = " ")
   args <- c(command, if (!is.null(run_id)) c("--run", run_id),
             "--store", run$store, extra, "--json")
@@ -437,16 +444,17 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     if (name %in% c("resume", "runs resume")) {
       provider <- if (run$provider != "mock") run$provider
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout,
-                                     stderr_callback = stderr_callback, on_poll = on_poll)
+                                     stderr_callback = stderr_callback, on_poll = on_poll, deadline = deadline)
     } else if (identical(name, "runs start") &&
                (bound_rubric_decisions_route(run) || original_scoring_run(run))) {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      check_configured = TRUE, timeout = timeout,
-                                     stderr_callback = stderr_callback, on_poll = on_poll)
+                                     stderr_callback = stderr_callback, on_poll = on_poll, deadline = deadline)
     } else if (!is.null(stderr_callback)) {
-      run_backend_process(backend$executable, args, timeout = timeout, stderr_callback = stderr_callback, on_poll = on_poll)
+      run_backend_process(backend$executable, args, timeout = timeout, stderr_callback = stderr_callback,
+                          on_poll = on_poll, deadline = deadline)
     } else {
-      run_backend_process(backend$executable, args, timeout = timeout, on_poll = on_poll)
+      run_backend_process(backend$executable, args, timeout = timeout, on_poll = on_poll, deadline = deadline)
     },
     rubricllm_backend_process_error = function(e) {
       e$run <- run

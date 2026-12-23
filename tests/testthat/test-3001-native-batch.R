@@ -80,7 +80,7 @@ test_that("Gemini Batch status retains cache creation holds", {
   reply <- batch_test_response(c("batch", "status", "--run", run$run_id, "--store", store))
   envelope <- jsonlite::parse_json(reply$stdout)
   envelope$data$gemini_cache_usage <- list(
-    usage_version = 1L, create_intents = 1L, confirmed_resources = 0L, unresolved_creates = 1L,
+    schema_version = 1L, usage_version = 1L, create_intents = 1L, confirmed_resources = 0L, unresolved_creates = 1L,
     rejected_creates = 0L, resources_with_usage = 0L, confirmed_prefix_tokens = NULL,
     estimated_storage_token_seconds = NULL, actual_charge_usd = NULL
   )
@@ -88,6 +88,8 @@ test_that("Gemini Batch status retains cache creation holds", {
   observed <- batch_response(reply, "batch status", run)
   expect_identical(observed$data$gemini_cache_usage, envelope$data$gemini_cache_usage)
   expect_message(report_gemini_cache_recovery(observed$data), "may have incurred a charge")
+  expect_false(valid_gemini_cache_usage(modifyList(envelope$data$gemini_cache_usage,
+                                                   list(schema_version = 2L)), "gemini"))
   envelope$data$batch$recovery_required <- FALSE
   reply$stdout <- rubric_encode_json(envelope)
   expect_error(batch_response(reply, "batch status", run), class = "rubricllm_backend_protocol_error")

@@ -27,26 +27,31 @@
 #'   A missing or incompatible helper requires reinstalling rubricLLM.
 #' @export
 rubricllm_backend <- function(executable = NULL, managed = FALSE) {
-  if (!live_flag(managed)) stop("Supply TRUE or FALSE for managed.", call. = FALSE)
-  if (managed && implicit_backend_selection(executable)) {
-    backend <- find_compatible_backend(function(path) verified_backend_console(path, managed = TRUE),
-                                       prefer = reviewed_ordinary_backend(read_backend_pin(current_managed_backend_role)))
-    if (!is.null(backend)) return(backend)
-  }
-  verified_backend_console(find_backend_executable(executable), managed)
+  discover_scoring_backend(executable, managed)
 }
 
-ordinary_scoring_backend <- function(executable) {
+discover_scoring_backend <- function(executable, managed = FALSE, deadline = NULL) {
+  if (!live_flag(managed)) stop("Supply TRUE or FALSE for managed.", call. = FALSE)
+  if (managed && implicit_backend_selection(executable)) {
+    backend <- find_compatible_backend(function(path) verified_backend_console(path, TRUE, deadline),
+      prefer = reviewed_ordinary_backend(read_backend_pin(current_managed_backend_role)), deadline = deadline)
+    if (!is.null(backend)) return(backend)
+  }
+  verified_backend_console(find_backend_executable(executable), managed, deadline)
+}
+
+ordinary_scoring_backend <- function(executable, deadline = NULL) {
   pin <- if (implicit_backend_selection(executable)) read_backend_pin(current_managed_backend_role)
   if (identical(pin$ordinary_capability_contract_version, 1L)) {
     backend <- tryCatch(find_compatible_backend(function(path) {
-      candidate <- verified_backend_console(path, managed = FALSE)
-      candidate$managed <- verify_managed_backend(candidate, pin)
+      candidate <- verified_backend_console(path, FALSE, deadline)
+      candidate$managed <- verify_managed_backend(candidate, pin, deadline)
       candidate
-    }), error = function(e) NULL)
+    }, deadline = deadline), error = function(e) NULL)
+    scoring_remaining_time(deadline)
     if (!is.null(backend)) return(backend)
   }
-  rubricllm_backend(executable)
+  if (is.null(deadline)) rubricllm_backend(executable) else discover_scoring_backend(executable, deadline = deadline)
 }
 
 reviewed_ordinary_backend <- function(pin) {
@@ -59,13 +64,15 @@ implicit_backend_selection <- function(executable) {
   is.null(executable) && is.null(getOption("rubricllm.backend")) && !nzchar(Sys.getenv("RUBRICLLM_BACKEND"))
 }
 
-find_compatible_backend <- function(check, prefer = NULL) {
+find_compatible_backend <- function(check, prefer = NULL, deadline = NULL) {
   first_issue <- NULL
   fallback <- NULL
   for (candidate in backend_path_locations()) {
+    scoring_remaining_time(deadline)
     resolved <- resolve_backend_file(candidate)
     if (is.null(resolved)) next
     result <- tryCatch(check(resolved), error = identity)
+    scoring_remaining_time(deadline)
     if (inherits(result, "error")) {
       first_issue <- first_issue %||% result
     } else {
@@ -78,12 +85,12 @@ find_compatible_backend <- function(check, prefer = NULL) {
   NULL
 }
 
-verified_backend_console <- function(executable, managed) {
+verified_backend_console <- function(executable, managed, deadline = NULL) {
   pin <- read_backend_pin()
   result <- run_backend_process(
     executable, unlist(pin$version_args, use.names = FALSE),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-    timeout = 5, max_output_bytes = 4096L
+    timeout = 5, max_output_bytes = 4096L, deadline = deadline
   )
   if (!isTRUE(result$status == 0L)) {
     stop(errorCondition(
@@ -94,7 +101,7 @@ verified_backend_console <- function(executable, managed) {
   }
   version <- check_backend_version(result$stdout, pin$version)
   backend <- list(executable = executable, version = version)
-  if (managed) backend$managed <- verify_managed_backend(backend)
+  if (managed) backend$managed <- verify_managed_backend(backend, deadline = deadline)
   backend
 }
 

@@ -1,5 +1,12 @@
 # rubricLLM 0.0.0.9000
 
+* Use the backend's versioned Gemini cache capabilities for public live and
+  Batch scoring. Prepared Gemini Batch previews verify the protected prefix
+  and show that the final provider body depends on the cache binding.
+* Apply one elapsed deadline to saved generative scoring, including local
+  discovery and verification before dispatch. Progress display keeps the
+  same deadline in interactive and quiet use.
+
 * Use the installed backend's ordinary provider capability contract for native
   live and Batch scoring on compatible routes. Historical seals keep their
   original requirements. Explicit caching remains opt-in. Gemini saved-run
