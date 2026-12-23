@@ -37,6 +37,41 @@ lifecycle_test_process <- function(response, exit = 0L) {
   list(status = exit, stdout = rubric_encode_json(response), stderr = "synthetic stderr")
 }
 
+test_that("sealed generative resume sends 100000 as a decimal request limit", {
+  run <- lifecycle_test_run("openai", "responses")
+  seal <- strrep("a", 64L)
+  run$managed_backend_payload_sha256 <- strrep("b", 64L)
+  run$original_live <- list(
+    reference_version = 1L, source_manifest_sha256 = seal,
+    configuration_file_sha256 = digest::digest(file.path(run$store, "scoring.json"),
+                                                algo = "sha256", file = TRUE)
+  )
+  write_live_handle(run, file.path(run$store, "run-handle.json"))
+  reply <- function(command, exit) {
+    process <- lifecycle_test_response(run, command, exit = exit,
+                                       category = if (exit == 3L) "partial_completion")
+    response <- jsonlite::parse_json(process$stdout)
+    response$data$generative_run <- c(run$original_live, unclass(run)[c("run_id", "store", "mode")])
+    lifecycle_test_process(response, exit)
+  }
+  start_args <- NULL
+  local_mocked_bindings(
+    rubricllm_backend = function(executable) list(executable = executable, version = "0.1.0a3"),
+    verify_managed_backend = function(...) list(package_payload_sha256 = run$managed_backend_payload_sha256),
+    run_backend_process = function(...) reply("runs status", 0L),
+    run_backend_credential_process = function(executable, args, ...) {
+      start_args <<- args
+      reply("runs start", 3L)
+    }
+  )
+
+  resumed <- resume_scoring(run$store, backend = "fixture", progress = FALSE,
+                            max_new_requests = 100000)
+  expect_identical(start_args, c("runs", "start", "--run", run$run_id, "--store", run$store,
+                                 "--preparation-seal", seal, "--max-new-requests", "100000", "--json"))
+  expect_identical(resumed$status, "partial")
+})
+
 test_that("managed synthetic Decisions start delivers advisory progress", {
   run <- lifecycle_test_run()
   run$provider <- "mock"

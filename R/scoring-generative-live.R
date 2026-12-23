@@ -189,7 +189,9 @@ start_original_scoring <- function(target, timeout, progress, max_new_requests =
   response <- scoring_lifecycle_call(
     c("runs", "start"), run, target$backend, timeout = timeout, stderr_callback = callback,
     extra = c("--preparation-seal", run$original_live$source_manifest_sha256,
-              if (!is.null(max_new_requests)) c("--max-new-requests", as.character(max_new_requests)),
+              if (!is.null(max_new_requests)) {
+                c("--max-new-requests", as.character(as.integer(max_new_requests)))
+              },
               if (!is.null(callback)) "--progress-jsonl")
   )
   drain_display <- TRUE

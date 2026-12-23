@@ -1,5 +1,7 @@
 # rubricLLM 0.0.0.9000
 
+* Fix `resume_scoring()` with large `max_new_requests` values such as `100000`.
+
 * Managed Batch collection reports durable physical results, local throughput,
   result-source acquisition and verification in interactive R on Linux, macOS
   and Windows. Use `progress = TRUE` in scripts or `progress = FALSE` for quiet
