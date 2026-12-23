@@ -305,3 +305,26 @@ test_that("import checks exact versions, field names, node shapes and version ru
   expect_false(any(c("criteria", "pairs", "pair_presentations", "seed", "allow_ties",
                      "generation", "normalization") %in% names(scoring_document(canonical))))
 })
+
+test_that("Gemini named cache lifetime and creation limits are typed ordinary route controls", {
+  prompt <- prompt_spec(cache_breakpoints = list(list(after = "output_instructions")),
+                        gemini_cache_ttl_seconds = 3600L, gemini_cache_max_creates = 2L,
+                        structured_output = "native",
+                        native_mechanism = "gemini.generate_content.response_json_schema")
+  execution <- execution_spec("bulk_live", cache_policy = "explicit")
+  spec <- scoring_spec("gemini", "models.generate_content", "compatible-gemini-fixture",
+                       "responses.jsonl", "rubric.yaml", prompt = prompt, execution = execution)
+  wire <- jsonlite::parse_json(scoring_json(spec))
+  expect_identical(wire$prompt$gemini_cache_ttl_seconds, 3600L)
+  expect_identical(wire$prompt$gemini_cache_max_creates, 2L)
+  expect_identical(wire$execution$cache_policy, "explicit")
+  expect_error(prompt_spec(gemini_cache_ttl_seconds = 0), "positive whole number")
+  expect_error(prompt_spec(gemini_cache_max_creates = 1.5), "positive whole number")
+  no_ttl <- prompt_spec(gemini_cache_max_creates = 2L, structured_output = "text")
+  expect_error(scoring_spec("gemini", "models.generate_content", "fixture", "responses.jsonl",
+                            "rubric.yaml", prompt = no_ttl, execution = execution_spec("live")),
+               "prompt.gemini_cache_max_creates")
+  expect_error(scoring_spec("openai", "responses", "fixture", "responses.jsonl",
+                            "rubric.yaml", prompt = prompt, execution = execution),
+               "requires explicit Gemini Developer")
+})

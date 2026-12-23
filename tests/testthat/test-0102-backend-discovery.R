@@ -282,3 +282,71 @@ test_that("timeout cleanup reaches a marked descendant after its leader exits", 
   }
   expect_true(stopped())
 })
+
+test_that("managed discovery tries compatible PATH candidates and honors explicit selection", {
+  withr::local_options(rubricllm.backend = NULL)
+  withr::local_envvar(RUBRICLLM_BACKEND = NA_character_)
+  seen <- character()
+  local_mocked_bindings(
+    backend_path_locations = function() c("/old/console", "/compatible/console"),
+    resolve_backend_file = identity,
+    verified_backend_console = function(executable, managed) {
+      seen <<- c(seen, executable)
+      expect_true(managed)
+      if (executable == "/old/console") managed_backend_error("Incompatible installation")
+      list(executable = executable, managed = list())
+    }
+  )
+  expect_identical(rubricllm_backend(managed = TRUE)$executable, "/compatible/console")
+  expect_identical(seen, c("/old/console", "/compatible/console"))
+  seen <- character()
+  expect_error(rubricllm_backend("/old/console", managed = TRUE), "Incompatible installation")
+  expect_identical(seen, "/old/console")
+})
+
+test_that("saved managed discovery finds the recorded build through PATH", {
+  withr::local_options(rubricllm.backend = NULL)
+  withr::local_envvar(RUBRICLLM_BACKEND = NA_character_)
+  run <- list(backend_version = "0.1.0a3", managed_backend_payload_sha256 = strrep("a", 64L))
+  local_mocked_bindings(
+    backend_path_locations = function() c("/new/console", "/original/console"),
+    resolve_backend_file = identity,
+    rubricllm_backend = function(path) list(executable = path, version = "0.1.0a3"),
+    verify_managed_backend = function(backend) list(package_payload_sha256 =
+      if (backend$executable == "/original/console") run$managed_backend_payload_sha256 else strrep("b", 64L))
+  )
+  expect_identical(scoring_run_backend(run, NULL)$executable, "/original/console")
+  expect_error(scoring_run_backend(run, "/new/console"), "Use the exact managed JudgmentLLM backend")
+})
+
+test_that("new ordinary scoring prefers the current managed build even after the fallback on PATH", {
+  withr::local_options(rubricllm.backend = NULL)
+  withr::local_envvar(RUBRICLLM_BACKEND = NA_character_)
+  current <- list(version = "0.1.0a3", package_payload_sha256 = strrep("a", 64L),
+                  ordinary_capability_contract_version = 1L)
+  paths <- c("/fallback/console", "/current/console")
+  installation <- function(executable) {
+    list(package_version = current$version, package_payload_sha256 =
+      if (executable == "/current/console") current$package_payload_sha256 else strrep("b", 64L))
+  }
+  local_mocked_bindings(
+    read_backend_pin = function(role) current,
+    backend_path_locations = function() paths,
+    resolve_backend_file = identity,
+    verified_backend_console = function(executable, managed) {
+      list(executable = executable, version = current$version,
+           managed = if (managed) installation(executable))
+    },
+    verify_managed_backend = function(backend, pin) {
+      observed <- installation(backend$executable)
+      if (!backend_identity_matches(observed, pin)) managed_backend_error("Different build")
+      observed
+    }
+  )
+  expect_identical(rubricllm_backend(managed = TRUE)$executable, "/current/console")
+  expect_identical(ordinary_scoring_backend(NULL)$executable, "/current/console")
+  expect_identical(ordinary_scoring_backend("/fallback/console")$executable, "/fallback/console")
+  paths <- "/fallback/console"
+  expect_identical(rubricllm_backend(managed = TRUE)$executable, "/fallback/console")
+  expect_identical(ordinary_scoring_backend(NULL)$executable, "/fallback/console")
+})

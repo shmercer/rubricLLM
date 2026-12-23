@@ -1,4 +1,4 @@
-prepared_preview_selection <- function(wire, item_id, trait) {
+prepared_preview_selection <- function(wire, item_id, trait, ordinary = FALSE) {
   protocol <- switch(paste(wire$provider, wire$endpoint, sep = "/"),
     "openai/decisions" = "openai-decisions-production-v1",
     "typesafe/systemone" = "typesafe-systemone-production-v1",
@@ -11,13 +11,13 @@ prepared_preview_selection <- function(wire, item_id, trait) {
   )
   batch <- wire$schema_version == 3L && identical(mode, "batch_native")
   openai_batch <- batch && identical(wire$provider, "openai") &&
-    identical(wire$endpoint, "responses") && !is.null(batch_pin)
+    identical(wire$endpoint, "responses") && (ordinary || !is.null(batch_pin))
   anthropic_batch <- batch && identical(wire$provider, "anthropic") &&
     identical(wire$endpoint, "messages") &&
-    wire$model %in% c("claude-haiku-5-5", "claude-sonnet-5-5")
+    (ordinary || wire$model %in% c("claude-haiku-5-5", "claude-sonnet-5-5"))
   gemini_batch <- batch && identical(wire$provider, "gemini") &&
     identical(wire$endpoint, "models.generate_content") &&
-    wire$model %in% c("gemini-3.5-flash-lite", "gemini-3.8-flash")
+    (ordinary || wire$model %in% c("gemini-3.5-flash-lite", "gemini-3.8-flash"))
   policy <- wire$execution$cache_policy %||% "off"
   explicit <- identical(policy, "explicit")
   if (openai_batch || anthropic_batch || gemini_batch) {
@@ -26,8 +26,8 @@ prepared_preview_selection <- function(wire, item_id, trait) {
     breakpoints <- wire$prompt$cache_breakpoints
     if (!identical(wire$prompt$structured_output, "native") ||
         !identical(wire$prompt$native_mechanism, mechanism) ||
-        isTRUE(wire$prompt$advanced) || !is.null(wire$execution$tier) ||
-        !is.null(wire$execution$bulk_limits) ||
+        (!ordinary && (isTRUE(wire$prompt$advanced) || !is.null(wire$execution$tier) ||
+                       !is.null(wire$execution$bulk_limits))) ||
         !(explicit && !gemini_batch && length(breakpoints) > 0L ||
           identical(policy, "off") && is.null(breakpoints))) {
       prepared_preview_unsupported(paste(
@@ -37,7 +37,7 @@ prepared_preview_selection <- function(wire, item_id, trait) {
     }
     protocol <- if (gemini_batch) "gemini-developer-batch-preparation-v1" else
       if (openai_batch) "openai-native-batch-v1" else "anthropic-native-batch-v1"
-    pin <- if (explicit || !openai_batch) study_batch_backend_role else batch_pin
+    pin <- if (explicit || !openai_batch || is.null(batch_pin)) study_batch_backend_role else batch_pin
     ttl <- if (explicit) {
       if (openai_batch) "30m" else wire$prompt$anthropic_cache_ttl %||% "5m"
     }

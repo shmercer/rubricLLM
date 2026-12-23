@@ -19,3 +19,26 @@ validation, optional enforced limits, request identity and safe recovery.
 Expose admitted experimental features through ordinary public configuration.
 Pass optional native Batch queue capacity to the backend and preserve the
 distinction between collect-only and operations that advance saved work.
+
+## Ordinary execution and managed compatibility
+
+Use ordinary configured credentials and an explicit supported public execution
+command. Ask JudgmentLLM for its versioned route capabilities. Do not hard-code
+a model allowlist or require study or billing approval records for ordinary
+compatible requests. Keep scientific checks, exact preparations, original store
+and credential identity, confirmed receipts, and the rules against duplicate
+submissions and unsafe retries. Keep local preparation and reopening offline.
+Carry cache opt-in and user-selected controls through the backend unchanged.
+
+Discover one trusted compatible backend for ordinary researchers. Accept
+reviewed versioned compatibility evidence for vetted runtimes. Preserve exact
+checks for frozen or historical artifacts and the supported fallback. Keep
+native storage authority and provider transport in JudgmentLLM.
+
+Expose `progress = NULL` for routines that can take about 15 seconds or longer.
+Report major phases promptly and include useful elapsed-time or count updates
+about every 15 seconds. Use the same behavior on Windows, macOS and Linux.
+`TRUE` enables progress in scripts and `FALSE` keeps the console quiet. Verify
+that messages arrive before return. Keep stdout, liveness, provider deadlines,
+execution, receipts and recovery independent of display. Use explicit caller
+deadlines and distinguish provider waits from local verification.

@@ -37,6 +37,49 @@ lifecycle_test_process <- function(response, exit = 0L) {
   list(status = exit, stdout = rubric_encode_json(response), stderr = "synthetic stderr")
 }
 
+test_that("Gemini cache status preserves counts and reports an unresolved charge", {
+  run <- lifecycle_test_run("gemini", "models.generate_content")
+  response <- jsonlite::parse_json(lifecycle_test_response(run)$stdout)
+  usage <- list(usage_version = 1L, create_intents = 3L, confirmed_resources = 1L,
+                unresolved_creates = 1L, rejected_creates = 1L, resources_with_usage = 1L,
+                confirmed_prefix_tokens = 4000L, estimated_storage_token_seconds = 14400000L,
+                actual_charge_usd = NULL)
+  response$data$gemini_cache_usage <- usage
+  verified <- scoring_lifecycle_response(lifecycle_test_process(response), "runs status", run, run$run_id)
+  expect_identical(verified$data$gemini_cache_usage, usage)
+  expect_true(verified$data$recovery_required)
+  expect_message(report_gemini_cache_recovery(verified$data), "may have incurred a charge")
+  expect_null(gemini_cache_recovery_guidance(list()))
+  expect_false(valid_gemini_cache_usage(usage, "openai"))
+
+  response$data$gemini_cache_usage$confirmed_resources <- 3L
+  expect_error(scoring_lifecycle_response(lifecycle_test_process(response), "runs status", run, run$run_id),
+               class = "rubricllm_backend_protocol_error")
+})
+
+test_that("saved Gemini preview labels the deferred provider wire", {
+  run <- lifecycle_test_run("gemini", "models.generate_content")
+  commitment <- function(value) {
+    bytes <- charToRaw(value)
+    list(sha256 = digest::digest(bytes, algo = "sha256", serialize = FALSE), byte_length = length(bytes))
+  }
+  cache <- list(version = 1L, protected_prefix = commitment("rubric prefix"), ttl_seconds = 3600L,
+                final_provider_wire = "deferred_until_cache_binding")
+  entry <- list(payload_text = "{}", prompt_text = "prompt", payload = commitment("{}"),
+                prompt = commitment("prompt"), gemini_named_cache = cache)
+  data <- c(list(prepared_request_preview_version = 1L, availability = "exact",
+                 preparation_run_id = run$run_id, requests = list(entry)),
+            unclass(run)[c("provider", "endpoint", "model", "mode")])
+  local_mocked_bindings(
+    original_scoring_target = function(...) list(run = run, seal = strrep("a", 64L)),
+    original_scoring_query = function(...) list(data = data)
+  )
+  expect_identical(preview_scoring_live(run, "001", progress = FALSE)$requests[[1L]]$gemini_named_cache,
+                   cache)
+  data$requests[[1L]]$gemini_named_cache$final_provider_wire <- "exact"
+  expect_error(preview_scoring_live(run, "001", progress = FALSE), class = "rubricllm_run_identity_error")
+})
+
 test_that("sealed generative resume sends 100000 as a decimal request limit", {
   run <- lifecycle_test_run("openai", "responses")
   seal <- strrep("a", 64L)
@@ -78,7 +121,7 @@ test_that("managed synthetic Decisions start delivers advisory progress", {
   run$endpoint <- "synthetic"
   received <- NULL
   consume <- function(bytes) received <<- bytes
-  local_mocked_bindings(run_backend_process = function(executable, args, timeout, stderr_callback) {
+  local_mocked_bindings(run_backend_process = function(executable, args, timeout, stderr_callback, ...) {
     expect_identical(executable, "fixture")
     expect_true("--decisions-progress" %in% args)
     stderr_callback(charToRaw("advisory progress\n"))

@@ -120,3 +120,41 @@ test_that("scoring progress probes the selected backend only for eligible calls"
   reply$stdout <- paste0('["', token, '"]')
   expect_false(check(TRUE))
 })
+
+test_that("a material phase is visible before return while stdout stays machine-readable", {
+  skip_if_not_installed("processx", "3.9.0")
+  if (.Platform$OS.type == "unix") skip_if(is.null(backend_exec_helper()))
+  local_mocked_bindings(rubric_interactive = function() FALSE)
+  path <- tempfile(fileext = ".R")
+  marker <- tempfile()
+  withr::defer(unlink(c(path, marker)))
+  writeLines(c("Sys.sleep(0.5)",
+               'writeLines("ready", commandArgs(TRUE)[[1L]])',
+               'cat("{\\"status\\":\\"ok\\"}\\n")'), path)
+  argv <- c("--vanilla", path, marker)
+  rscript <- file.path(R.home(), "bin", if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  messages <- character()
+  time <- 0L
+  clock <- function() {
+    time <<- time + 15L
+    c(elapsed = time)
+  }
+  for (enabled in c(TRUE, FALSE)) {
+    report <- scoring_work_progress(enabled, "Scoring", clock)
+    reply <- withCallingHandlers({
+      if (!is.null(report)) report("Verifying original results")
+      run_backend_process(rscript, argv, timeout = 5, on_poll = report)
+    }, message = function(condition) {
+      if (!length(messages)) expect_false(file.exists(marker))
+      messages <<- c(messages, conditionMessage(condition))
+      invokeRestart("muffleMessage")
+    })
+    expect_identical(jsonlite::parse_json(reply$stdout), list(status = "ok"))
+    expect_true(file.exists(marker))
+    unlink(marker)
+    if (enabled) {
+      expect_true(sum(grepl("Verifying original results", messages, fixed = TRUE)) >= 2)
+    } else expect_length(messages, 0L)
+    messages <- character()
+  }
+})

@@ -7,6 +7,7 @@
 #'   normalized results in canonical export order. The callback runs after the
 #'   full cut has been checked. Omit it to return a complete results data frame.
 #' @param chunk_size Maximum number of rows in a results chunk.
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @param timeout Seconds to wait for each local backend provenance or export
 #'   command. R-side verification and chunk delivery run after publication.
 #' @return The normalized rubric `results`, physical `usage` and verified
@@ -41,7 +42,8 @@
 #' @seealso [scoring_usage()], [scoring_status()]
 #' @export
 read_scoring_live_results <- function(run, backend = NULL, on_chunk = NULL, chunk_size = 1024L,
-                                      timeout = 3600) {
+                                      timeout = 3600, progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Scoring results")
   if (!is.null(on_chunk) && !is.function(on_chunk)) {
     stop("`on_chunk` must be a function or NULL.", call. = FALSE)
   }
@@ -49,6 +51,7 @@ read_scoring_live_results <- function(run, backend = NULL, on_chunk = NULL, chun
     stop("`chunk_size` must be a positive integer.", call. = FALSE)
   }
   live_timeout(timeout)
+  if (!is.null(report_progress)) report_progress("Verifying the original reference")
   target <- original_scoring_target(run, backend)
   run <- target$run
   fail <- function() original_scoring_error(run)
@@ -56,7 +59,9 @@ read_scoring_live_results <- function(run, backend = NULL, on_chunk = NULL, chun
   directory <- batch_path(target$status$artifacts$run_directory)
   if (!result_string(directory) || !identical(dirname(directory), file.path(run$store, "runs")) ||
       !result_sha256(basename(directory)) || !identical(saved_run_real_path(directory), directory)) fail()
-  report <- original_scoring_query(target, c("results", "provenance"), timeout = timeout)
+  if (!is.null(report_progress)) report_progress("Opening physical usage and provenance")
+  report <- original_scoring_query(target, c("results", "provenance"), timeout = timeout,
+                                   on_poll = report_progress)
   manifest <- report$data$manifest
   if (!live_object(manifest) || !is.list(manifest$files) ||
       !all(vapply(manifest$files, live_object, logical(1)))) fail()
@@ -75,12 +80,14 @@ read_scoring_live_results <- function(run, backend = NULL, on_chunk = NULL, chun
     stop("Cannot create temporary space to verify the generative result cut.", call. = FALSE)
   }
   on.exit(unlink(work, recursive = TRUE))
-  physical <- original_scoring_physical(manifest$files[[1L]], directory, work, run, manifest)
+  physical <- original_scoring_physical(manifest$files[[1L]], directory, work, run, manifest,
+                                        progress = report_progress)
   schedule <- if (has_schedule) original_scoring_assessments(manifest$files[[3L]], directory,
-    work, physical$links, fail)
+    work, physical$links, fail, progress = report_progress)
+  if (!is.null(report_progress)) report_progress("Opening normalized results")
   export <- original_scoring_query(target, c("results", "export"),
     c("--format", "jsonl", "--view", "canonical", "--high-water-mark",
-      format(manifest$result_high_water_mark, scientific = FALSE, trim = TRUE)), timeout = timeout)
+      format(manifest$result_high_water_mark, scientific = FALSE, trim = TRUE)), timeout = timeout, on_poll = report_progress)
   artifact <- result_export_file(export)
   if (!identical(export$run_id, run$run_id) || !live_store_matches(export$artifacts, run) ||
       !identical(export$data$result_high_water_mark, manifest$result_high_water_mark) ||
@@ -88,7 +95,8 @@ read_scoring_live_results <- function(run, backend = NULL, on_chunk = NULL, chun
       !result_count(export$data$row_count) || !result_string(artifact$path)) fail()
   path <- original_scoring_snapshot(artifact, directory, work, "results.jsonl", fail)
   cut <- original_scoring_rows(path, export$data$row_count, physical$links, run, manifest,
-                               schedule, work, on_chunk, chunk_size)
+                               schedule, work, on_chunk, chunk_size, progress = report_progress)
+  if (!is.null(report_progress)) report_progress("Verified results ready")
   structure(list(results = cut$results, usage = physical$usage, provenance = manifest,
                  assessments = cut$assessments, coverage = cut$coverage),
             class = "rubric_scoring_live_results")
@@ -151,7 +159,7 @@ original_scoring_scan <- function(path, count, fail, consume, chunk_size = 1024L
   if (length(pending) || offset != count) fail()
 }
 
-original_scoring_physical <- function(entry, directory, work, run, manifest) {
+original_scoring_physical <- function(entry, directory, work, run, manifest, progress = NULL) {
   fail <- function() original_scoring_error(run)
   path <- original_scoring_companion(entry, directory, work, fail)
   usage_chunks <- list()
@@ -175,6 +183,7 @@ original_scoring_physical <- function(entry, directory, work, run, manifest) {
     )
     usage_chunks[[length(usage_chunks) + 1L]] <<- usage
     link_chunks[[length(link_chunks) + 1L]] <<- links
+    if (!is.null(progress)) progress("Verifying physical usage", at[[length(at)]], entry$rows)
   })
   usage <- if (length(usage_chunks)) do.call(rbind, usage_chunks) else
     original_scoring_usage(list(), run, manifest)
@@ -188,7 +197,7 @@ original_scoring_physical <- function(entry, directory, work, run, manifest) {
   list(usage = usage, links = links)
 }
 
-original_scoring_assessments <- function(entry, directory, work, links, fail) {
+original_scoring_assessments <- function(entry, directory, work, links, fail, progress = NULL) {
   path <- original_scoring_companion(entry, directory, work, fail)
   if (entry$rows != nrow(links)) fail()
   fields <- c("item_id", "trait_id", "task_id", "request_uid")
@@ -201,6 +210,7 @@ original_scoring_assessments <- function(entry, directory, work, links, fail) {
     chunks[[length(chunks) + 1L]] <<- as.data.frame(stats::setNames(lapply(fields, function(field) {
       original_scoring_text(rows, field, fail, required = TRUE)
     }), fields))
+    if (!is.null(progress)) progress("Verifying the assessment schedule", at[[length(at)]], entry$rows)
   })
   plan <- if (length(chunks)) do.call(rbind, chunks) else as.data.frame(
     stats::setNames(rep(list(character()), length(fields)), fields)
@@ -213,7 +223,7 @@ original_scoring_assessments <- function(entry, directory, work, links, fail) {
 }
 
 original_scoring_rows <- function(path, count, links, run, manifest, plan, work, on_chunk,
-                                  chunk_size) {
+                                  chunk_size, progress = NULL) {
   fail <- function() original_scoring_error(run)
   selected <- which(!is.na(links$result_seq))
   sequences <- links$result_seq[selected]
@@ -241,6 +251,7 @@ original_scoring_rows <- function(path, count, links, run, manifest, plan, work,
       row
     })
     results <- rubric_result_frame(records)
+    if (!is.null(progress)) progress("Verifying scientific results", at[[length(at)]], count)
     if (!is.null(plan)) {
       outcomes[[length(outcomes) + 1L]] <<- results[c("status", "primary_score")]
     }

@@ -36,9 +36,8 @@ authorizing a retry. Inspection always reports every original request.}
 With \code{wait_seconds}, the default allows at least 30 seconds beyond the
 backend wait for startup and reporting.}
 
-\item{progress}{Show local inspection progress when \code{inspect = TRUE}.
-Dispatch progress requires POSIX. The default shows applicable progress
-in interactive R.}
+\item{progress}{Logical scalar or \code{NULL} for interactive defaults.
+Show progress during inspection, verification and retry dispatch.}
 
 \item{bundle_id}{Optional original OpenAI named cut returned by collection,
 for wave inspection. Omit to inspect the saved settled original cut.}

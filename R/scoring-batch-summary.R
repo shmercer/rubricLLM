@@ -38,12 +38,17 @@
 #' summary(audit)
 #' }
 #' @seealso [scoring_batch_usage()]
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @export
-summary.rubric_batch_audit <- function(object, ...) {
+summary.rubric_batch_audit <- function(object, ..., progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Batch audit summary")
   if (!identical(object$verification, "verified")) {
     stop("Expected a verified audit from scoring_batch_provenance().", call. = FALSE)
   }
-  batch_audit_summary(object, batch_usage_rows(object),
+  if (!is.null(report_progress)) report_progress("Aggregating verified Batch attempts")
+  usage <- batch_usage_rows(object)
+  if (!is.null(report_progress)) report_progress("Summarizing provider usage")
+  batch_audit_summary(object, usage,
                       known_tokens = isTRUE(object$original_multi_job) || isTRUE(object$includes_retries))
 }
 

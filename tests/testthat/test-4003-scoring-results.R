@@ -57,14 +57,14 @@ test_that("saved result access checks only the selected console's exact build", 
         '"package_payload_sha256":"', payload, '"}}'
       ))
     },
-    decisions_results_call = function(operation, run, backend, digest) {
+    decisions_results_call = function(operation, run, backend, digest, ...) {
       expect_identical(operation, "open-decisions")
       expect_identical(backend$executable, compatible)
       digest
     },
     read_decisions_handoff = function(cut, run) cut,
     verify_decisions_result_source = function(...) NULL,
-    read_decisions_results = function(cut, receipt, run) cut
+    read_decisions_results = function(cut, receipt, run, ...) cut
   )
   expect_error(scoring_results(run), "does not match the reviewed",
                class = "rubricllm_backend_command_error")
@@ -190,7 +190,7 @@ test_that("reopen binds the saved preparation identity to the sealed manifest", 
         artifacts = list(handoff = handoff)
       )))
     },
-    read_decisions_results = function(cut, receipt, run) {
+    read_decisions_results = function(cut, receipt, run, ...) {
       result_reads <<- result_reads + 1L
       receipt$bundle_id
     }
@@ -232,7 +232,7 @@ test_that("one exact reference is saved and explicit historical selection stays 
       document <<- args[[3]]
       ""
     },
-    decisions_results_call = function(operation, run, backend, digest = NULL) {
+    decisions_results_call = function(operation, run, backend, digest = NULL, ...) {
       calls <<- c(calls, operation)
       if (identical(digest, pinned) && !available) {
         stop(errorCondition("Saved cut is unavailable.", class = "rubricllm_backend_command_error"))
@@ -241,7 +241,7 @@ test_that("one exact reference is saved and explicit historical selection stays 
     },
     read_decisions_handoff = function(cut, run) cut$digest,
     verify_decisions_result_source = function(cut, receipt, run) verified <<- c(verified, receipt),
-    read_decisions_results = function(cut, receipt, run) receipt
+    read_decisions_results = function(cut, receipt, run, ...) receipt
   )
   expect_error(scoring_results(store), "No saved", class = "rubricllm_result_reference_error")
   expect_length(calls, 0L)
@@ -377,4 +377,28 @@ test_that("the Linux helper guards reference identity, size and file type", {
   expect_identical(snapshot$digest, digest)
   save_decisions_result_reference(run, digest, snapshot)
   expect_identical(read_decisions_result_reference(run), snapshot)
+})
+
+test_that("verified Decisions JSONL streams past the historical aggregate limit", {
+  directory <- withr::local_tempdir()
+  rows <- rep(as.character(jsonlite::toJSON(list(value = strrep("x", 2048)), auto_unbox = TRUE)),
+              8200L)
+  temporary <- file.path(directory, "payload")
+  writeLines(rows, temporary, useBytes = TRUE)
+  sha <- digest::digest(temporary, algo = "sha256", file = TRUE)
+  relative <- decisions_object_path(sha)
+  path <- file.path(directory, relative)
+  dir.create(dirname(path), recursive = TRUE)
+  expect_true(file.rename(temporary, path))
+  descriptor <- list(name = "questions.jsonl", rows = length(rows), schema_version = 1L,
+                     artifact = list(schema_version = 1L, media_type = "application/x-ndjson",
+                                     sha256 = sha, relative_path = relative,
+                                     byte_length = as.numeric(file.size(path))))
+  expect_gt(descriptor$artifact$byte_length, 16L * 1024L^2)
+  result <- read_audit_records(descriptor, directory, stream = TRUE)
+  expect_length(result, length(rows))
+  expect_identical(result[[length(result)]]$value, strrep("x", 2048))
+  descriptor$rows <- descriptor$rows - 1L
+  expect_error(read_audit_records(descriptor, directory, stream = TRUE),
+               "does not match its published byte length or SHA-256")
 })

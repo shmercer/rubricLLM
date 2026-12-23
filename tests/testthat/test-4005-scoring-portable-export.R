@@ -20,7 +20,7 @@ test_that("portable exports only report completeness supported before publicatio
       expect_true(inspect)
       list(backend = backend, status = status)
     },
-    run_backend_process = function(executable, args) {
+    run_backend_process = function(executable, args, ...) {
       expect_identical(args[1:2], c("results", "export"))
       list(status = 0L, stdout = rubric_encode_json(envelope))
     }

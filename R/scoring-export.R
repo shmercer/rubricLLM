@@ -9,6 +9,8 @@
 #' @param directory A new directory under an existing parent.
 #' @param backend `NULL` for ordinary [rubricllm_backend()] discovery or the
 #'   path or descriptor of a reviewed JudgmentLLM console.
+#' @param progress Logical scalar or `NULL` for interactive progress.
+#' @param timeout Seconds to allow for the local backend export.
 #' @return Invisibly, a list with paths `results` and `export` to the two files.
 #' @details JudgmentLLM publishes a derived snapshot locally. This operation
 #'   does not collect from a provider, continue scheduling, or retry work.
@@ -25,7 +27,11 @@
 #'   [publish_scoring_results()] and [scoring_results()]. For a verified Batch
 #'   cut, use [scoring_batch_coverage()] and its assessment and usage tables.
 #' @export
-export_scoring_results <- function(run, directory, backend = NULL) {
+export_scoring_results <- function(run, directory, backend = NULL, progress = NULL,
+                                   timeout = 3600) {
+  report_progress <- scoring_work_progress(progress, "Scoring export")
+  live_timeout(timeout)
+  if (!is.null(report_progress)) report_progress("Checking the saved run")
   run <- scoring_saved_handle(run)
   if (!run$mode %in% live_modes) {
     stop("Use the verified cut reader for a native Batch run.",
@@ -53,11 +59,13 @@ export_scoring_results <- function(run, directory, backend = NULL) {
     }
   }, add = TRUE)
 
-  backend <- saved_run_backend(backend)
+  if (is.null(run$managed_backend_payload_sha256)) backend <- saved_run_backend(backend)
   target <- scoring_lifecycle_target(run, backend, inspect = TRUE)
+  if (!is.null(report_progress)) report_progress("Publishing the original results")
   reply <- run_backend_process(
     target$backend$executable,
-    c("results", "export", "--run", run$run_id, "--store", run$store, "--json")
+    c("results", "export", "--run", run$run_id, "--store", run$store, "--json"),
+    timeout = timeout, on_poll = report_progress
   )
   if (!identical(reply$status, 0L)) {
     stop("JudgmentLLM could not publish results from the original run.", call. = FALSE)
@@ -73,6 +81,7 @@ export_scoring_results <- function(run, directory, backend = NULL) {
       !isTRUE(fs::file_info(source, follow = FALSE, fail = FALSE)$type == "file")) {
     stop("JudgmentLLM returned an export outside the verified original run.", call. = FALSE)
   }
+  if (!is.null(report_progress)) report_progress("Copying and verifying the export")
   if (!isTRUE(file.copy(source, files$results, copy.mode = FALSE, copy.date = FALSE))) {
     stop("Could not copy the published results into the export directory.", call. = FALSE)
   }
@@ -91,6 +100,7 @@ export_scoring_results <- function(run, directory, backend = NULL) {
   }
   writeLines(enc2utf8(metadata), files$export, useBytes = TRUE)
   complete <- TRUE
+  if (!is.null(report_progress)) report_progress("Verified export saved")
   invisible(files)
 }
 

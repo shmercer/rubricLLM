@@ -50,6 +50,7 @@
 #'   score fields for each assessment with no result in the selected cut.
 #'   The wide table includes completely missing essays and traits. Missing
 #'   assessments add no attempts or probability rows.
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @export
 #' @examples
 #' path <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")
@@ -62,7 +63,8 @@
 #' attr(scores, "attempt_counts")
 #' as_probability_table(results, attempt_ids = choices)
 as_score_table <- function(results, layout = c("long", "wide"), value = NULL,
-                           attempt_ids = NULL) {
+                           attempt_ids = NULL, progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Score table")
   layout <- match.arg(layout)
   if (layout == "wide") {
     fields <- c("category_label", "numeric_category_value", "modal_category_label",
@@ -75,7 +77,9 @@ as_score_table <- function(results, layout = c("long", "wide"), value = NULL,
     stop("`value` applies only to wide scores.", call. = FALSE)
   }
 
+  if (!is.null(report_progress)) report_progress("Checking result and attempt identities")
   analysis <- rubric_analysis(results, attempt_ids)
+  if (!is.null(report_progress)) report_progress("Assembling the score table")
   if (layout == "wide") {
     table <- wide_score_table(analysis, value)
     attr(table, "value") <- value
@@ -84,16 +88,20 @@ as_score_table <- function(results, layout = c("long", "wide"), value = NULL,
     if (!is.null(analysis$plan)) table <- analysis_include_missing(table, analysis$plan)
     row.names(table) <- NULL
   }
+  if (!is.null(report_progress)) report_progress("Score table ready")
   analysis_metadata(table, analysis)
 }
 
 #' @rdname as_score_table
 #' @export
-as_probability_table <- function(results, attempt_ids = NULL) {
+as_probability_table <- function(results, attempt_ids = NULL, progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Probability table")
+  if (!is.null(report_progress)) report_progress("Checking result and attempt identities")
   analysis <- rubric_analysis(results, attempt_ids)
   visible <- which(analysis$visible)
   levels <- analysis$rows$resolved_levels[visible]
   probabilities <- analysis$rows$probabilities[visible]
+  if (!is.null(report_progress)) report_progress("Expanding the reported rubric probabilities")
   sizes <- vapply(levels, nrow, integer(1))
   table <- analysis$attempts[rep(visible, sizes), ]
   table$level_order <- sequence(sizes)
@@ -103,6 +111,7 @@ as_probability_table <- function(results, attempt_ids = NULL) {
     if (is.null(p)) rep(NA_real_, size) else p
   }, probabilities, sizes)))
   row.names(table) <- NULL
+  if (!is.null(report_progress)) report_progress("Probability table ready")
   analysis_metadata(table, analysis)
 }
 

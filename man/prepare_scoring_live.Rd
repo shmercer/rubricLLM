@@ -5,9 +5,22 @@
 \alias{preview_scoring_live}
 \title{Prepare an original generative scoring run}
 \usage{
-prepare_scoring_live(spec, run_dir, backend = NULL, timeout = 3600)
+prepare_scoring_live(
+  spec,
+  run_dir,
+  backend = NULL,
+  timeout = 3600,
+  progress = NULL
+)
 
-preview_scoring_live(run, item_id, trait = NULL, backend = NULL)
+preview_scoring_live(
+  run,
+  item_id,
+  trait = NULL,
+  backend = NULL,
+  progress = NULL,
+  timeout = 3600
+)
 }
 \arguments{
 \item{spec}{A typed \code{\link[=scoring_spec]{scoring_spec()}} with an explicit provider, endpoint,
@@ -21,6 +34,12 @@ path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_back
 
 \item{timeout}{Positive finite time limit in seconds for the scoring process.
 For recovery-safe scoring it applies separately to prepare and start.}
+
+\item{progress}{Logical scalar or \code{NULL}. The default (\code{NULL}) requests
+progress in interactive R. Use \code{FALSE} for quiet scoring or \code{TRUE} to
+request it in scripts as well. The reviewed managed backend supports
+advisory progress in live and bulk-live modes. Original generative bulk
+runs can report physical requests in flight and the observed peak.}
 
 \item{run}{A saved original generative scoring handle or its directory.}
 
@@ -42,6 +61,9 @@ Use \code{\link[=resume_scoring]{resume_scoring()}} to start or continue the sam
 backend preserves completed work and unresolved submissions. It sends
 only eligible original requests. Keep the staged inputs, configuration
 and original local store. Use the same provider account on continuation.
+For Gemini named caching, prepared previews report the protected prefix
+commitment and time-to-live. The final provider body depends on the cache
+resource resolved during execution.
 }
 \seealso{
 \code{\link[=read_scoring_run]{read_scoring_run()}}, \code{\link[=scoring_status]{scoring_status()}}, \code{\link[=resume_scoring]{resume_scoring()}}

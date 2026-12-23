@@ -9,7 +9,8 @@ read_scoring_live_results(
   backend = NULL,
   on_chunk = NULL,
   chunk_size = 1024L,
-  timeout = 3600
+  timeout = 3600,
+  progress = NULL
 )
 }
 \arguments{
@@ -26,6 +27,8 @@ full cut has been checked. Omit it to return a complete results data frame.}
 
 \item{timeout}{Seconds to wait for each local backend provenance or export
 command. R-side verification and chunk delivery run after publication.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 The normalized rubric \code{results}, physical \code{usage} and verified

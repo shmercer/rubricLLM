@@ -38,6 +38,10 @@
 #'   `data$unresolved_submissions`, `data$submission_certainty`,
 #'   `data$executor_active` and `data$recovery_required` alongside
 #'   `run_status`. The saved handle remains the receipt of the original launch.
+#'   For Gemini named caching, `data$gemini_cache_usage`, when available,
+#'   reports confirmed resources, unresolved and rejected creation attempts,
+#'   reported prefix tokens and estimated storage token-seconds. Actual charges
+#'   can remain unknown. Keep the saved run if cache creation is unresolved.
 #' @details `scoring_status()` reads committed local state without credentials
 #'   or the original assessment files. If the launch outcome is unknown or
 #'   interrupted and the receipt lacks an ID, status can show the sole matching
@@ -112,6 +116,7 @@ scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
   }
   if (run$mode == "batch_native") {
     status <- scoring_batch_status(run, backend, original_job_offset = as.integer(original_job_offset))
+    if (interactive()) report_gemini_cache_recovery(status$data)
     if (interactive() && !is.null(status$data$original_progress)) {
       jobs <- status$data$original_progress
       message(sprintf("Batch originals: %d prepared, %d accepted, %d unsubmitted, %d uncertain.",
@@ -148,7 +153,38 @@ scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
   if (is.null(target$run$run_id)) {
     return(list(candidate_run_id = target$status$run_id, candidate_status = target$status))
   }
+  if (interactive()) report_gemini_cache_recovery(target$status$data)
   target$status
+}
+
+valid_gemini_cache_usage <- function(usage, provider) {
+  if (is.null(usage)) return(TRUE)
+  counts <- c("create_intents", "confirmed_resources", "unresolved_creates",
+              "rejected_creates", "resources_with_usage")
+  estimates <- c("confirmed_prefix_tokens", "estimated_storage_token_seconds")
+  if (!identical(provider, "gemini") ||
+      !result_has_fields(usage, c("usage_version", counts, estimates, "actual_charge_usd")) ||
+      !identical(usage$usage_version, 1L) ||
+      !all(vapply(usage[counts], result_count, logical(1))) ||
+      !all(vapply(usage[estimates], function(value) is.null(value) || result_count(value), logical(1)))) {
+    return(FALSE)
+  }
+  charge <- usage$actual_charge_usd
+  (is.null(charge) || (result_number(charge) && charge >= 0)) &&
+    usage$resources_with_usage <= usage$confirmed_resources &&
+    sum(usage$confirmed_resources, usage$unresolved_creates, usage$rejected_creates) <= usage$create_intents
+}
+
+gemini_cache_recovery_guidance <- function(data) {
+  unresolved <- data$gemini_cache_usage$unresolved_creates
+  if (!is.null(unresolved) && unresolved > 0) {
+    "Gemini cache creation is unresolved and may have incurred a charge. Keep the saved run and reconcile the original creation evidence before continuing."
+  }
+}
+
+report_gemini_cache_recovery <- function(data) {
+  hint <- gemini_cache_recovery_guidance(data)
+  if (!is.null(hint)) message(hint)
 }
 
 #' @rdname scoring_status
@@ -369,7 +405,15 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
 
 scoring_run_backend <- function(run, backend) {
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
-  backend <- rubricllm_backend(backend)
+  check <- function(path) check_scoring_run_backend(run, rubricllm_backend(path))
+  if (!is.null(run$managed_backend_payload_sha256) && implicit_backend_selection(backend)) {
+    matched <- find_compatible_backend(check)
+    if (!is.null(matched)) return(matched)
+  }
+  check(backend)
+}
+
+check_scoring_run_backend <- function(run, backend) {
   if (!identical(backend$version, run$backend_version)) {
     stop(errorCondition("Use the backend version recorded in the original scoring handle.",
                         class = "rubricllm_unsupported_backend_version", run = run))
@@ -385,7 +429,7 @@ scoring_run_backend <- function(run, backend) {
 
 scoring_lifecycle_call <- function(command, run, backend, extra = character(),
                                    api_key = NULL, timeout = 30, run_id = run$run_id,
-                                   stderr_callback = NULL) {
+                                   stderr_callback = NULL, on_poll = NULL) {
   name <- paste(command, collapse = " ")
   args <- c(command, if (!is.null(run_id)) c("--run", run_id),
             "--store", run$store, extra, "--json")
@@ -393,16 +437,16 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     if (name %in% c("resume", "runs resume")) {
       provider <- if (run$provider != "mock") run$provider
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout,
-                                     stderr_callback = stderr_callback)
+                                     stderr_callback = stderr_callback, on_poll = on_poll)
     } else if (identical(name, "runs start") &&
                (bound_rubric_decisions_route(run) || original_scoring_run(run))) {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      check_configured = TRUE, timeout = timeout,
-                                     stderr_callback = stderr_callback)
+                                     stderr_callback = stderr_callback, on_poll = on_poll)
     } else if (!is.null(stderr_callback)) {
-      run_backend_process(backend$executable, args, timeout = timeout, stderr_callback = stderr_callback)
+      run_backend_process(backend$executable, args, timeout = timeout, stderr_callback = stderr_callback, on_poll = on_poll)
     } else {
-      run_backend_process(backend$executable, args, timeout = timeout)
+      run_backend_process(backend$executable, args, timeout = timeout, on_poll = on_poll)
     },
     rubricllm_backend_process_error = function(e) {
       e$run <- run
@@ -425,6 +469,7 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     if (original_scoring_run(run)) {
       hint <- original_scoring_diagnostic(name, error) %||% hint
     }
+    hint <- gemini_cache_recovery_guidance(response$data) %||% hint
     hint <- scoring_storage_guidance(response$data$storage_failure) %||% hint
     stop(errorCondition(
       sprintf("JudgmentLLM %s returned %s (exit %d). %s",
@@ -475,12 +520,14 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
   if (!is.null(response$run_status)) {
     data <- response$data
     if (!live_run_scope(response$artifacts, data, run)) invalid()
+    if (!valid_gemini_cache_usage(data$gemini_cache_usage, run$provider)) invalid()
     certainty <- data[["submission_certainty"]]
     if (!result_has_fields(certainty, c("not_started", "not_submitted", "unknown", "accepted")) ||
         !all(vapply(certainty, result_count, logical(1))) ||
         !"executor_active" %in% names(data) ||
         (!is.null(data[["executor_active"]]) && !live_flag(data[["executor_active"]])) ||
-        !live_flag(data[["recovery_required"]])) invalid()
+        !live_flag(data[["recovery_required"]]) ||
+        (!is.null(gemini_cache_recovery_guidance(data)) && !data[["recovery_required"]])) invalid()
   } else {
     if (!result_has_fields(response$artifacts, character())) invalid()
     if (command == "runs list" && outcome == "completed") {

@@ -403,7 +403,7 @@ test_that("verified generative scoring defaults to one saved preparation and ori
       expect_identical(capability, "generative-original-live-v1")
       TRUE
     },
-    stage_original_scoring = function(wire, run_dir, selected, timeout) {
+    stage_original_scoring = function(wire, run_dir, selected, timeout, progress) {
       calls <<- c(calls, "prepare")
       expect_identical(selected, backend)
       expect_identical(wire$execution$mode, "bulk_live")

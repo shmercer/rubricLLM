@@ -2,7 +2,8 @@
 #'
 #' Find the selected console and check its version and installed build identity
 #' offline. Use a trusted installation. Discovery follows [rubricllm_backend()]
-#' and keeps the selected console even when the check finds a problem.
+#' and prefers the current reviewed managed build on `PATH` when available.
+#' The check reports problems with an explicitly selected console.
 #'
 #' @param provider Optional exact lowercase JudgmentLLM provider ID for a
 #'   local API-key presence check (see [check_llm_api_keys()]). The check uses
@@ -55,7 +56,7 @@ check_setup <- function(provider = NULL, executable = NULL,
   }
 
   backend <- tryCatch(
-    rubricllm_backend(executable),
+    ordinary_scoring_backend(executable),
     rubricllm_backend_not_found = function(e) e,
     rubricllm_backend_process_error = function(e) e,
     rubricllm_backend_version_failed = function(e) e,

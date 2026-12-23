@@ -1,5 +1,35 @@
 # JudgmentLLM compatibility contract
 
+## Ordinary managed setup
+
+Install the reviewed JudgmentLLM build in a trusted local Python environment.
+Put its console on PATH, or set the rubricLLM backend option if you use more
+than one installation. Use `rubricllm_backend(managed = TRUE)` to verify the
+ordinary managed setup without provider credentials. Automatic managed PATH
+discovery prefers the current reviewed build and can use the supported
+fallback. A console you name explicitly is checked directly so setup errors
+point to that selection.
+
+A managed installation can report a vetted runtime through the versioned
+compatibility contract. Researchers do not need to approve a Python hash,
+runtime profile identifier or model-specific study record. If the ordinary
+installation is incompatible, follow the [JudgmentLLM managed setup
+guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/managed-authority.md)
+to install its supported fallback. Keep the original store and installed
+backend required by an existing saved run. With automatic PATH discovery,
+rubricLLM can find the reviewed build recorded for that run when multiple
+installations are available. A different runtime can open or continue a run
+only where JudgmentLLM has verified that compatibility.
+
+Provide normally configured credentials for an explicit execution command.
+Planning, exact previews, local discovery, and verified result reopening do
+not use provider credentials. Request opt-in caching only through the
+typed execution and prompt controls on an installed route that supports it.
+Use `progress = TRUE` in a script to see useful phase, count and elapsed time
+messages. `FALSE` suppresses progress without changing deadlines, recovery or
+what the provider receives.
+
+
 This records the installed JudgmentLLM console boundary for preflight,
 results, and live or managed bulk-live scoring. Scoring acceptance uses the
 offline mock route.

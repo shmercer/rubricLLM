@@ -1,3 +1,28 @@
+# Display only local phase and count information. The reporter does not own
+# the process deadline, cadence of provider polling, or recovery state.
+scoring_work_progress <- function(progress, operation, clock = proc.time) {
+  if (!is.null(progress) && !live_flag(progress)) {
+    stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
+  }
+  if (identical(progress, FALSE) || (is.null(progress) && !rubric_interactive())) return(NULL)
+  started <- last <- clock()[["elapsed"]]
+  phase <- NULL
+  active <- TRUE
+  function(stage = NULL, completed = NULL, total = NULL, unit = "records") {
+    if (!active) return(invisible(NULL))
+    now <- clock()[["elapsed"]]
+    changed <- !is.null(stage) && !identical(stage, phase)
+    if (!is.null(stage)) phase <<- stage
+    if (is.null(phase) || (!changed && now - last < 15)) return(invisible(NULL))
+    last <<- now
+    counts <- if (!is.null(completed)) sprintf(" (%.0f/%.0f %s)", completed, total, unit) else ""
+    elapsed <- max(0, floor(now - started))
+    tryCatch(message(sprintf("%s | %s%s | %.0f s elapsed", operation, phase, counts, elapsed)),
+             error = function(e) active <<- FALSE)
+    invisible(NULL)
+  }
+}
+
 scoring_progress_supported <- function(wire, backend, progress, os_type = .Platform$OS.type) {
   openai_decisions_route(wire) && grouped_decisions_spec(wire) &&
     scoring_progress_requested(progress, os_type) &&

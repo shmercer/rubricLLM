@@ -8,16 +8,24 @@
 \alias{print_scoring_preflight}
 \title{Validate, plan, and preview scoring offline}
 \usage{
-validate_scoring(spec, backend = NULL, exhaustive_rendering = FALSE)
+validate_scoring(
+  spec,
+  backend = NULL,
+  exhaustive_rendering = FALSE,
+  progress = NULL,
+  timeout = 3600
+)
 
-plan_scoring(spec, backend = NULL)
+plan_scoring(spec, backend = NULL, progress = NULL, timeout = 3600)
 
 preview_scoring(
   spec,
   item_id = NULL,
   trait = NULL,
   backend = NULL,
-  prepared = FALSE
+  prepared = FALSE,
+  progress = NULL,
+  timeout = 3600
 )
 
 print_scoring_preflight(result)
@@ -31,6 +39,11 @@ executable path, or a descriptor returned by \code{\link[=rubricllm_backend]{rub
 \item{exhaustive_rendering}{Logical. Use \code{TRUE} to ask JudgmentLLM to
 render every actual request during validation, including grouped requests.
 The backend's default is standard validation (\code{FALSE}).}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress. Set
+\code{TRUE} for phase and elapsed-time messages in scripts, or \code{FALSE} for quiet operation.}
+
+\item{timeout}{Seconds to allow for the local JudgmentLLM command.}
 
 \item{item_id}{One exact character response ID, including any leading zeros.
 Omit only to request the redacted report for an explicit-cache configuration.}
@@ -113,16 +126,16 @@ preparation metadata.
 \item \code{print_scoring_preflight()} prints a compact view and invisibly returns
 the original envelope.
 }
+
+Supported plans and exact prepared previews report an advisory storage
+estimate in \code{data$storage_estimate}. Values describe additional retained
+and peak bytes and available space at the named location. A forecast
+shortage is informational and requires no storage settings.
 }
 \description{
 Validate, plan, and preview scoring offline
 }
 \details{
-Supported plans and exact prepared previews report an advisory storage
-estimate in \code{data$storage_estimate}. Values describe additional retained
-and peak bytes and available space at the named location. A forecast
-shortage is informational and requires no storage settings.
-
 All three commands require the reviewed installed backend. They
 operate locally without credentials, provider requests, or durable runs.
 Relative response, rubric, exemplar, template, and output paths refer to
@@ -164,8 +177,7 @@ template, and capability diagnostics. Preview availability depends on the
 route and execution mode in the pinned backend. Supply a member trait ID
 to select a whole group. For multiple generative requests, the backend
 requires a trait. In rendered mode Decisions defaults to the first
-planned request when the trait is omitted. The local launcher allows 30
-seconds per command and 1 MiB of output per stream for ordinary preflight.
+planned request when the trait is omitted. The local launcher bounds ordinary preflight output at 1 MiB per stream.
 The rendered preview carries
 the installed CLI's rendering and available metadata. Provider roles and
 a complete prepared provider payload are outside the rendered preview.

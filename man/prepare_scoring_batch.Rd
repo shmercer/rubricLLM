@@ -16,7 +16,8 @@ prepare_scoring_batch(
   queue_input_tokens = NULL,
   queue_utilization_percent = NULL,
   timeout = NULL,
-  batch_capacity = NULL
+  batch_capacity = NULL,
+  progress = NULL
 )
 
 submit_scoring_batch(
@@ -26,7 +27,8 @@ submit_scoring_batch(
   timeout = 3600,
   mock_fixture = NULL,
   deadline_seconds = 30,
-  max_io_steps = 1024L
+  max_io_steps = 1024L,
+  progress = NULL
 )
 }
 \arguments{
@@ -71,6 +73,9 @@ physical requests. Responses and Gemini use estimated input tokens.
 Use the total limit or the available allowance for this saved run.
 Omit the list to rely on provider acceptance. Requires managed native
 Batch with cache off. Use one queue allowance.}
+
+\item{progress}{Logical scalar or \code{NULL}. The default reports progress in
+interactive R and RStudio. Set \code{TRUE} in scripts or \code{FALSE} to stay quiet.}
 
 \item{run}{A prepared handle or the path to its original directory.}
 

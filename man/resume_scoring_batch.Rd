@@ -10,7 +10,8 @@ resume_scoring_batch(
   api_key = NULL,
   timeout = 60,
   deadline_seconds = 30,
-  max_io_steps = 1024L
+  max_io_steps = 1024L,
+  progress = NULL
 )
 }
 \arguments{
@@ -32,6 +33,8 @@ waves allow up to 30 seconds.}
 
 \item{max_io_steps}{Positive whole-number limit for the pass. Historical
 waves allow up to 1,024 steps.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 The JudgmentLLM response envelope, with an updated run view in

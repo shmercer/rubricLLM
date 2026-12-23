@@ -18,7 +18,7 @@ backend_process_error <- function(message, class, ...) {
 # captured stderr. Stdout retains its usual independent capture limit.
 run_backend_process <- function(executable, args, env = backend_process_env(),
                                 timeout = 30, max_output_bytes = 1048576L,
-                                stderr_callback = NULL) {
+                                stderr_callback = NULL, on_poll = NULL) {
   stopifnot(is.character(env), length(env) > 0L, !anyNA(env),
             !is.null(names(env)), all(nzchar(names(env))), !anyNA(names(env)),
             is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0,
@@ -26,7 +26,8 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
             is.finite(max_output_bytes), max_output_bytes >= 1,
             max_output_bytes < .Machine$integer.max,
             max_output_bytes == floor(max_output_bytes),
-            is.null(stderr_callback) || is.function(stderr_callback))
+            is.null(stderr_callback) || is.function(stderr_callback),
+            is.null(on_poll) || is.function(on_poll))
   launch_error <- function() {
     backend_process_error(
       paste0("Could not start JudgmentLLM. Check the executable and its ",
@@ -90,7 +91,7 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
     suppressWarnings({
       if (unix && !backend_exec_started(process, deadline)) launch_error()
       collect_backend_output(process, deadline, max_output_bytes, stderr_callback,
-                             if (!is.null(stderr_pipe)) stderr_pipe[[2L]])
+                             if (!is.null(stderr_pipe)) stderr_pipe[[2L]], on_poll)
     }),
     error = function(e) {
       if (inherits(e, "rubricllm_backend_process_error")) stop(e)
@@ -155,7 +156,7 @@ backend_launcher_format <- function(executable) {
 }
 
 collect_backend_output <- function(process, deadline, limit, stderr_callback = NULL,
-                                   stderr_pipe = NULL) {
+                                   stderr_pipe = NULL, on_poll = NULL) {
   channels <- list(stdout = process$get_output_connection(),
                    stderr = if (is.null(stderr_pipe)) process$get_error_connection() else stderr_pipe)
   reads <- list(stdout = process$read_output_bytes, stderr = process$read_error_bytes)
@@ -174,6 +175,7 @@ collect_backend_output <- function(process, deadline, limit, stderr_callback = N
       backend_process_error("The JudgmentLLM process timed out.",
                             "rubricllm_backend_timeout")
     }
+    if (!is.null(on_poll)) on_poll()
     wait_ms <- ceiling(min(remaining * 1000, 100))
     if (!pipes_open) {
       process$wait(wait_ms)

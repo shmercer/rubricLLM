@@ -84,8 +84,12 @@
 #'   returns the ID as the `bundle_id` attribute. Use an explicit ID to
 #'   reopen that cut without credentials. For a V19 final cut saved by
 #'   collection, omit the ID to reopen the exact referenced V4 audit.
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @export
-scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_retries = FALSE) {
+scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_retries = FALSE,
+                                     progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Batch audit")
+  if (!is.null(report_progress)) report_progress("Verifying the saved Batch reference")
   if (!live_flag(include_retries)) stop("`include_retries` must be TRUE or FALSE.", call. = FALSE)
   original <- run
   run <- scoring_saved_handle(run)
@@ -116,12 +120,12 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
   if (batch_study_waves(run)) {
     backend <- scoring_run_backend(run, backend)
     check_study_batch_backend(run, backend)
-    return(read_batch_wave_audit(run, backend, bundle_id, settled_cut))
+    return(read_batch_wave_audit(run, backend, bundle_id, settled_cut, report_progress))
   }
   if (batch_anthropic_waves(run)) {
     backend <- scoring_run_backend(run, backend)
     check_anthropic_wave_backend(run, backend, reading = TRUE)
-    return(read_batch_wave_audit(run, backend, bundle_id, settled_cut))
+    return(read_batch_wave_audit(run, backend, bundle_id, settled_cut, report_progress))
   }
   preparation <- if (run$provider == "anthropic") read_anthropic_batch_preparation(run)
   model <- preparation[["generation"]][["model"]]
@@ -216,10 +220,10 @@ check_batch_audit_receipt <- function(audit, run, backend, openai, direct_haiku 
 
 # The public reader and Anthropic recovery check their selected backend before
 # sharing the same named-cut verification and manifest binding.
-verify_batch_audit <- function(run, backend, bundle_id, settled_cut = NULL) {
+verify_batch_audit <- function(run, backend, bundle_id, settled_cut = NULL, progress = NULL) {
   args <- c("--bundle-id", bundle_id,
             if (!is.null(settled_cut)) c("--settled-audit-sha256", settled_cut$audit_manifest_sha256))
-  response <- batch_call("provenance", run, backend, args)
+  response <- batch_call("provenance", run, backend, args, reporter = progress)
   if (response$status == "error") batch_command_error(response, run)
   batch_audit_manifest(response, run, bundle_id)
   if (!is.null(settled_cut)) {

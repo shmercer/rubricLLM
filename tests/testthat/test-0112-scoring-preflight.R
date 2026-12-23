@@ -54,7 +54,8 @@ test_that("native Batch preflight stages only the ordered response records and c
   expect_error(scoring_json(spec), "requires a response file")
   live <- spec
   live$execution <- execution_spec("live")
-  expect_error(plan_scoring(live), "only on supported native Batch routes")
+  expect_identical(plan_scoring(live)$data$logical_tasks, 3L)
+  expect_false(file.exists(paths[[3L]]))
   modified <- spec
   modified$input$ID[2L] <- "007"
   expect_error(plan_scoring(modified), "must be unique")
@@ -65,7 +66,7 @@ test_that("native Batch preflight stages only the ordered response records and c
   expect_error(plan_scoring(modified), "allow_empty_text")
   modified$input <- as.data.frame(responses)
   expect_error(plan_scoring(modified), "mapped with rubric_responses")
-  expect_length(paths, 2L)
+  expect_length(paths, 3L)
 })
 
 test_that("prepared preview requires explicit selectors and a capable reviewed console", {
@@ -260,7 +261,10 @@ test_that("Responses Batch prepared preview requires a scoped console and exact 
   }, rubricllm_backend = function(...) stop(errorCondition(
     "No test console.", class = "rubricllm_backend_not_found"
   )))
-  local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend discovery."))
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture"),
+    backend_ordinary_capabilities = function(...) character()
+  )
   variants <- list(
     list(model = "gpt-6-luna-latest"),
     list(endpoint = "chat.completions"),
@@ -363,7 +367,7 @@ test_that("preflight stages only the typed config and preserves paths and select
       expect_identical(executable, backend$executable)
       list(executable = executable, version = "0.1.0a3")
     },
-    run_backend_process = function(executable, args, env) {
+    run_backend_process = function(executable, args, env, ...) {
       config <<- args[[4L]]
       expect_false(any(c("OPENAI_API_KEY", "HOME", "PYTHONPATH", "TIKTOKEN_CACHE_DIR") %in% names(env)))
       expect_identical(args, c("templates", "preview", "--config", config,
@@ -407,7 +411,7 @@ test_that("exhaustive rendering is an explicit CLI option outside the RunSpec", 
   options <- list()
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    run_backend_process = function(executable, args, env, ...) {
       expect_identical(args[1:2], c("validate", "--config"))
       options[length(options) + 1L] <<- list(args[-c(1:3, length(args))])
       wire <- jsonlite::read_json(args[[3L]])
@@ -458,7 +462,7 @@ test_that("Gemini Developer native Batch preview preserves only the versioned re
   calls <- 0L
   local_mocked_bindings(
     rubricllm_backend = function(executable) list(executable = executable, version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    run_backend_process = function(executable, args, env, ...) {
       calls <<- calls + 1L
       expect_identical(args, c("templates", "preview", "--config", args[[4L]],
                                "--item-id=007", "--trait=02", "--json"))
@@ -533,7 +537,7 @@ test_that("explicit-cache preview uses the redacted selector-free CLI form", {
   selectors <- character()
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "placeholder", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    run_backend_process = function(executable, args, env, ...) {
       expect_identical(args, c("templates", "preview", "--config", args[[4L]], selectors, "--json"))
       wire <- jsonlite::read_json(args[[4L]])
       expect_identical(wire$execution$cache_policy, "explicit")
@@ -568,7 +572,7 @@ test_that("explicit-cache validation and planning forward the local tokenizer di
                     TIKTOKEN_CACHE_DIR = cache_dir)
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "placeholder", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    run_backend_process = function(executable, args, env, ...) {
       expect_identical(env, expected_env)
       expect_false(any(grepl(cache_dir, readLines(args[[3L]]), fixed = TRUE)))
       data <- switch(args[[1L]],
@@ -596,7 +600,7 @@ test_that("preflight preserves validation rejection and raises typed command fai
   calls <- 0L
   local_mocked_bindings(
     rubricllm_backend = function(executable) list(executable = "placeholder", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    run_backend_process = function(executable, args, env, ...) {
       calls <<- calls + 1L
       config <<- args[[3L]]
       expect_false("TIKTOKEN_CACHE_DIR" %in% names(env))
@@ -642,7 +646,7 @@ test_that("preflight guides researchers when a complete fixed partition exceeds 
   invalid <- list(valid = FALSE, issues = list(issue), total_issues = 1L)
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    run_backend_process = function(executable, args, env, ...) {
       wire <- jsonlite::read_json(args[[3L]])
       expect_identical(wire$execution$groups, lapply(groups, as.list))
       expect_identical(wire$execution$max_traits_per_request, 1L)
@@ -775,7 +779,11 @@ test_that("installed native direct previews and explicit preparation remain offl
       run <- prepare_scoring_batch(spec, file.path(root, provider), max_job_requests = 1L)
       expect_identical(scoring_status(run)$data$batch$accepted_jobs, 0L)
       expect_identical(scoring_status(run)$data$batch$jobs, 2L)
-      expect_error(submit_scoring_batch(run), "Provider operations require separate qualification")
+      # This witness only prepares and inspects. Previous exact builds mark
+      # their experimental explicit cache as offline-only.
+      if (isTRUE(run$batch$offline_explicit_cache)) {
+        expect_error(submit_scoring_batch(run), "Provider operations require separate qualification")
+      }
     }
   }
 })

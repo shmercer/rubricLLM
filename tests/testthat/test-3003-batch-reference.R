@@ -39,7 +39,7 @@ test_that("named settled verification requires the full echoed reference", {
   seen <- NULL
   echo <- cut
   testthat::local_mocked_bindings(
-    batch_call = function(action, run, backend, extra) {
+    batch_call = function(action, run, backend, extra, ...) {
       expect_identical(action, "provenance")
       seen <<- extra
       list(status = "ok", data = list(settled_cut = echo))

@@ -94,12 +94,15 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
         "Bound Decisions uses configured session credentials. Omit api_key and mock_fixture."
     )
   }
-  target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout, common = common)
+  deadline <- proc.time()[["elapsed"]] + timeout
+  report_progress <- scoring_work_progress(progress, "Decisions preparation")
+  target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout, common = common,
+                                          report_progress = report_progress)
   run <- target$run
   outcome_path <- file.path(run$store, "run-outcome.json")
   if (grouped_decisions_can_start(run, target$backend)) {
     response <- tryCatch(
-      start_grouped_decisions(target, timeout, progress, api_key = api_key),
+      start_grouped_decisions(target, scoring_remaining_time(deadline, run), progress, api_key = api_key),
       rubricllm_scoring_interrupted = function(e) {
         # Record only the observed interruption. The original preparation
         # proof is already durable; provider state must come from status.
@@ -125,7 +128,10 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   scoring_run(run)
 }
 
-prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, common = FALSE) {
+prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, common = FALSE,
+                                          report_progress = NULL) {
+  deadline <- proc.time()[["elapsed"]] + timeout
+  if (!is.null(report_progress)) report_progress("Checking the Decisions preparation")
   independent <- independent_bound_decisions_spec(wire)
   if (!(grouped_decisions_spec(wire) || independent) ||
       (identical(wire$provider, "typesafe") && !jev_bound_decisions_route(wire)) ||
@@ -139,16 +145,18 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
   }
   requested_managed <- is.list(backend) && !is.null(backend[["managed"]])
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
-  backend <- rubricllm_backend(backend)
-  identity <- if (!requested_managed) installed_backend_identity(backend)
-  managed <- if (requested_managed) verify_managed_backend(backend) else managed_backend_for_run(backend, identity)
+  backend <- ordinary_scoring_backend(backend)
+  identity <- if (!requested_managed && is.null(backend$managed)) installed_backend_identity(backend)
+  managed <- backend$managed %||% if (requested_managed) {
+    verify_managed_backend(backend)
+  } else managed_backend_for_run(backend, identity)
   if (is.null(managed)) grouped_receipt_helper()
   if (is.null(managed) && (independent || jev_bound_decisions_route(wire))) {
     roles <- rubric_decisions_backend_roles(wire, independent_decisions_results_roles)
     verify_decisions_backend(backend, roles = roles, identity = identity)
   }
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE,
-                           managed = managed)
+                           managed = managed, progress = report_progress)
   handle_path <- file.path(run$store, "run-handle.json")
   config <- file.path(run$store, "scoring.json")
   guarded <- if (common || !is.null(managed)) {
@@ -162,9 +170,10 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
   if (is.null(managed)) sync_grouped_receipts(run, receipts) else
     sync_managed_scoring_receipts(backend, run, receipts)
 
+  if (!is.null(report_progress)) report_progress("Sealing the original Decisions requests")
   prepared <- scoring_lifecycle_call(c("runs", "prepare"), run, backend,
     extra = c("--config", config, "--preparation-identity", run$preparation_identity, guarded),
-    timeout = timeout)
+    timeout = scoring_remaining_time(deadline, run), on_poll = report_progress)
   if (!identical(prepared$run_status, "submitted") ||
       !identical(prepared$data$results, 0L) ||
       !identical(prepared$data$decisions$known_invocations, 0L) ||
@@ -172,7 +181,9 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
       !identical(prepared$data$submission_certainty$accepted, 0L)) {
     grouped_decisions_identity_error(run)
   }
-  prove_grouped_decisions(run, backend, status = prepared)
+  target <- prove_grouped_decisions(run, backend, status = prepared)
+  if (!is.null(report_progress)) report_progress("Original Decisions reference saved")
+  target
 }
 
 grouped_decisions_counts <- function(counts) {
@@ -354,12 +365,10 @@ start_grouped_decisions <- function(target, timeout, progress, api_key = NULL) {
   if (!windows_progress && (common_progress || bound_decisions_progress_supported(target, progress))) {
     suspendInterrupts(display <- scoring_progress_display())
   }
-  final_progress <- NULL
   callback <- if (windows_progress) {
-    scoring_progress_reader(function(line) {
-      final_progress <<- line
-      character()
-    }, preparing = "opening the original preparation", decisions_mode = run$mode)
+    scoring_progress_reader(function(line) message(line, appendLF = FALSE),
+                            preparing = "opening the original preparation",
+                            decisions_mode = run$mode)
   } else if (!is.null(display)) {
     scoring_progress_reader(display$write_input, preparing = "opening the original preparation",
                             decisions_mode = if (common_progress) run$mode)
@@ -373,7 +382,6 @@ start_grouped_decisions <- function(target, timeout, progress, api_key = NULL) {
   if (response$status == "ok" && response$run_status != "completed") {
     grouped_decisions_identity_error(run)
   }
-  if (!is.null(final_progress)) message(final_progress, appendLF = FALSE)
   drain_display <- TRUE
   response
 }

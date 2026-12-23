@@ -3,6 +3,9 @@
 #' @param spec A typed [scoring_spec()] configuration.
 #' @param backend `NULL` for normal [rubricllm_backend()] discovery, an
 #'   executable path, or a descriptor returned by [rubricllm_backend()].
+#' @param progress Logical scalar or `NULL` for interactive progress. Set
+#'   `TRUE` for phase and elapsed-time messages in scripts, or `FALSE` for quiet operation.
+#' @param timeout Seconds to allow for the local JudgmentLLM command.
 #' @param exhaustive_rendering Logical. Use `TRUE` to ask JudgmentLLM to
 #'   render every actual request during validation, including grouped requests.
 #'   The backend's default is standard validation (`FALSE`).
@@ -124,8 +127,7 @@
 #'   route and execution mode in the pinned backend. Supply a member trait ID
 #'   to select a whole group. For multiple generative requests, the backend
 #'   requires a trait. In rendered mode Decisions defaults to the first
-#'   planned request when the trait is omitted. The local launcher allows 30
-#'   seconds per command and 1 MiB of output per stream for ordinary preflight.
+#'   planned request when the trait is omitted. The local launcher bounds ordinary preflight output at 1 MiB per stream.
 #'   The rendered preview carries
 #'   the installed CLI's rendering and available metadata. Provider roles and
 #'   a complete prepared provider payload are outside the rendered preview.
@@ -139,7 +141,8 @@
 #'   in prepared mode. Use [plan_scoring()] for the available plan diagnostics.
 #' @seealso [scoring_json()], [scoring_coverage()]
 #' @export
-validate_scoring <- function(spec, backend = NULL, exhaustive_rendering = FALSE) {
+validate_scoring <- function(spec, backend = NULL, exhaustive_rendering = FALSE, progress = NULL,
+                             timeout = 3600) {
   options <- if (!missing(exhaustive_rendering)) {
     if (scoring_value(exhaustive_rendering, "bool", "exhaustive_rendering")) {
       "--exhaustive-rendering"
@@ -147,13 +150,14 @@ validate_scoring <- function(spec, backend = NULL, exhaustive_rendering = FALSE)
       "--no-exhaustive-rendering"
     }
   }
-  run_scoring_preflight(spec, backend, "validate", options = options)
+  run_scoring_preflight(spec, backend, "validate", options = options,
+                        progress = progress, timeout = timeout)
 }
 
 #' @rdname validate_scoring
 #' @export
-plan_scoring <- function(spec, backend = NULL) {
-  plan <- run_scoring_preflight(spec, backend, "plan")
+plan_scoring <- function(spec, backend = NULL, progress = NULL, timeout = 3600) {
+  plan <- run_scoring_preflight(spec, backend, "plan", progress = progress, timeout = timeout)
   attr(plan, "scoring_route") <- c(
     spec[c("provider", "endpoint", "model")],
     list(mode = spec$execution$mode)
@@ -164,7 +168,7 @@ plan_scoring <- function(spec, backend = NULL) {
 #' @rdname validate_scoring
 #' @export
 preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL,
-                            prepared = FALSE) {
+                            prepared = FALSE, progress = NULL, timeout = 3600) {
   if (!is.null(item_id)) item_id <- assessment_text(item_id, "item_id", 1L, "id")
   if (!is.null(trait)) trait <- assessment_text(trait, "trait", 1L, "id")
   prepared <- scoring_value(prepared, "bool", "prepared")
@@ -172,11 +176,15 @@ preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL,
     stop("Supply `item_id` for a prepared request preview.", call. = FALSE)
   }
   run_scoring_preflight(spec, backend, c("templates", "preview"), item_id, trait,
-                        prepared = prepared)
+                        prepared = prepared, progress = progress, timeout = timeout)
 }
 
 run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait = NULL,
-                                  options = character(), prepared = FALSE) {
+                                  options = character(), prepared = FALSE, progress = NULL,
+                                  timeout = 3600) {
+  live_timeout(timeout)
+  report_progress <- scoring_work_progress(progress, "Scoring preflight")
+  if (!is.null(report_progress)) report_progress("Validating scoring inputs")
   wire <- if (prepared) {
     invalid_spec <- function(e) {
       stop("Prepared preview requires a valid scoring_spec configuration.", call. = FALSE)
@@ -186,7 +194,9 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     scoring_wire(spec, rebase = TRUE)
   }
   command_name <- paste(command, collapse = " ")
-  selection <- if (prepared) prepared_preview_selection(wire, item_id, trait)
+  batch_candidate <- prepared && identical(wire$execution$mode, "batch_native") &&
+    original_scoring_route(wire)
+  selection <- if (prepared) prepared_preview_selection(wire, item_id, trait, ordinary = batch_candidate)
   cache_report <- command_name == "templates preview" && is.null(item_id)
   if (cache_report && (!is.null(trait) || !identical(wire$execution$cache_policy, "explicit"))) {
     stop("Supply `item_id` for a prompt preview. Omit both selectors only for the explicit-cache report.",
@@ -202,17 +212,24 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
   if (is.list(backend) && result_string(backend[["executable"]])) {
     backend <- backend[["executable"]]
   }
-  backend <- tryCatch(rubricllm_backend(backend), rubricllm_backend_not_found = function(e) {
+  discover <- if (original_scoring_route(wire) || grouped_decisions_route(wire)) {
+    ordinary_scoring_backend
+  } else rubricllm_backend
+  backend <- tryCatch(discover(backend), rubricllm_backend_not_found = function(e) {
     if (prepared && automatic) prepared_preview_backend_required(selection$pin)
     stop(e)
   })
   if (prepared) {
+    ordinary <- batch_candidate &&
+      "ordinary-native-batch" %in% backend_ordinary_capabilities(backend)
+    if (batch_candidate && !ordinary) selection <- prepared_preview_selection(wire, item_id, trait)
+    if (ordinary && is.null(backend$managed)) verify_managed_backend(backend)
     openai_batch <- identical(selection$wire_format, "openai-native-batch-v1")
     identity <- check_prepared_preview_backend(backend, selection$pin,
-      verify_identity = automatic || length(selection$cache_breakpoints) > 0L,
+      verify_identity = !ordinary && (automatic || length(selection$cache_breakpoints) > 0L),
       observe_identity = openai_batch)
-    selection$current_openai <- openai_batch && !is.null(identity) &&
-      backend_identity_matches(identity, read_backend_pin(managed_study_backend_role))
+    selection$current_openai <- openai_batch && (ordinary ||
+      backend_identity_matches(identity, read_backend_pin(managed_study_backend_role)))
     options <- c(options, "--prepared")
   }
 
@@ -227,7 +244,7 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
   }
   tryCatch(
     {
-      wire <- stage_scoring_input(wire, directory)
+      wire <- stage_scoring_input(wire, directory, progress = report_progress)
       writeLines(enc2utf8(rubric_encode_json(wire)), config, useBytes = TRUE)
     },
     warning = write_failed, error = write_failed
@@ -239,14 +256,18 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
     if (nzchar(cache_dir)) env <- c(env, TIKTOKEN_CACHE_DIR = cache_dir)
   }
   args <- c(command, "--config", config, selectors, options, "--json")
+  if (!is.null(report_progress)) report_progress("Checking the local scoring contract")
   process <- if (prepared) {
-    run_backend_process(backend$executable, args, env = env, max_output_bytes = 16L * 1024L^2)
+    run_backend_process(backend$executable, args, env = env, timeout = timeout,
+                        on_poll = report_progress, max_output_bytes = 16L * 1024L^2)
   } else {
-    run_backend_process(backend$executable, args, env = env)
+    run_backend_process(backend$executable, args, env = env, timeout = timeout,
+                        on_poll = report_progress)
   }
   report <- parse_scoring_preflight(process, command_name, wire$schema_version, backend$version,
                                     cache_report, trait, selection, gemini_batch_preview)
   if (!is.null(wire$output_path)) scoring_storage_advisory(report$data$storage_estimate)
+  if (!is.null(report_progress)) report_progress("Local check finished")
   report
 }
 

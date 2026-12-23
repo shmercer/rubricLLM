@@ -1,7 +1,10 @@
 study_batch_backend_role <- "consolidated_native_batch_backend"
 
-batch_study_route <- function(run) {
+batch_study_route <- function(run, ordinary = batch_study_waves(run)) {
   run$mode <- run[["mode"]] %||% run$execution$mode
+  if (ordinary) {
+    return(identical(run$mode, "batch_native") && original_scoring_route(run))
+  }
   identical(run$mode, "batch_native") &&
     (batch_direct_responses(run) || batch_ordinary_anthropic(run) ||
        (identical(run$provider, "gemini") && batch_route(run)))
@@ -18,7 +21,7 @@ batch_study_capacity <- function(run, data) {
 }
 
 batch_study_options <- function(wire, backend, max_job_requests, max_job_input_bytes,
-                                queue_input_tokens, queue_utilization_percent) {
+                                queue_input_tokens, queue_utilization_percent, ordinary = FALSE) {
   options <- c(
     batch_wait_count(max_job_requests, "max_job_requests", 100000),
     batch_wait_count(max_job_input_bytes, "max_job_input_bytes", 256000000),
@@ -26,8 +29,8 @@ batch_study_options <- function(wire, backend, max_job_requests, max_job_input_b
     batch_wait_count(queue_utilization_percent, "queue_utilization_percent", 100)
   )
   if (!length(options)) return(options)
-  if (!batch_study_route(wire) ||
-      (wire$provider == "gemini" && !batch_gemini_native_spec(wire))) {
+  if (!batch_study_route(wire, ordinary = ordinary) ||
+      (wire$provider == "gemini" && !batch_gemini_native_spec(wire, ordinary = ordinary))) {
     batch_unsupported("Job sizing requires ordinary Responses, Messages or native Gemini Developer Batch.")
   }
   if (wire$provider != "openai" &&
@@ -162,14 +165,14 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
                                 advance_waves) {
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   backend <- scoring_run_backend(run, backend)
-  show <- isTRUE(progress) || (is.null(progress) && rubric_interactive())
-  if (show) message("Batch | Checking the saved run and original jobs.")
+  report_progress <- scoring_work_progress(progress, "Batch collection")
+  if (!is.null(report_progress)) report_progress("Checking the saved run and original jobs")
   status <- scoring_batch_status(run, backend, checked = TRUE)
   remote <- study_batch_original_args(run, backend, status, advancing = advance_waves)
   response <- batch_call("collect", run, backend, c(args, remote), api_key = api_key,
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)
-  if (show) message("Batch | Verifying the collected evidence and assembling the R run reference.")
+  if (!is.null(report_progress)) report_progress("Verifying collected evidence")
   attr(response, "run") <- batch_wave_run_view(run, response, "collected")
   if ("--original-only" %in% remote) {
     return(finish_study_anthropic_original(run, backend, response, save_reference))
@@ -178,11 +181,13 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
     backend <- study_retry_backend(run, backend)
     return(collect_batch_retry_audit(run, backend, response, save_reference))
   }
-  if (show) message("Batch | Publishing and verifying the Batch result cut.")
-  published <- batch_call("provenance", run, backend)
+  published <- batch_call("provenance", run, backend, reporter = report_progress)
   if (published$status == "error") batch_command_error(published, run)
-  audit <- read_batch_wave_audit(run, backend, batch_audit_manifest(published, run)$bundle_id)
-  attach_batch_wave_cut(run, backend, response, audit, save_reference)
+  audit <- read_batch_wave_audit(run, backend, batch_audit_manifest(published, run)$bundle_id,
+                                 progress = report_progress)
+  result <- attach_batch_wave_cut(run, backend, response, audit, save_reference)
+  if (!is.null(report_progress)) report_progress("Verified Batch cut ready")
+  result
 }
 
 study_batch_member_count <- function(run) {

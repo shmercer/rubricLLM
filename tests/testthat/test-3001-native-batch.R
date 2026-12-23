@@ -73,6 +73,26 @@ test_that("native Batch validates optional accepted-result collection status", {
   expect_false(batch_summary(c(summary, list(undocumented_field = TRUE))))
 })
 
+test_that("Gemini Batch status retains cache creation holds", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/")
+  run <- list(store = store, run_id = "001", provider = "gemini", endpoint = "models.generate_content",
+              model = "fixture")
+  reply <- batch_test_response(c("batch", "status", "--run", run$run_id, "--store", store))
+  envelope <- jsonlite::parse_json(reply$stdout)
+  envelope$data$gemini_cache_usage <- list(
+    usage_version = 1L, create_intents = 1L, confirmed_resources = 0L, unresolved_creates = 1L,
+    rejected_creates = 0L, resources_with_usage = 0L, confirmed_prefix_tokens = NULL,
+    estimated_storage_token_seconds = NULL, actual_charge_usd = NULL
+  )
+  reply$stdout <- rubric_encode_json(envelope)
+  observed <- batch_response(reply, "batch status", run)
+  expect_identical(observed$data$gemini_cache_usage, envelope$data$gemini_cache_usage)
+  expect_message(report_gemini_cache_recovery(observed$data), "may have incurred a charge")
+  envelope$data$batch$recovery_required <- FALSE
+  reply$stdout <- rubric_encode_json(envelope)
+  expect_error(batch_response(reply, "batch status", run), class = "rubricllm_backend_protocol_error")
+})
+
 test_that("collection forwards wait controls and keeps the original receipt", {
   store <- file.path(withr::local_tempdir(), "store")
   controls <- NULL

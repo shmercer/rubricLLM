@@ -34,7 +34,7 @@ open strings. JudgmentLLM validates the requested route and controls.}
 
 \item{input}{A response CSV/JSONL path, or a named list with \code{path} and
 optional \code{format} (\code{"csv"} or \code{"jsonl"}) and \code{allow_empty_text} (logical).
-For supported native Batch routes, pass a \code{\link[=rubric_responses]{rubric_responses()}} object
+For supported live, managed or native Batch routes, pass a \code{\link[=rubric_responses]{rubric_responses()}} object
 directly. Use that constructor to map the ID and text columns of a data frame.}
 
 \item{rubric}{A \code{\link[=rubric_spec]{rubric_spec()}} object or a JudgmentLLM rubric YAML/JSON path.}

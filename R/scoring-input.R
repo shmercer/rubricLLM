@@ -1,9 +1,10 @@
 scoring_input <- function(input, route, mode) {
   if (is.character(input)) return(scoring_value(input, "path", "input"))
   if (inherits(input, "rubric_responses")) {
-    if (!identical(mode, "batch_native") || !batch_route(route)) {
-      scoring_invalid("input", "accepts rubric_responses only on supported native Batch routes")
-    }
+    mode <- mode %||% "live"
+    supported <- if (identical(mode, "batch_native")) batch_route(route) else
+      mode %in% live_modes && (original_scoring_route(route) || grouped_decisions_route(route))
+    if (!supported) scoring_invalid("input", "requires a supported route for rubric_responses")
     responses <- rubric_responses(input)
     if (!nrow(responses)) scoring_invalid("input", "must contain at least one response")
     if (any(responses$text == "")) {
@@ -18,16 +19,25 @@ scoring_input <- function(input, route, mode) {
 }
 
 # The destination is inside a directory created exclusively for this operation.
-stage_scoring_input <- function(wire, directory, run = NULL) {
+stage_scoring_input <- function(wire, directory, run = NULL, progress = NULL) {
   responses <- wire$input
   if (!inherits(responses, "rubric_responses")) return(wire)
 
   path <- file.path(directory, "responses.jsonl")
-  lines <- vapply(seq_len(nrow(responses)), function(i) {
-    jsonlite::toJSON(list(item_id = responses$ID[[i]], text = responses$text[[i]]),
-                     auto_unbox = TRUE)
-  }, character(1))
-  write_live_document(lines, path, run)
+  write_live_file(path, run, function(staged) {
+    output <- file(staged, open = "wt")
+    on.exit(close(output))
+    total <- nrow(responses)
+    for (start in seq.int(1L, total, by = 1024L)) {
+      end <- min(total, start + 1023L)
+      lines <- vapply(seq.int(start, end), function(i) {
+        jsonlite::toJSON(list(item_id = responses$ID[[i]], text = responses$text[[i]]),
+                         auto_unbox = TRUE)
+      }, character(1))
+      writeLines(enc2utf8(lines), output, useBytes = TRUE)
+      if (!is.null(progress)) progress("Staging response rows", end, total)
+    }
+  })
   wire$input <- list(path = path, format = "jsonl")
   wire
 }

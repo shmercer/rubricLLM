@@ -1,5 +1,16 @@
 # rubricLLM 0.0.0.9000
 
+* Use the installed backend's ordinary provider capability contract for native
+  live and Batch scoring on compatible routes. Historical seals keep their
+  original requirements. Explicit caching remains opt-in. Gemini saved-run
+  status reports named-cache usage and identifies unresolved creates.
+* Report progress during saved-run preparation, Batch submission and
+  continuation, retry, verification and export. Windows Decisions progress
+  reaches R as work runs. Quiet operation keeps the same execution controls.
+* Managed Decisions publication saves a verified reference and uses an adjacent
+  results directory when both are omitted. R reads verified Decisions JSONL
+  in bounded chunks when the backend supports larger cuts.
+
 * `scoring_batch_coverage()` now defaults to `inspect_retries = FALSE`.
   Verified results, outcomes and usage remain available on ordinary reads.
   Set `inspect_retries = TRUE` for detailed eligibility and dispatch readiness,

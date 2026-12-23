@@ -138,29 +138,35 @@ batch_wave_run_view <- function(run, response, success) {
 #'   [scoring_status()] for local status and [collect_scoring_batch()] for
 #'   collection of accepted jobs. Use `collect_scoring_batch(advance_waves = TRUE)`
 #'   to authorize advancement during the wait. Resume makes one bounded call.
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @seealso [collect_scoring_batch()]
 #' @export
 resume_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 60,
-                                 deadline_seconds = 30, max_io_steps = 1024L) {
+                                 deadline_seconds = 30, max_io_steps = 1024L, progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Batch continuation")
   run <- scoring_saved_handle(run)
   batch_require_qualified_cache(run)
   if (!batch_original_waves(run)) {
     batch_unsupported("Resume requires an ordinary OpenAI Responses or Anthropic Messages Batch wave run.", run)
   }
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
-  bounds <- batch_submit_bounds(timeout, deadline_seconds, max_io_steps)
   study <- batch_study_waves(run)
+  if (study && missing(timeout)) timeout <- 3600
+  bounds <- batch_submit_bounds(timeout, deadline_seconds, max_io_steps)
   if (!study && (deadline_seconds > 30 || max_io_steps > 1024L)) {
     batch_unsupported("Original wave resume allows at most 30 seconds and 1,024 I/O steps.", run)
   }
   backend <- scoring_run_backend(run, backend)
+  if (!is.null(report_progress)) report_progress("Verifying the original job state")
   status <- scoring_batch_status(run, backend, checked = TRUE)
   if (study && missing(max_io_steps)) bounds <- utils::head(bounds, -2L)
   if (study && missing(deadline_seconds)) bounds <- bounds[!seq_along(bounds) %in% 1:2]
   remote <- if (study) study_batch_original_args(run, backend, status, advancing = TRUE)
-  response <- batch_call("resume", run, backend, c(bounds, remote), api_key = api_key, timeout = timeout)
+  response <- batch_call("resume", run, backend, c(bounds, remote), api_key = api_key,
+                         timeout = timeout, progress = progress, reporter = report_progress)
   if (response$status == "error") batch_command_error(response, run)
   attr(response, "run") <- batch_wave_run_view(run, response, "resumed")
+  if (!is.null(report_progress)) report_progress("Original job state verified")
   if ("--original-only" %in% remote) {
     return(finish_study_anthropic_original(run, backend, response))
   }
@@ -206,7 +212,7 @@ batch_wave_reference <- function(run, audit) {
 }
 
 read_batch_wave_audit <- function(run, backend, bundle_id, reference = NULL, progress = NULL) {
-  reply <- verify_batch_audit(run, backend, bundle_id)
+  reply <- verify_batch_audit(run, backend, bundle_id, progress = progress)
   invalid <- function() batch_protocol_error("results provenance", run, attr(reply, "exit_status"))
   audit <- read_audit_bundle(reply$data$manifest, batch_path(reply$data$manifest_path), progress = progress)
   check_batch_audit_receipt(audit, run, backend, openai = FALSE, invalid = invalid)

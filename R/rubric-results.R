@@ -34,6 +34,7 @@
 #'   Audit paths in the export are retained as text. Import needs only R and
 #'   the local files provided by the caller.
 #' @seealso [as_score_table()] for explicit attempt selection and analysis views.
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @export
 #' @examples
 #' path <- system.file("extdata", "rubric-results-r.csv", package = "rubricLLM")
@@ -41,7 +42,8 @@
 #' result[c("item_id", "trait_id", "attempt_id", "primary_score", "primary_score_kind")]
 #' result$probabilities[[2L]]
 read_rubric_results <- function(path, export = NULL, na_string = "NA",
-                                format = NULL) {
+                                format = NULL, progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Scoring results")
   path <- result_file(path)
   envelope <- NULL
   if (!is.null(export)) {
@@ -61,15 +63,19 @@ read_rubric_results <- function(path, export = NULL, na_string = "NA",
     stop("Use `format = 'jsonl'` or `format = 'csv'` for this file.", call. = FALSE)
   }
 
+  if (!is.null(report_progress)) report_progress("Reading local normalized results")
   contents <- rubric_read_text(path, "Result")
   if (format == "jsonl") {
-    records <- result_jsonl(contents)
+    records <- result_jsonl(contents, on_rows = if (!is.null(report_progress)) function(done, total) {
+      report_progress("Parsing canonical result records", done, total)
+    })
     view <- "canonical"
   } else {
     data <- rubric_delimited_read(contents, ",", "result CSV")
     view <- if ("response_id" %in% names(data)) "r" else "canonical"
     records <- result_csv_records(data, view, na_string)
   }
+  if (!is.null(report_progress)) report_progress("Assembling the result table")
   results <- rubric_result_frame(records)
 
   if (!is.null(envelope) &&
@@ -78,6 +84,7 @@ read_rubric_results <- function(path, export = NULL, na_string = "NA",
     stop("Result view, row count or run ID differs from the export envelope.",
          call. = FALSE)
   }
+  if (!is.null(report_progress)) report_progress("Result table ready")
   list(results = results, export = envelope)
 }
 

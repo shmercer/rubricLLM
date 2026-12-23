@@ -38,7 +38,9 @@ prompt_spec(
   cache_breakpoints = NULL,
   exemplar_ids_by_trait = NULL,
   output_instructions = NULL,
-  anthropic_cache_ttl = NULL
+  anthropic_cache_ttl = NULL,
+  gemini_cache_ttl_seconds = NULL,
+  gemini_cache_max_creates = NULL
 )
 }
 \arguments{
@@ -63,8 +65,8 @@ require \code{grouping = "grouped"}.}
 
 \item{explanations}{Optional logical. V4 permits only \code{FALSE}.}
 
-\item{cache_policy}{Optional \code{"off"} or V3 \code{"explicit"} for the scoped
-JudgmentLLM offline candidate. New runs use \code{"off"} by default.}
+\item{cache_policy}{Optional \code{"off"} or V3 \code{"explicit"} where the installed
+JudgmentLLM route supports it. New runs use \code{"off"} by default.}
 
 \item{tier}{Optional requested service tier string. JudgmentLLM checks scope.}
 
@@ -109,8 +111,16 @@ selection here or in \code{\link[=rubric_exemplars]{rubric_exemplars()}}.}
 verbatim. \code{NULL} uses the backend default.}
 
 \item{anthropic_cache_ttl}{Optional V3 lifetime, \code{"5m"} or \code{"1h"}, for
-explicit-cache Anthropic Messages native Batch previews. Omit to use
+explicit-cache Anthropic Messages on supported execution routes. Omit to use
 JudgmentLLM's default. Previewing sends no requests.}
+
+\item{gemini_cache_ttl_seconds}{Optional positive whole seconds for explicit
+Gemini Developer GenerateContent caching on a supported route.}
+
+\item{gemini_cache_max_creates}{Optional positive integer limit on named
+cache creation attempts in one saved Gemini Developer GenerateContent run.
+Counts all prefix cohorts and resource generations, including unresolved
+and rejected attempts.}
 }
 \value{
 Typed S3 lists for \code{\link[=scoring_spec]{scoring_spec()}}.

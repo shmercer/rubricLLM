@@ -8,7 +8,8 @@ scoring_batch_usage(
   run,
   bundle_id = NULL,
   backend = NULL,
-  include_retries = FALSE
+  include_retries = FALSE,
+  progress = NULL
 )
 }
 \arguments{
@@ -40,6 +41,8 @@ The earlier \code{openai_rubric_batch_schedule_backend} still verifies OpenAI au
 \item{include_retries}{Reopen the verified Responses or Messages retry audit. Omit
 \code{bundle_id} to use the latest saved combined cut, or supply the ID
 returned by collection to read a named partial or historical cut.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 A data frame with one row per prepared rubric member attempt in

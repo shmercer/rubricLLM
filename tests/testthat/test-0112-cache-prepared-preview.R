@@ -68,7 +68,7 @@ test_that("Messages cache lifetime is optional and confined to the documented ro
   expect_false("anthropic_cache_ttl" %in% names(jsonlite::parse_json(scoring_json(spec))$prompt))
   spec$prompt$anthropic_cache_ttl <- "1h"
   spec$execution$cache_policy <- "off"
-  expect_error(scoring_json(spec), "requires explicit Anthropic Messages native Batch")
+  expect_error(scoring_json(spec), "requires explicit Anthropic Messages with cache breakpoints")
   expect_error(prompt_spec(anthropic_cache_ttl = "30m"), "anthropic_cache_ttl")
 })
 

@@ -137,17 +137,21 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
     scoring_invalid("execution.mode", "must be explicitly set to 'live' or 'bulk_live'")
   }
   live_timeout(timeout)
+  deadline <- proc.time()[["elapsed"]] + timeout
   if (!is.null(progress) && !live_flag(progress)) {
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
   if (!is.null(recovery_safe)) {
     recovery_safe <- scoring_value(recovery_safe, "bool", "recovery_safe")
   } else if (identical(wire$schema_version, 3L) && original_scoring_route(wire) &&
-             identical(wire$execution$cache_policy %||% "off", "off") &&
+             (wire$execution$cache_policy %||% "off") %in% c("off", "explicit") &&
              is.null(api_key) && is.null(mock_fixture)) {
     if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
-    backend <- rubricllm_backend(backend)
+    backend <- ordinary_scoring_backend(backend)
     recovery_safe <- scoring_progress_capability(backend, "generative-original-live-v1")
+    if (identical(wire$execution$cache_policy, "explicit") && !recovery_safe) {
+      scoring_invalid("cache_policy", "explicit caching needs the original saved-run backend")
+    }
     if (!recovery_safe) {
       message("The selected backend uses the earlier generative workflow. Use a reviewed backend with saved-run recovery to preserve the original preparation before dispatch.")
     }
@@ -157,17 +161,21 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
       if (!is.null(api_key) || !is.null(mock_fixture)) {
         scoring_invalid("credentials", "use the configured credential for sealed V3 execution")
       }
-      run <- stage_original_scoring(wire, run_dir, backend, timeout)
-      resume_scoring(run, backend, timeout = timeout, progress = progress)
+      run <- stage_original_scoring(wire, run_dir, backend, timeout, progress)
+      resume_scoring(run, backend, timeout = scoring_remaining_time(deadline, run),
+                     progress = progress)
       return(read_scoring_run(run$store))
     }
-    return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture, progress))
+    return(score_grouped_decisions(wire, run_dir, backend, api_key,
+                                   scoring_remaining_time(deadline), mock_fixture, progress))
   }
   fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
   if (!is.null(api_key)) api_key <- validate_explicit_backend_key(provider, api_key)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
-  backend <- rubricllm_backend(backend)
+  backend <- if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire)) {
+    ordinary_scoring_backend(backend)
+  } else rubricllm_backend(backend)
   if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire) &&
       common_study_backend(backend)) {
     if (is.null(wire$execution$request_grouping)) {
@@ -178,8 +186,8 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
       # preserves the requested one-question-per-request schedule.
       wire$execution$request_grouping <- list(mode = "auto", max_questions_per_request = 1L)
     }
-    return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout, mock_fixture, progress,
-                                   common = TRUE))
+    return(score_grouped_decisions(wire, run_dir, backend, api_key, scoring_remaining_time(deadline),
+                                   mock_fixture, progress, common = TRUE))
   }
   env <- backend_credential_env(provider, api_key)
   run <- stage_scoring_run(wire, run_dir, backend)
@@ -228,7 +236,8 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   run
 }
 
-stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE, managed = NULL) {
+stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE,
+                              managed = NULL, progress = NULL) {
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
     stop("Supply a new run directory with an existing parent.", call. = FALSE)
@@ -246,7 +255,7 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FAL
     run["batch"] <- list(NULL)
   }
   if (bound) run["preparation_identity"] <- list(NULL)
-  wire <- stage_scoring_input(wire, store, run)
+  wire <- stage_scoring_input(wire, store, run, progress)
   write_live_document(rubric_encode_json(wire), file.path(store, "scoring.json"), run)
   write_live_handle(run, file.path(store, "run-handle.json"))
   run
@@ -267,6 +276,15 @@ live_timeout <- function(timeout) {
   if (!result_number(timeout) || timeout <= 0) {
     stop("`timeout` must be a positive finite number of seconds.", call. = FALSE)
   }
+}
+
+scoring_remaining_time <- function(deadline, run = NULL) {
+  remaining <- deadline - proc.time()[["elapsed"]]
+  if (remaining <= 0) {
+    backend_process_error("The requested scoring time limit expired. Check the saved original run.",
+                          "rubricllm_backend_timeout", run = run)
+  }
+  remaining
 }
 
 live_fixture_args <- function(run, mock_fixture) {
@@ -321,10 +339,14 @@ scoring_run <- function(x) {
 }
 
 write_live_document <- function(json, path, run) {
+  write_live_file(path, run, function(staged) writeLines(enc2utf8(json), staged, useBytes = TRUE))
+}
+
+write_live_file <- function(path, run, write) {
   staged <- tempfile(".rubricllm-", tmpdir = dirname(path))
   on.exit(unlink(staged))
   tryCatch({
-    writeLines(enc2utf8(json), staged, useBytes = TRUE)
+    write(staged)
     fs::file_move(staged, path)
   }, error = function(e) {
     stop(errorCondition("Could not save scoring metadata in the run directory.",

@@ -8,7 +8,7 @@ ordinary_gemini_batch_roles <- c(gemini_batch_preflight_role, gemini_batch_strea
 # original store contains its named create receipt and credential binding.
 batch_gemini_route <- function(run) {
   identical(run$provider, "gemini") && identical(run$endpoint, "models.generate_content") &&
-    credential_choice(run$model, c("gemini-3.5-flash-lite", "gemini-3.8-flash")) &&
+    (batch_study_waves(run) || credential_choice(run$model, c("gemini-3.5-flash-lite", "gemini-3.8-flash"))) &&
     identical(run[["mode"]] %||% run[["execution"]][["mode"]], "batch_native")
 }
 
@@ -51,8 +51,10 @@ batch_gemini_configured <- function(run) {
     dir.exists(batch_submit_claim(run))
 }
 
-batch_gemini_native_spec <- function(wire) {
-  batch_gemini_route(wire) && identical(wire$prompt$structured_output, "native") &&
+batch_gemini_native_spec <- function(wire, ordinary = FALSE) {
+  route <- if (ordinary) identical(wire$provider, "gemini") && original_scoring_route(wire) else
+    batch_gemini_route(wire)
+  route && identical(wire$prompt$structured_output, "native") &&
     identical(wire$prompt$native_mechanism, "gemini.generate_content.response_json_schema")
 }
 

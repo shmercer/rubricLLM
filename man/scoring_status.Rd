@@ -82,6 +82,10 @@ can return \code{status = "partial"} with unresolved work. Inspect
 \code{data$unresolved_submissions}, \code{data$submission_certainty},
 \code{data$executor_active} and \code{data$recovery_required} alongside
 \code{run_status}. The saved handle remains the receipt of the original launch.
+For Gemini named caching, \code{data$gemini_cache_usage}, when available,
+reports confirmed resources, unresolved and rejected creation attempts,
+reported prefix tokens and estimated storage token-seconds. Actual charges
+can remain unknown. Keep the saved run if cache creation is unresolved.
 }
 \description{
 Inspect a scoring run, or resume or stop live and managed bulk-live scoring
