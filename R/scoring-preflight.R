@@ -246,7 +246,7 @@ run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait 
   }
   report <- parse_scoring_preflight(process, command_name, wire$schema_version, backend$version,
                                     cache_report, trait, selection, gemini_batch_preview)
-  scoring_storage_advisory(report$data$storage_estimate)
+  if (!is.null(wire$output_path)) scoring_storage_advisory(report$data$storage_estimate)
   report
 }
 

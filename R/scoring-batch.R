@@ -735,7 +735,7 @@ batch_command_error <- function(response, run) {
   failure <- response$data$storage_failure
   if (is.list(failure) && result_string(failure$phase) && result_string(failure$location)) {
     available <- if (result_count(failure$available_bytes)) {
-      sprintf(" %.0f bytes available.", failure$available_bytes)
+      sprintf(" %s available.", scoring_storage_size(failure$available_bytes))
     } else ""
     guidance <- paste0("Storage stopped while ", failure$phase, " at ", failure$location, ".",
                        available, " Free space and continue with the original saved run.")
