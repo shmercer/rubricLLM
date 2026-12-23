@@ -44,7 +44,10 @@ Resume bounded original native Batch work
 On the managed study backend, resume reconciles and collects
 existing Responses, Messages and Gemini Developer work. Use
 \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} with a bounded \code{wait_seconds} and
-\code{advance_waves = TRUE} to start eligible queued originals.
+\code{advance_waves = TRUE} to start eligible queued originals, including
+a managed Responses first job that stopped before dispatch or has only
+its original upload receipt. Inspect the same store with \code{\link[=scoring_status]{scoring_status()}}
+first. An uncertain upload or create remains held for reconciliation.
 Messages replies identify the immutable original cut when the backend
 can publish it from the guarded pass.
 

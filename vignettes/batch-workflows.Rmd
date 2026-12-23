@@ -17,7 +17,8 @@ Use the consolidated JudgmentLLM installation for ordinary OpenAI Responses,
 Anthropic Messages and Gemini Developer. Copy the installed example to a
 private local RStudio project and edit the invented writing and rubric.
 Sourcing it defines the example. Run each section when you are ready for
-that action. [Reviewed backend build](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#consolidated-native-batch-pin)
+that action. Use the configured provider key and invoke the public R action
+when ready to incur charges. [Reviewed backend build](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#consolidated-native-batch-pin)
 
 ```{r study-batch-walkthrough, eval=FALSE}
 example <- system.file("examples", "native-batch-walkthrough.R",
@@ -35,7 +36,9 @@ backend chooses job sizes and reports the effective limits in
 defaults to 5,000 physical requests or 32 MiB of encoded input per job,
 whichever comes first, and accepts targets up to 25,000 requests and 128 MiB.
 For Messages, set `batch_concurrency <- 2L` in the example to allow two
-outstanding original jobs when you advance the run. Omission uses one.
+outstanding original jobs when you advance the run. With concurrency
+omitted, the backend admits eligible jobs within provider capacity and
+invocation limits.
 With the four example essays, pass `max_job_requests = 2L` to
 `prepare_scoring_batch()` to see two planned jobs. OpenAI Responses also
 accepts `queue_input_tokens` and `queue_utilization_percent` if you have a
@@ -43,10 +46,19 @@ queue allowance you want to use.
 
 Submit once. After a restart, open the same directory and check
 `scoring_status(run_dir)`. Plain collection reads accepted jobs.
-Use `advance_waves = TRUE` to send further eligible original jobs.
-A saved acceptance is recovered from the same store. If a create remains
-uncertain, keep that store and use the original credential to check for
-recovery. An unresolved create can still hold capacity.
+For managed OpenAI Responses, if the first submit failed before dispatch,
+fix the reported local problem and inspect the original jobs. A `ready` or
+`upload_accepted` first job can continue when eligible through explicit
+advancement in the original store. Use the original configured key.
+
+```{r advance-saved-original, eval=FALSE}
+scoring_status(run_dir)$data$original_jobs
+collect_scoring_batch(run_dir, wait_seconds = 120, advance_waves = TRUE)
+```
+
+Keep any `acceptance_uncertain` upload or create for reconciliation.
+Collect independently accepted jobs with `advance_waves = FALSE` while
+the uncertain operation is held. An unresolved create can still hold capacity.
 
 Collection can return a named partial cut. Store its `bundle_id` to reopen
 the same results, including the essays still missing scores. Use

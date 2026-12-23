@@ -27,10 +27,15 @@ rubricLLM::rubricllm_backend(managed = TRUE)
 pairwiseLLM::pairwisellm_backend(managed = TRUE)
 ```
 
-Use a private active run directory on qualified local storage. Keep its
-saved reference and use the original installation for status, recovery and
-explicit Batch actions. Save a detached cut for offline analysis. Start
-with the editable synthetic study in
+For a new managed run, choose a private writable directory owned by your
+account on local ext4 with barriers (Linux), APFS (Intel macOS), or fixed
+NTFS (Windows). Use a short location under your Windows user profile.
+You can keep the RStudio project and source files in their usual locations
+and pass this separate active path as `run_dir`. Preparation checks the
+location locally before provider execution. If it reports unsuitable
+storage, choose a qualified location for the new run. To recover existing
+work, keep the original directory, saved reference, and installation.
+Save a detached cut for offline analysis. Start with the editable synthetic study in
 [Live and Bulk Scoring](live-and-bulk-scoring.html).
 
 ## Diagnostics

@@ -903,7 +903,7 @@ test_that("discovered managed scoring can recover its exact detached publication
                                                       cut_id = error$cut_id))
     restored_receipt <- file.path(error$destination, "handoff.json")
     bytes <- readBin(restored_receipt, "raw", n = file.info(restored_receipt)$size)
-    expect_identical(paste0(openssl::sha256(bytes)), restored)
+    expect_identical(digest::digest(bytes, algo = "sha256", serialize = FALSE), restored)
     reopened <- scoring_results(run, restored, destination = error$destination)
     earlier <- scoring_results(run)
     expect_identical(reopened$results, earlier$results)

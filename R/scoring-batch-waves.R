@@ -114,7 +114,10 @@ batch_wave_run_view <- function(run, response, success) {
 #' @details On the managed study backend, resume reconciles and collects
 #'   existing Responses, Messages and Gemini Developer work. Use
 #'   [collect_scoring_batch()] with a bounded `wait_seconds` and
-#'   `advance_waves = TRUE` to start eligible queued originals.
+#'   `advance_waves = TRUE` to start eligible queued originals, including
+#'   a managed Responses first job that stopped before dispatch or has only
+#'   its original upload receipt. Inspect the same store with [scoring_status()]
+#'   first. An uncertain upload or create remains held for reconciliation.
 #'   Messages replies identify the immutable original cut when the backend
 #'   can publish it from the guarded pass.
 #'

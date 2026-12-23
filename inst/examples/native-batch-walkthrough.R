@@ -15,6 +15,8 @@ route <- switch(provider,
              "gemini.generate_content.response_json_schema"),
   stop("Choose openai, anthropic or gemini.")
 )
+# Choose a new run directory on private local storage. It may be outside
+# the RStudio project.
 run_dir <- paste0("park-batch-", provider)
 responses <- rubric_responses(data.frame(
   ID = c("001", "002", "003", "004"),
@@ -103,7 +105,9 @@ if (FALSE) {
 # Use scoring_status(run_dir) to inspect saved originals and provider status.
 # Keep the saved run after an uncertain acknowledgement and collect accepted
 # jobs without advancement while the uncertain operation is reconciled.
-# Advance remaining original jobs when you intend to send them.
+# For managed Responses, the same call can continue the first eligible
+# original after a pre-dispatch failure or with a retained upload receipt.
+# Inspect status and resolve local problems before choosing advancement.
 if (FALSE) {
   collect_scoring_batch(run_dir, wait_seconds = 300,
                         advance_waves = TRUE, save_reference = TRUE)

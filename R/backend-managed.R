@@ -50,7 +50,23 @@ initialize_managed_scoring_store <- function(backend, store) {
   reply <- run_backend_process(backend$executable, c("runs", "init", "--store", store, "--json"),
                                env = backend_process_env(), timeout = 30, max_output_bytes = 4096L)
   report <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
-  if (!identical(reply$status, 0L) || !identical(report$schema_version, 1L) ||
+  if (identical(reply$status, 2L) &&
+      result_has_fields(report, c("schema_version", "command", "status", "run_id",
+                                  "run_status", "artifacts", "data", "error")) &&
+      identical(report$schema_version, 1L) && identical(report$command, "runs") &&
+      identical(report$status, "error") && is.null(report$run_id) && is.null(report$run_status) &&
+      live_object(report$artifacts) && !length(report$artifacts) &&
+      live_object(report$data) && !length(report$data) &&
+      result_has_fields(report$error, c("category", "message", "retryable")) &&
+      identical(report$error$category, "unsupported_capability") &&
+      identical(report$error$retryable, FALSE) &&
+      result_string(report$error$message) && nzchar(report$error$message)) {
+    stop(errorCondition(report$error$message,
+      class = c("rubricllm_managed_storage_unsupported", "rubricllm_managed_backend_unavailable"),
+      command = "runs init", exit_status = reply$status, category = report$error$category,
+      retryable = report$error$retryable, store = store))
+  }
+  if (!is.list(report) || !identical(reply$status, 0L) || !identical(report$schema_version, 1L) ||
       !identical(report$command, "runs") || !identical(report$status, "ok") ||
       !is.null(report$error) || !is.null(report$run_id) || !is.null(report$run_status) ||
       !identical(report$data$storage_report_version, 1L)) {

@@ -3,7 +3,9 @@
 #' @param run The original [rubricllm_run][read_scoring_run] Batch handle or the
 #'   path to its original store.
 #' @param backend Path to the reviewed console, or a descriptor from
-#'   [rubricllm_backend()] for that console. Use `ordinary_openai_batch_backend`
+#'   [rubricllm_backend()] for that console. For new managed study runs use the
+#'   shared managed installation. For historical seals use the original pin.
+#'   The historical roles include `ordinary_openai_batch_backend`
 #'   for ordinary native Luna and Terra Responses, and `openai_direct_batch_backend`
 #'   wheel in `compatibility.json` for the sealed GPT-6 Luna study workflow
 #'   and `batch_wait_backend` for the general waiter. For POSIX progress, use
@@ -41,7 +43,7 @@
 #' @param mock_fixture Optional original synthetic fixture for
 #'   `mock/synthetic`.
 #' @param openai_study_seal Optional exact SHA-256 of the original manifest
-#'   for a Responses run already approved through JudgmentLLM. Use the
+#'   for a historical sealed Responses run already approved through JudgmentLLM. Use the
 #'   original owner-only store on Linux, with its original input sources and
 #'   approved credential. R passes the original store's `scoring.json` to JudgmentLLM to verify and reconstruct
 #'   the sealed requests.
@@ -80,11 +82,11 @@
 #'   when every original member has retained evidence. On streamed Gemini V19,
 #'   this saves the final named V4 cut after verified File exhaustion and
 #'   evidence for every original member.
-#' @param advance_waves Logical. Set to `TRUE` after submitting an ordinary
-#'   OpenAI Responses or Anthropic Messages wave run to authorize billable
-#'   starts of eligible original jobs during the wait. Use the original
-#'   configured credential and the reviewed wheel in `compatibility.json`.
-#'   For verified Messages wave release, use
+#' @param advance_waves Logical. Set to `TRUE` after attempting original
+#'   submission to allow starts of eligible original jobs during the wait.
+#'   Supply a positive `wait_seconds` and use the original configured
+#'   credential. With historical wave seals, use the corresponding reviewed
+#'   wheel in `compatibility.json`. For historical verified Messages wave release, use
 #'   `anthropic_verified_original_wave_wait_backend` (JudgmentLLM #266).
 #'   Earlier reviewed Messages wheels retain their original scope. For Responses
 #'   use `openai_expanded_original_wave_backend` for expanded originals. Earlier
@@ -114,7 +116,13 @@
 #'   `next_action` guidance.
 #' @details On the consolidated build, plain collection reads accepted work
 #'   only. `advance_waves = TRUE` can send the next original job for Responses,
-#'   Messages and Gemini Developer. To advance an authorized retry, repeat
+#'   Messages and Gemini Developer. For managed Responses, this includes
+#'   an eligible first job after a pre-dispatch failure or when its upload
+#'   was accepted before the job was created. Inspect [scoring_status()] first.
+#'   Continue the same store after resolving the reported local failure.
+#'   An uncertain upload or create stays held for reconciliation. Collect
+#'   independently accepted jobs with `advance_waves = FALSE` while acceptance
+#'   is uncertain. To advance an authorized retry, repeat
 #'   [retry_scoring_batch()] with the same selection and `wait_seconds`.
 #'   An available cut is identified by `attr(result, "bundle_id")`. Use that
 #'   ID to reopen a partial or historical cut. `save_reference = TRUE` records
@@ -140,7 +148,7 @@
 #'   work with `advance_waves = FALSE`.
 #'   After a partial result or interruption, reopen the same store and
 #'   continue with the same account. [resume_scoring_batch()] also supports
-#'   advancing one eligible original job in a separate call.
+#'   advancing one eligible original job on compatible historical wave seals.
 #'   Gemini
 #'   requires the same credential source and value used for submission. Its
 #'   backend checks the original named create receipt before any remote read;

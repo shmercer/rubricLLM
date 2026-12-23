@@ -105,7 +105,18 @@ provider account for recovery. The backend records the declared credential
 source and any account scope. Cross-session account continuity is unverified.
 [Jev backend and scope](documentation-release.md#bound-jev-decisions-pin)
 
-`submit_scoring_batch(run, api_key = key)` passes the key only to the pinned
+### Native Batch on the managed study backend
+
+Configure the normal provider credential in R and invoke
+`submit_scoring_batch()` for the prepared run. Use the original credential to
+collect accepted jobs or explicitly advance eligible originals on the same
+store. Preparation, local status and verified result reopening stay
+credential-free. Study live qualification has its own authorization scope.
+[Native Batch guide](../vignettes/batch-workflows.Rmd)
+
+### Earlier native Batch pins and qualification fixtures
+
+On the earlier OpenAI pin, `submit_scoring_batch(run, api_key = key)` passes the key only to the pinned
 OpenAI submit subprocess. Preparation, local status, and the provenance
 export used for accepted job IDs use the credential-free environment.
 The installed check verifies the child-only key, an execution error (exit 1)
@@ -146,9 +157,9 @@ original key across R sessions. Preparation, local status, the original
 create proof and named v2 audit verification are credential-free.
 [Installed Responses Batch check](documentation-release.md#ordinary-openai-responses-batch-pin)
 
-Gemini V15 supports offline preparation and local inspection. Gemini V16 supports
-plain local `batch status`. Remote operations through sealed keyring
-admission are unavailable in this wheel because it excludes
+The archived wheel below supports Gemini V15 offline preparation and local
+inspection, and Gemini V16 plain local `batch status`. Remote operations
+through that wheel's sealed keyring admission are unavailable because it excludes
 `judgmentllm.keyring`, which admission imports even when a grant already
 exists. Native offline lifecycle verification needs a supported fixture
 boundary or a later pin with suitable public evidence. Live testing requires

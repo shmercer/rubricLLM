@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9000
 
+* Preserve the backend's local storage advice when managed preparation
+  rejects a run directory. The Batch guide shows how to advance an eligible
+  original Responses job after a first submission failure.
+
 * Fix `resume_scoring()` with large `max_new_requests` values such as `100000`.
 
 * Managed study preparation reports advisory storage estimates. A forecast
