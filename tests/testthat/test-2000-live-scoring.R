@@ -835,6 +835,7 @@ test_that("discovered managed scoring can recover its exact detached publication
   withr::local_options(list(rubricllm.backend = NULL))
   withr::local_envvar(c(RUBRICLLM_BACKEND = NA))
   withr::local_path(dirname(executable))
+  producer <- rubricllm_backend(managed = TRUE)$managed
   project <- withr::local_tempdir(tmpdir = path.expand("~"))
   input <- file.path(project, "items.csv")
   write.csv(data.frame(item_id = "001", text = "The path stayed dry."), input, row.names = FALSE)
@@ -847,8 +848,7 @@ test_that("discovered managed scoring can recover its exact detached publication
       request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
   run <- score_responses(spec, file.path(project, "run"), recovery_safe = TRUE)
   expect_identical(run$outcome, "completed")
-  expect_identical(run$managed_backend_payload_sha256,
-    read_backend_pin(managed_study_backend_role)$package_payload_sha256)
+  expect_identical(run$managed_backend_payload_sha256, producer$package_payload_sha256)
   destination <- file.path(project, "detached")
   process <- run_backend_process
   lose_reply <- TRUE
