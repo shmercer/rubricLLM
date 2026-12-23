@@ -366,7 +366,7 @@ test_that("the recovery-safe opt-in rejects unsupported requests before backend 
   store <- file.path(withr::local_tempdir(), "store")
   local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend lookup"))
   spec <- live_test_spec()
-  for (value in list(NA, NULL, 1, "TRUE")) {
+  for (value in list(NA, 1, "TRUE")) {
     expect_error(score_responses(spec, store, recovery_safe = value), "`recovery_safe` must be TRUE or FALSE")
   }
   for (grouping in list(NULL, list(mode = "single"))) {
@@ -386,6 +386,76 @@ test_that("the recovery-safe opt-in rejects unsupported requests before backend 
   spec$endpoint <- "models.generate_content"
   expect_error(grouped_test_launch(spec, store), "requires explicit V4 auto grouping")
   expect_false(dir.exists(store))
+})
+
+test_that("verified generative scoring defaults to one saved preparation and original start", {
+  root <- withr::local_tempdir()
+  spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.jsonl", "rubric.json",
+    execution = execution_spec("bulk_live", grouping = "grouped", cache_policy = "off"),
+    prompt = prompt_spec(file = "prompt.txt", structured_output = "text"))
+  backend <- list(executable = "fixture", version = "0.1.0a3")
+  calls <- character()
+  refuse <- FALSE
+  local_mocked_bindings(
+    rubricllm_backend = function(...) backend,
+    scoring_progress_capability = function(selected, capability) {
+      expect_identical(selected, backend)
+      expect_identical(capability, "generative-original-live-v1")
+      TRUE
+    },
+    stage_original_scoring = function(wire, run_dir, selected, timeout) {
+      calls <<- c(calls, "prepare")
+      expect_identical(selected, backend)
+      expect_identical(wire$execution$mode, "bulk_live")
+      expect_identical(wire$model, "gpt-6-luna")
+      if (refuse) stop("Unsupported saved preparation")
+      list(store = run_dir)
+    },
+    resume_scoring = function(run, selected, timeout, progress) {
+      calls <<- c(calls, "original start")
+      expect_identical(run$store, file.path(root, "saved"))
+      expect_identical(selected, backend)
+    },
+    read_scoring_run = function(location) location,
+    run_backend_process = function(...) stop("Unexpected legacy dispatch")
+  )
+  expect_identical(score_responses(spec, file.path(root, "saved")), file.path(root, "saved"))
+  expect_identical(calls, c("prepare", "original start"))
+  refuse <- TRUE
+  expect_error(score_responses(spec, file.path(root, "rejected")), "Unsupported saved preparation")
+  expect_identical(calls, c("prepare", "original start", "prepare"))
+})
+
+test_that("an earlier backend or explicit opt-out preserves the generative wire and path", {
+  root <- withr::local_tempdir()
+  spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.jsonl", "rubric.json",
+    execution = execution_spec("live", grouping = "grouped"),
+    prompt = prompt_spec(file = "prompt.txt", structured_output = "text"))
+  probes <- launches <- 0L
+  local_mocked_bindings(
+    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    scoring_progress_capability = function(...) {
+      probes <<- probes + 1L
+      FALSE
+    },
+    stage_original_scoring = function(...) stop("Unexpected saved preparation"),
+    run_backend_process = function(executable, args, ...) {
+      launches <<- launches + 1L
+      expect_identical(args[[1L]], "run")
+      wire <- jsonlite::read_json(args[[3L]])
+      expect_identical(wire$model, "gpt-6-luna")
+      expect_identical(wire$execution$mode, "live")
+      expect_null(wire$execution$original_only)
+      scoring_test_receipt()
+    }
+  )
+  expect_message(score_responses(spec, file.path(root, "historical"), progress = FALSE),
+                 "selected backend uses the earlier generative workflow")
+  expect_identical(probes, 1L)
+  expect_identical(score_responses(spec, file.path(root, "opt-out"), recovery_safe = FALSE,
+                                   progress = FALSE)$outcome, "completed")
+  expect_identical(probes, 1L)
+  expect_identical(launches, 2L)
 })
 
 test_that("an explicit single-question baseline uses the original wire mode", {
@@ -806,9 +876,37 @@ test_that("discovered managed scoring can recover its exact detached publication
   failure <- expect_error(publish_scoring_results(run, destination = blocked),
                           class = "rubricllm_backend_command_error")
   expect_match(failure$cut_id, "^[a-f0-9]{64}$")
+  expect_identical(failure$destination, blocked)
   recovered_dir <- file.path(project, "recovered")
   regenerated <- publish_scoring_results(run, destination = recovered_dir, cut_id = failure$cut_id)
   expect_identical(scoring_results(run, regenerated, destination = recovered_dir)$results,
                    scoring_results(run)$results)
   expect_identical(readLines(file.path(blocked, "handoff.json")), "earlier receipt")
+
+  fault_console <- Sys.getenv("PACKAGE_G_PUBLICATION_FAILURE_CONSOLE")
+  if (nzchar(fault_console)) {
+    shortage <- file.path(project, "storage-shortage")
+    error <- expect_error(publish_scoring_results(run, backend = fault_console, destination = shortage),
+                          class = "rubricllm_backend_command_error")
+    expect_identical(error$run$run_id, run$run_id)
+    expect_identical(error$run$store, run$store)
+    expect_identical(error$destination, shortage)
+    expect_match(error$cut_id, "^[a-f0-9]{64}$")
+    expect_identical(error$exit_status, 1L)
+    expect_identical(error$storage_failure$cut_id, error$cut_id)
+    expect_identical(error$storage_failure$phase, "publishing a managed Decisions cut")
+    expect_identical(error$storage_failure$location, shortage)
+    expect_match(conditionMessage(error), error$cut_id, fixed = TRUE)
+    expect_false(file.exists(file.path(shortage, "handoff.json")))
+    restored <- publish_scoring_results(run, destination = error$destination, cut_id = error$cut_id)
+    expect_identical(restored, publish_scoring_results(run, destination = error$destination,
+                                                      cut_id = error$cut_id))
+    restored_receipt <- file.path(error$destination, "handoff.json")
+    bytes <- readBin(restored_receipt, "raw", n = file.info(restored_receipt)$size)
+    expect_identical(digest::digest(bytes, algo = "sha256", serialize = FALSE), restored)
+    reopened <- scoring_results(run, restored, destination = error$destination)
+    earlier <- scoring_results(run)
+    expect_identical(reopened$results, earlier$results)
+    expect_identical(reopened$usage, earlier$usage)
+  }
 })

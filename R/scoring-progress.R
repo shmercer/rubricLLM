@@ -50,7 +50,8 @@ scoring_progress_stop <- function(display, drain) {
   invisible(NULL)
 }
 
-scoring_progress_reader <- function(write, preparing = "preparing sources", decisions_mode = NULL) {
+scoring_progress_reader <- function(write, preparing = "preparing sources", decisions_mode = NULL,
+                                    generative_mode = NULL) {
   pending <- raw()
   discarding <- FALSE
   function(bytes) {
@@ -63,7 +64,9 @@ scoring_progress_reader <- function(write, preparing = "preparing sources", deci
         pending <<- if (discarding) raw() else c(pending, bytes[seq.int(start, end - 1L)])
       }
       if (end <= length(bytes)) {
-        line <- if (!discarding && length(pending)) scoring_progress_line(pending, preparing, decisions_mode)
+        line <- if (!discarding && length(pending)) {
+          scoring_progress_line(pending, preparing, decisions_mode, generative_mode)
+        }
         pending <<- raw()
         discarding <<- FALSE
         if (!is.null(line)) {
@@ -82,7 +85,7 @@ scoring_progress_reader <- function(write, preparing = "preparing sources", deci
   }
 }
 
-scoring_progress_line <- function(bytes, preparing, decisions_mode = NULL) {
+scoring_progress_line <- function(bytes, preparing, decisions_mode = NULL, generative_mode = NULL) {
   if (length(bytes) && bytes[[length(bytes)]] == as.raw(13L)) {
     bytes <- bytes[-length(bytes)]
   }
@@ -90,6 +93,8 @@ scoring_progress_line <- function(bytes, preparing, decisions_mode = NULL) {
   event <- tryCatch(jsonlite::parse_json(rawToChar(bytes)), error = function(e) NULL,
                     warning = function(w) NULL)
   fields <- c("schema_version", "event", "mode", "stage", "elapsed_seconds", "local")
+  physical <- c("physical_in_flight", "peak_physical_concurrency")
+  if (identical(generative_mode, "bulk_live")) fields <- c(fields, intersect(physical, names(event)))
   stages <- c(preparing = preparing, executing = "executing",
               settled = "settled", partial = "partial", failed = "failed",
               interrupted = "interrupted")
@@ -98,7 +103,7 @@ scoring_progress_line <- function(bytes, preparing, decisions_mode = NULL) {
   counter <- function(x) is.integer(x) && result_count(x)
   if (!result_has_fields(event, fields) || !identical(event$schema_version, 1L) ||
       !identical(event$event, if (decisions) "decisions_progress" else "live_progress") ||
-      !identical(event$mode, decisions_mode %||% "live") ||
+      !identical(event$mode, decisions_mode %||% generative_mode %||% "live") ||
       !credential_choice(event$stage, names(stages)) || !counter(event$elapsed_seconds)) return(NULL)
 
   labels <- c(planned_tasks = "logical tasks planned", planned_requests = "physical requests planned",
@@ -121,5 +126,12 @@ scoring_progress_line <- function(bytes, preparing, decisions_mode = NULL) {
       counts <- paste0(". Local counts (", paste(summary, collapse = ", "), ")")
     }
   }
-  sprintf("Scoring %s (%d s)%s.\n", stages[[event$stage]], event$elapsed_seconds, counts)
+  transport <- ""
+  if (any(physical %in% fields)) {
+    if (!all(physical %in% fields) || !all(vapply(event[physical], counter, logical(1))) ||
+        event$physical_in_flight > event$peak_physical_concurrency) return(NULL)
+    transport <- sprintf(". Physical requests in flight %d, observed peak %d",
+                         event$physical_in_flight, event$peak_physical_concurrency)
+  }
+  sprintf("Scoring %s (%d s)%s%s.\n", stages[[event$stage]], event$elapsed_seconds, counts, transport)
 }

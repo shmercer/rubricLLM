@@ -251,3 +251,9 @@ go/no-go.
 [gemini]: https://github.com/shmercer/judgmentllm/issues/114
 [preview]: https://github.com/shmercer/judgmentllm/issues/141
 [handoff]: https://github.com/shmercer/judgmentllm/issues/222
+
+For generative scoring, prepare the V3 spec with `prepare_scoring_live()`,
+keep its original directory, and call `resume_scoring()` explicitly in R
+with your normal provider credentials. Use `scoring_status()` and
+`read_scoring_live_results()` to inspect the original run offline.
+[Shared public R workflow](https://github.com/shmercer/judgmentLLM/blob/main/docs/study-handoff/public-r-execution.md)

@@ -27,7 +27,9 @@ collect_scoring_batch(
 path to its original store.}
 
 \item{backend}{Path to the reviewed console, or a descriptor from
-\code{\link[=rubricllm_backend]{rubricllm_backend()}} for that console. Use \code{ordinary_openai_batch_backend}
+\code{\link[=rubricllm_backend]{rubricllm_backend()}} for that console. For new managed study runs use the
+shared managed installation. For historical seals use the original pin.
+The historical roles include \code{ordinary_openai_batch_backend}
 for ordinary native Luna and Terra Responses, and \code{openai_direct_batch_backend}
 wheel in \code{compatibility.json} for the sealed GPT-6 Luna study workflow
 and \code{batch_wait_backend} for the general waiter. For POSIX progress, use
@@ -70,15 +72,15 @@ the child environment.}
 \code{mock/synthetic}.}
 
 \item{openai_study_seal}{Optional exact SHA-256 of the original manifest
-for a Responses run already approved through JudgmentLLM. Use the
+for a historical sealed Responses run already approved through JudgmentLLM. Use the
 original owner-only store on Linux, with its original input sources and
 approved credential. R passes the original store's \code{scoring.json} to JudgmentLLM to verify and reconstruct
 the sealed requests.}
 
 \item{deadline_seconds}{Optional positive finite deadline in seconds for
-one collection pass. JudgmentLLM defaults to 30 seconds and caps this
-setting at 30 seconds when \code{wait_seconds} is supplied. Sealed collection caps each pass
-at 30 seconds for both short and extended waits.}
+one collection pass. Historical sealed collection caps each pass at 30
+seconds. New managed Batch runs can use a longer bounded pass within
+the overall wait. Omit this argument to use the backend's route default.}
 
 \item{max_polls}{Optional positive whole-number ceiling for polling rounds,
 up to 30. An extended wait uses at most one round per pass.}
@@ -90,13 +92,15 @@ JudgmentLLM. For expanded original Responses jobs with the reviewed
 Historical collection defaults are 1,024 steps and 128 rows.
 For sealed collection these are also per-pass ceilings, with or without
 an extended wait. For expanded Anthropic waves, JudgmentLLM derives
-defaults and ceilings from the original seal.}
+defaults and ceilings from the original seal. New managed Gemini
+Developer runs default to 128 rows or the sealed requests per job,
+whichever is larger.}
 
 \item{progress}{A logical scalar or \code{NULL} (default). \code{NULL} shows progress
-in interactive POSIX R sessions with a progress-capable console.
+in interactive R or RStudio with a progress-capable console.
 Use \code{FALSE} for quiet collection or \code{TRUE} to request progress in either
-interactive or noninteractive R. \code{TRUE} requires POSIX and a console
-whose \verb{batch collect --help} lists \code{--progress-jsonl}.}
+interactive or noninteractive R. Managed study collection supports Windows,
+macOS and Linux. Earlier collection consoles may require POSIX.}
 
 \item{save_reference}{Logical. Set to \code{TRUE} to save the verified settled
 cut for an ordinary proof-bound Responses or Messages rubric Batch.
@@ -108,11 +112,11 @@ when every original member has retained evidence. On streamed Gemini V19,
 this saves the final named V4 cut after verified File exhaustion and
 evidence for every original member.}
 
-\item{advance_waves}{Logical. Set to \code{TRUE} after submitting an ordinary
-OpenAI Responses or Anthropic Messages wave run to authorize billable
-starts of eligible original jobs during the wait. Use the original
-configured credential and the reviewed wheel in \code{compatibility.json}.
-For verified Messages wave release, use
+\item{advance_waves}{Logical. Set to \code{TRUE} after attempting original
+submission to allow starts of eligible original jobs during the wait.
+Supply a positive \code{wait_seconds} and use the original configured
+credential. With historical wave seals, use the corresponding reviewed
+wheel in \code{compatibility.json}. For historical verified Messages wave release, use
 \code{anthropic_verified_original_wave_wait_backend} (JudgmentLLM #266).
 Earlier reviewed Messages wheels retain their original scope. For Responses
 use \code{openai_expanded_original_wave_backend} for expanded originals. Earlier
@@ -155,7 +159,13 @@ Wait for and collect accepted native Batch jobs
 \details{
 On the consolidated build, plain collection reads accepted work
 only. \code{advance_waves = TRUE} can send the next original job for Responses,
-Messages and Gemini Developer. To advance an authorized retry, repeat
+Messages and Gemini Developer. For managed Responses, this includes
+an eligible first job after a pre-dispatch failure or when its upload
+was accepted before the job was created. Inspect \code{\link[=scoring_status]{scoring_status()}} first.
+Continue the same store after resolving the reported local failure.
+An uncertain upload or create stays held for reconciliation. Collect
+independently accepted jobs with \code{advance_waves = FALSE} while acceptance
+is uncertain. To advance an authorized retry, repeat
 \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} with the same selection and \code{wait_seconds}.
 An available cut is identified by \code{attr(result, "bundle_id")}. Use that
 ID to reopen a partial or historical cut. \code{save_reference = TRUE} records
@@ -181,7 +191,7 @@ the \code{anthropic_large_input_retry_wait_backend} wheel can collect accepted
 work with \code{advance_waves = FALSE}.
 After a partial result or interruption, reopen the same store and
 continue with the same account. \code{\link[=resume_scoring_batch]{resume_scoring_batch()}} also supports
-advancing one eligible original job in a separate call.
+advancing one eligible original job on compatible historical wave seals.
 Gemini
 requires the same credential source and value used for submission. Its
 backend checks the original named create receipt before any remote read;
@@ -216,14 +226,12 @@ in the original store.
 R allows 30 additional seconds beyond the overall wait or, for a short
 wait, the pass deadline for startup, cleanup and reporting.
 An earlier backend approval expiry still ends collection.
-Progress appears as R messages. Counts describe local Batch evidence.
-The backend may emit a heartbeat if collection is still running, up to
-one intermediate update per 10 seconds. \code{poll_interval_seconds} controls
-backend polling only. This stream describes collection and local
-counts; it does not stream preparation or submission progress
-and does not promise provider-side percentage or usage estimates.
-There is no separate reporting interval or provider
-completion estimate. Windows uses the ordinary quiet collection path.
+Managed collection reports the provider jobs observed locally,
+source bytes where available, and physical results saved durably.
+On resume it distinguishes earlier results from this invocation.
+Updates appear about every three seconds and at phase changes.
+The estimated time remaining uses the recent local collection rate.
+Polling intervals and wait limits operate independently of reporting.
 
 Backend command errors carry the original run and validated response.
 After \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} accepts a Responses or Messages retry,

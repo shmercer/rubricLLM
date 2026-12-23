@@ -25,6 +25,11 @@
 #'   and quiet or scripted controls as [score_responses()]. Resume can show
 #'   progress for a verified recovery-safe grouped OpenAI Decisions run on
 #'   Linux using a reviewed console that advertises grouped bound progress.
+#'   A sealed generative run can report physical requests in flight and the
+#'   peak observed within the invocation.
+#' @param max_new_requests Optional positive integer for a sealed generative
+#'   run. Pause after admitting at most this many new physical requests in
+#'   this call. Reconcile the original store before explicitly continuing.
 #' @return For status, resume and local stop, the version-1 CLI control
 #'   envelope with `backend_version` and `exit_status` attributes. When the
 #'   saved receipt lacks an ID, `scoring_status()` can return a list with
@@ -106,7 +111,37 @@ scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
     stop("`original_job_offset` must be a nonnegative integer.", call. = FALSE)
   }
   if (run$mode == "batch_native") {
-    return(scoring_batch_status(run, backend, original_job_offset = as.integer(original_job_offset)))
+    status <- scoring_batch_status(run, backend, original_job_offset = as.integer(original_job_offset))
+    if (interactive() && !is.null(status$data$original_progress)) {
+      jobs <- status$data$original_progress
+      message(sprintf("Batch originals: %d prepared, %d accepted, %d unsubmitted, %d uncertain.",
+                      jobs$prepared, jobs$accepted, jobs$unsubmitted, jobs$uncertain))
+      message(sprintf("%d observed processing, %d observed terminal, %d accepted awaiting provider status.",
+                      jobs$observed_processing, jobs$observed_terminal, jobs$accepted_without_status))
+      message(sprintf("%d physical attempts lack a local result.", status$data$batch$missing_members))
+      if (isTRUE(status$data$batch$accepted_collection_pending)) {
+        message("Accepted jobs still have results to collect locally.")
+      }
+      if (jobs$previously_capacity_deferred > 0L) {
+        message(sprintf("%d originals remain unsubmitted after a recorded local capacity deferral.",
+                        jobs$previously_capacity_deferred))
+      }
+      capacity <- status$data$processing_capacity
+      if (!is.null(capacity)) message(sprintf(
+        "Configured %s allowance: %s %s. Known local reservations: %s. Known local remaining: %s.",
+        capacity$basis, capacity$amount, gsub("_", " ", capacity$unit),
+        capacity$known_reserved %||% "unavailable", capacity$known_remaining %||% "unavailable"))
+      if (length(status$data$provider_pressure)) {
+        message("A rate-limit response was recorded for an unresolved provider operation. Acceptance remains uncertain.")
+      }
+      if (jobs$uncertain > 0L) {
+        message("Keep this saved run and collect accepted jobs. Reconcile the uncertain operation before submitting replacement work.")
+      } else if (jobs$unsubmitted > 0L) {
+        message("After submitting this saved run, use collect_scoring_batch() with wait_seconds and advance_waves = TRUE to advance when capacity is available.")
+      }
+      return(invisible(status))
+    }
+    return(status)
   }
   if (original_job_offset != 0L) batch_unsupported("Job paging requires a study Batch run.", run)
   target <- scoring_lifecycle_target(run, backend, inspect = TRUE)
@@ -120,7 +155,8 @@ scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
 #' @export
 resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
                            mock_fixture = NULL, retry_task_ids = NULL, retry_id = NULL,
-                           allow_completed = FALSE, use_frozen_snapshot = FALSE, progress = NULL) {
+                           allow_completed = FALSE, use_frozen_snapshot = FALSE, progress = NULL,
+                           max_new_requests = NULL) {
   live_timeout(timeout)
   if (!is.null(progress) && !live_flag(progress)) {
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
@@ -135,6 +171,20 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
     }
   }
   run <- scoring_saved_handle(run)
+  if (!is.null(max_new_requests) &&
+      (!original_scoring_run(run) || !result_count(max_new_requests) ||
+       max_new_requests < 1 || max_new_requests > .Machine$integer.max)) {
+    stop("Supply a positive integer new-request limit for a sealed generative run.", call. = FALSE)
+  }
+  if (original_scoring_run(run)) {
+    if (length(retry_args) || isTRUE(use_frozen_snapshot) ||
+        !is.null(mock_fixture) || !is.null(api_key)) {
+      stop("Sealed generative continuation uses original requests, original inputs, and the configured credential.",
+           call. = FALSE)
+    }
+    return(start_original_scoring(scoring_lifecycle_target(run, backend), timeout,
+                                  progress, max_new_requests))
+  }
   if (grouped_decisions_handle(run)) {
     if (!is.null(retry_task_ids) || isTRUE(use_frozen_snapshot) ||
         !is.null(mock_fixture) || !is.null(api_key)) {
@@ -230,6 +280,13 @@ scoring_saved_handle <- function(run) {
   if (!inherits(run, "rubricllm_run")) return(read_scoring_run(run))
   saved <- read_scoring_run(run[["store"]])
   if (!identical(unclass(run)[scoring_identity_fields], unclass(saved)[scoring_identity_fields]) ||
+      !identical(original_scoring_run(run), original_scoring_run(saved)) ||
+      (original_scoring_run(saved) &&
+       (!identical(run$original_live$configuration_file_sha256,
+                   saved$original_live$configuration_file_sha256) ||
+        (!is.null(run$original_live$source_manifest_sha256) &&
+         !identical(run$original_live$source_manifest_sha256,
+                    saved$original_live$source_manifest_sha256)))) ||
       (grouped_decisions_handle(saved) &&
        ((!is.null(run$preparation_identity) && !identical(run$preparation_identity, saved$preparation_identity)) ||
         (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, saved$source_manifest_sha256)))) ||
@@ -296,6 +353,11 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
     run_id <- record[["run_id"]]
   }
   status <- scoring_lifecycle_call(c("runs", "status"), run, backend, run_id = run_id)
+  if (original_scoring_run(run)) {
+    verify_original_scoring_reference(run, status)
+  } else if (!is.null(status$data[["generative_run"]])) {
+    identity_error("Use the original generative scoring reference to reopen this run.")
+  }
   # A legacy receipt may lack a schema marker or its staged configuration.
   # Backend status may identify a Decisions run, but cannot provide its seal
   # as authorization for any action.
@@ -332,7 +394,8 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
       provider <- if (run$provider != "mock") run$provider
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout,
                                      stderr_callback = stderr_callback)
-    } else if (identical(name, "runs start") && bound_rubric_decisions_route(run)) {
+    } else if (identical(name, "runs start") &&
+               (bound_rubric_decisions_route(run) || original_scoring_run(run))) {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      check_configured = TRUE, timeout = timeout,
                                      stderr_callback = stderr_callback)
@@ -359,6 +422,10 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     error <- response$error
     kind <- if (error$category == "interrupted") "rubricllm_scoring_interrupted"
     hint <- if (name == "runs prepare-identity") grouped_decisions_backend_hint else "Inspect the original store."
+    if (original_scoring_run(run)) {
+      hint <- original_scoring_diagnostic(name, error) %||% hint
+    }
+    hint <- scoring_storage_guidance(response$data$storage_failure) %||% hint
     stop(errorCondition(
       sprintf("JudgmentLLM %s returned %s (exit %d). %s",
               name, error$category, process$status, hint),
@@ -396,8 +463,8 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
         !result_string(error$message) || !live_flag(error$retryable) ||
         (outcome == "interrupted") != (error$category == "interrupted") ||
         (outcome == "partial") != (error$category == "partial_completion")) invalid()
-    # Diagnostic text is not needed to preserve the durable outcome.
-    response$error$message <- "See the original store for lifecycle evidence."
+    safe_message <- if (original_scoring_run(run)) original_scoring_diagnostic(command, error)
+    response$error$message <- safe_message %||% "See the original store for lifecycle evidence."
   }
 
   if (grouped_decisions_handle(run) && outcome == "completed" &&
@@ -421,8 +488,13 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
           !is.list(response$data$runs) || !is.null(names(response$data$runs)) ||
           length(response$data$runs) > 2L ||
           (!is.null(response$data$next_cursor) && !result_string(response$data$next_cursor))) invalid()
-    } else if (outcome %in% c("completed", "partial") ||
-               !result_has_fields(response$data, character())) invalid()
+    } else {
+      empty <- result_has_fields(response$data, character())
+      storage <- identical(outcome, "failed") && identical(error$category, "execution") &&
+        result_has_fields(response$data, "storage_failure") &&
+        !is.null(scoring_storage_guidance(response$data$storage_failure))
+      if (outcome %in% c("completed", "partial") || !(empty || storage)) invalid()
+    }
   }
   if (outcome == "partial" && !command %in% c("resume", "runs resume", "runs start")) invalid()
   response

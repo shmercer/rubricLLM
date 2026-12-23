@@ -2,19 +2,21 @@
 % Please edit documentation in R/scoring-usage.R
 \name{scoring_usage}
 \alias{scoring_usage}
-\title{Report request-level Decisions rubric usage offline}
+\title{Report request-level rubric usage offline}
 \usage{
 scoring_usage(audit)
 }
 \arguments{
-\item{audit}{A verified cut from \code{\link[=scoring_results]{scoring_results()}}, a \code{mock/synthetic}
+\item{audit}{A verified cut from \code{\link[=scoring_results]{scoring_results()}} or
+\code{\link[=read_scoring_live_results]{read_scoring_live_results()}}, a \code{mock/synthetic}
 Decisions v1 rubric bundle from
 \code{\link[=read_rubric_audit]{read_rubric_audit()}}, or a list of those bundles with one snapshot per run.
 Use \code{read_rubric_audit(..., usage_only = TRUE)} for a larger question
 companion when you need only the usage report.}
 }
 \value{
-A data frame with one row per physical submission in audit order.
+A data frame with one row per physical attempt for generative cuts
+or per physical submission for Decisions cuts, in audit order.
 \code{source_manifest_sha256} and \code{run_id} scope the local IDs, and \code{bundle_id}
 identifies the selected snapshot. \code{request_uid} and \code{attempt_id} link to
 normalized results. \code{task_ids} lists the logical score slots assigned to
@@ -26,11 +28,22 @@ Verified Gemini and Jev cuts include a \code{transport_rejection} list-column wi
 the original definitive rejection evidence or \code{NULL} for each submission.
 }
 \description{
-Report request-level Decisions rubric usage offline
+Report request-level rubric usage offline
 }
 \details{
 For a verified cut, returns its already verified physical usage.
-The table carries the exact cut digest in \code{attr(x, "handoff_sha256")}.
+A generative cut includes \code{store}, \code{provider}, \code{endpoint},
+\code{requested_model}, \code{reported_model}, \code{submission_id}, \code{observation_id},
+\code{attempt_state}, \code{submission_state}, \code{submission_certainty},
+\code{invocation_kind}, \code{observation_kind}, \code{usage_source} and
+\code{usage_semantics_version}. A prepared attempt remains in the table before
+evidence of invocation or usage exists. A prepared submission can already
+have an ID. Use \code{submission_certainty} to count accepted submissions.
+Estimated charges, when supplied,
+use the separate \verb{estimated_cost_*} fields. Keep the \code{store}, \code{run_id} and
+\code{source_manifest_sha256} together when combining independent executions.
+A verified Decisions table carries its exact cut digest in
+\code{attr(x, "handoff_sha256")}.
 This view also supports the synthetic Decisions v1 format from the
 general JudgmentLLM \verb{0.1.0a3} pin in \code{compatibility.json}.
 A retry with a new \code{submission_id} contributes its own row. The

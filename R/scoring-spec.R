@@ -104,6 +104,8 @@ read_scoring_spec <- function(path) {
 #' @param explanations Optional logical. V4 permits only `FALSE`.
 #' @param tier Optional requested service tier string. JudgmentLLM checks scope.
 #' @param concurrency Optional positive whole-number concurrency.
+#'   For managed Anthropic Messages Batch, this limits outstanding original
+#'   jobs in the saved run. Omitting it uses one outstanding job.
 #' @param bulk_limits Optional named list with `requests_per_minute` and
 #'   `tokens_per_minute` (positive whole numbers or `NULL`). Supply the block
 #'   only in `"bulk_live"` mode. JudgmentLLM checks route-specific limits.

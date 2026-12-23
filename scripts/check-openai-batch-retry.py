@@ -137,7 +137,7 @@ def check_case(root, case, backend, console):
     assert service.events() == before
     run("wrong_key", "synthetic-replacement-key")
     assert service.events() == before + [("LOOKUP", "openai")]
-    service.set("initial_status", "completed")
+    service.set("initial_status", "completed" if case == "sequence" else "in_progress")
 
     if case == "sequence":
         run("original_after_refusal")
@@ -148,6 +148,7 @@ def check_case(root, case, backend, console):
         before = service.events()
         run("remaining_inspect", None)
         assert service.events() == before
+        service.set("initial_status", "in_progress")
         run("remaining_retry")
     elif case == "selected":
         cut = root / "cut"
@@ -188,6 +189,16 @@ def check_case(root, case, backend, console):
         remaining = list(map(json.loads, service.file("file-input_3")[0].splitlines()))
         exact_members(remaining, failed[:1])
         assert remaining[0]["custom_id"] != retry[0]["custom_id"]
+    # A provider job still in progress produces a bound partial audit. A local
+    # deadline that expires before receipt verification cannot produce that cut.
+    run("pending_collection")
+    assert posts() == POSTS * rounds and original_ref.read_bytes() == original_bytes
+    with service.connect() as db:
+        job_id = f"batch_{rounds}"
+        job = json.loads(db.execute("SELECT body FROM jobs WHERE id=?", (job_id,)).fetchone()[0])
+        assert job["status"] == "in_progress"
+        job["status"] = "completed"
+        db.execute("UPDATE jobs SET body=? WHERE id=?", (json.dumps(job), job_id))
     run("collect")
     assert posts() == POSTS * rounds and original_ref.read_bytes() == original_bytes
     before = service.events()

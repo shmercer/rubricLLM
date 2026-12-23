@@ -192,6 +192,22 @@ test_that("both output streams preserve exact limits and fail on overflow", {
   expect_identical(run("invisible(NULL)"), list(status = 0L, stdout = "", stderr = ""))
 })
 
+test_that("a quiet backend waits on its output streams", {
+  polled_process <- FALSE
+  polled_stream <- FALSE
+  poll <- processx::poll
+  local_mocked_bindings(poll = function(processes, ms) {
+    polled_process <<- polled_process || any(vapply(processes, inherits, logical(1), "process"))
+    polled_stream <<- polled_stream || any(names(processes) %in% c("stdout", "stderr"))
+    poll(processes, ms)
+  }, .package = "processx")
+  result <- run_backend_process(test_rscript(),
+    c("--vanilla", "-e", "Sys.sleep(0.2); cat('ready')"))
+  expect_identical(result, list(status = 0L, stdout = "ready", stderr = ""))
+  expect_true(polled_stream)
+  expect_false(polled_process)
+})
+
 test_that("a stalled child times out and an R interrupt cleans up the child", {
   expect_error(
     run_backend_process(test_rscript(), c("--vanilla", "-e", "Sys.sleep(10)"),

@@ -1,0 +1,207 @@
+#' Prepare an original generative scoring run
+#'
+#' @inheritParams score_responses
+#' @return A saved `rubricllm_run` handle in the original directory.
+#' @details Select an explicit V3 `"live"` or `"bulk_live"` scoring specification
+#'   and the reviewed managed backend. Preparation uses the local V3 store
+#'   in `run_dir` and validates the exact route without reading credentials.
+#'   Use [resume_scoring()] to start or continue the same sealed work. The
+#'   backend preserves completed work and unresolved submissions. It sends
+#'   only eligible original requests. Keep the staged inputs, configuration
+#'   and original local store. Use the same provider account on continuation.
+#' @seealso [read_scoring_run()], [scoring_status()], [resume_scoring()]
+#' @export
+prepare_scoring_live <- function(spec, run_dir, backend = NULL, timeout = 3600) {
+  live_timeout(timeout)
+  stage_original_scoring(scoring_wire(spec, rebase = TRUE), run_dir, backend, timeout)
+}
+
+#' @rdname prepare_scoring_live
+#' @param run A saved original generative scoring handle or its directory.
+#' @param item_id Response ID from the original schedule.
+#' @param trait Optional trait identifying the original request group.
+#' @export
+preview_scoring_live <- function(run, item_id, trait = NULL, backend = NULL) {
+  target <- original_scoring_target(run, backend)
+  args <- c("--item-id", assessment_text(item_id, "item_id", 1L, "id"),
+            if (!is.null(trait)) c("--trait", assessment_text(trait, "trait", 1L, "id")),
+            "--expected-seal", target$seal)
+  report <- original_scoring_query(target, c("runs", "preview"), args,
+                                   max_bytes = 16L * 1024L^2 + 4096L)$data
+  if (!identical(report$prepared_request_preview_version, 1L) ||
+      !credential_choice(report$availability, c("exact", "minimal_capture", "withheld")) ||
+      (identical(report$availability, "exact") &&
+       (!identical(report$preparation_run_id, target$run$run_id) ||
+        !all(vapply(c("provider", "endpoint", "model", "mode"), function(field) {
+          identical(report[[field]], target$run[[field]])
+        }, logical(1))) ||
+        !is.list(report$requests) || !length(report$requests) ||
+        !all(vapply(report$requests, function(request) {
+          prepared_byte_commitment(request$payload) && prepared_byte_commitment(request$prompt) &&
+            prepared_bytes_match(request$payload_text, request$payload) &&
+            prepared_bytes_match(request$prompt_text, request$prompt)
+        }, logical(1)))))) original_scoring_error(target$run)
+  report
+}
+
+original_scoring_run <- function(run) {
+  is.list(run$original_live) && identical(run$original_live$reference_version, 1L)
+}
+
+original_scoring_diagnostic <- function(command, error) {
+  if (identical(command, "runs prepare") && identical(error$category, "unsupported_capability")) {
+    native <- c("Native output is unavailable for this provider, model, schema and settings.",
+                "Native output requires reviewed exact-scope qualification.",
+                "The reviewed native output scope excludes this assessment shape.")
+    if (is.character(error$message) && length(error$message) == 1L && error$message %in% native) {
+      return(error$message)
+    }
+  }
+  original_key <- "Continue this original generative live run with its original provider credential."
+  if (identical(command, "runs start") && identical(error$category, "validation") &&
+      identical(error$message, original_key)) original_key
+}
+
+original_scoring_route <- function(wire) {
+  paste(wire$provider, wire$endpoint) %in%
+    c("openai responses", "anthropic messages", "gemini models.generate_content")
+}
+
+original_scoring_error <- function(run) {
+  stop(errorCondition(
+    "The original generative run reference or staged configuration could not be verified.",
+    class = "rubricllm_run_identity_error", run = run
+  ))
+}
+
+original_scoring_target <- function(run, backend) {
+  run <- scoring_saved_handle(run)
+  if (!original_scoring_run(run)) original_scoring_error(run)
+  target <- scoring_lifecycle_target(run, backend, inspect = TRUE)
+  target$seal <- verify_original_scoring_reference(run, target$status)
+  target
+}
+
+original_scoring_query <- function(target, command, extra = character(), max_bytes = 1024L * 1024L,
+                                   timeout = 30) {
+  run <- target$run
+  process <- run_backend_process(
+    target$backend$executable,
+    c(command, "--run", run$run_id, "--store", run$store, extra, "--json"),
+    max_output_bytes = max_bytes, timeout = timeout
+  )
+  report <- result_json(process$stdout, "Original live response")
+  if (!identical(process$status, 0L) || !identical(report$schema_version, 1L) ||
+      !identical(report$command, paste(command, collapse = " ")) ||
+      !identical(report$status, "ok") || !is.null(report$error) ||
+      (!is.null(report$run_id) && !identical(report$run_id, run$run_id))) {
+    original_scoring_error(run)
+  }
+  report
+}
+
+stage_original_scoring <- function(wire, run_dir, backend, timeout) {
+  if (!identical(wire$schema_version, 3L) || !original_scoring_route(wire) ||
+      !credential_choice(wire$execution$mode, live_modes) ||
+      (!is.null(wire$execution$cache_policy) && wire$execution$cache_policy != "off")) {
+    scoring_invalid("spec", "requires a supported V3 live route with cache off")
+  }
+  if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
+  backend <- rubricllm_backend(backend)
+  identity <- verify_managed_backend(backend)
+  if (!scoring_progress_capability(backend, "generative-original-live-v1")) {
+    managed_backend_error("Use the reviewed JudgmentLLM backend with original generative live execution.")
+  }
+  wire$execution$original_only <- TRUE
+  # The verified managed installation supplies the native runtime. This
+  # operation explicitly stages a V3 store without creating managed authority.
+  run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id())
+  config <- file.path(run$store, "scoring.json")
+  run$managed_backend_payload_sha256 <- identity$package_payload_sha256
+  run$original_live <- list(
+    reference_version = 1L,
+    configuration_file_sha256 = digest::digest(config, algo = "sha256", file = TRUE),
+    source_manifest_sha256 = NULL
+  )
+  path <- file.path(run$store, "run-handle.json")
+  write_live_handle(run, path)
+  status <- scoring_lifecycle_call(c("runs", "prepare"), run, backend,
+                                  extra = c("--config", config), timeout = timeout)
+  save_original_scoring_seal(run, status)
+}
+
+verify_original_scoring_reference <- function(run, status) {
+  ref <- status$data$generative_run
+  saved <- run$original_live
+  if (!result_has_fields(ref, c("reference_version", "run_id", "store", "mode",
+                               "source_manifest_sha256", "configuration_file_sha256")) ||
+      !identical(ref$reference_version, 1L) || !identical(ref$run_id, run$run_id) ||
+      !live_store_matches(ref, run) || !identical(ref$mode, run$mode) ||
+      !identical(ref$configuration_file_sha256, saved$configuration_file_sha256) ||
+      !result_sha256(ref$source_manifest_sha256) ||
+      (!is.null(saved$source_manifest_sha256) &&
+       !identical(saved$source_manifest_sha256, ref$source_manifest_sha256))) {
+    original_scoring_error(run)
+  }
+  ref$source_manifest_sha256
+}
+
+save_original_scoring_seal <- function(run, status) {
+  seal <- verify_original_scoring_reference(run, status)
+  if (!identical(status$data$executor_active, FALSE) ||
+      !identical(status$data$untouched_original_requests, status$data$planned_requests) ||
+      !identical(status$data$attempts, status$data$untouched_original_requests) ||
+      !identical(status$data$results, 0L) ||
+      !identical(status$data$unresolved_submissions, 0L) ||
+      !identical(status$run_status, "submitted")) original_scoring_error(run)
+  run$original_live$source_manifest_sha256 <- seal
+  run$run_status <- status$run_status
+  run$outcome <- "prepared"
+  run$exit_status <- 0L
+  run$counts <- status$data[live_count_fields]
+  write_live_handle(run, file.path(run$store, "run-handle.json"))
+  run
+}
+
+start_original_scoring <- function(target, timeout, progress, max_new_requests = NULL) {
+  run <- target$run
+  if (is.null(run$original_live$source_manifest_sha256)) {
+    run <- save_original_scoring_seal(run, target$status)
+  }
+  config <- file.path(run$store, "scoring.json")
+  if (!isTRUE(fs::file_info(config, follow = FALSE, fail = FALSE)$type == "file") ||
+      !identical(digest::digest(config, algo = "sha256", file = TRUE),
+                 run$original_live$configuration_file_sha256)) original_scoring_error(run)
+  if (target$status$run_status %in% c("completed", "cancelled") &&
+      identical(target$status$data$unresolved_submissions, 0L)) return(target$status)
+  display <- NULL
+  stream <- isTRUE(progress) || (is.null(progress) && rubric_interactive())
+  if (stream && .Platform$OS.type == "unix") display <- scoring_progress_display()
+  drain_display <- FALSE
+  on.exit(scoring_progress_stop(display, drain_display), add = TRUE)
+  callback <- if (!is.null(display)) {
+    scoring_progress_reader(display$write_input, preparing = "verifying original inputs",
+                            generative_mode = run$mode)
+  } else if (stream && .Platform$OS.type == "windows") {
+    scoring_progress_reader(function(line) cat(line, file = stderr()),
+                            preparing = "verifying original inputs", generative_mode = run$mode)
+  }
+  response <- scoring_lifecycle_call(
+    c("runs", "start"), run, target$backend, timeout = timeout, stderr_callback = callback,
+    extra = c("--preparation-seal", run$original_live$source_manifest_sha256,
+              if (!is.null(max_new_requests)) {
+                c("--max-new-requests", as.character(as.integer(max_new_requests)))
+              },
+              if (!is.null(callback)) "--progress-jsonl")
+  )
+  drain_display <- TRUE
+  verify_original_scoring_reference(run, response)
+  run$run_status <- response$run_status
+  run$outcome <- live_exit_outcome(attr(response, "exit_status"))
+  run$exit_status <- attr(response, "exit_status")
+  run$counts <- response$data[live_count_fields]
+  run["category"] <- list(response$error$category)
+  run["retryable"] <- list(response$error$retryable)
+  write_live_handle(run, file.path(run$store, "run-handle.json"))
+  response
+}

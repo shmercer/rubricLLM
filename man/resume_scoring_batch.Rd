@@ -41,12 +41,15 @@ the \code{run} attribute. Exit 3 carries the current partial state.
 Resume bounded original native Batch work
 }
 \details{
-On the consolidated build, Responses and Messages can reconcile
-the original receipt and advance one eligible job. Gemini Developer
-resume reconciles and collects existing work. Use
-\code{collect_scoring_batch(advance_waves = TRUE)} to advance Gemini jobs.
-Study Messages replies identify the immutable original cut when the
-backend can publish it from the guarded pass.
+On the managed study backend, resume reconciles and collects
+existing Responses, Messages and Gemini Developer work. Use
+\code{\link[=collect_scoring_batch]{collect_scoring_batch()}} with a bounded \code{wait_seconds} and
+\code{advance_waves = TRUE} to start eligible queued originals, including
+a managed Responses first job that stopped before dispatch or has only
+its original upload receipt. Inspect the same store with \code{\link[=scoring_status]{scoring_status()}}
+first. An uncertain upload or create remains held for reconciliation.
+Messages replies identify the immutable original cut when the backend
+can publish it from the guarded pass.
 
 For historical stores, use the \code{openai_expanded_original_wave_backend} wheel
 for expanded Responses jobs. Earlier Responses pins include
@@ -58,8 +61,9 @@ for expanded Responses jobs. Earlier Responses pins include
 or \code{anthropic_verified_original_wave_wait_backend} for earlier seals.
 Earlier reviewed Messages wheels include \code{anthropic_expanded_original_wave_backend} and,
 for historical seals, \code{anthropic_original_wave_wait_backend}. Use the same
-key and store as submit. Resume can reconcile retained receipts and admit at most one eligible
-original job in seal order. An uncertain operation holds capacity.
+key and store as submit. Resume can reconcile retained receipts and
+start at most one eligible original job in seal order on compatible
+historical waves. An uncertain operation holds capacity.
 First call \code{\link[=submit_scoring_batch]{submit_scoring_batch()}} on the prepared run. Use
 \code{\link[=scoring_status]{scoring_status()}} for local status and \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} for
 collection of accepted jobs. Use \code{collect_scoring_batch(advance_waves = TRUE)}

@@ -15,7 +15,8 @@ prepare_scoring_batch(
   max_job_input_bytes = NULL,
   queue_input_tokens = NULL,
   queue_utilization_percent = NULL,
-  timeout = NULL
+  timeout = NULL,
+  batch_capacity = NULL
 )
 
 submit_scoring_batch(
@@ -56,14 +57,20 @@ reports the effective limits and any earlier split in \code{\link[=scoring_statu
 
 \item{queue_input_tokens, queue_utilization_percent}{Optional positive
 whole-number OpenAI Responses input-token queue allowance and utilization
-percentage (1 to 100). The backend uses its model baseline and default
-utilization when omitted.}
+percentage (1 to 100).}
 
 \item{timeout}{Positive finite time limit in seconds for the R subprocess.
 Preparation defaults to 3,600 seconds on the consolidated study build
 and 30 seconds on earlier builds.
 Allow at least five seconds beyond \code{deadline_seconds} for startup and
 reporting the outcome.}
+
+\item{batch_capacity}{Optional list with \code{basis} (\code{"total"} or
+\code{"available"}) and positive whole-number \code{amount}. Messages uses
+physical requests. Responses and Gemini use estimated input tokens.
+Use the total limit or the available allowance for this saved run.
+Omit the list to rely on provider acceptance. Requires managed native
+Batch with cache off. Use one queue allowance.}
 
 \item{run}{A prepared handle or the path to its original directory.}
 
@@ -93,6 +100,11 @@ Historical Haiku receipts record
 \code{batch$accepted_bundle_id}. Reopen the handle in a fresh R
 session with \code{\link[=read_scoring_run]{read_scoring_run()}} and inspect current local counts with
 \code{\link[=scoring_status]{scoring_status()}}.
+
+Managed preparation can attach an advisory storage estimate as the
+\code{storage_estimate} attribute. A forecast shortage emits an informational
+message. If a write fails, free space at the reported location and
+continue collection with the original saved run.
 }
 \description{
 Prepare and explicitly submit a native Batch run
@@ -102,6 +114,10 @@ The consolidated JudgmentLLM build supports ordinary Responses,
 Messages and Gemini Developer study Batch. Preparation uses the same
 public steps for one job and several jobs. JudgmentLLM partitions the
 sealed input and reports the effective limits in local status.
+Submit uses the normally configured provider key. The saved preparation
+seal identifies the original work. Choose a private local run directory
+for managed preparation. An unsupported location raises
+\code{rubricllm_managed_storage_unsupported} with the backend's storage advice.
 
 Preparation stages the typed configuration and freezes the work
 locally. R records a unique run ID before starting JudgmentLLM. If the
@@ -116,7 +132,8 @@ inside the new run directory and references it from \code{scoring.json}.
 Keep this file with the store for recovery. It contains the response IDs
 and text in their original order. Additional columns stay in R.
 
-The reviewed backends support preparation and submit for the synthetic
+The individual pins below describe historical Batch preparations.
+Those reviewed backends support preparation and submit for the synthetic
 mock, OpenAI generative Batch and ordinary Haiku and Sonnet Messages routes.
 Use the \code{ordinary_anthropic_batch_backend} or
 \code{anthropic_batch_retry_backend} wheel in \code{compatibility.json}
@@ -152,7 +169,8 @@ offline. Before claiming submission, JudgmentLLM verifies the original
 configuration, inputs and seal without credentials. If these have
 changed, use a fresh preparation for the updated inputs. The earlier
 Gemini wheels remain available for collecting their accepted jobs.
-Earlier offline-only preparations remain local. Submit uses the configured
+Earlier offline-only Gemini seals remain local. For the eligible V16
+preparation described above, submit uses the configured
 \code{GOOGLE_API_KEY} or \code{GEMINI_API_KEY} source (or an explicit \code{api_key})
 and can create one job of at most 16 members. Use the same source and
 value for collection. A missing or malformed key is reported before
@@ -176,13 +194,16 @@ missing acknowledgment can leave its outcome unknown. A subsequent
 submit raises \code{rubricllm_batch_submission_state_error}. Use status to
 inspect the original store. Preserve any unresolved operations as
 reported by the backend. A partial handle can include accepted jobs.
+For managed Responses, use \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} with a bounded
+\code{wait_seconds} and \code{advance_waves = TRUE} to continue an eligible first
+original on the same store after a pre-dispatch failure or retained upload.
 For ordinary Responses, Haiku and Sonnet, \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} can
 recover a verified acknowledgment that JudgmentLLM committed before R stopped.
 The command never waits for scoring results.
 
 Backend errors after staging include the run handle.
 
-For ordinary multi-job Responses, use the pinned
+For historical multi-job Responses, use the pinned
 \code{openai_expanded_original_wave_backend} wheel (JudgmentLLM #274) for
 expanded original jobs. The backend seals up to 512 physical requests
 or 32 MiB of encoded input per job, subject to its token budget. Earlier

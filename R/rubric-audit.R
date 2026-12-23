@@ -76,7 +76,7 @@ read_audit_manifest_bytes <- function(path) {
 }
 
 read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_bytes = NULL,
-                             usage_only = FALSE) {
+                             usage_only = FALSE, progress = NULL) {
   batch <- live_object(manifest) && identical(manifest[["kind"]], "native_batch_audit")
   version <- if (batch) manifest[["schema_version"]]
   named_batch <- batch && is.integer(version) && length(version) == 1L &&
@@ -133,7 +133,7 @@ read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_byte
   bundle <- lapply(companions, function(name) {
     entry <- files[[paste0(name, ".jsonl")]]
     read_audit_records(entry, run_dir, if (batch) NULL else max_companion_bytes,
-                       usage_only && name == "questions")
+                       usage_only && name == "questions", progress = progress)
   })
   names(bundle) <- companions
 
@@ -141,6 +141,7 @@ read_audit_bundle <- function(manifest, path, run_dir = NULL, max_companion_byte
     if (length(bundle$results) > cut[["result_high_water_mark"]]) {
       stop("Batch result row count exceeds the result high-water mark.", call. = FALSE)
     }
+    if (!is.null(progress)) progress("Checking normalized rubric results")
     results <- rubric_result_frame(bundle$results)
     members <- lapply(bundle$members, `[[`, "preparation")
     check_audit_identities(members, "attempt_id", run_id)
@@ -270,7 +271,8 @@ read_audit_bytes <- function(path, size) {
   readBin(path, "raw", n = size + 1)
 }
 
-read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questions = FALSE) {
+read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questions = FALSE,
+                               progress = NULL) {
   artifact <- entry[["artifact"]]
   if (!identical(entry[["schema_version"]], 1L) || !result_count(entry[["rows"]]) ||
       !is.list(artifact) || anyDuplicated(names(artifact)) ||
@@ -288,6 +290,9 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questio
     stop(entry[["name"]], " does not match its published byte length or SHA-256.", call. = FALSE)
   }
   if (!result_count(byte_length)) mismatch()
+  if (!is.null(progress)) {
+    progress(sprintf("Reading and verifying %s (%.2f MiB)", entry[["name"]], byte_length / 1024^2))
+  }
   if (is.null(max_bytes)) {
     if (file.size(result_file(path)) != byte_length) mismatch()
     bytes <- readBin(path, "raw", n = byte_length)
@@ -315,7 +320,10 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questio
   }
   if (length(bytes) != byte_length ||
       digest::digest(bytes, algo = "sha256", serialize = FALSE) != artifact[["sha256"]]) mismatch()
-  records <- result_jsonl(rubric_decode_text(bytes, "Audit"))
+  on_rows <- if (!is.null(progress)) function(done, total) {
+    progress(paste("Parsing", entry[["name"]]), done, total)
+  }
+  records <- result_jsonl(rubric_decode_text(bytes, "Audit"), on_rows = on_rows)
   objects <- vapply(records, function(x) is.list(x) && !is.null(names(x)) &&
                       !anyDuplicated(names(x)), logical(1))
   if (length(records) != entry[["rows"]] || !all(objects)) {
@@ -333,7 +341,7 @@ read_audit_usage_questions <- function(path, artifact, rows, mismatch) {
   snapshot <- file.path(directory, "questions.jsonl")
   chunk_size <- 64L * 1024L
   # Verify a private copy so the decoder reads the same bytes even if the source changes.
-  copy_audit_question_bytes(path, snapshot, artifact[["byte_length"]], chunk_size, mismatch)
+  copy_audit_bytes(path, snapshot, artifact[["byte_length"]], chunk_size, mismatch)
   if (digest::digest(snapshot, algo = "sha256", file = TRUE) != artifact[["sha256"]]) mismatch()
 
   stream <- file(snapshot, "rb")
@@ -365,7 +373,7 @@ read_audit_usage_questions <- function(path, artifact, rows, mismatch) {
   as.list(unlist(chunks, recursive = FALSE, use.names = FALSE))
 }
 
-copy_audit_question_bytes <- function(path, snapshot, size, chunk_size, mismatch) {
+copy_audit_bytes <- function(path, snapshot, size, chunk_size, mismatch) {
   input <- file(path, "rb")
   on.exit(close(input))
   output <- file(snapshot, "wb")

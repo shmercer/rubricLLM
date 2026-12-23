@@ -1,5 +1,59 @@
 # rubricLLM 0.0.0.9000
 
+* `scoring_batch_coverage()` now defaults to `inspect_retries = FALSE`.
+  Verified results, outcomes and usage remain available on ordinary reads.
+  Set `inspect_retries = TRUE` for detailed eligibility and dispatch readiness,
+  or use `retry_scoring_batch(inspect = TRUE)` to inspect a retry selection.
+  Long reads and optional inspection show progress in interactive R.
+  Use `progress = TRUE` in scripts.
+
+* Preserve the backend's local storage advice when managed preparation
+  rejects a run directory. The Batch guide shows how to advance an eligible
+  original Responses job after a first submission failure.
+
+* Fix `resume_scoring()` with large `max_new_requests` values such as `100000`.
+
+* Managed study preparation reports advisory storage estimates. A forecast
+  shortage leaves the ordinary workflow available. Storage write failures
+  direct the researcher to the affected volume and original saved run.
+  Storage messages use GB or MB when applicable. For a plan or preview
+  without a configured output path, check the estimate from saved preparation
+  for the chosen study store.
+
+* Managed Batch collection reports durable physical results, local throughput,
+  result-source acquisition and verification in interactive R on Linux, macOS
+  and Windows. Use `progress = TRUE` in scripts or `progress = FALSE` for quiet
+  collection.
+
+* Reduce idle CPU use while waiting for JudgmentLLM to return results or report
+  progress.
+
+* Use normal provider credentials with supported public scoring, submission
+  and eligible continuation calls. The private Package G backend adds
+  candidate native grouped score-only support for Luna Responses, Haiku
+  Messages and Gemini Flash-Lite GenerateContent in live and managed
+  bulk-live. Provider qualification is tracked separately.
+
+* Prepare and inspect original V3 generative live and managed bulk-live runs.
+  Resume untouched work from the saved scoring directory and reopen verified
+  rubric results and physical usage without provider credentials.
+
+* Use saved-run recovery by default for compatible generative scoring through
+  the reviewed installation. Earlier and explicitly selected workflows keep
+  their existing execution behavior.
+
+* Verify study-scale generative result cuts in bounded blocks. Reopen the
+  complete normalized table or process it in chunks. Check every originally
+  planned response and trait, and read physical attribution, usage and
+  available charge evidence once per attempt.
+
+* Clarify that timed collection with `advance_waves = TRUE` starts queued
+  original jobs for managed native Batch. Plain resume reconciles and
+  collects existing managed work.
+
+* Allow an optional provider queue allowance when preparing managed native
+  Batch. Job sizing and local operation limits remain separate settings.
+
 * Inspect exact native Batch requests for Anthropic Messages and Gemini
   Developer. Prepare opt-in explicit caching locally for Responses and
   Messages. Retain Package E run recovery and expose observed cache-write

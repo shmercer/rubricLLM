@@ -1,5 +1,9 @@
 # Delivery roadmap and GitHub Projects operating model
 
+## Public execution acceptance
+
+Verify supported live, managed bulk-live, Batch and Decisions from the installed R package. A private backend candidate can establish functional readiness. Scientific study acceptance requires reviewed provider evidence through the installed public functions. [JudgmentLLM public execution contract](https://github.com/shmercer/judgmentLLM/blob/main/docs/public-execution.md)
+
 Planning baseline: 2026-12-04. Estimates are conditional; acceptance gates override dates. Parent backend issue [JudgmentLLM #112](https://github.com/shmercer/judgmentllm/issues/112). This repo owns R implementation; backend issues remain on JudgmentLLM. Do not duplicate them.
 
 | Milestone | Outcome | Dependencies | Indicative target |

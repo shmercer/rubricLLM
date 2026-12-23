@@ -118,6 +118,11 @@ the original envelope.
 Validate, plan, and preview scoring offline
 }
 \details{
+Supported plans and exact prepared previews report an advisory storage
+estimate in \code{data$storage_estimate}. Values describe additional retained
+and peak bytes and available space at the named location. A forecast
+shortage is informational and requires no storage settings.
+
 All three commands require the reviewed installed backend. They
 operate locally without credentials, provider requests, or durable runs.
 Relative response, rubric, exemplar, template, and output paths refer to

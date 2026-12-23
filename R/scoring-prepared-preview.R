@@ -123,7 +123,8 @@ prepared_preview_error <- function(command, status, error, selection) {
 read_prepared_preview <- function(data, selection) {
   route <- c("provider", "endpoint", "model", "mode", "wire_format")
   identity <- c(route, "task_kind", "preparation_run_id")
-  if (!result_has_fields(data, c("prepared_request_preview_version", "availability", "requests", identity)) ||
+  optional <- intersect(names(data), "storage_estimate")
+  if (!result_has_fields(data, c("prepared_request_preview_version", "availability", "requests", identity, optional)) ||
       !identical(data$prepared_request_preview_version, 1L) ||
       !result_string(data$availability) || !preview_array(data$requests, is.list)) return(NULL)
   if (data$availability %in% c("minimal_capture", "withheld")) {

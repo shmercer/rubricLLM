@@ -20,8 +20,13 @@
 #'   reports the effective limits and any earlier split in [scoring_status()].
 #' @param queue_input_tokens,queue_utilization_percent Optional positive
 #'   whole-number OpenAI Responses input-token queue allowance and utilization
-#'   percentage (1 to 100). The backend uses its model baseline and default
-#'   utilization when omitted.
+#'   percentage (1 to 100).
+#' @param batch_capacity Optional list with `basis` (`"total"` or
+#'   `"available"`) and positive whole-number `amount`. Messages uses
+#'   physical requests. Responses and Gemini use estimated input tokens.
+#'   Use the total limit or the available allowance for this saved run.
+#'   Omit the list to rely on provider acceptance. Requires managed native
+#'   Batch with cache off. Use one queue allowance.
 #' @param mock_fixture Optional path to a synthetic CLI fixture. Supply it
 #'   consistently across preparation and submission for `mock/synthetic`.
 #' @param api_key Optional explicit key for submission. It is passed only in
@@ -51,10 +56,19 @@
 #'   `batch$accepted_bundle_id`. Reopen the handle in a fresh R
 #'   session with [read_scoring_run()] and inspect current local counts with
 #'   [scoring_status()].
+#'
+#'   Managed preparation can attach an advisory storage estimate as the
+#'   `storage_estimate` attribute. A forecast shortage emits an informational
+#'   message. If a write fails, free space at the reported location and
+#'   continue collection with the original saved run.
 #' @details The consolidated JudgmentLLM build supports ordinary Responses,
 #'   Messages and Gemini Developer study Batch. Preparation uses the same
 #'   public steps for one job and several jobs. JudgmentLLM partitions the
 #'   sealed input and reports the effective limits in local status.
+#'   Submit uses the normally configured provider key. The saved preparation
+#'   seal identifies the original work. Choose a private local run directory
+#'   for managed preparation. An unsupported location raises
+#'   `rubricllm_managed_storage_unsupported` with the backend's storage advice.
 #'
 #'   Preparation stages the typed configuration and freezes the work
 #'   locally. R records a unique run ID before starting JudgmentLLM. If the
@@ -69,7 +83,8 @@
 #'   Keep this file with the store for recovery. It contains the response IDs
 #'   and text in their original order. Additional columns stay in R.
 #'
-#'   The reviewed backends support preparation and submit for the synthetic
+#'   The individual pins below describe historical Batch preparations.
+#'   Those reviewed backends support preparation and submit for the synthetic
 #'   mock, OpenAI generative Batch and ordinary Haiku and Sonnet Messages routes.
 #'   Use the `ordinary_anthropic_batch_backend` or
 #'   `anthropic_batch_retry_backend` wheel in `compatibility.json`
@@ -105,7 +120,8 @@
 #'   configuration, inputs and seal without credentials. If these have
 #'   changed, use a fresh preparation for the updated inputs. The earlier
 #'   Gemini wheels remain available for collecting their accepted jobs.
-#'   Earlier offline-only preparations remain local. Submit uses the configured
+#'   Earlier offline-only Gemini seals remain local. For the eligible V16
+#'   preparation described above, submit uses the configured
 #'   `GOOGLE_API_KEY` or `GEMINI_API_KEY` source (or an explicit `api_key`)
 #'   and can create one job of at most 16 members. Use the same source and
 #'   value for collection. A missing or malformed key is reported before
@@ -129,13 +145,16 @@
 #'   submit raises `rubricllm_batch_submission_state_error`. Use status to
 #'   inspect the original store. Preserve any unresolved operations as
 #'   reported by the backend. A partial handle can include accepted jobs.
+#'   For managed Responses, use [collect_scoring_batch()] with a bounded
+#'   `wait_seconds` and `advance_waves = TRUE` to continue an eligible first
+#'   original on the same store after a pre-dispatch failure or retained upload.
 #'   For ordinary Responses, Haiku and Sonnet, [collect_scoring_batch()] can
 #'   recover a verified acknowledgment that JudgmentLLM committed before R stopped.
 #'   The command never waits for scoring results.
 #'
 #'   Backend errors after staging include the run handle.
 #'
-#'   For ordinary multi-job Responses, use the pinned
+#'   For historical multi-job Responses, use the pinned
 #'   `openai_expanded_original_wave_backend` wheel (JudgmentLLM #274) for
 #'   expanded original jobs. The backend seals up to 512 physical requests
 #'   or 32 MiB of encoded input per job, subject to its token budget. Earlier
@@ -170,7 +189,8 @@
 prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = NULL,
                                   gemini_stream_result_file = FALSE, max_job_requests = NULL,
                                   max_job_input_bytes = NULL, queue_input_tokens = NULL,
-                                  queue_utilization_percent = NULL, timeout = NULL) {
+                                  queue_utilization_percent = NULL, timeout = NULL,
+                                  batch_capacity = NULL) {
   if (!live_flag(gemini_stream_result_file)) {
     stop("`gemini_stream_result_file` must be TRUE or FALSE.", call. = FALSE)
   }
@@ -187,6 +207,21 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   managed <- if (eligible) managed_backend_for_run(backend)
   study <- eligible && (!is.null(managed) || common_study_backend(backend))
   explicit <- identical(wire$execution$cache_policy, "explicit")
+  if (!is.null(batch_capacity)) {
+    if (is.null(managed) || explicit ||
+        !is.null(queue_input_tokens) || !is.null(queue_utilization_percent)) {
+      batch_unsupported("Use batch_capacity with managed cache-off native Batch and omit the separate queue options.")
+    }
+    if (!is.list(batch_capacity) || length(batch_capacity) != 2L ||
+        !setequal(names(batch_capacity), c("basis", "amount")) ||
+        !result_string(batch_capacity$basis) ||
+        !batch_capacity$basis %in% c("total", "available") ||
+        !result_count(batch_capacity$amount) ||
+        batch_capacity$amount < 1 || batch_capacity$amount > 2^53 - 1) {
+      stop("`batch_capacity` needs basis 'total' or 'available' and a positive whole-number amount.", call. = FALSE)
+    }
+    wire$execution$batch_capacity <- batch_capacity
+  }
   if (explicit && (!wire$provider %in% c("openai", "anthropic") ||
       is.null(managed) ||
       !backend_identity_matches(managed, read_backend_pin(managed_study_backend_role)))) {
@@ -235,6 +270,9 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   if (!batch_without_submissions(response$data$batch)) batch_protocol_error("batch prepare", run)
   prepared <- save_batch_preparation(run, response, backend, explicit = explicit)
   if (stream && !batch_gemini_stream_run(prepared)) batch_protocol_error("batch prepare", run)
+  estimate <- response$data$storage_estimate
+  scoring_storage_advisory(estimate)
+  if (!is.null(estimate)) attr(prepared, "storage_estimate") <- estimate
   prepared
 }
 
@@ -604,8 +642,8 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
       invalid()
     }
   } else if (is.null(response$run_status)) {
-    if (outcome %in% c("completed", "partial") ||
-        length(response$artifacts) || length(response$data)) invalid()
+    if (outcome %in% c("completed", "partial") || length(response$artifacts) ||
+        length(setdiff(names(response$data), "storage_failure"))) invalid()
   } else {
     if (!identical(batch_path(response$artifacts$store), run$store)) invalid()
     if (command != "results provenance") {
@@ -669,7 +707,8 @@ batch_manifest_digest <- function(path, run) {
 
 batch_summary <- function(summary) {
   counts <- c("jobs", "accepted_jobs", "unresolved_operations", "missing_members", "conflicts")
-  flags <- c("local_stop", "cancel_all", "recovery_required")
+  flags <- c("local_stop", "cancel_all", "recovery_required",
+             intersect("accepted_collection_pending", names(summary)))
   result_has_fields(summary, c("schema_version", counts, flags)) &&
     identical(summary[["schema_version"]], 1L) &&
     all(vapply(summary[counts], result_count, logical(1))) &&
@@ -702,6 +741,7 @@ batch_command_error <- function(response, run) {
   ) paste0(error$message, ".") else {
     "Inspect retry eligibility and use the same saved run and selection to recover an interrupted retry."
   }
+  guidance <- scoring_storage_guidance(response$data$storage_failure) %||% guidance
   stop(errorCondition(
     sprintf("JudgmentLLM %s returned %s (exit %d). %s",
             response$command, error$category, exit_status, guidance),

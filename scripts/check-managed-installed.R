@@ -28,10 +28,13 @@ batch_spec <- function(provider, policy = "off") {
                "gemini.generate_content.response_json_schema"),
     openai = c("responses", "gpt-6-luna", "openai.responses.text.format"))
   inputs <- rubric_responses(data.frame(ID = c("001", "1", "003", "4"), text = samples))
+  execution <- do.call(execution_spec, c(
+    list(mode = "batch_native", grouping = "grouped", explanations = TRUE, cache_policy = policy),
+    if (provider == "anthropic" && policy == "off") list(concurrency = 1L)
+  ))
   scoring_spec(provider, route[[1L]], route[[2L]], inputs, make_rubric(),
     capture = "full", generation = generation_spec(max_output_tokens = 500L),
-    execution = execution_spec("batch_native", grouping = "grouped", explanations = TRUE,
-                               cache_policy = policy),
+    execution = execution,
     prompt = prompt_spec(structured_output = "native", native_mechanism = route[[3L]],
       cache_breakpoints = if (policy == "explicit") list(list(after = "output_instructions"))))
 }

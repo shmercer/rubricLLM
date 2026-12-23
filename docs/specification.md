@@ -1,5 +1,9 @@
 # rubricLLM: product and engineering specification
 
+## Ordinary execution
+
+Use normal provider credentials and an explicitly invoked supported public R function to execute. Preparation, previews, local status and result reopening are offline. Study live acceptance and development-agent spending are governed separately. Supported rubric content, category labels and prompts reuse the corresponding backend capability. [JudgmentLLM public execution contract](https://github.com/shmercer/judgmentLLM/blob/main/docs/public-execution.md)
+
 Status: product direction approved by maintainer, 2026-12-04; implementation API and baseline verification remain R0/R1 gates. The [assessment authoring and feature parity supplement](authoring-and-parity.md) is a required part of this specification. Related backend work: [JudgmentLLM #112](https://github.com/shmercer/judgmentllm/issues/112), [#113](https://github.com/shmercer/judgmentllm/issues/113), [#114](https://github.com/shmercer/judgmentllm/issues/114), [#115](https://github.com/shmercer/judgmentllm/issues/115), [PR #116](https://github.com/shmercer/judgmentllm/pull/116). Reference R project: [pairwiseLLM](https://github.com/shmercer/pairwiseLLM), development version 1.6.0 at inspection.
 
 ## 1. Product

@@ -110,3 +110,31 @@ test_that("setup reports selected local presence without credential handoff", {
   ))
   expect_error(check_setup("Gemini"), "exact JudgmentLLM provider")
 })
+
+test_that("managed store initialization preserves the backend's local storage diagnostic", {
+  store <- withr::local_tempdir()
+  reply <- list(schema_version = 1L, command = "runs", status = "error",
+    run_id = NULL, run_status = NULL, artifacts = stats::setNames(list(), character()),
+    data = stats::setNames(list(), character()),
+    error = list(category = "unsupported_capability", message = "", retryable = FALSE))
+  local_mocked_bindings(run_backend_process = function(executable, args, ...) {
+    expect_identical(args, c("runs", "init", "--store", store, "--json"))
+    list(status = 2L, stdout = rubric_encode_json(reply), stderr = "Private subprocess output")
+  })
+  initialize <- function() initialize_managed_scoring_store(list(executable = "fixture"), store)
+  for (volume in c("ext4 with barriers", "APFS", "fixed NTFS")) {
+    reply$error$message <- paste(
+      "Choose a private writable directory owned by your account on local", volume,
+      "for active run storage. Use the original run directory when recovering existing execution.")
+    error <- expect_error(initialize(), class = "rubricllm_managed_storage_unsupported")
+    expect_identical(conditionMessage(error), reply$error$message)
+    expect_s3_class(error, "rubricllm_managed_backend_unavailable")
+    expect_identical(error$store, store)
+    expect_identical(error$category, "unsupported_capability")
+    expect_false(error$retryable)
+  }
+  reply$error$category <- "validation"
+  error <- expect_error(initialize(), class = "rubricllm_managed_backend_unavailable")
+  expect_false(inherits(error, "rubricllm_managed_storage_unsupported"))
+  expect_identical(conditionMessage(error), "JudgmentLLM could not initialize the new managed scoring directory.")
+})

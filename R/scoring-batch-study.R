@@ -162,11 +162,14 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
                                 advance_waves) {
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   backend <- scoring_run_backend(run, backend)
+  show <- isTRUE(progress) || (is.null(progress) && rubric_interactive())
+  if (show) message("Batch | Checking the saved run and original jobs.")
   status <- scoring_batch_status(run, backend, checked = TRUE)
   remote <- study_batch_original_args(run, backend, status, advancing = advance_waves)
   response <- batch_call("collect", run, backend, c(args, remote), api_key = api_key,
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)
+  if (show) message("Batch | Verifying the collected evidence and assembling the R run reference.")
   attr(response, "run") <- batch_wave_run_view(run, response, "collected")
   if ("--original-only" %in% remote) {
     return(finish_study_anthropic_original(run, backend, response, save_reference))
@@ -175,6 +178,7 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
     backend <- study_retry_backend(run, backend)
     return(collect_batch_retry_audit(run, backend, response, save_reference))
   }
+  if (show) message("Batch | Publishing and verifying the Batch result cut.")
   published <- batch_call("provenance", run, backend)
   if (published$status == "error") batch_command_error(published, run)
   audit <- read_batch_wave_audit(run, backend, batch_audit_manifest(published, run)$bundle_id)
@@ -232,9 +236,10 @@ check_study_retry_dispatch <- function(response, run, plan, audit) {
 }
 
 study_retry_inspection_pages <- function(run, backend, args, uids, read_page,
-                                         page_size = 1024L) {
+                                         page_size = 1024L, progress = NULL) {
   # The installed CLI verifies named cuts and reads a private UID selector.
   # Bound each stdout envelope independently of whole-run size.
+  completed <- 0
   read_selected <- function(selected) {
     arguments <- list(args = args, bytes = batch_retry_uid_bytes(selected))
     reply <- tryCatch(
@@ -250,7 +255,12 @@ study_retry_inspection_pages <- function(run, backend, args, uids, read_page,
                read_selected(utils::tail(selected, -middle))))
     }
     if (reply$status == "error") batch_command_error(reply, run)
-    list(read_page(reply, selected))
+    page <- read_page(reply, selected)
+    if (!is.null(progress)) {
+      completed <<- completed + length(selected)
+      progress("Checked retry inspection pages", completed, length(uids))
+    }
+    list(page)
   }
   pages <- split(uids, (seq_along(uids) - 1L) %/% page_size)
   unlist(lapply(pages, read_selected), recursive = FALSE, use.names = FALSE)

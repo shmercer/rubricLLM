@@ -17,7 +17,8 @@ Use the consolidated JudgmentLLM installation for ordinary OpenAI Responses,
 Anthropic Messages and Gemini Developer. Copy the installed example to a
 private local RStudio project and edit the invented writing and rubric.
 Sourcing it defines the example. Run each section when you are ready for
-that action. [Reviewed backend build](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#consolidated-native-batch-pin)
+that action. Use the configured provider key and invoke the public R action
+when ready to incur charges. [Reviewed backend build](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#consolidated-native-batch-pin)
 
 ```{r study-batch-walkthrough, eval=FALSE}
 example <- system.file("examples", "native-batch-walkthrough.R",
@@ -30,17 +31,34 @@ source(script)
 
 Preparation is local. Use the same steps for one job or several. The
 backend chooses job sizes and reports the effective limits in
-`scoring_status()`. To set smaller targets, pass `max_job_requests`
-or `max_job_input_bytes` to `prepare_scoring_batch()`. OpenAI Responses
-also accepts `queue_input_tokens` and `queue_utilization_percent` if you
-have a queue allowance you want to use.
+`scoring_status()`. Pass `max_job_requests` or `max_job_input_bytes` to
+`prepare_scoring_batch()` to change the targets. Managed Anthropic Messages
+defaults to 5,000 physical requests or 32 MiB of encoded input per job,
+whichever comes first, and accepts targets up to 25,000 requests and 128 MiB.
+For Messages, set `batch_concurrency <- 2L` in the example to allow two
+outstanding original jobs when you advance the run. With concurrency
+omitted, the backend admits eligible jobs within provider capacity and
+invocation limits.
+With the four example essays, pass `max_job_requests = 2L` to
+`prepare_scoring_batch()` to see two planned jobs. OpenAI Responses also
+accepts `queue_input_tokens` and `queue_utilization_percent` if you have a
+queue allowance you want to use.
 
 Submit once. After a restart, open the same directory and check
 `scoring_status(run_dir)`. Plain collection reads accepted jobs.
-Use `advance_waves = TRUE` to send further eligible original jobs.
-A saved acceptance is recovered from the same store. If a create remains
-uncertain, keep that store and use the original credential to check for
-recovery. An unresolved create can still hold capacity.
+For managed OpenAI Responses, if the first submit failed before dispatch,
+fix the reported local problem and inspect the original jobs. A `ready` or
+`upload_accepted` first job can continue when eligible through explicit
+advancement in the original store. Use the original configured key.
+
+```{r advance-saved-original, eval=FALSE}
+scoring_status(run_dir)$data$original_jobs
+collect_scoring_batch(run_dir, wait_seconds = 120, advance_waves = TRUE)
+```
+
+Keep any `acceptance_uncertain` upload or create for reconciliation.
+Collect independently accepted jobs with `advance_waves = FALSE` while
+the uncertain operation is held. An unresolved create can still hold capacity.
 
 Collection can return a named partial cut. Store its `bundle_id` to reopen
 the same results, including the essays still missing scores. Use
@@ -48,8 +66,12 @@ the same results, including the essays still missing scores. Use
 fresh R. Requested explanations have their own coverage counts.
 `scoring_batch_coverage()` reports planned assessments and the usage table
 counts each physical attempt once, even when it yields several trait scores.
+Ordinary coverage reads verified outcomes without current retry inspection.
+For a long read in a script, use `progress = TRUE`.
 
-After the original settles, inspect verified retry eligibility. OpenAI
+After the original settles, use `retry_scoring_batch(inspect = TRUE)` to
+inspect current retry eligibility. To include these diagnostics in a coverage
+report, set `inspect_retries = TRUE`. OpenAI
 Responses can retry verified expirations. Anthropic Messages can also retry
 verified server errors on a study seal. Use the same explicit essay selection
 when continuing a retry across R sessions. To advance that selection use
@@ -65,14 +87,15 @@ Use the saved final reference or supply the named partial cut. The
 `assessments` table keeps character essay IDs, trait, task, request, and
 original and selected attempt IDs. `attempts` contains each physical
 attempt once, including follow-ups. Printing coverage reports counts of
-successful, failed, unresolved and verified retry-eligible physical requests.
+successful, failed and unresolved physical requests. Eligibility and readiness
+are unavailable for original attempts until detailed inspection is requested.
 
 ```{r batch-outcomes-export, eval=FALSE}
 report <- scoring_batch_coverage(run_dir)
 print(report)
 assessment <- report$assessments
 attention <- assessment[assessment$outcome != "successful", ]
-attention[c("item_id", "trait_id", "outcome", "provider_code", "retry_eligible", "retry_reason")]
+attention[c("item_id", "trait_id", "outcome", "provider_code")]
 
 # Join locally by character essay ID and preserve the schedule's order.
 assessment$source_row <- match(assessment$item_id, responses$ID)
