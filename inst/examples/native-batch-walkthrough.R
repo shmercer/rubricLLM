@@ -120,7 +120,7 @@ if (FALSE) {
   print(report)
   assessment <- report$assessments
   attention <- assessment[assessment$outcome != "successful", ]
-  attention[c("item_id", "trait_id", "outcome", "provider_code", "retry_reason")]
+  attention[c("item_id", "trait_id", "outcome", "provider_code")]
   # Character IDs link each assessment to its original researcher input.
   input_row <- match(assessment$item_id, responses$ID)
   stopifnot(!anyNA(input_row))
@@ -135,7 +135,7 @@ if (FALSE) {
   saveRDS(report, paste0(run_dir, "-verified-report.rds"))
 }
 
-# Inspect the settled original locally. On Responses or Messages, choose essay
+# Inspect current eligibility on the settled original explicitly. On Responses or Messages, choose essay
 # IDs from the eligible rows and save them before authorizing a selected retry.
 if (FALSE) {
   original <- scoring_batch_coverage(run_dir)

@@ -1,5 +1,5 @@
 batch_attempt_outcomes <- function(run, backend, schedule, usage, assessments,
-                                   include_retries, inspect_retries) {
+                                   include_retries, inspect_retries, progress = NULL) {
   audit <- schedule$audit
   attempts <- usage[c("run_id", "bundle_id", "source_manifest_sha256",
                       "request_uid", "attempt_id", "member_key", "shard_id",
@@ -82,13 +82,14 @@ batch_attempt_outcomes <- function(run, backend, schedule, usage, assessments,
     }, "")
   }
   attempts$retry_eligible <- rep(NA, nrow(attempts))
-  attempts$retry_dispatch_ready <- rep(FALSE, nrow(attempts))
+  attempts$retry_dispatch_ready <- rep(NA, nrow(attempts))
   attempts$retry_reason <- rep("eligibility_unavailable", nrow(attempts))
   attempts$retry_eligible[!attempts$original_attempt] <- FALSE
+  attempts$retry_dispatch_ready[!attempts$original_attempt] <- FALSE
   attempts$retry_reason[!attempts$original_attempt] <- "followup_attempt"
-  if (batch_study_waves(run)) {
+  if (inspect_retries && batch_study_waves(run)) {
     attempts <- study_batch_retry_outcomes(run, backend, schedule, attempts, original,
-                                           include_retries, inspect_retries)
+                                           include_retries, progress)
   }
   attempts
 }
@@ -102,32 +103,31 @@ batch_audit_status_records <- function(controls) {
 }
 
 study_batch_retry_outcomes <- function(run, backend, schedule, attempts, original,
-                                       include_retries, inspect_retries) {
+                                       include_retries, progress = NULL) {
   if (run$provider == "gemini") {
     attempts$retry_eligible <- rep(FALSE, nrow(attempts))
+    attempts$retry_dispatch_ready <- rep(FALSE, nrow(attempts))
     attempts$retry_reason <- rep("production_retry_disabled", nrow(attempts))
-    if (inspect_retries) {
-      inspection <- tryCatch(
-        inspect_study_gemini_retry(run, backend, schedule$cut$bundle_id),
-        rubricllm_backend_process_error = function(e) NULL,
-        rubricllm_backend_command_error = function(e) NULL
-      )
-      for (candidate in inspection$candidates) {
-        index <- match(candidate$original_attempt_id, attempts$attempt_id)
-        if (is.na(index) || !index %in% original ||
-            !identical(candidate$request_uid, attempts$request_uid[[index]]) ||
-            !identical(candidate$original_member_key, attempts$member_key[[index]]) ||
-            !is.na(attempts$provider_code[[index]]) ||
-            !identical(attempts$outcome[[index]], "terminal_failure") ||
-            !is.integer(candidate$code) || !candidate$code %in% c(13L, 14L)) {
-          batch_protocol_error("Gemini Batch retry evidence", run)
-        }
-        attempts$provider_code[[index]] <- as.character(candidate$code)
+    if (!is.null(progress)) progress("Inspecting Gemini retry diagnostics for the saved cut")
+    inspection <- tryCatch(
+      inspect_study_gemini_retry(run, backend, schedule$cut$bundle_id),
+      rubricllm_backend_process_error = function(e) NULL,
+      rubricllm_backend_command_error = function(e) NULL
+    )
+    for (candidate in inspection$candidates) {
+      index <- match(candidate$original_attempt_id, attempts$attempt_id)
+      if (is.na(index) || !index %in% original ||
+          !identical(candidate$request_uid, attempts$request_uid[[index]]) ||
+          !identical(candidate$original_member_key, attempts$member_key[[index]]) ||
+          !is.na(attempts$provider_code[[index]]) ||
+          !identical(attempts$outcome[[index]], "terminal_failure") ||
+          !is.integer(candidate$code) || !candidate$code %in% c(13L, 14L)) {
+        batch_protocol_error("Gemini Batch retry evidence", run)
       }
+      attempts$provider_code[[index]] <- as.character(candidate$code)
     }
     return(attempts)
   }
-  if (!inspect_retries) return(attempts)
 
   # Anthropic's inspector requires a complete original job directory.
   if (run$provider == "anthropic" && !include_retries &&
@@ -137,17 +137,20 @@ study_batch_retry_outcomes <- function(run, backend, schedule, attempts, origina
   }
   audit <- schedule$audit
   cut <- if (include_retries) read_retry_original(run) else batch_wave_reference(run, audit)
-  if (include_retries) audit <- read_batch_wave_audit(run, backend, cut$bundle_id, cut)
+  if (include_retries) {
+    if (!is.null(progress)) progress("Reopening the original cut for retry inspection")
+    audit <- read_batch_wave_audit(run, backend, cut$bundle_id, cut, progress = progress)
+  }
   saved <- if (file.exists(batch_result_reference_path(run))) read_retry_original(run)
   ready <- identical(saved, cut)
   inspection <- tryCatch(
-    batch_retry_inspect(run, study_retry_backend(run, backend, inspect = TRUE), cut, audit, ready = ready),
+    batch_retry_inspect(run, study_retry_backend(run, backend, inspect = TRUE), cut, audit,
+                        ready = ready, progress = progress),
     rubricllm_backend_process_error = function(e) NULL,
     rubricllm_backend_command_error = function(e) NULL
   )
   if (is.null(inspection)) {
     attempts$retry_reason[original] <- "inspection_unavailable"
-    attempts$retry_dispatch_ready[original] <- NA
     return(attempts)
   }
   order <- match(attempts$request_uid[original], inspection$request_uids)

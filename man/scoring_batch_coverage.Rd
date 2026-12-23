@@ -9,7 +9,8 @@ scoring_batch_coverage(
   bundle_id,
   backend = NULL,
   include_retries = FALSE,
-  inspect_retries = TRUE
+  inspect_retries = FALSE,
+  progress = NULL
 )
 }
 \arguments{
@@ -45,10 +46,16 @@ Omit \code{bundle_id} to reopen a saved cumulative cut on the consolidated
 build or on historical OpenAI Responses waves. Historical Anthropic
 waves use an explicit combined cut ID.}
 
-\item{inspect_retries}{Query the consolidated backend's credential-free
-retry inspector for the original cut. This reads evidence and never
-authorizes retry or dispatch. If \code{FALSE}, inspection-only codes and
-eligibility are unavailable.}
+\item{inspect_retries}{Logical. The default, \code{FALSE}, reopens verified
+results, ordinary outcome evidence and usage without detailed retry
+inspection. Use \code{TRUE} to query the original cut's current eligibility
+and dispatch readiness where supported. Inspection is credential-free
+and does not authorize dispatch. Unchecked eligibility and readiness
+are \code{NA}.}
+
+\item{progress}{Logical or \code{NULL}. Show local verification, assembly and
+any requested retry inspection progress by default in interactive R.
+Use \code{FALSE} for quiet reading or \code{TRUE} to show progress in a script.}
 }
 \value{
 A \code{rubric_batch_coverage} list with:
@@ -92,8 +99,9 @@ The consolidated build verifies the original plan for Responses,
 Messages and Gemini Developer. Responses and Messages also support
 combined retry cuts and reopen the saved cumulative cut when
 \code{include_retries = TRUE} and \code{bundle_id} is omitted.
-Score and failure evidence is pinned to the named cut. Eligibility is
-checked against the current retry ledger, so a later authorization can
+Score and failure evidence is pinned to the named cut. With
+\code{inspect_retries = TRUE}, eligibility is checked against the current
+retry ledger, so a later authorization can
 use an original request's retry slot. \code{retry_dispatch_ready} requires
 eligibility on the saved settled original reference and, for OpenAI
 waves, a clear current local status. Readiness is unavailable if the

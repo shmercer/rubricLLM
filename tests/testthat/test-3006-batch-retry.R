@@ -203,6 +203,7 @@ test_that("study retry inspection splits bounded file-backed replies without los
   run <- list(store = withr::local_tempdir())
   uids <- paste0("request-", sprintf("%064x", 1:3))
   reads <- list()
+  checked <- list()
   paths <- character()
   local_mocked_bindings(batch_call = function(action, run, backend, extra, max_output_bytes) {
     expect_identical(action, "retry")
@@ -222,8 +223,12 @@ test_that("study retry inspection splits bounded file-backed replies without los
     function(reply, selected) {
       expect_identical(reply$selected, selected)
       selected
-    }, page_size = 2L)
+    }, page_size = 2L, progress = function(stage, completed, total) {
+      expect_identical(stage, "Checked retry inspection pages")
+      checked[[length(checked) + 1L]] <<- c(completed, total)
+    })
   expect_identical(unlist(pages), uids)
+  expect_identical(checked, list(c(1, 3), c(2, 3), c(3, 3)))
   expect_identical(lengths(reads), c(2L, 1L, 1L, 1L))
   expect_false(any(file.exists(paths)))
 })

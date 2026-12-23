@@ -1,5 +1,12 @@
 # rubricLLM 0.0.0.9000
 
+* `scoring_batch_coverage()` now defaults to `inspect_retries = FALSE`.
+  Verified results, outcomes and usage remain available on ordinary reads.
+  Set `inspect_retries = TRUE` for detailed eligibility and dispatch readiness,
+  or use `retry_scoring_batch(inspect = TRUE)` to inspect a retry selection.
+  Long reads and optional inspection show progress in interactive R.
+  Use `progress = TRUE` in scripts.
+
 * Preserve the backend's local storage advice when managed preparation
   rejects a run directory. The Batch guide shows how to advance an eligible
   original Responses job after a first submission failure.

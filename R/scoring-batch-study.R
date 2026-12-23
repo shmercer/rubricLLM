@@ -236,9 +236,10 @@ check_study_retry_dispatch <- function(response, run, plan, audit) {
 }
 
 study_retry_inspection_pages <- function(run, backend, args, uids, read_page,
-                                         page_size = 1024L) {
+                                         page_size = 1024L, progress = NULL) {
   # The installed CLI verifies named cuts and reads a private UID selector.
   # Bound each stdout envelope independently of whole-run size.
+  completed <- 0
   read_selected <- function(selected) {
     arguments <- list(args = args, bytes = batch_retry_uid_bytes(selected))
     reply <- tryCatch(
@@ -254,7 +255,12 @@ study_retry_inspection_pages <- function(run, backend, args, uids, read_page,
                read_selected(utils::tail(selected, -middle))))
     }
     if (reply$status == "error") batch_command_error(reply, run)
-    list(read_page(reply, selected))
+    page <- read_page(reply, selected)
+    if (!is.null(progress)) {
+      completed <<- completed + length(selected)
+      progress("Checked retry inspection pages", completed, length(uids))
+    }
+    list(page)
   }
   pages <- split(uids, (seq_along(uids) - 1L) %/% page_size)
   unlist(lapply(pages, read_selected), recursive = FALSE, use.names = FALSE)

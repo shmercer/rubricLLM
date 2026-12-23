@@ -11,8 +11,9 @@
 #' @param timeout Maximum time in seconds to wait for the retry subprocess.
 #'   With `wait_seconds`, the default allows at least 30 seconds beyond the
 #'   backend wait for startup and reporting.
-#' @param progress Show redacted retry progress on POSIX. Defaults to
-#'   the interactive setting on POSIX and `FALSE` elsewhere.
+#' @param progress Show local inspection progress when `inspect = TRUE`.
+#'   Dispatch progress requires POSIX. The default shows applicable progress
+#'   in interactive R.
 #' @param wait_seconds Optional positive wait of up to 86,400 seconds. With
 #'   the reviewed `openai_retry_wait_backend` or `anthropic_retry_wait_backend`
 #'   console, collect and advance an already registered multi-job retry.
@@ -133,9 +134,10 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   }
   item_ids <- as.list(sort(unname(item_ids %||% character()), method = "radix"))
   unix <- .Platform$OS.type == "unix"
-  progress <- progress %||% (unix && rubric_interactive())
+  progress <- progress %||% ((inspect || unix) && rubric_interactive())
   if (!live_flag(progress)) stop("`progress` must be TRUE or FALSE.", call. = FALSE)
-  if (progress && !unix) stop("Use `progress = FALSE` outside POSIX R.", call. = FALSE)
+  if (!inspect && progress && !unix) stop("Use `progress = FALSE` outside POSIX R.", call. = FALSE)
+  inspection_progress <- if (inspect) batch_read_progress(progress)
   if (waiting && missing(timeout)) timeout <- max(timeout, wait_seconds + 30)
   live_timeout(timeout)
 
@@ -144,6 +146,7 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   study <- batch_study_waves(run)
   if (study && run$provider == "gemini") {
     if (!inspect) batch_unsupported("Gemini Developer Batch production retry is not enabled.", run)
+    if (!is.null(inspection_progress)) inspection_progress("Inspecting Gemini retry diagnostics for the saved cut")
     return(inspect_study_gemini_retry(run, backend, bundle_id))
   }
   waves <- batch_original_waves(run)
@@ -163,15 +166,18 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
                         class = "rubricllm_batch_retry_selection_error", run = run))
   }
   if (!is.null(bundle_id)) {
-    audit <- read_batch_wave_audit(run, backend, bundle_id)
+    if (!is.null(inspection_progress)) inspection_progress("Verifying the original cut for retry inspection")
+    audit <- read_batch_wave_audit(run, backend, bundle_id, progress = inspection_progress)
     cut <- batch_wave_reference(run, audit)
     saved <- if (file.exists(batch_result_reference_path(run))) read_retry_original(run)
     ready <- identical(cut, saved)
     if (ready) check_batch_wave_complete(run, audit)
-    return(batch_retry_inspect(run, backend, cut, audit, ready)$requests)
+    return(batch_retry_inspect(run, backend, cut, audit, ready, progress = inspection_progress)$requests)
   }
   cut <- read_retry_original(run)
-  audit <- if (waves) read_batch_wave_audit(run, backend, cut$bundle_id, cut)
+  if (waves && !is.null(inspection_progress)) inspection_progress("Verifying the original cut for retry inspection")
+  audit <- if (waves) read_batch_wave_audit(run, backend, cut$bundle_id, cut,
+                                         progress = inspection_progress)
   if (anthropic && !waves) {
     proof <- batch_create_proof(run, backend, anthropic_create_receipt)
     if (!identical(proof$sha256, cut$create_proof_sha256)) {
@@ -180,7 +186,10 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   } else if (!waves) {
     batch_create_proof(run, backend, openai_create_receipt)
   }
-  if (inspect) return(batch_retry_inspect(run, backend, cut, audit, ready = TRUE)$requests)
+  if (inspect) {
+    return(batch_retry_inspect(run, backend, cut, audit, ready = TRUE,
+                               progress = inspection_progress)$requests)
+  }
   # Wave references predate retry. Read the ordered receipt commitment through
   # the offline inspector and pin it in the saved selection.
   selection <- if (anthropic && waves) batch_retry_inspect(run, backend, cut, audit, ready = FALSE)
@@ -568,7 +577,8 @@ write_batch_retry_document <- function(document, path, run, claim = FALSE, limit
   if (claim) list(document = saved, created = created) else saved
 }
 
-batch_retry_inspect <- function(run, backend, cut, audit, ready) {
+batch_retry_inspect <- function(run, backend, cut, audit, ready, progress = NULL) {
+  if (!is.null(progress)) progress("Inspecting retry eligibility for the original cut")
   waves <- batch_original_waves(run)
   anthropic <- identical(run$provider, "anthropic")
   if (waves) {
@@ -579,7 +589,8 @@ batch_retry_inspect <- function(run, backend, cut, audit, ready) {
     if (identical(scratch, run$store) || fs::path_has_parent(scratch, run$store)) {
       stop("Use an R temporary directory outside the original Batch store.", call. = FALSE)
     }
-    schedule <- verified_rubric_batch_schedule(run, backend, cut$bundle_id, cut, scratch, batch_audit_schema(run))
+    schedule <- verified_rubric_batch_schedule(run, backend, cut$bundle_id, cut, scratch,
+                                               batch_audit_schema(run), progress = progress)
     usage <- batch_usage_rows(schedule$audit)
     assessments <- rubric_batch_assessments(schedule$rows, schedule$audit, usage, run)
   }
@@ -601,7 +612,8 @@ batch_retry_inspect <- function(run, backend, cut, audit, ready) {
   }
   args <- c(retry_original_args(run, cut), "--inspect")
   if (batch_study_waves(run)) {
-    pages <- study_retry_inspection_pages(run, backend, args, usage$request_uid, read_page)
+    pages <- study_retry_inspection_pages(run, backend, args, usage$request_uid, read_page,
+                                         progress = progress)
   } else {
     limit <- max(1048576L, backend$anthropic_retry_inspection_bytes)
     if (batch_openai_waves(run)) {
@@ -681,6 +693,7 @@ batch_retry_inspect <- function(run, backend, cut, audit, ready) {
     if (!credential_choice(code, c("batch_expired", "invalid_json_line"))) invalid()
     code
   }, "")
+  if (!is.null(progress)) progress("Verified retry inspection is ready")
   list(requests = report, request_uids = requests, create_proof_sha256 = create_proof,
        provider_codes = provider_codes)
 }

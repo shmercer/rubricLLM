@@ -205,10 +205,10 @@ batch_wave_reference <- function(run, audit) {
   named_batch_reference(run, audit, schema_version = 2L)
 }
 
-read_batch_wave_audit <- function(run, backend, bundle_id, reference = NULL) {
+read_batch_wave_audit <- function(run, backend, bundle_id, reference = NULL, progress = NULL) {
   reply <- verify_batch_audit(run, backend, bundle_id)
   invalid <- function() batch_protocol_error("results provenance", run, attr(reply, "exit_status"))
-  audit <- read_audit_bundle(reply$data$manifest, batch_path(reply$data$manifest_path))
+  audit <- read_audit_bundle(reply$data$manifest, batch_path(reply$data$manifest_path), progress = progress)
   check_batch_audit_receipt(audit, run, backend, openai = FALSE, invalid = invalid)
   check_batch_wave_audit(audit, run, invalid)
   if (!is.null(reference)) {

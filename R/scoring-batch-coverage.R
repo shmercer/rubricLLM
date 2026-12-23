@@ -28,10 +28,15 @@
 #'   Omit `bundle_id` to reopen a saved cumulative cut on the consolidated
 #'   build or on historical OpenAI Responses waves. Historical Anthropic
 #'   waves use an explicit combined cut ID.
-#' @param inspect_retries Query the consolidated backend's credential-free
-#'   retry inspector for the original cut. This reads evidence and never
-#'   authorizes retry or dispatch. If `FALSE`, inspection-only codes and
-#'   eligibility are unavailable.
+#' @param inspect_retries Logical. The default, `FALSE`, reopens verified
+#'   results, ordinary outcome evidence and usage without detailed retry
+#'   inspection. Use `TRUE` to query the original cut's current eligibility
+#'   and dispatch readiness where supported. Inspection is credential-free
+#'   and does not authorize dispatch. Unchecked eligibility and readiness
+#'   are `NA`.
+#' @param progress Logical or `NULL`. Show local verification, assembly and
+#'   any requested retry inspection progress by default in interactive R.
+#'   Use `FALSE` for quiet reading or `TRUE` to show progress in a script.
 #' @return A `rubric_batch_coverage` list with:
 #'   * `attempts` contains one row per physical attempt, with provider job
 #'     state, verified scientific outcome and available screened codes.
@@ -66,8 +71,9 @@
 #'   Messages and Gemini Developer. Responses and Messages also support
 #'   combined retry cuts and reopen the saved cumulative cut when
 #'   `include_retries = TRUE` and `bundle_id` is omitted.
-#'   Score and failure evidence is pinned to the named cut. Eligibility is
-#'   checked against the current retry ledger, so a later authorization can
+#'   Score and failure evidence is pinned to the named cut. With
+#'   `inspect_retries = TRUE`, eligibility is checked against the current
+#'   retry ledger, so a later authorization can
 #'   use an original request's retry slot. `retry_dispatch_ready` requires
 #'   eligibility on the saved settled original reference and, for OpenAI
 #'   waves, a clear current local status. Readiness is unavailable if the
@@ -128,9 +134,13 @@
 #'   `vignette("study-workflow")`
 #' @export
 scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retries = FALSE,
-                                   inspect_retries = TRUE) {
+                                   inspect_retries = FALSE, progress = NULL) {
   if (!live_flag(include_retries)) stop("`include_retries` must be TRUE or FALSE.", call. = FALSE)
   if (!live_flag(inspect_retries)) stop("`inspect_retries` must be TRUE or FALSE.", call. = FALSE)
+  if (!is.null(progress) && !live_flag(progress)) {
+    stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
+  }
+  report_progress <- batch_read_progress(progress)
   run <- scoring_saved_handle(run)
   openai <- batch_direct_responses(run)
   anthropic <- identical(run$mode, "batch_native") && batch_ordinary_anthropic(run)
@@ -184,20 +194,19 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
   }
-  if (study && rubric_interactive()) {
-    message("Batch | Verifying the saved result cut and assembling R assessments.")
-  }
+  if (!is.null(report_progress)) report_progress("Verifying the saved result cut and rubric schedule")
   schedule <- verified_rubric_batch_schedule(run, backend, bundle_id, settled, scratch, schema,
-                                             include_retries)
+                                             include_retries, progress = report_progress)
   audit <- schedule$audit
   if (anthropic_waves && include_retries &&
       backend_identity_matches(identity, read_backend_pin(anthropic_large_input_retry_wait_role))) {
     check_anthropic_large_retry_jobs(run, length(audit$jobs))
   }
+  if (!is.null(report_progress)) report_progress("Assembling rubric assessments and physical usage")
   usage <- batch_usage_rows(audit)
   assessments <- rubric_batch_assessments(schedule$rows, audit, usage, run, include_retries)
   attempts <- batch_attempt_outcomes(run, backend, schedule, usage, assessments,
-                                    include_retries, inspect_retries)
+                                    include_retries, inspect_retries, progress = report_progress)
   assessments <- batch_assessment_outcomes(
     assessments, attempts, identical(schedule$cut$disposition, "settled") || !is.null(settled)
   )
@@ -205,12 +214,13 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
       (backend_identity_matches(identity, read_backend_pin(study_batch_backend_role)) ||
        !is.null(managed_backend_pin(identity)) ||
        backend_identity_matches(identity, read_backend_pin(batch_terminal_outcomes_backend_role)))) {
+    if (!is.null(report_progress)) report_progress("Verifying terminal outcomes at the saved cut")
     attempts <- read_batch_terminal_outcomes(run, backend, schedule, attempts, scratch)
   }
   assessments$bundle_id <- rep(bundle_id, nrow(assessments))
   assessments$source_manifest_sha256 <- rep(run$batch$manifest_sha256, nrow(assessments))
 
-  structure(list(
+  coverage <- structure(list(
     cut = schedule$cut,
     overall = rubric_batch_counts(assessments, rep(1L, nrow(assessments)), 1L),
     by_essay = rubric_batch_counts_by(assessments, "item_id"),
@@ -224,6 +234,8 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
     usage = usage,
     usage_summary = batch_audit_summary(audit, usage, known_tokens = TRUE)
   ), class = "rubric_batch_coverage")
+  if (!is.null(report_progress)) report_progress("Verified rubric Batch coverage is ready")
+  coverage
 }
 
 rubric_batch_schedule_backend_roles <- function(run, include_retries = FALSE) {
@@ -248,7 +260,8 @@ rubric_batch_schedule_backend_roles <- function(run, include_retries = FALSE) {
 }
 
 verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scratch, schema,
-                                            include_retries = FALSE, read_records = TRUE) {
+                                            include_retries = FALSE, read_records = TRUE,
+                                            progress = NULL) {
   command <- "batch rubric-schedule"
   invalid <- function() batch_protocol_error(command, run)
   path <- batch_audit_manifest_path(run, bundle_id)
@@ -324,9 +337,9 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
   }
   records <- read_audit_records(
     list(schema_version = 1L, name = "Rubric Batch schedule", rows = data$row_count, artifact = file),
-    destination, max_bytes = .Machine$integer.max - 2
+    destination, max_bytes = .Machine$integer.max - 2, progress = progress
   )
-  audit <- read_audit_bundle(manifest, path)
+  audit <- read_audit_bundle(manifest, path, progress = progress)
   if (include_retries && !is.null(settled) && !identical(settled, batch_retry_cut(audit, run))) {
     batch_result_reference_error("The named Batch cut differs from the saved combined reference.", run)
   }

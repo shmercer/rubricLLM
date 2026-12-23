@@ -1,3 +1,16 @@
+batch_read_progress <- function(progress, clock = proc.time) {
+  if (identical(progress, FALSE) || (is.null(progress) && !rubric_interactive())) return(NULL)
+  last <- 0
+  function(stage, completed = NULL, total = NULL) {
+    now <- clock()[["elapsed"]]
+    if (is.null(completed) || now - last >= 3) {
+      detail <- if (!is.null(completed)) sprintf(" (%.0f/%.0f records)", completed, total)
+      message(paste0("Batch | ", stage, detail, "."))
+      last <<- now
+    }
+  }
+}
+
 # Consume LF-terminated records from the existing process reader. Keep at
 # most 511 bytes between reads, and skip oversized lines through their LF.
 batch_progress_reader <- function(render = render_batch_progress) {

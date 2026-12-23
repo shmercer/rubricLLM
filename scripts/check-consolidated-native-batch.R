@@ -138,7 +138,7 @@ switch(phase,
   original_reopen = {
     local <- scoring_status(store)
     stopifnot(local$data$batch$accepted_jobs == if (split) 2L else 1L)
-    original <- scoring_batch_coverage(store)
+    original <- scoring_batch_coverage(store, inspect_retries = TRUE)
     stopifnot(original$overall$planned_scores == 8L, nrow(original$usage) == 4L,
               !anyNA(original$usage$observation_id), !anyDuplicated(original$usage$observation_id),
               original$overall$requested_explanations == 8L,
@@ -191,7 +191,7 @@ switch(phase,
     report <- retry_scoring_batch(store, inspect = TRUE)
     stopifnot(sum(report$eligible) == 1L, identical(report$item_id[report$eligible], ids[[2L]]),
               !any(report$dispatch_ready))
-    coverage <- scoring_batch_coverage(store)
+    coverage <- scoring_batch_coverage(store, inspect_retries = TRUE)
     stopifnot(coverage$request_counts$retry_eligible == 1L,
               coverage$request_counts$retry_dispatch_ready == 0L,
               identical(coverage$cut$bundle_id, readLines("original.txt")),
@@ -209,8 +209,9 @@ switch(phase,
     write_cut(answer, "combined")
   },
   combined_reopen = {
-    original <- scoring_batch_coverage(store)
-    combined <- scoring_batch_coverage(store, include_retries = TRUE)
+    original <- scoring_batch_coverage(store, inspect_retries = provider == "openai")
+    combined <- scoring_batch_coverage(store, include_retries = TRUE,
+                                       inspect_retries = provider == "openai")
     partial <- scoring_batch_coverage(store, readLines("partial.txt"))
     stopifnot(combined$overall$planned_scores == 8L,
               combined$overall$admitted_scores > original$overall$admitted_scores,

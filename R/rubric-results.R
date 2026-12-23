@@ -95,11 +95,21 @@ result_json <- function(text, where) {
   })
 }
 
-result_jsonl <- function(text, project = identity, offset = 0L) {
+result_jsonl <- function(text, project = identity, offset = 0L, on_rows = NULL) {
   lines <- strsplit(text, "\r?\n", perl = TRUE)[[1L]]
-  lapply(seq_along(lines), function(i) {
+  parse <- function(i) {
     project(result_json(lines[[i]], paste("JSONL line", offset + i)))
-  })
+  }
+  total <- length(lines)
+  if (is.null(on_rows) || !total) return(lapply(seq_along(lines), parse))
+  records <- vector("list", total)
+  for (start in seq.int(1L, total, by = 1024L)) {
+    end <- min(total, start + 1023)
+    page <- seq.int(start, end)
+    records[page] <- lapply(page, parse)
+    on_rows(end, total)
+  }
+  records
 }
 
 result_schema <- c(
