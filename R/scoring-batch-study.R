@@ -162,11 +162,14 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
                                 advance_waves) {
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   backend <- scoring_run_backend(run, backend)
+  show <- isTRUE(progress) || (is.null(progress) && rubric_interactive())
+  if (show) message("Batch | Checking the saved run and original jobs.")
   status <- scoring_batch_status(run, backend, checked = TRUE)
   remote <- study_batch_original_args(run, backend, status, advancing = advance_waves)
   response <- batch_call("collect", run, backend, c(args, remote), api_key = api_key,
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)
+  if (show) message("Batch | Verifying the collected evidence and assembling the R run reference.")
   attr(response, "run") <- batch_wave_run_view(run, response, "collected")
   if ("--original-only" %in% remote) {
     return(finish_study_anthropic_original(run, backend, response, save_reference))
@@ -175,6 +178,7 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
     backend <- study_retry_backend(run, backend)
     return(collect_batch_retry_audit(run, backend, response, save_reference))
   }
+  if (show) message("Batch | Publishing and verifying the Batch result cut.")
   published <- batch_call("provenance", run, backend)
   if (published$status == "error") batch_command_error(published, run)
   audit <- read_batch_wave_audit(run, backend, batch_audit_manifest(published, run)$bundle_id)

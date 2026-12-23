@@ -62,10 +62,10 @@
 #'   Developer runs default to 128 rows or the sealed requests per job,
 #'   whichever is larger.
 #' @param progress A logical scalar or `NULL` (default). `NULL` shows progress
-#'   in interactive POSIX R sessions with a progress-capable console.
+#'   in interactive R or RStudio with a progress-capable console.
 #'   Use `FALSE` for quiet collection or `TRUE` to request progress in either
-#'   interactive or noninteractive R. `TRUE` requires POSIX and a console
-#'   whose `batch collect --help` lists `--progress-jsonl`.
+#'   interactive or noninteractive R. Managed study collection supports Windows,
+#'   macOS and Linux. Earlier collection consoles may require POSIX.
 #' @param gemini_retry_download Logical. After V19 reports
 #'   `collection_retry_download_required`, authorize one bounded download
 #'   from the original accepted job's File. Omit wait, polling interval and
@@ -175,14 +175,12 @@
 #'   R allows 30 additional seconds beyond the overall wait or, for a short
 #'   wait, the pass deadline for startup, cleanup and reporting.
 #'   An earlier backend approval expiry still ends collection.
-#'   Progress appears as R messages. Counts describe local Batch evidence.
-#'   The backend may emit a heartbeat if collection is still running, up to
-#'   one intermediate update per 10 seconds. `poll_interval_seconds` controls
-#'   backend polling only. This stream describes collection and local
-#'   counts; it does not stream preparation or submission progress
-#'   and does not promise provider-side percentage or usage estimates.
-#'   There is no separate reporting interval or provider
-#'   completion estimate. Windows uses the ordinary quiet collection path.
+#'   Managed collection reports the provider jobs observed locally,
+#'   source bytes where available, and physical results saved durably.
+#'   On resume it distinguishes earlier results from this invocation.
+#'   Updates appear about every three seconds and at phase changes.
+#'   The estimated time remaining uses the recent local collection rate.
+#'   Polling intervals and wait limits operate independently of reporting.
 #'
 #'   Backend command errors carry the original run and validated response.
 #'   After [retry_scoring_batch()] accepts a Responses or Messages retry,
@@ -252,8 +250,8 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   if (advance_waves && !batch_original_waves(run)) {
     batch_unsupported("Wave advancement requires a submitted ordinary OpenAI Responses or Anthropic Messages wave run.", run)
   }
-  if (isTRUE(progress) && .Platform$OS.type != "unix") {
-    batch_unsupported("Native Batch progress requires a POSIX R session. Use `progress = FALSE`.", run)
+  if (isTRUE(progress) && .Platform$OS.type != "unix" && !study) {
+    batch_unsupported("This earlier Batch console requires POSIX for progress. Use `progress = FALSE`.", run)
   }
   if (is.null(run$run_id) || is.null(run$batch)) {
     stop(errorCondition("Collection requires the original verified Batch preparation receipt.",
@@ -544,7 +542,7 @@ batch_wait_backend <- function(run, backend, args, progress) {
   }
   if (!identical(help$status, 0L) || !all(vapply(flags, has_flag, logical(1)))) required()
   backend$progress <- isTRUE(progress) ||
-    (is.null(progress) && .Platform$OS.type == "unix" && rubric_interactive() &&
+    (is.null(progress) && (.Platform$OS.type == "unix" || batch_study_waves(run)) && rubric_interactive() &&
        has_flag("--progress-jsonl"))
   backend
 }

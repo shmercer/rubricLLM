@@ -95,10 +95,10 @@ Developer runs default to 128 rows or the sealed requests per job,
 whichever is larger.}
 
 \item{progress}{A logical scalar or \code{NULL} (default). \code{NULL} shows progress
-in interactive POSIX R sessions with a progress-capable console.
+in interactive R or RStudio with a progress-capable console.
 Use \code{FALSE} for quiet collection or \code{TRUE} to request progress in either
-interactive or noninteractive R. \code{TRUE} requires POSIX and a console
-whose \verb{batch collect --help} lists \code{--progress-jsonl}.}
+interactive or noninteractive R. Managed study collection supports Windows,
+macOS and Linux. Earlier collection consoles may require POSIX.}
 
 \item{save_reference}{Logical. Set to \code{TRUE} to save the verified settled
 cut for an ordinary proof-bound Responses or Messages rubric Batch.
@@ -218,14 +218,12 @@ in the original store.
 R allows 30 additional seconds beyond the overall wait or, for a short
 wait, the pass deadline for startup, cleanup and reporting.
 An earlier backend approval expiry still ends collection.
-Progress appears as R messages. Counts describe local Batch evidence.
-The backend may emit a heartbeat if collection is still running, up to
-one intermediate update per 10 seconds. \code{poll_interval_seconds} controls
-backend polling only. This stream describes collection and local
-counts; it does not stream preparation or submission progress
-and does not promise provider-side percentage or usage estimates.
-There is no separate reporting interval or provider
-completion estimate. Windows uses the ordinary quiet collection path.
+Managed collection reports the provider jobs observed locally,
+source bytes where available, and physical results saved durably.
+On resume it distinguishes earlier results from this invocation.
+Updates appear about every three seconds and at phase changes.
+The estimated time remaining uses the recent local collection rate.
+Polling intervals and wait limits operate independently of reporting.
 
 Backend command errors carry the original run and validated response.
 After \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} accepts a Responses or Messages retry,

@@ -184,6 +184,9 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   if (!result_sha256(bundle_id)) {
     stop("`bundle_id` must be the SHA-256 ID from the published audit manifest.", call. = FALSE)
   }
+  if (study && rubric_interactive()) {
+    message("Batch | Verifying the saved result cut and assembling R assessments.")
+  }
   schedule <- verified_rubric_batch_schedule(run, backend, bundle_id, settled, scratch, schema,
                                              include_retries)
   audit <- schedule$audit
