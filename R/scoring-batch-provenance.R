@@ -8,7 +8,7 @@
 #'   Omit it to reopen the settled cut saved by
 #'   `collect_scoring_batch(save_reference = TRUE)`. For ordinary multi-job
 #'   Responses, Messages and streamed or study Gemini, omission selects the saved final named cut.
-#' @param include_retries Reopen the verified Responses or Messages retry audit. Omit
+#' @param include_retries Reopen the verified cumulative managed Batch audit. Omit
 #'   `bundle_id` to use the latest saved combined cut, or supply the ID
 #'   returned by collection to read a named partial or historical cut.
 #' @param backend `NULL` to select the console via [rubricllm_backend()], or
@@ -107,6 +107,21 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
                         class = "rubricllm_run_identity_error", run = run))
   }
   if (include_retries) {
+    if (batch_study_waves(run)) {
+      backend <- scoring_run_backend(run, backend)
+      if (study_managed_retry_supported(backend)) {
+        backend <- study_retry_backend(run, backend, inspect = TRUE)
+        if (missing(bundle_id)) {
+          latest <- read_managed_retry_scope(run, backend, "cumulative")
+          bundle_id <- latest$bundle_id
+          jobs <- Filter(function(file) identical(file$name, "jobs.jsonl"), latest$files)
+          if (length(jobs) == 1L && jobs[[1L]]$rows == batch_original_job_count(run)) {
+            return(read_batch_wave_audit(run, backend, bundle_id, progress = report_progress))
+          }
+        }
+        return(read_batch_retry_audit(run, backend, bundle_id))
+      }
+    }
     backend <- if (run$provider == "anthropic") anthropic_retry_backend(run, backend, reading = TRUE) else
       openai_retry_backend(run, backend)
     reference <- if (missing(bundle_id)) read_batch_retry_cut(run)

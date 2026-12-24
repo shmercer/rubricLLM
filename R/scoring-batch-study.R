@@ -121,7 +121,7 @@ study_batch_remote_args <- function(run) {
 
 study_batch_original_args <- function(run, backend, status, advancing = FALSE) {
   args <- study_batch_remote_args(run)
-  if (run$provider != "anthropic") return(args)
+  if (run$provider != "anthropic" || study_managed_retry_supported(backend)) return(args)
   if (status$data$batch$jobs > batch_original_job_count(run)) {
     if (advancing) {
       batch_unsupported(paste("A Messages retry has been registered.",
@@ -198,8 +198,18 @@ study_batch_member_count <- function(run) {
   members
 }
 
+study_managed_retry_supported <- function(backend, deadline = NULL) {
+  !is.null(backend$managed) && scoring_progress_capability(
+    backend, "managed-native-batch-retry-v1", deadline
+  )
+}
+
 study_retry_backend <- function(run, backend, inspect = FALSE) {
   check_study_batch_backend(run, backend, inspect = inspect)
+  if (study_managed_retry_supported(backend)) {
+    backend$managed_native_retry <- TRUE
+    return(backend)
+  }
   anthropic <- run$provider == "anthropic"
   protocols <- c("batch-retry-request-uid-file-v1", if (anthropic) {
     c("anthropic-messages-expiration-retry-v1", "anthropic-messages-wave-retry-wait-v1")

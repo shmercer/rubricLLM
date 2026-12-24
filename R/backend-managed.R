@@ -1,6 +1,7 @@
 managed_study_backend_role <- "managed_study_backend"
-current_managed_backend_role <- "managed_study_backend_g2"
+current_managed_backend_role <- "managed_study_backend_g3"
 managed_study_backend_roles <- c(current_managed_backend_role, managed_study_backend_role,
+                                 "managed_study_backend_g2",
                                  "managed_study_backend_g2_padded_qualification",
                                  "managed_study_backend_g2_qualification",
                                  "managed_study_backend_g2_original",

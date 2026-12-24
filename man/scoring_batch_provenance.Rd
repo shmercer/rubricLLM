@@ -38,7 +38,7 @@ For accepted ordinary Responses and direct Messages runs, the
 \code{rubric_batch_schedule_backend} also verifies named and saved settled audits.
 The earlier \code{openai_rubric_batch_schedule_backend} still verifies OpenAI audits.}
 
-\item{include_retries}{Reopen the verified Responses or Messages retry audit. Omit
+\item{include_retries}{Reopen the verified cumulative managed Batch audit. Omit
 \code{bundle_id} to use the latest saved combined cut, or supply the ID
 returned by collection to read a named partial or historical cut.}
 

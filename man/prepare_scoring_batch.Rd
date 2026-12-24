@@ -17,7 +17,8 @@ prepare_scoring_batch(
   queue_utilization_percent = NULL,
   timeout = NULL,
   batch_capacity = NULL,
-  progress = NULL
+  progress = NULL,
+  automatic_retry = FALSE
 )
 
 submit_scoring_batch(
@@ -76,6 +77,9 @@ Batch with cache off. Use one queue allowance.}
 
 \item{progress}{Logical scalar or \code{NULL}. The default reports progress in
 interactive R and RStudio. Set \code{TRUE} in scripts or \code{FALSE} to stay quiet.}
+
+\item{automatic_retry}{Opt in to verified automatic retries on the saved
+ordinary managed native Batch run. Defaults to \code{FALSE}.}
 
 \item{run}{A prepared handle or the path to its original directory.}
 

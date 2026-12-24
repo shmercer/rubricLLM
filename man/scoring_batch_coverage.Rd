@@ -95,9 +95,9 @@ attempt count and the full total when available.
 Compare planned and admitted scores for a saved rubric Batch cut
 }
 \details{
-The consolidated build verifies the original plan for Responses,
-Messages and Gemini Developer. Responses and Messages also support
-combined retry cuts and reopen the saved cumulative cut when
+The consolidated managed build verifies the original plan and
+combined retry cuts for Responses, Messages and Gemini Developer. It
+reopens the saved cumulative cut when
 \code{include_retries = TRUE} and \code{bundle_id} is omitted.
 Score and failure evidence is pinned to the named cut. With
 \code{inspect_retries = TRUE}, eligibility is checked against the current
@@ -115,7 +115,8 @@ and verified server-error evidence, and the Gemini inspector supplies
 eligibility remain \code{NA}. On this build the Gemini inspector returns one
 candidate list. If that reply exceeds the bounded output allowance,
 member codes are unavailable and verified job and assessment evidence
-still appears. Gemini production dispatch stays disabled.
+still appears. Use \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} to inspect eligibility on
+a newly prepared managed run.
 With the diagnostics backend the physical attempt ledger gets its
 member codes from the named audit cut. Missing diagnostics remain \code{NA}.
 The provider reason and JudgmentLLM label have separate fields.
