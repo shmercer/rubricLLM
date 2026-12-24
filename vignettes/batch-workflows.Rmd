@@ -163,12 +163,13 @@ Batch outcome and usage.
 Provider codes are available only where the named audit or its public
 inspector establishes them. The consolidated backend supplies no general
 screened member message field. The export leaves that field unavailable.
-Gemini Developer reports structured codes 13 and 14 for reconciled
-candidates, with production retry eligibility false. For Responses and
-Messages, retry eligibility uses the backend inspector and the current
-retry ledger. A historical cut's scores and retained receipts stay fixed.
-An inspection-only classification can become unavailable after retry
-authorization if the backend reports the used slot in its place.
+For newly prepared managed Gemini Developer runs, verified eligible code 13
+requires explicit retry. Verified eligible code 14 allows explicit retry or
+automatic retry on advancement if enabled at preparation. A missing or
+unverified Gemini code leaves eligibility unestablished. The backend inspector
+checks the current retry ledger, so a used slot can appear in place of an
+earlier eligibility classification. A historical cut's scores and retained
+receipts stay fixed.
 
 ## Historical Batch compatibility
 
