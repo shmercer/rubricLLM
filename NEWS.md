@@ -1,5 +1,8 @@
 # rubricLLM 0.0.0.9000
 
+* Inspect saved native Decisions eligibility and reopen retry outcomes offline.
+  Added managed synthetic retry for complete groups. Production retry remains closed.
+
 - Add managed generative live retry through `retry_scoring_live()`, with local inspection, saved-operation recovery and opt-in automatic pacing retry.
 
 * Retry verified failed members of saved ordinary managed native Batch runs
