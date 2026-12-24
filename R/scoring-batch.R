@@ -590,7 +590,8 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
     }
   )
   response <- batch_response(process, name, run, refresh = refresh,
-                             retry_inspect = action == "retry" && "--inspect" %in% extra)
+                             retry_inspect = action == "retry" && "--inspect" %in% extra,
+                             managed_retry = action == "retry" && any(startsWith(extra, "--action=")))
   attr(response, "backend_version") <- backend$version
   attr(response, "exit_status") <- process$status
   response
@@ -643,7 +644,8 @@ batch_create_proof <- function(run, backend, valid_receipt, deadline = NULL) {
   list(receipt = saved %||% receipt, jobs = jobs, sha256 = proof$create_proof_sha256)
 }
 
-batch_response <- function(process, command, run, refresh = FALSE, retry_inspect = FALSE) {
+batch_response <- function(process, command, run, refresh = FALSE, retry_inspect = FALSE,
+                           managed_retry = FALSE) {
   invalid <- function() batch_protocol_error(command, run, process$status)
   response <- tryCatch(jsonlite::parse_json(process$stdout), error = function(e) NULL)
   fields <- c("schema_version", "command", "status", "run_id", "run_status", "artifacts", "data", "error")
@@ -677,7 +679,11 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
     safe_wave_retry <- retry && batch_openai_waves(run) && error$message %in% openai_wave_retry_guidance
     safe_anthropic_retry <- retry && identical(run$provider, "anthropic") &&
       identical(error$category, "validation") && error$message %in% names(anthropic_retry_refusals)
-    if (!safe_wave_retry && !safe_anthropic_retry) response$error$message <- "See the original store for Batch evidence."
+    safe_managed_retry <- managed_retry && identical(error$category, "validation") &&
+      managed_retry_selection_message(error$message)
+    if (!safe_wave_retry && !safe_anthropic_retry && !safe_managed_retry) {
+      response$error$message <- "See the original store for Batch evidence."
+    }
   }
 
   if (retry_inspect || command %in% c("batch create-proof", "batch verify-gemini-preparation")) {
@@ -773,6 +779,18 @@ batch_protocol_error <- function(command, run, exit_status = NULL) {
                       exit_status = exit_status, run = run))
 }
 
+# These local validation messages come from the checked selector before dispatch.
+managed_retry_selection_message <- function(message) {
+  result_string(message) &&
+    (startsWith(message, "Select the complete physical request group: ") ||
+     startsWith(message, "Research ID is absent from the saved run: ") ||
+     message %in% c("Use the new action to start a later disjoint retry selection.",
+                    "Resume the active Batch retry selection.",
+                    "Resume the active Gemini Batch retry selection",
+                    "Resume the active Anthropic Batch retry selection first.",
+                    "Resume the active OpenAI Batch retry selection."))
+}
+
 batch_command_error <- function(response, run) {
   error <- response$error
   exit_status <- attr(response, "exit_status")
@@ -781,6 +799,8 @@ batch_command_error <- function(response, run) {
   guidance <- if (response$command != "batch retry") "Inspect the original store." else if (
     error$category == "retry_account_unverified"
   ) "Configure the original OpenAI key and repeat the same retry call." else if (
+    identical(error$category, "validation") && managed_retry_selection_message(error$message)
+  ) error$message else if (
     batch_openai_waves(run) && identical(error$message, openai_wave_retry_guidance[["wait_unregistered"]])
   ) paste("Retry wait requires a registered multi-job selection.",
           "Register it first with the same retry_scoring_batch() call without wait_seconds.") else if (
