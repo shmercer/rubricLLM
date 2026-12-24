@@ -2,7 +2,7 @@
 % Please edit documentation in R/scoring-batch-retry.R
 \name{retry_scoring_batch}
 \alias{retry_scoring_batch}
-\title{Retry verified expired requests from a saved Batch run}
+\title{Inspect or retry eligible requests from a saved Batch run}
 \usage{
 retry_scoring_batch(
   run,
@@ -33,7 +33,7 @@ path, or a backend descriptor.}
 the selected route's child environment.}
 
 \item{inspect}{Return a credential-free eligibility table instead of
-authorizing a retry. Inspection always reports every original request.}
+authorizing a retry. Use the returned cursor to read further pages.}
 
 \item{timeout}{Maximum time in seconds to wait for the retry subprocess.
 With \code{wait_seconds}, the default allows at least 30 seconds beyond the
@@ -92,15 +92,17 @@ in failure. A partial response can already have accepted receipts for
 every job while results are pending.
 }
 \description{
-Retry verified expired requests from a saved Batch run
+Inspect or retry eligible requests from a saved Batch run
 }
 \details{
-On the consolidated build, \code{wait_seconds} can start or continue
-a Responses or Messages selection. Repeat the same essay IDs, or omit
-them again for an original all-eligible selection. Gemini Developer
-supports inspection of candidates from an original study cut. Its
-inspection returns the backend's structured evidence and dispatch gate.
-Gemini Developer production retry is disabled.
+For newly prepared managed Batch runs, verified OpenAI Responses
+and Anthropic Messages member expirations and Gemini Developer code 14
+can be retried explicitly or by a run that opted into automatic retry.
+Verified Anthropic server errors and Gemini Developer code 13 require
+an explicit selection. All routes share one additional physical attempt
+per original. Use \code{resume} for the active selection and \code{new} for a
+later disjoint selection. Older Gemini Developer seals retain original
+execution, recovery and candidate inspection.
 
 Use the reviewed \code{batch_retry_uid_file_backend} wheel for historical large
 selections on supported Responses and Messages Batch runs. The

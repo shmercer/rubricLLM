@@ -1,4 +1,4 @@
-#' Retry verified expired requests from a saved Batch run
+#' Inspect or retry eligible requests from a saved Batch run
 #'
 #' @inheritParams submit_scoring_batch
 #' @param page_size Between 1 and 256 verified physical requests per managed
@@ -12,7 +12,7 @@
 #'   selected essay contributes all its eligible requests. A grouped request
 #'   includes every trait in that request. Omit to retry all eligible requests.
 #' @param inspect Return a credential-free eligibility table instead of
-#'   authorizing a retry. Inspection always reports every original request.
+#'   authorizing a retry. Use the returned cursor to read further pages.
 #' @param bundle_id Optional original OpenAI named cut returned by collection,
 #'   for wave inspection. Omit to inspect the saved settled original cut.
 #' @param timeout Maximum time in seconds to wait for the retry subprocess.
@@ -53,12 +53,14 @@
 #'   have verified terminal collection. Some requests may still have ended
 #'   in failure. A partial response can already have accepted receipts for
 #'   every job while results are pending.
-#' @details On the consolidated build, `wait_seconds` can start or continue
-#'   a Responses or Messages selection. Repeat the same essay IDs, or omit
-#'   them again for an original all-eligible selection. Gemini Developer
-#'   supports inspection of candidates from an original study cut. Its
-#'   inspection returns the backend's structured evidence and dispatch gate.
-#'   Gemini Developer production retry is disabled.
+#' @details For newly prepared managed Batch runs, verified OpenAI Responses
+#'   and Anthropic Messages member expirations and Gemini Developer code 14
+#'   can be retried explicitly or by a run that opted into automatic retry.
+#'   Verified Anthropic server errors and Gemini Developer code 13 require
+#'   an explicit selection. All routes share one additional physical attempt
+#'   per original. Use `resume` for the active selection and `new` for a
+#'   later disjoint selection. Older Gemini Developer seals retain original
+#'   execution, recovery and candidate inspection.
 #'
 #'   Use the reviewed `batch_retry_uid_file_backend` wheel for historical large
 #'   selections on supported Responses and Messages Batch runs. The

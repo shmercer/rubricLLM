@@ -115,7 +115,8 @@ and verified server-error evidence, and the Gemini inspector supplies
 eligibility remain \code{NA}. On this build the Gemini inspector returns one
 candidate list. If that reply exceeds the bounded output allowance,
 member codes are unavailable and verified job and assessment evidence
-still appears. Gemini production dispatch stays disabled.
+still appears. Use \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} to inspect eligibility on
+a newly prepared managed run.
 With the diagnostics backend the physical attempt ledger gets its
 member codes from the named audit cut. Missing diagnostics remain \code{NA}.
 The provider reason and JudgmentLLM label have separate fields.
