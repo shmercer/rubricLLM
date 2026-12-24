@@ -1,66 +1,56 @@
 #' Inspect or retry eligible requests from a saved Batch run
 #'
 #' @inheritParams submit_scoring_batch
-#' @param page_size Between 1 and 256 verified physical requests per managed
-#'   inspection page.
-#' @param cursor A continuation returned by the previous managed inspection
-#'   page. Start again if the saved evidence changes.
-#' @param action On a retry-capable managed run, use `retry` for the first
-#'   selection, `new` for a different disjoint selection, `resume` to continue
-#'   saved work, or `outcome` to read its current disposition offline.
-#' @param item_ids Optional character vector of original essay IDs. Each
-#'   selected essay contributes all its eligible requests. A grouped request
-#'   includes every trait in that request. Omit to retry all eligible requests.
-#' @param inspect Return a credential-free eligibility table instead of
-#'   authorizing a retry. Use the returned cursor to read further pages.
-#' @param bundle_id Optional original OpenAI named cut returned by collection,
-#'   for wave inspection. Omit to inspect the saved settled original cut.
-#' @param timeout Maximum time in seconds to wait for the retry subprocess.
-#'   With `wait_seconds`, the default allows at least 30 seconds beyond the
-#'   backend wait for startup and reporting.
+#' @param item_ids Character vector of original essay IDs. Each selected essay
+#'   contributes all its eligible requests, including independent traits with
+#'   eligible failures. A grouped request includes every trait in that request.
+#'   Omit to select all eligible original requests.
+#' @param bundle_id For historical OpenAI inspection, the original named cut.
+#'   Leave unset for ordinary managed Batch.
+#' @param timeout Maximum seconds for the subprocess. If omitted, a bounded
+#'   wait allows additional time for startup and reporting.
 #' @param progress Logical scalar or `NULL` for interactive defaults.
-#'   Show progress during inspection, verification and retry dispatch.
-#' @param wait_seconds Optional positive wait of up to 86,400 seconds. With
-#'   the reviewed `openai_retry_wait_backend` or `anthropic_retry_wait_backend`
-#'   console, collect and advance an already registered multi-job retry.
-#'   Use the same saved original cut and essay IDs, or omit the IDs again
-#'   if the original call omitted them. For one registered Anthropic
-#'   follow-up job on an original wave seal above 4 MiB per job, select
-#'   `anthropic_large_input_retry_wait_backend` and supply the same explicit
-#'   `item_ids` used to register the retry.
-#' @return For a retry-capable managed run, inspection returns a list with
-#'   separate scientific and physical counts, verified dispositions, group
-#'   membership and the next cursor when available. Explicit work returns the
-#'   run control response. Offline outcome reads include the saved operation
-#'   disposition and observed usage counters. For a historical run, Gemini Developer inspection on the consolidated build, a list
-#'   of candidate records with the backend's dispatch qualification status.
-#'   For Responses and Messages inspection, a data frame with one row per original physical
-#'   request, its essay and traits, eligibility and the backend reason.
-#'   For Messages and wave runs, `task_ids` identifies the planned tasks. Essay and trait
-#'   labels come from results at that cut and may be missing on partial cuts.
-#'   The partitioned retry backends also report the stable `request_uid`.
-#'   `dispatch_ready` requires an eligible row in the saved settled original
-#'   cut. OpenAI wave inspection also checks current local status. A previous
-#'   retry awaiting settlement blocks a new selection. `NA` means current
-#'   readiness is unavailable. JudgmentLLM checks evidence and account at dispatch.
-#'   For dispatch or recovery, the backend response with counts for eligible,
-#'   selected, retried, successful and remaining physical requests. On the
-#'   partitioned retry backends, `next_action` gives guidance for the saved run.
-#'   When the selection spans jobs, `data$retry_shard_ids` lists their IDs in
-#'   dispatch order and `data$create_receipt` is the latest verified acceptance
-#'   available to this call. The named audit has each job's receipt.
-#'   With `wait_seconds`, `status = "ok"` means all jobs in this selection
-#'   have verified terminal collection. Some requests may still have ended
-#'   in failure. A partial response can already have accepted receipts for
-#'   every job while results are pending.
-#' @details For newly prepared managed Batch runs, verified OpenAI Responses
-#'   and Anthropic Messages member expirations and Gemini Developer code 14
-#'   can be retried explicitly or by a run that opted into automatic retry.
-#'   Verified Anthropic server errors and Gemini Developer code 13 require
-#'   an explicit selection. All routes share one additional physical attempt
-#'   per original. Use `resume` for the active selection and `new` for a
-#'   later disjoint selection. Older Gemini Developer seals retain original
-#'   execution, recovery and candidate inspection.
+#' @param inspect Read eligibility offline. Omit selection IDs for inspection.
+#' @param page_size Between 1 and 256 physical requests per inspection page.
+#' @param cursor A continuation from the prior inspection page. Start again
+#'   if the evidence changes or the cursor expires.
+#' @param action Use `"retry"` for the first selection or to revisit an
+#'   identical selection, `"new"` for a later disjoint selection, `"resume"`
+#'   for the active operation, and `"outcome"` for the saved current disposition.
+#'   Omit selection IDs for `"resume"` and `"outcome"`.
+#' @param wait_seconds Optional positive wait of up to 86,400 seconds for
+#'   provider continuation. Omit for offline reads.
+#' @return Managed inspection returns `total`, `eligible_explicit`,
+#'   `eligible_automatic`, `automatic_retry`, `reasons`, `groups`, and
+#'   `next_cursor`. Run-wide counts repeat on each page. Rows match group
+#'   membership by `request_uid`. Retry actions return the run control
+#'   response with `data$retry_operation` when an operation exists.
+#' @details Use the consolidated backend for new ordinary managed Batch runs.
+#'   Retry is explicit by default. Opt in at preparation with
+#'   `automatic_retry = TRUE` to allow verified OpenAI Responses and Anthropic
+#'   Messages expirations or Gemini Developer terminal code 14 on advancing
+#'   resume or wait. Typed eligible Anthropic server errors and Gemini
+#'   Developer code 13 require explicit retry. Both paths share one extra
+#'   physical attempt per original request.
+#'
+#'   Start from the settled original. Keep the original store, selection and
+#'   configured account. One operation can be active at a time. Repeating a
+#'   saved selection reuses its operation, including a saved all-eligible
+#'   selection. Status, inspection and outcome read local evidence. Ordinary
+#'   collection can read accepted jobs without forwarding a retry.
+#'
+#'   Use `data$retry_operation$disposition` to distinguish pending and settled.
+#'   Pending may already include accepted jobs. Settlement can include failed
+#'   requests. Review `uncertain_requests`, `fenced_requests`,
+#'   `unknown_usage_requests`, and any cache accounting. Unreported usage and
+#'   actual charges remain missing. Preserve the store after uncertain
+#'   acceptance and reconcile the saved operation.
+#'   See the Native Batch Workflows vignette for a worked lifecycle.
+#' @section Historical Batch compatibility:
+#' Older Gemini Developer seals support original collection and recovery and
+#' candidate inspection. Historical Responses and Messages inspection returns
+#' a data frame with request dispositions, with their saved eligibility evidence.
+#' The following backend roles apply to historical stores.
 #'
 #'   Use the reviewed `batch_retry_uid_file_backend` wheel for historical large
 #'   selections on supported Responses and Messages Batch runs. The
@@ -127,7 +117,9 @@
 #'   `collect_scoring_batch(save_reference = TRUE)` saves a combined cut
 #'   after collection settles. Reopen it with
 #'   `scoring_batch_provenance(include_retries = TRUE)`.
-#' @seealso [collect_scoring_batch()], [scoring_batch_usage()]
+
+#' @seealso [list_scoring_runs()], [collect_scoring_batch()],
+#'   [scoring_batch_coverage()], [scoring_batch_usage()]
 #' @export
 retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = NULL,
                                 inspect = FALSE, timeout = 60, progress = NULL, bundle_id = NULL,

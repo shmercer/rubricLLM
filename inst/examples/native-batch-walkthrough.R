@@ -5,6 +5,8 @@ provider <- "openai" # "anthropic" or "gemini"
 # For managed Anthropic Messages, set 2L to allow two outstanding originals.
 # NULL uses the route's default. Timed collection can advance queued jobs.
 batch_concurrency <- NULL
+# Set TRUE only to permit automatic retries on advancing calls.
+automatic_retry <- FALSE
 # Change to "explicit" on Responses or Messages for offline review only.
 cache_policy <- "off"
 cache_breakpoints <- if (cache_policy == "explicit") list(list(after = "output_instructions"))
@@ -81,7 +83,7 @@ if (FALSE) {
   print_scoring_preflight(plan_scoring(spec))
   preview <- preview_scoring(spec, item_id = responses$ID[[1L]], prepared = TRUE)
   print_scoring_preflight(preview)
-  prepared <- prepare_scoring_batch(spec, run_dir)
+  prepared <- prepare_scoring_batch(spec, run_dir, automatic_retry = automatic_retry)
   status <- scoring_status(run_dir)
   status$data[[paste0(provider, "_capacity")]]
 }
@@ -135,58 +137,83 @@ if (FALSE) {
   saveRDS(report, paste0(run_dir, "-verified-report.rds"))
 }
 
-# Inspect current eligibility on the settled original explicitly. On Responses or Messages, choose essay
-# IDs from the eligible rows and save them before authorizing a selected retry.
-if (FALSE) {
-  original <- scoring_batch_coverage(run_dir)
-  original$overall
-  original$by_trait
-  original$usage_summary
-  eligibility <- retry_scoring_batch(run_dir, inspect = TRUE)
-  eligibility
-  eligible_ids <- unique(eligibility$item_id[eligibility$eligible])
-  if (length(eligible_ids)) saveRDS(eligible_ids[1L], paste0(run_dir, "-retry-essays.rds"))
-}
-
-# Explicitly passing character() is an empty selection and must send nothing.
-# Try it only in the supervised offline exercise. Omission means all eligible.
-if (FALSE) {
-  retry_scoring_batch(run_dir, item_ids = character())
-}
-
-# Responses and Messages only. Pick either the all-eligible or subset branch
-# before starting. Use separate original rehearsals to try both branches.
-# Save the choice. Repeat it after an interruption to recover the same operation.
-if (FALSE) {
-  saveRDS(list(all_eligible = TRUE), paste0(run_dir, "-retry-choice.rds"))
-  retry_scoring_batch(run_dir, wait_seconds = 300)
-}
-
-# Selected subset. An uncertain send stays unresolved, and only verified
-# eligible failures may be retried. Gemini Developer retry is restricted.
-if (FALSE) {
-  choice_file <- paste0(run_dir, "-retry-choice.rds")
-  if (!file.exists(choice_file)) {
-    selection <- readRDS(paste0(run_dir, "-retry-essays.rds"))
-    stopifnot(length(selection) > 0L)
-    saveRDS(list(all_eligible = FALSE, item_ids = selection), choice_file)
+# Run the retry steps after the original has settled. Sourcing sends no jobs.
+scoring_retry_groups <- function(run) {
+  first <- retry_scoring_batch(run, inspect = TRUE)
+  if (!isTRUE(first$dispatch_qualified)) stop("Use the recovery guide for the saved Batch seal.")
+  print(first[c("automatic_retry", "total", "eligible_explicit", "reasons")])
+  page <- first
+  groups <- list()
+  repeat {
+    eligible <- c(
+      Filter(function(row) row$reason %in% c("verified_expiration", "verified_server_error"),
+             page$requests),
+      page$candidates
+    )
+    ids <- vapply(eligible, function(row) row$request_uid, character(1L))
+    groups <- c(groups, Filter(function(group) group$request_uid %in% ids, page$groups))
+    if (is.null(page$next_cursor)) return(groups)
+    page <- retry_scoring_batch(run, inspect = TRUE, cursor = page$next_cursor)
   }
-  choice <- readRDS(choice_file)
-  if (choice$all_eligible) {
-    retry_scoring_batch(run_dir, wait_seconds = 300)
-  } else {
-    retry_scoring_batch(run_dir, item_ids = choice$item_ids, wait_seconds = 300)
-  }
-  collect_scoring_batch(run_dir, wait_seconds = 120, save_reference = TRUE)
 }
 
-# Reopen the final cumulative results independently of the original cut.
 if (FALSE) {
-  combined <- scoring_batch_coverage(run_dir, include_retries = TRUE)
-  combined$by_essay
-  combined$usage_summary
-  original <- scoring_batch_coverage(run_dir)
-  original$overall
-  saveRDS(original, paste0(run_dir, "-original-report.rds"))
-  saveRDS(combined, paste0(run_dir, "-cumulative-report.rds"))
+  list_scoring_runs(".")
+  run <- read_scoring_run(run_dir)
+  original <- attr(collect_scoring_batch(run, advance_waves = FALSE, save_reference = TRUE),
+                   "bundle_id")
+  stopifnot(!is.null(original))
+  saveRDS(original, paste0(run_dir, "-original-id.rds"))
+
+  groups <- scoring_retry_groups(run)
+  # Use every eligible request for one essay. To choose all eligible instead,
+  # use item_ids <- NULL. Save the choice before authorizing charges.
+  stopifnot(length(groups) > 0L)
+  item_ids <- unlist(groups[[1L]]$item_ids)
+  saveRDS(list(item_ids = item_ids), paste0(run_dir, "-retry-choice.rds"))
+  retry_scoring_batch(run, item_ids = item_ids)
+}
+
+if (FALSE) {
+  # Fresh R or after interruption. Repeating the saved call recovers its ID.
+  run <- read_scoring_run(run_dir)
+  choice <- readRDS(paste0(run_dir, "-retry-choice.rds"))
+  retry_scoring_batch(run, item_ids = choice$item_ids)
+  outcome <- retry_scoring_batch(run, action = "outcome")$data$retry_operation
+  if (identical(outcome$disposition, "pending")) {
+    retry_scoring_batch(run, action = "resume", wait_seconds = 120)
+    outcome <- retry_scoring_batch(run, action = "outcome")$data$retry_operation
+  }
+  print(outcome)
+  # Repeat resume while pending and recoverable. Retain an uncertain send
+  # for reconciliation with the original account.
+  stopifnot(identical(outcome$disposition, "settled"))
+  cumulative <- attr(collect_scoring_batch(run, advance_waves = FALSE, save_reference = TRUE),
+                     "bundle_id")
+  stopifnot(!is.null(cumulative))
+  saveRDS(cumulative, paste0(run_dir, "-cumulative-id.rds"))
+}
+
+if (FALSE) {
+  run <- read_scoring_run(run_dir)
+  original <- readRDS(paste0(run_dir, "-original-id.rds"))
+  cumulative <- readRDS(paste0(run_dir, "-cumulative-id.rds"))
+  scoring_batch_coverage(run, bundle_id = original)$overall
+  report <- scoring_batch_coverage(run, bundle_id = cumulative, include_retries = TRUE)
+  report$assessments
+  report$usage_summary
+  scoring_batch_usage(run, bundle_id = cumulative, include_retries = TRUE)
+
+  # When inspection still shows a different eligible essay, review it and
+  # deliberately select it. Then repeat the resume and cut steps above.
+  later <- scoring_retry_groups(run)
+  previously <- readRDS(paste0(run_dir, "-retry-choice.rds"))$item_ids
+  if (!is.null(previously) && length(later)) {
+    next_ids <- unlist(later[[1L]]$item_ids)
+    stopifnot(!any(next_ids %in% previously))
+    saveRDS(list(item_ids = next_ids), paste0(run_dir, "-later-retry-choice.rds"))
+    retry_scoring_batch(run, item_ids = next_ids, action = "new")
+    # If the new call's response is lost, repeat the same new call and IDs.
+  }
+  # The original and earlier cumulative IDs remain usable after later work.
 }

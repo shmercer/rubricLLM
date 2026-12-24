@@ -12,29 +12,6 @@ asynchronous Batch service in a separate step. Managed bulk-live schedules
 ordinary live requests with the live service's pricing and controls.
 
 
-## Retry from a saved ordinary managed run
-
-Prepare with the default retry policy to keep Batch retries explicit. Set
-`automatic_retry = TRUE` in `prepare_scoring_batch()` to permit a verified
-OpenAI or Anthropic member expiration or a Gemini Developer terminal code 14
-on an advancing resume or wait. Explicit retry also admits typed eligible
-Anthropic server errors and Gemini terminal code 13. Both paths share the
-same one-attempt allowance. Each selected physical request may incur a charge.
-
-```{r, eval=FALSE, purl=FALSE}
-run <- read_scoring_run("batch-store")
-eligibility <- retry_scoring_batch(run, inspect = TRUE)
-retry_scoring_batch(run, item_ids = "001")
-retry_scoring_batch(run, action = "outcome")
-collect_scoring_batch(run, save_reference = TRUE)
-scoring_batch_usage(run, include_retries = TRUE)
-```
-
-Repeat the same selection to recover its saved operation. Use
-`action = "new"` for a different disjoint selection after the active one
-settles. Use `action = "resume"` to continue under the original credential
-and `action = "outcome"` to read the saved disposition offline.
-
 ## Prepare and recover a study Batch
 
 Use the consolidated JudgmentLLM installation for ordinary OpenAI Responses,
@@ -93,16 +70,61 @@ counts each physical attempt once, even when it yields several trait scores.
 Ordinary coverage reads verified outcomes without current retry inspection.
 For a long read in a script, use `progress = TRUE`.
 
-After the original settles, use `retry_scoring_batch(inspect = TRUE)` to
-inspect current retry eligibility. To include these diagnostics in a coverage
-report, set `inspect_retries = TRUE`. OpenAI
-Responses can retry verified expirations. Anthropic Messages can also retry
-verified server errors on a study seal. Use the same explicit essay selection
-when continuing a retry across R sessions. To advance that selection use
-`retry_scoring_batch(wait_seconds = ...)`. Use plain collection to read
-accepted retry jobs. Save the settled cumulative cut and reopen it with
-`include_retries = TRUE`. The original cut remains available. Gemini Developer
-can report retry candidates offline. Its production retry gate is closed.
+### Retry a saved managed run
+
+The installed `native-batch-walkthrough.R` example includes the complete
+retry lifecycle. Reopen the original project with `list_scoring_runs()` and
+`read_scoring_run()`. Keep the original named cut and the exact essay
+selection. Select using `item_ids`, an ordinary character vector. Each essay
+contributes all its eligible requests, including independently scheduled
+traits. A grouped request contains its complete trait set. Omit
+`item_ids` to register all eligible requests at that time.
+
+Inspect only after the original jobs settle. The first page reports the saved
+`automatic_retry` policy, the run-wide counts in `total`, `eligible_explicit`,
+`eligible_automatic` and `reasons`, and the rows on that page in `groups`,
+`requests` or `candidates`. Match rows by `request_uid`. The default page holds
+up to 128 physical requests. The example follows `next_cursor` until it is
+`NULL`. If evidence changes or the cursor expires, discard the pages and
+restart inspection. You can retry all eligible requests without paging.
+
+Only a verified eligible original can receive a retry. Explicit retry and
+automatic retry share one additional physical attempt per original. The
+default is explicit retry. With `automatic_retry = TRUE` at preparation,
+an advancing resume or wait may also retry verified OpenAI Responses or
+Anthropic Messages member expirations and Gemini Developer code 14. Typed
+eligible Anthropic `server_error` and Gemini Developer code 13 require
+explicit retry. Status, inspection and outcome open local evidence.
+Plain collection reads accepted provider jobs without submitting retry jobs.
+Explicit retry, retry resume and advancing calls may incur charges.
+
+A pending operation may already have all its jobs accepted. Resume the
+active operation using the original credential. A settled operation can
+include failed requests. Keep the original store and saved identities after
+uncertain acceptance and continue recovery of that operation. If the
+original credential is unavailable, restore it before remote continuation.
+If another selection is active, finish or reconcile it before starting a
+disjoint selection. If a retry slot is used, reopen the saved operation.
+Unsettled originals still need original collection or advancement. If no
+requests are eligible, continue analysis from the saved cut. Use complete
+group membership when the backend reports an incomplete selection.
+
+The outcome separates `accepted_requests`, `unsent_requests`,
+`failed_requests`, `uncertain_requests`, and `fenced_requests`.
+`unknown_usage_requests` counts accepted work without reported usage.
+Unavailable counters and actual charges stay missing. With Gemini named
+caching, `cache_resources` describes operation-specific resources and
+`reused_cache_resources` and `unused_cache_resources` describe their
+relationships to the operation. Use named result cuts for run-wide usage
+and count each physical attempt once.
+
+After interruption, repeat the saved selection or resume the active
+operation without IDs. To reopen an earlier operation after a disjoint
+one, repeat the earlier selector to recover its operation ID and result.
+`action = "outcome"` reads the current operation offline. The example
+saves distinct named original and cumulative cuts and opens their score
+coverage and physical-attempt usage without provider credentials. Use a
+fresh `action = "new"` for a later disjoint selection after settlement.
 
 ### Inspect and export failed or unresolved assessments
 
@@ -148,7 +170,16 @@ retry ledger. A historical cut's scores and retained receipts stay fixed.
 An inspection-only classification can become unavailable after retry
 authorization if the backend reports the used slot in its place.
 
-## Try an invented garden assessment
+## Historical Batch compatibility
+
+The rest of this vignette documents older scripts, pinned wheels and
+saved seals. Match the installation and workflow to the saved reference.
+For newly prepared Batch, use [Prepare and recover a study Batch](#prepare-and-recover-a-study-batch).
+Historical Gemini Developer V20 seals support original recovery and
+candidate inspection. New retry authority starts with a new managed run.
+Live, bulk-live and Decisions keep their own recovery paths.
+
+### Historical OpenAI Garden example
 
 The installed example scores four invented school garden proposals on
 clarity and reasoning. It includes one human-scored exemplar. Start in a
@@ -175,7 +206,7 @@ Keep that installation selected when you reopen the run.
 whether a credential is configured. Follow [credential setup](backend-setup.html#set-up-credentials-in-r)
 for the original OpenAI account before sending or collecting provider work.
 
-### Prepare, submit and collect one job
+#### Prepare, submit and collect one job
 
 1. In **Prepare and preview locally**, review the prompt for one proposal,
    the rubric, and the planned work. This step is local, needs no OpenAI
@@ -213,7 +244,7 @@ Continue with the script's collection step when the original job has work
 outstanding. If acceptance remains uncertain, keep the original run for
 diagnosis.
 
-### Optional inspection before submission
+#### Optional inspection before submission
 
 After **Prepare and preview locally**, run **Optional: inspect one exact
 prepared request** for proposal `g01`. Use the same unchanged `spec` in R and
@@ -232,7 +263,7 @@ and the Luna requirements in
 With minimal capture or withheld content, skip this section and use the
 rendered preview where available. Keep displayed writing and instructions private.
 
-### Partial results and later waves
+#### Partial results and later waves
 
 A larger preparation can have later jobs waiting for capacity. Plain
 collection reads already accepted jobs. **Advance later original jobs or
@@ -248,7 +279,7 @@ result** opens it offline, including after a restart. It shows the score
 rows recorded at that point and the status of physical attempts. A single-job
 wait may have only local status to show until settlement.
 
-### Optional retry of verified expirations
+#### Optional retry of verified expirations
 
 Skip this section if the original report has everything you need. For a
 retry, first collect and save the settled original results. Keep the
@@ -295,7 +326,7 @@ the copy that saved `garden-retry-selection.rds`.
 For an installation that supports only untimed retry, use
 [Retry verified expired Responses](#retry-verified-expired-responses).
 
-### Interpret scores, coverage and usage
+#### Interpret scores, coverage and usage
 
 Both settled reports show the available primary scores in the rubric's
 codes and retain detailed result rows, including recorded failures. The
@@ -320,7 +351,7 @@ charges stay missing. See the installed help with
 `help("scoring_batch_usage", package = "rubricLLM")` and
 `help("retry_scoring_batch", package = "rubricLLM")`.
 
-## Try the synthetic workflow
+### Try the synthetic workflow
 
 Use the `backend` descriptor from the [Getting Started walkthrough](getting-started.html#use-one-reviewed-backend-for-the-offline-walkthrough).
 This example uses the built-in mock route and needs no fixture, credentials
@@ -379,7 +410,7 @@ when the work needs different bounds. The R subprocess `timeout` defaults to
 3,600 seconds and must exceed `deadline_seconds` by at least five seconds to
 allow time for startup and reporting the outcome.
 
-## Reopen the original store
+### Reopen the original store
 
 In a fresh R session, use the same verified console and the printed store
 path. The handle keeps the submission acknowledgment. Local status shows
@@ -417,7 +448,7 @@ The store's public `judgmentllm results provenance --run RUN_ID --store STORE --
 command provides the job evidence once export is available. For a verifiable
 OpenAI Batch audit, use the audit console described below to publish the cut.
 
-## Where the R-only study workflow stops
+### Historical sealed Luna approval and publication
 
 1. **Sealed Luna owner approval and submission.** R can prepare a
    local Luna Batch and read its status. The sealed job requires owner
@@ -436,7 +467,7 @@ OpenAI Batch audit, use the audit console described below to publish the cut.
    CLI step. A completed mock status supplies neither artifact, and
    `scoring_batch_usage()` requires a supported provider audit.
 
-## Wait for the original jobs
+### Wait for the original jobs
 
 For the mock walkthrough, reuse the verified #180 console as shown
 above. The separate general wait workflow uses the reviewed
@@ -469,7 +500,7 @@ owner-only store on Linux.
 R allows another 30 seconds beyond the overall wait or the short-wait
 deadline for process startup, cleanup and reporting.
 
-### Console progress
+#### Console progress
 
 Use the verified `batch_progress_backend` console from JudgmentLLM #185 for
 progress in interactive R on POSIX. Progress messages can show collection
@@ -514,7 +545,7 @@ and inspection. The separate sealed keyring CLI route has its own setup.
 Vertex and Decisions have no native collector in this workflow.
 [Configured Gemini workflow](study-workflow.html#gemini-developer-native-batch)
 
-## Try the editable Haiku study
+### Try the editable Haiku study
 
 In a private local R or RStudio project, copy this installed example and edit
 the essays and rubric. The four invented essays use two traits, with one
@@ -558,7 +589,7 @@ options(rubricllm.backend = "/path/to/execution/bin/judgmentllm")
    planned essay and trait. Missing scores describe gaps in the assessment
    and can have several causes.
 
-### Optional retry from the settled original
+#### Optional retry from the settled original
 
 After all original jobs settle, run **Inspect verified expirations offline**.
 Only requests marked `verified_expiration` and `dispatch_ready` are candidates.
@@ -575,7 +606,7 @@ the same explicit call with the saved IDs. Follow the returned next action.
 After acceptance, run **Collect the retry** with that same API key. The
 script records the cumulative bundle ID when retry collection settles.
 
-### Compare the saved cuts in fresh R
+#### Compare the saved cuts in fresh R
 
 Restart R in the same project, source the example, select the same #262
 console and run **Reopen the saved cuts offline** without a provider key.
@@ -586,7 +617,7 @@ attempts and the original plan. The two cuts share that plan. Report physical us
 Cumulative usage already includes original attempts. A reported token zero
 contributes to the known subtotal, and an unavailable counter stays missing.
 
-### Larger runs split across original jobs
+#### Larger runs split across original jobs
 
 For a larger Haiku or Sonnet Messages run with multiple original jobs and a
 seal above 4 MiB, use the reviewed #276 console for preparation, original
@@ -634,13 +665,13 @@ existing work and can recover an acknowledgment. Once the retry settles,
 keep the timed retry backend selected and run **Collect the retry** to
 save the combined cut.
 
-## Submit and collect one Haiku job
+### Submit and collect one Haiku job
 
 The ordinary Haiku and Sonnet workflow below uses the same steps for either
 model. The older independent, score-only Haiku receipt route is a separate
 legacy workflow; see the [technical notes](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#ordinary-messages-batch-pin).
 
-## Submit and collect a direct Haiku or Sonnet job {#submit-and-collect-a-sonnet-job}
+### Submit and collect a direct Haiku or Sonnet job {#submit-and-collect-a-sonnet-job}
 
 Score your own essays against your authored rubric. Set up the supported
 JudgmentLLM backend and configure `ANTHROPIC_API_KEY` in your R session before
@@ -700,7 +731,7 @@ The installed synthetic checks cover Haiku and Sonnet preparation and
 collection; they do not establish live provider qualification. The supported
 single-job envelope and backend evidence are in the [technical notes](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#ordinary-messages-batch-pin).
 
-## Collect original Messages waves
+### Collect original Messages waves
 
 For a larger ordinary Haiku or Sonnet run, the supported backend can split
 requests into original jobs. Use the same specification above and a new run
@@ -735,7 +766,7 @@ session. To compare the original plan with a saved or named cut, see
 For expiration retry across original waves, see
 [Retry verified expired Messages requests](#retry-verified-expired-messages-requests).
 
-## Submit and collect an ordinary Responses job
+### Submit and collect an ordinary Responses job
 
 Use the verified `ordinary_openai_batch_backend` wheel at JudgmentLLM #212
 for exact `gpt-6-luna` and `gpt-6.1-terra`. The native route uses one V13
@@ -803,7 +834,7 @@ and independent Terra with scores first, both with two scored exemplars.
 It verifies one upload and create per original store and accounts for usage
 once per physical member. [Installed check](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#ordinary-openai-responses-batch-pin)
 
-## Collect original Responses waves
+### Collect original Responses waves
 
 Use the reviewed `openai_expanded_original_wave_backend` wheel
 (JudgmentLLM #274) from `compatibility.json` for expanded original jobs.
@@ -897,7 +928,7 @@ reduced fixture limits.
 [Study Workflow for #268](study-workflow.html#review-a-saved-openai-responses-wave-run) ·
 [Verified retry workflow](#retry-verified-expired-responses)
 
-## Reopen a saved settled cut
+### Reopen a saved settled cut
 
 For one ordinary proof-bound OpenAI Responses or Anthropic Messages rubric
 Batch job, use the console installed from the reviewed
@@ -960,7 +991,7 @@ An intermediate message can appear while collection is waiting for the next
 poll. Its counts describe what is saved locally. Use the returned outcome
 to decide what to do next.
 
-### Continue an interrupted or partial wait
+#### Continue an interrupted or partial wait
 
 After interrupting the local wait, the job can keep running at the provider.
 Reopen the original run and check the latest local counts. If the job was
@@ -984,7 +1015,7 @@ collection call above when more evidence is needed. With
 returns `"ok"` with `data$settled_cut`. A partial pass saves no settled
 reference.
 
-### Open verified scores and usage
+#### Open verified scores and usage
 
 In fresh R, start in the same project directory and use the saved locations
 to reopen the exact original store with the same reviewed console. The
@@ -1030,7 +1061,7 @@ Estimated cost is unavailable in this workflow.
 Supply an explicit bundle ID to read a historical cut. Historical
 score-only Haiku uses its original receipt workflow and explicit ID.
 
-## Retry verified expired Responses
+### Retry verified expired Responses
 
 For ordinary Luna or Terra Responses waves, use the reviewed JudgmentLLM #265
 wheel recorded as `batch_retry_uid_file_backend` in `compatibility.json`.
@@ -1097,7 +1128,7 @@ settles. The counts and retry ID follow the full selection. Use
 receipts. Reconcile and collect the current retry before changing the
 selection. Each original physical request can have one retry attempt.
 
-### Wait and advance an already registered retry
+#### Wait and advance an already registered retry
 
 Select the reviewed JudgmentLLM #272 console from the
 `openai_retry_wait_backend` entry in `compatibility.json`. First use
@@ -1152,7 +1183,7 @@ retains unsuccessful attempts. Use one cut per run for usage. Grouped
 scores share one physical usage row, and unavailable counters stay as `NA`.
 See the [installed synthetic check](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#openai-responses-partitioned-retry-pin).
 
-## Retry verified expired Messages requests
+### Retry verified expired Messages requests
 
 For a Haiku or Sonnet Messages wave run sealed above 4 MiB, use the reviewed
 JudgmentLLM #276 console for preparation, collection and explicit retry.
@@ -1238,7 +1269,7 @@ each follow-up to its original request. Usage has one row per physical
 attempt. Reported zero stays zero and unavailable counters stay `NA`.
 See the [installed partitioned retry check](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#anthropic-messages-batch-partitioned-retry).
 
-### Review coverage for Messages waves
+#### Review coverage for Messages waves
 
 For seals above 4 MiB, use the JudgmentLLM #276 console with
 `scoring_batch_coverage()`. The #279 console can also reopen coverage for
@@ -1268,7 +1299,7 @@ were withheld. Score and requested-explanation counts are reported separately.
 Use one cut for usage reporting because cumulative cuts already include
 original attempts.
 
-## Collect a streamed Gemini result File
+### Collect a streamed Gemini result File
 
 Select the verified `gemini_batch_stream_backend` wheel from
 `compatibility.json` for `gemini-3.5-flash-lite` or `gemini-3.8-flash`
@@ -1323,7 +1354,7 @@ summary(audit)
 [Installed verification](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#streamed-gemini-batch-pin) ·
 [JudgmentLLM V19 contract](https://github.com/shmercer/judgmentllm/blob/e628ca279eff69a99ec1e6107bfb108884ba16ba/docs/native-batch.md#configured-credential-execution)
 
-## Inspect a saved Batch audit
+### Inspect a saved Batch audit
 
 Keep the original store, R run receipt and published bundle ID. Verify the
 wheel SHA-256 in `compatibility.json` for the role that matches the original
@@ -1388,7 +1419,7 @@ Use `read_rubric_audit(copied_manifest, copied_run_dir)` for file inspection,
 where `copied_run_dir` contains the referenced JSONL companions. Earlier v2
 publications lack snapshot attestation and remain readable as `"not_verified"`.
 
-## Check route eligibility
+### Check route eligibility
 
 | Route | Preparation and local status | Explicit submit |
 |---|---|---|
