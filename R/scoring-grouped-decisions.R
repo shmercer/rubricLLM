@@ -131,7 +131,6 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
 prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, common = FALSE,
                                           report_progress = NULL,
                                           deadline = scoring_deadline(timeout)) {
-  if (!is.null(report_progress)) report_progress("Checking the Decisions preparation")
   independent <- independent_bound_decisions_spec(wire)
   if (!(grouped_decisions_spec(wire) || independent) ||
       (identical(wire$provider, "typesafe") && !jev_bound_decisions_route(wire)) ||
@@ -150,7 +149,14 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
   managed <- backend$managed %||% if (requested_managed) {
     verify_managed_backend(backend, deadline = deadline)
   } else managed_backend_for_run(backend, identity, deadline = deadline)
-  if (is.null(managed)) grouped_receipt_helper()
+  if (is.null(managed)) {
+    # Historical consoles retain their stderr relay and never call an R
+    # message handler for the managed preparation phases.
+    report_progress <- NULL
+    grouped_receipt_helper()
+  } else if (!is.null(report_progress)) {
+    report_progress("Checking the Decisions preparation")
+  }
   if (is.null(managed) && (independent || jev_bound_decisions_route(wire))) {
     roles <- rubric_decisions_backend_roles(wire, independent_decisions_results_roles)
     verify_decisions_backend(backend, roles = roles, identity = identity)

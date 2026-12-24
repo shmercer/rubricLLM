@@ -360,7 +360,11 @@ reject_batch_in_live_lifecycle <- function(run) {
 scoring_lifecycle_target <- function(run, backend, inspect = FALSE, deadline = NULL,
                                      allow_unsealed_status = FALSE) {
   reject_batch_in_live_lifecycle(run)
-  if (!allow_unsealed_status && unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
+  # Early OpenAI launch receipts could lose their run ID on interruption.
+  # Only status can look up the sole candidate for that historical receipt.
+  interrupted_openai <- allow_unsealed_status && openai_decisions_route(run) &&
+    !ordinary_decisions_handle(run) && is.null(run$run_id) && identical(run$outcome, "unknown")
+  if (!interrupted_openai && unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
   if (grouped_decisions_handle(run)) {
     require_saved_decisions_seal(run)
     if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
