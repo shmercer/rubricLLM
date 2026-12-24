@@ -63,7 +63,7 @@ test_that("an interrupted bound run uses only the non-writing preparation proof"
       expect_identical(backend, "chosen")
       list(version = interrupted$backend_version, roles = study_batch_backend_role)
     },
-    scoring_lifecycle_call = function(command, run, backend, extra) {
+    scoring_lifecycle_call = function(command, run, backend, extra, deadline = NULL) {
       launched <<- c(launched, paste(command, collapse = " "))
       expect_identical(extra, c("--preparation-identity", interrupted$preparation_identity))
       if (!is.null(failure)) {

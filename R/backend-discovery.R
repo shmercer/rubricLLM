@@ -37,7 +37,8 @@ discover_scoring_backend <- function(executable, managed = FALSE, deadline = NUL
       prefer = reviewed_ordinary_backend(read_backend_pin(current_managed_backend_role)), deadline = deadline)
     if (!is.null(backend)) return(backend)
   }
-  verified_backend_console(find_backend_executable(executable), managed, deadline)
+  resolved <- find_backend_executable(executable)
+  verified_backend_console(resolved, managed, deadline)
 }
 
 ordinary_scoring_backend <- function(executable, deadline = NULL) {
