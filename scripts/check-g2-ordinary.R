@@ -13,6 +13,9 @@ paths <- c(if (nzchar(fallback)) dirname(normalizePath(fallback, mustWork = TRUE
            dirname(console), Sys.getenv("PATH"))
 Sys.setenv(PATH = paste(paths, collapse = .Platform$path.sep))
 stopifnot(identical(rubricllm_backend(managed = TRUE)$executable, console))
+setup <- check_setup(quiet = TRUE, details = TRUE)
+stopifnot(identical(setup$build$status, "verified"),
+          identical(normalizePath(setup$backend$executable), console))
 phase <- args[[1L]]
 store <- "g2-score-run"
 gemini_mode <- Sys.getenv("G2_FIXTURE_GEMINI_MODE")

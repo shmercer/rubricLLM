@@ -264,7 +264,7 @@ batch_audit_manifest <- function(response, run, bundle_id = NULL) {
   manifest
 }
 
-check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
+check_named_batch_audit_backend <- function(backend, audit_schema, run, roles, deadline = NULL) {
   ordinary_roles <- c("ordinary_openai_batch_backend", "ordinary_anthropic_batch_backend")
   if (any(roles %in% ordinary_roles) && !is.null(read_backend_pin(batch_settled_backend_role))) {
     roles <- c(roles, batch_settled_backend_role)
@@ -288,7 +288,7 @@ check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
   if (all(vapply(pins, is.null, logical(1)))) {
     unsupported("No reviewed JudgmentLLM pin is recorded for this operation.")
   }
-  probe <- probe_backend_identity(backend)
+  probe <- probe_backend_identity(backend, deadline)
   if (!identical(probe$status, 0L)) {
     unsupported("The selected JudgmentLLM console did not provide installed build identity.")
   }
@@ -312,7 +312,7 @@ check_named_batch_audit_backend <- function(backend, audit_schema, run, roles) {
     unsupported("The selected JudgmentLLM build does not match the reviewed package payload fingerprint.")
   }
   if (!is.null(managed_backend_pin(identity))) {
-    verify_managed_backend(backend)
+    verify_managed_backend(backend, deadline = deadline)
   }
   verification <- identity$named_batch_audit_verification
   schema_error <- function() {

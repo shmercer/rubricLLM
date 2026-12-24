@@ -21,7 +21,7 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
                                 stderr_callback = NULL, on_poll = NULL, deadline = NULL) {
   stopifnot(is.character(env), length(env) > 0L, !anyNA(env),
             !is.null(names(env)), all(nzchar(names(env))), !anyNA(names(env)),
-            is.numeric(timeout), length(timeout) == 1L, is.finite(timeout), timeout > 0,
+            is.numeric(timeout), length(timeout) == 1L, !is.na(timeout), timeout > 0,
             is.numeric(max_output_bytes), length(max_output_bytes) == 1L,
             is.finite(max_output_bytes), max_output_bytes >= 1,
             max_output_bytes < .Machine$integer.max,

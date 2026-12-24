@@ -41,19 +41,20 @@ batch_study_options <- function(wire, backend, max_job_requests, max_job_input_b
   options
 }
 
-batch_study_status <- function(run, backend, offset) {
+batch_study_status <- function(run, backend, offset, deadline = NULL) {
   response <- batch_call("status", run, backend,
-                         if (offset != 0L) c("--original-job-offset", sprintf("%.0f", offset)))
+                         if (offset != 0L) c("--original-job-offset", sprintf("%.0f", offset)),
+                         deadline = deadline)
   if (response$status == "error") batch_command_error(response, run)
   study_batch_jobs(response, run, offset)
   response
 }
 
-check_study_batch_backend <- function(run, backend, inspect = FALSE) {
+check_study_batch_backend <- function(run, backend, inspect = FALSE, deadline = NULL) {
   # The merged wheel's identity advertises schemas 1–4. Its separately
   # verified Gemini V5 schedule and provenance commands are wheel-specific.
   roles <- c(study_batch_backend_role, if (inspect) batch_terminal_outcomes_backend_role)
-  check_named_batch_audit_backend(backend, 4L, run, roles)
+  check_named_batch_audit_backend(backend, 4L, run, roles, deadline = deadline)
 }
 
 study_batch_jobs <- function(response, run, offset = 0L) {

@@ -42,3 +42,6 @@ about every 15 seconds. Use the same behavior on Windows, macOS and Linux.
 that messages arrive before return. Keep stdout, liveness, provider deadlines,
 execution, receipts and recovery independent of display. Use explicit caller
 deadlines and distinguish provider waits from local verification.
+Keep ordinary managed execution uncapped when the caller omits an overall
+deadline. Apply an explicit elapsed budget across discovery, preparation and
+execution while preserving individual provider and collection limits.

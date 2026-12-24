@@ -7,8 +7,9 @@
 #' @param api_key Optional explicit key for the original route. It goes only
 #'   in the resume subprocess environment. Use the original provider/account
 #'   context for recovery.
-#' @param timeout Positive finite time limit in seconds. For saved V3 runs it
-#'   covers backend discovery, verification and continuation together.
+#' @param timeout Optional positive elapsed limit in seconds for discovery,
+#'   verification and continuation together. The default supplies no overall
+#'   deadline for continuation. Provider request timeouts still apply.
 #' @param mock_fixture Original synthetic fixture file, if supplied to
 #'   [score_responses()].
 #' @param retry_task_ids Optional character vector of distinct task IDs from
@@ -194,7 +195,7 @@ report_gemini_cache_recovery <- function(data) {
 
 #' @rdname scoring_status
 #' @export
-resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
+resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = NULL,
                            mock_fixture = NULL, retry_task_ids = NULL, retry_id = NULL,
                            allow_completed = FALSE, use_frozen_snapshot = FALSE, progress = NULL,
                            max_new_requests = NULL) {
@@ -233,7 +234,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
         run
       )
     }
-    target <- scoring_lifecycle_target(run, backend)
+    target <- scoring_lifecycle_target(run, backend, deadline = deadline)
     if (!grouped_decisions_can_start(target$run, target$backend)) {
       grouped_decisions_unsupported(
         paste(c(
@@ -244,7 +245,8 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
         target$run
       )
     }
-    return(start_grouped_decisions(target, timeout, progress))
+    return(start_grouped_decisions(target, scoring_remaining_time(deadline, run), progress,
+                                   deadline = deadline))
   }
   if (identical(run$mode, "bulk_live") && !is.null(retry_task_ids)) {
     stop(errorCondition("Explicit retry requires an ordinary live run on the reviewed JudgmentLLM pin.",
@@ -255,7 +257,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
     stop(errorCondition("Explicit production retry requires backend verification of the original provider account. See JudgmentLLM #144.",
                         class = "rubricllm_scoring_retry_unsupported", run = run))
   }
-  target <- scoring_lifecycle_target(run, backend)
+  target <- scoring_lifecycle_target(run, backend, deadline = deadline)
   run <- target$run
   config_args <- if (!use_frozen_snapshot) {
     config <- file.path(run$store, "scoring.json")
@@ -268,7 +270,8 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
   fixture_args <- live_fixture_args(run, mock_fixture)
   scoring_lifecycle_call("resume", run, target$backend,
                          extra = c(config_args, frozen_args, retry_args, fixture_args),
-                         api_key = api_key, timeout = timeout)
+                         api_key = api_key, timeout = scoring_remaining_time(deadline, run),
+                         deadline = deadline)
 }
 
 scoring_retry_args <- function(task_ids, retry_id, allow_completed) {
@@ -356,12 +359,12 @@ reject_batch_in_live_lifecycle <- function(run) {
 
 scoring_lifecycle_target <- function(run, backend, inspect = FALSE, deadline = NULL) {
   reject_batch_in_live_lifecycle(run)
-  if (unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
+  if (!inspect && unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
   if (grouped_decisions_handle(run)) {
     require_saved_decisions_seal(run)
     if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
-    backend <- scoring_run_backend(run, backend)
-    return(prove_grouped_decisions(run, backend, inspect = inspect))
+    backend <- scoring_run_backend(run, backend, deadline)
+    return(prove_grouped_decisions(run, backend, inspect = inspect, deadline = deadline))
   }
   identity_error <- function(message) {
     stop(errorCondition(message, class = "rubricllm_run_identity_error", run = run))
@@ -378,7 +381,8 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE, deadline = N
 
   backend <- scoring_run_backend(run, backend, deadline)
   if (is.null(run_id)) {
-    page <- scoring_lifecycle_call(c("runs", "list"), run, backend, extra = c("--limit", "2"))
+    page <- scoring_lifecycle_call(c("runs", "list"), run, backend, extra = c("--limit", "2"),
+                                   deadline = deadline)
     records <- page$data[["runs"]]
     if (length(records) != 1L || !is.null(page$data[["next_cursor"]])) {
       identity_error("The original store does not identify a sole candidate. Inspect it with JudgmentLLM runs list.")
@@ -401,7 +405,7 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE, deadline = N
   # A legacy receipt may lack a schema marker or its staged configuration.
   # Backend status may identify a Decisions run, but cannot provide its seal
   # as authorization for any action.
-  if (!is.null(status$data[["saved_run"]]) || !is.null(status$data[["decisions"]])) {
+  if (!inspect && (!is.null(status$data[["saved_run"]]) || !is.null(status$data[["decisions"]]))) {
     require_saved_decisions_seal(run)
   }
   list(run = run, backend = backend, status = status)

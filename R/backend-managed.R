@@ -1,6 +1,7 @@
 managed_study_backend_role <- "managed_study_backend"
 current_managed_backend_role <- "managed_study_backend_g2"
 managed_study_backend_roles <- c(current_managed_backend_role, managed_study_backend_role,
+                                 "managed_study_backend_g2_original",
                                  "managed_study_backend_package_f",
                                  "managed_study_backend_package_e")
 
@@ -94,11 +95,11 @@ initialize_managed_scoring_store <- function(backend, store, deadline = NULL) {
 }
 
 
-sync_managed_scoring_receipts <- function(backend, run, files) {
+sync_managed_scoring_receipts <- function(backend, run, files, deadline = NULL) {
   args <- c("runs", "sync-scoring-receipts", "--store", run$store,
             as.vector(rbind("--file", files)), "--json")
   reply <- run_backend_process(backend$executable, args, env = backend_process_env(),
-                               timeout = 30, max_output_bytes = 4096L)
+                               timeout = 30, max_output_bytes = 4096L, deadline = deadline)
   report <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
   if (!identical(reply$status, 0L) || !identical(report$schema_version, 1L) ||
       !identical(report$command, "runs") || !identical(report$status, "ok") ||

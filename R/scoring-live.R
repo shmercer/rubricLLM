@@ -8,9 +8,9 @@
 #'   path, or a descriptor returned by [rubricllm_backend()].
 #' @param api_key Optional explicit key for the selected route. It goes only
 #'   in the scoring subprocess environment. The backend resolves credentials.
-#' @param timeout Positive finite time limit in seconds. For saved V3 scoring
-#'   it covers backend discovery, original preparation and execution together.
-#'   For recovery-safe scoring it applies separately to prepare and start.
+#' @param timeout Optional positive elapsed limit in seconds. It covers
+#'   backend discovery, preparation and execution together. The default
+#'   supplies no overall deadline. Provider request timeouts still apply.
 #' @param mock_fixture Optional path to a synthetic fixture for the installed
 #'   CLI's `--mock-fixture` option on the unbound `mock` / `synthetic` path.
 #'   Omit it for sealed Decisions start.
@@ -130,7 +130,7 @@
 #' @seealso [validate_scoring()], [scoring_status()], [read_rubric_results()]
 #' @export
 score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
-                            timeout = 3600, mock_fixture = NULL, recovery_safe = NULL,
+                            timeout = NULL, mock_fixture = NULL, recovery_safe = NULL,
                             progress = NULL) {
   deadline <- scoring_deadline(timeout)
   wire <- scoring_wire(spec, rebase = TRUE)
@@ -166,17 +166,17 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
       return(read_scoring_run(run$store))
     }
     return(score_grouped_decisions(wire, run_dir, backend, api_key,
-                                   scoring_remaining_time(deadline), mock_fixture, progress))
+                                   timeout, mock_fixture, progress, deadline = deadline))
   }
   fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
   if (!is.null(api_key)) api_key <- validate_explicit_backend_key(provider, api_key)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire)) {
-    ordinary_scoring_backend(backend)
+    ordinary_scoring_backend(backend, deadline)
   } else rubricllm_backend(backend)
   if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire) &&
-      common_study_backend(backend)) {
+      common_study_backend(backend, deadline)) {
     if (is.null(wire$execution$request_grouping)) {
       wire$execution$request_grouping <- list(mode = "single")
     }
@@ -185,11 +185,11 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
       # preserves the requested one-question-per-request schedule.
       wire$execution$request_grouping <- list(mode = "auto", max_questions_per_request = 1L)
     }
-    return(score_grouped_decisions(wire, run_dir, backend, api_key, scoring_remaining_time(deadline),
-                                   mock_fixture, progress, common = TRUE))
+    return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout,
+                                   mock_fixture, progress, common = TRUE, deadline = deadline))
   }
   env <- backend_credential_env(provider, api_key)
-  run <- stage_scoring_run(wire, run_dir, backend)
+  run <- stage_scoring_run(wire, run_dir, backend, deadline = deadline)
   store <- run$store
   config <- file.path(store, "scoring.json")
   handle_path <- file.path(store, "run-handle.json")
@@ -204,10 +204,12 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
       suspendInterrupts(display <- scoring_progress_display())
     }
     process <- if (is.null(display)) {
-      run_backend_process(backend$executable, args, timeout = timeout, env = env)
+      run_backend_process(backend$executable, args, timeout = scoring_remaining_time(deadline, run),
+                          env = env, deadline = deadline)
     } else {
-      run_backend_process(backend$executable, c(args, "--progress-jsonl"), timeout = timeout,
-                          env = env, stderr_callback = scoring_progress_reader(display$write_input))
+      run_backend_process(backend$executable, c(args, "--progress-jsonl"),
+                          timeout = scoring_remaining_time(deadline, run), env = env,
+                          stderr_callback = scoring_progress_reader(display$write_input), deadline = deadline)
     }
     keys <- env[intersect(backend_key_variables[[wire$provider]], names(env))]
     live_run_outcome(process, run, keys[nzchar(keys)])
@@ -281,6 +283,7 @@ live_timeout <- function(timeout) {
 scoring_elapsed_time <- function() proc.time()[["elapsed"]]
 
 scoring_deadline <- function(timeout) {
+  if (is.null(timeout)) return(NULL)
   live_timeout(timeout)
   scoring_elapsed_time() + timeout
 }

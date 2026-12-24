@@ -31,12 +31,11 @@
 #'   consistently across preparation and submission for `mock/synthetic`.
 #' @param api_key Optional explicit key for submission. It is passed only in
 #'   the selected route's child environment.
-#' @param timeout Positive finite time limit in seconds for the R subprocess.
-#'   An explicit Batch preparation limit also covers discovery and input staging.
-#'   Preparation defaults to 3,600 seconds on the consolidated study build
-#'   and 30 seconds on earlier builds.
-#'   Allow at least five seconds beyond `deadline_seconds` for startup and
-#'   reporting the outcome.
+#' @param timeout Optional positive elapsed limit in seconds. For preparation
+#'   and submission it includes discovery and local verification. Submission
+#'   has no default overall elapsed limit. Its provider operation bounds still
+#'   apply. When supplying a submission timeout, allow at least five seconds
+#'   beyond `deadline_seconds` for startup and reporting.
 #' @param deadline_seconds Positive finite JudgmentLLM submission deadline
 #'   in seconds.
 #' @param max_io_steps Positive whole number of JudgmentLLM submission I/O
@@ -242,8 +241,7 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
       !backend_identity_matches(managed, read_backend_pin(managed_study_backend_role)))) {
     batch_unsupported("Explicit caching requires the verified managed Responses or Messages backend for offline preparation.")
   }
-  timeout <- timeout %||% if (study) 3600 else 30
-  live_timeout(timeout)
+  timeout <- timeout %||% if (study) Inf else 30
   options <- batch_study_options(wire, backend, max_job_requests, max_job_input_bytes,
                                  queue_input_tokens, queue_utilization_percent, ordinary = ordinary)
   stream <- gemini_stream_result_file && !study
@@ -298,10 +296,12 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
 
 #' @rdname prepare_scoring_batch
 #' @export
-submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
+submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = NULL,
                                  mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L,
                                  progress = NULL) {
+  deadline <- scoring_deadline(timeout)
   report_progress <- scoring_work_progress(progress, "Batch submission")
+  if (!is.null(report_progress)) report_progress("Checking the saved run and original jobs")
   run <- scoring_saved_handle(run)
   batch_require_qualified_cache(run)
   if (!batch_execution_route(run)) {
@@ -310,14 +310,14 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   if (run$outcome != "prepared") batch_submission_state_error(run)
   bounds <- batch_submit_bounds(timeout, deadline_seconds, max_io_steps)
   fixture <- live_fixture_args(run, mock_fixture)
-  backend <- scoring_run_backend(run, backend)
+  backend <- scoring_run_backend(run, backend, deadline)
   anthropic <- batch_ordinary_anthropic(run)
   waves <- batch_original_waves(run)
   study <- batch_study_waves(run)
   gemini <- batch_gemini_route(run) && !study
-  if (gemini) check_gemini_batch_run(run, backend, submitting = TRUE)
+  if (gemini) check_gemini_batch_run(run, backend, submitting = TRUE, deadline = deadline)
   if (batch_ordinary_sonnet(run) && !waves) {
-    check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model))
+    check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model), deadline)
   }
   legacy_haiku <- FALSE
   if (anthropic) {
@@ -326,14 +326,14 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
     }
     if (!waves) legacy_haiku <- check_anthropic_batch_scope(run)
     if (batch_ordinary_haiku(run) && !waves && !legacy_haiku) {
-      check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model))
+      check_named_batch_audit_backend(backend, 3L, run, anthropic_direct_batch_roles(run$model), deadline)
     }
     if (!study && (deadline_seconds > 30 || max_io_steps > 1024L)) {
       batch_unsupported("Ordinary Anthropic Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
     }
   }
   if (!is.null(report_progress)) report_progress("Checking the original preparation")
-  status <- scoring_batch_status(run, backend, checked = TRUE)
+  status <- scoring_batch_status(run, backend, checked = TRUE, deadline = deadline)
   batch <- status$data$batch
   if (batch$jobs == 0L || batch$local_stop || batch$cancel_all ||
       !batch_without_submissions(batch) || batch$conflicts > 0L) batch_submission_state_error(run)
@@ -348,12 +348,12 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
     if (deadline_seconds > 30 || max_io_steps > 1024L) {
       batch_unsupported("Ordinary Responses Batch allows at most 30 seconds and 1,024 I/O steps for submission.", run)
     }
-    if (openai) check_named_batch_audit_backend(backend, 2L, run, "ordinary_openai_batch_backend")
+    if (openai) check_named_batch_audit_backend(backend, 2L, run, "ordinary_openai_batch_backend", deadline)
   }
-  if (gemini) check_gemini_batch_preparation(run, backend, config)
+  if (gemini) check_gemini_batch_preparation(run, backend, config, deadline)
   provider <- if (run$provider != "mock") run$provider
   env <- if (!is.null(provider) || !is.null(api_key)) backend_credential_env(provider, api_key)
-  if (gemini) check_gemini_configured_credential(run, backend, env)
+  if (gemini) check_gemini_configured_credential(run, backend, env, deadline)
   keys <- backend_key_variables[[provider %||% "mock"]]
   if (waves && !any(nzchar(unlist(as.list(env)[keys])))) {
     provider_name <- switch(provider, anthropic = "Anthropic", gemini = "Gemini Developer", "OpenAI")
@@ -361,6 +361,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
                         class = "rubricllm_backend_command_error", command = "batch submit",
                         category = "validation", run = run))
   }
+  scoring_remaining_time(deadline, run)
   # The directory is an atomic, permanent claim on this R receipt. It
   # survives process loss and excludes concurrent R submitters.
   if (!dir.create(batch_submit_claim(run), mode = "0700", showWarnings = FALSE)) {
@@ -379,7 +380,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   response <- batch_call("submit", run, backend, c(if (!waves) c("--config", config), bounds, fixture,
                            if (study) study_batch_remote_args(run),
                            if (gemini) c("--gemini-developer-seal", run$batch$manifest_sha256)),
-                         api_key = api_key, env = env, timeout = timeout,
+                         api_key = api_key, env = env, timeout = timeout %||% Inf, deadline = deadline,
                          progress = progress, reporter = report_progress)
   batch <- response$data[["batch"]]
   if (!study && response$status == "ok" &&
@@ -410,11 +411,11 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
       run <- bind_haiku_batch_jobs(run, backend)
     } else {
       if (openai || anthropic) {
-        proof <- batch_create_proof(run, backend, valid_receipt)
+        proof <- batch_create_proof(run, backend, valid_receipt, deadline)
         run$batch$accepted_jobs <- proof$jobs
         if (openai || batch_ordinary_haiku(run)) run$batch$create_proof_sha256 <- proof$sha256
       } else {
-        run$batch$accepted_jobs <- batch_accepted_jobs(run, backend)
+        run$batch$accepted_jobs <- batch_accepted_jobs(run, backend, deadline)
       }
       write_live_handle(run, file.path(run$store, "run-handle.json"))
     }
@@ -425,11 +426,11 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
 }
 
 batch_submit_bounds <- function(timeout, deadline_seconds, max_io_steps) {
-  live_timeout(timeout)
+  if (!is.null(timeout)) live_timeout(timeout)
   if (!result_number(deadline_seconds) || is.complex(deadline_seconds) || deadline_seconds <= 0) {
     stop("`deadline_seconds` must be a positive finite number of seconds.", call. = FALSE)
   }
-  if (timeout - deadline_seconds < 5) {
+  if (!is.null(timeout) && timeout - deadline_seconds < 5) {
     stop("`timeout` must allow at least five seconds beyond `deadline_seconds`.", call. = FALSE)
   }
   if (is.complex(max_io_steps) || !result_count(max_io_steps) || max_io_steps == 0) {
@@ -476,7 +477,7 @@ batch_submission_state_error <- function(run) {
 }
 
 scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE,
-                                 collect_only = FALSE, original_job_offset = 0L) {
+                                 collect_only = FALSE, original_job_offset = 0L, deadline = NULL) {
   replay_backend <- FALSE
   if (is.null(run$run_id)) {
     stop(errorCondition("Batch status requires the original run ID in the saved receipt.",
@@ -489,24 +490,24 @@ scoring_batch_status <- function(run, backend, checked = FALSE, replay = FALSE,
     }
   }
   if (batch_study_waves(run)) {
-    check_study_batch_backend(run, backend)
-    return(batch_study_status(run, backend, original_job_offset))
+    check_study_batch_backend(run, backend, deadline = deadline)
+    return(batch_study_status(run, backend, original_job_offset, deadline))
   }
   if (original_job_offset != 0L) batch_unsupported("Job paging requires a study Batch run.", run)
   if (batch_openai_waves(run)) {
     replay_role <- if (replay) openai_original_replay_role(run)
     roles <- if (dir.exists(openai_retry_directory(run))) openai_wave_retry_backend_role else
       c(openai_original_wave_backend_role, replay_role)
-    identity <- check_named_batch_audit_backend(backend, 2L, run, roles)
+    identity <- check_named_batch_audit_backend(backend, 2L, run, roles, deadline)
     replay_backend <- length(replay_role) && backend_identity_matches(identity, read_backend_pin(replay_role))
   }
   retry_wait_backend <- FALSE
   if (batch_anthropic_waves(run)) {
-    identity <- check_anthropic_wave_backend(run, backend, reading = collect_only)
+    identity <- check_anthropic_wave_backend(run, backend, reading = collect_only, deadline = deadline)
     retry_wait_backend <- collect_only &&
       backend_identity_matches(identity, read_backend_pin(anthropic_large_input_retry_wait_role))
   }
-  response <- batch_call("status", run, backend)
+  response <- batch_call("status", run, backend, deadline = deadline)
   if (response$status == "error") batch_command_error(response, run)
   if (retry_wait_backend) check_anthropic_large_retry_jobs(run, response$data$batch$jobs)
   if (replay_backend && (response$data$batch$accepted_jobs < 1L ||
@@ -586,11 +587,12 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
 }
 
 # The proof is issued offline by the same pinned console that owns collection.
-batch_create_proof <- function(run, backend, valid_receipt) {
+batch_create_proof <- function(run, backend, valid_receipt, deadline = NULL) {
   saved_sha256 <- run$batch$create_proof_sha256
   response <- batch_call("create-proof", run, backend,
                          c("--manifest-sha256", run$batch$manifest_sha256,
-                           if (!is.null(saved_sha256)) c("--expected-create-proof-sha256", saved_sha256)))
+                           if (!is.null(saved_sha256)) c("--expected-create-proof-sha256", saved_sha256)),
+                         deadline = deadline)
   if (response$status == "error") batch_command_error(response, run)
   invalid <- function() batch_protocol_error("batch create-proof", run, attr(response, "exit_status"))
   mismatch <- function() {
@@ -958,8 +960,8 @@ batch_job_identities <- function(jobs) {
     all(vapply(fields, function(field) !anyDuplicated(vapply(jobs, `[[`, "", field)), logical(1)))
 }
 
-batch_accepted_jobs <- function(run, backend) {
-  response <- batch_call("provenance", run, backend)
+batch_accepted_jobs <- function(run, backend, deadline = NULL) {
+  response <- batch_call("provenance", run, backend, deadline = deadline)
   if (response$status == "error") batch_command_error(response, run)
   invalid <- function() batch_protocol_error("results provenance", run, attr(response, "exit_status"))
   manifest <- batch_audit_manifest(response, run)
@@ -971,6 +973,7 @@ batch_accepted_jobs <- function(run, backend) {
   jobs <- batch_audit_job_ids(rows, run, invalid)
   if (length(rows) != run$batch$summary$jobs ||
       length(jobs) != run$batch$summary$accepted_jobs) invalid()
+  scoring_remaining_time(deadline, run)
   jobs
 }
 

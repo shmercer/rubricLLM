@@ -14,7 +14,7 @@
 #'   resource resolved during execution.
 #' @seealso [read_scoring_run()], [scoring_status()], [resume_scoring()]
 #' @export
-prepare_scoring_live <- function(spec, run_dir, backend = NULL, timeout = 3600, progress = NULL) {
+prepare_scoring_live <- function(spec, run_dir, backend = NULL, timeout = NULL, progress = NULL) {
   deadline <- scoring_deadline(timeout)
   stage_original_scoring(scoring_wire(spec, rebase = TRUE), run_dir, backend, deadline, progress)
 }

@@ -9,7 +9,7 @@ prepare_scoring_live(
   spec,
   run_dir,
   backend = NULL,
-  timeout = 3600,
+  timeout = NULL,
   progress = NULL
 )
 
@@ -32,9 +32,9 @@ must exist. Keep this directory to inspect the run later.}
 \item{backend}{\code{NULL} for \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery, an executable
 path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_backend()}}.}
 
-\item{timeout}{Positive finite time limit in seconds. For saved V3 scoring
-it covers backend discovery, original preparation and execution together.
-For recovery-safe scoring it applies separately to prepare and start.}
+\item{timeout}{Optional positive elapsed limit in seconds. It covers
+backend discovery, preparation and execution together. The default
+supplies no overall deadline. Provider request timeouts still apply.}
 
 \item{progress}{Logical scalar or \code{NULL}. The default (\code{NULL}) requests
 progress in interactive R. Use \code{FALSE} for quiet scoring or \code{TRUE} to

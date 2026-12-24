@@ -87,22 +87,22 @@ grouped_decisions_can_start <- function(run, backend) {
 }
 
 score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture, progress,
-                                    common = FALSE) {
+                                    common = FALSE, deadline = scoring_deadline(timeout)) {
   if (!is.null(mock_fixture) || (!is.null(api_key) && (!common || wire$provider == "mock"))) {
     grouped_decisions_unsupported(
       if (common) "For sealed synthetic Decisions scoring, omit api_key and mock_fixture." else
         "Bound Decisions uses configured session credentials. Omit api_key and mock_fixture."
     )
   }
-  deadline <- proc.time()[["elapsed"]] + timeout
   report_progress <- scoring_work_progress(progress, "Decisions preparation")
   target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout, common = common,
-                                          report_progress = report_progress)
+                                          report_progress = report_progress, deadline = deadline)
   run <- target$run
   outcome_path <- file.path(run$store, "run-outcome.json")
   if (grouped_decisions_can_start(run, target$backend)) {
     response <- tryCatch(
-      start_grouped_decisions(target, scoring_remaining_time(deadline, run), progress, api_key = api_key),
+      start_grouped_decisions(target, scoring_remaining_time(deadline, run), progress,
+                              api_key = api_key, deadline = deadline),
       rubricllm_scoring_interrupted = function(e) {
         # Record only the observed interruption. The original preparation
         # proof is already durable; provider state must come from status.
@@ -129,8 +129,8 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
 }
 
 prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, common = FALSE,
-                                          report_progress = NULL) {
-  deadline <- proc.time()[["elapsed"]] + timeout
+                                          report_progress = NULL,
+                                          deadline = scoring_deadline(timeout)) {
   if (!is.null(report_progress)) report_progress("Checking the Decisions preparation")
   independent <- independent_bound_decisions_spec(wire)
   if (!(grouped_decisions_spec(wire) || independent) ||
@@ -145,35 +145,35 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
   }
   requested_managed <- is.list(backend) && !is.null(backend[["managed"]])
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
-  backend <- ordinary_scoring_backend(backend)
-  identity <- if (!requested_managed && is.null(backend$managed)) installed_backend_identity(backend)
+  backend <- ordinary_scoring_backend(backend, deadline)
+  identity <- if (!requested_managed && is.null(backend$managed)) installed_backend_identity(backend, deadline)
   managed <- backend$managed %||% if (requested_managed) {
-    verify_managed_backend(backend)
-  } else managed_backend_for_run(backend, identity)
+    verify_managed_backend(backend, deadline = deadline)
+  } else managed_backend_for_run(backend, identity, deadline = deadline)
   if (is.null(managed)) grouped_receipt_helper()
   if (is.null(managed) && (independent || jev_bound_decisions_route(wire))) {
     roles <- rubric_decisions_backend_roles(wire, independent_decisions_results_roles)
     verify_decisions_backend(backend, roles = roles, identity = identity)
   }
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE,
-                           managed = managed, progress = report_progress)
+                           managed = managed, progress = report_progress, deadline = deadline)
   handle_path <- file.path(run$store, "run-handle.json")
   config <- file.path(run$store, "scoring.json")
   guarded <- if (common || !is.null(managed)) {
     c("--expect-provider", run$provider, "--expect-endpoint", run$endpoint,
       "--expect-config-sha256", digest::digest(config, algo = "sha256", file = TRUE))
   }
-  identity <- scoring_lifecycle_call(c("runs", "prepare-identity"), run, backend)
+  identity <- scoring_lifecycle_call(c("runs", "prepare-identity"), run, backend, deadline = deadline)
   run$preparation_identity <- identity$data$preparation_identity
   write_live_handle(run, handle_path)
   receipts <- c("scoring.json", "run-handle.json")
-  if (is.null(managed)) sync_grouped_receipts(run, receipts) else
-    sync_managed_scoring_receipts(backend, run, receipts)
+  if (is.null(managed)) sync_grouped_receipts(run, receipts, deadline) else
+    sync_managed_scoring_receipts(backend, run, receipts, deadline)
 
   if (!is.null(report_progress)) report_progress("Sealing the original Decisions requests")
   prepared <- scoring_lifecycle_call(c("runs", "prepare"), run, backend,
     extra = c("--config", config, "--preparation-identity", run$preparation_identity, guarded),
-    timeout = scoring_remaining_time(deadline, run), on_poll = report_progress)
+    timeout = scoring_remaining_time(deadline, run), on_poll = report_progress, deadline = deadline)
   if (!identical(prepared$run_status, "submitted") ||
       !identical(prepared$data$results, 0L) ||
       !identical(prepared$data$decisions$known_invocations, 0L) ||
@@ -181,7 +181,7 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
       !identical(prepared$data$submission_certainty$accepted, 0L)) {
     grouped_decisions_identity_error(run)
   }
-  target <- prove_grouped_decisions(run, backend, status = prepared)
+  target <- prove_grouped_decisions(run, backend, status = prepared, deadline = deadline)
   if (!is.null(report_progress)) report_progress("Original Decisions reference saved")
   target
 }
@@ -218,14 +218,16 @@ grouped_receipt_helper <- function(run = NULL) {
   helper
 }
 
-sync_grouped_receipts <- function(run, files) {
+sync_grouped_receipts <- function(run, files, deadline = NULL) {
   helper <- grouped_receipt_helper(run)
+  timeout <- min(scoring_remaining_time(deadline, run), 30)
   synced <- tryCatch(
     processx::run(helper, c("--sync-receipts", run$store, files),
-                  env = backend_process_env(), timeout = as.difftime(30, units = "secs"),
+                  env = backend_process_env(), timeout = as.difftime(timeout, units = "secs"),
                   error_on_status = FALSE),
     error = function(e) NULL
   )
+  scoring_remaining_time(deadline, run)
   if (!identical(synced$status, 0L)) {
     grouped_receipt_storage_error(
       paste("Could not synchronize Decisions receipts and their directories.",
@@ -253,10 +255,11 @@ valid_grouped_decisions_binding <- function(response, run) {
     result_sha256(data$source_manifest_sha256)
 }
 
-grouped_decisions_preparation_seal <- function(run, backend) {
+grouped_decisions_preparation_seal <- function(run, backend, deadline = NULL) {
   if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
   proof <- scoring_lifecycle_call(c("runs", "preparation-proof"), run, backend,
-                                  extra = c("--preparation-identity", run$preparation_identity))
+                                  extra = c("--preparation-identity", run$preparation_identity),
+                                  deadline = deadline)
   original <- proof$data$source_manifest_sha256
   if (!is.null(run$source_manifest_sha256) && !identical(run$source_manifest_sha256, original)) {
     grouped_decisions_identity_error(run)
@@ -264,11 +267,12 @@ grouped_decisions_preparation_seal <- function(run, backend) {
   original
 }
 
-prove_grouped_decisions <- function(run, backend, status = NULL, inspect = FALSE) {
+prove_grouped_decisions <- function(run, backend, status = NULL, inspect = FALSE, deadline = NULL) {
   if (is.null(status)) require_saved_decisions_seal(run)
   seal <- tryCatch({
-    original <- grouped_decisions_preparation_seal(run, backend)
-    if (is.null(status)) status <- scoring_lifecycle_call(c("runs", "status"), run, backend)
+    original <- grouped_decisions_preparation_seal(run, backend, deadline)
+    if (is.null(status)) status <- scoring_lifecycle_call(c("runs", "status"), run, backend,
+                                                         deadline = deadline)
     original
   },
     rubricllm_backend_command_error = function(e) grouped_decisions_identity_error(run, e),
@@ -281,13 +285,14 @@ prove_grouped_decisions <- function(run, backend, status = NULL, inspect = FALSE
       grouped_decisions_identity_error(run)
     }
   } else {
-    run <- if (is.null(run$managed_backend_payload_sha256)) publish_grouped_decisions_proof(run, seal) else
-      publish_grouped_decisions_proof(run, seal, backend)
+    run <- publish_grouped_decisions_proof(
+      run, seal, if (!is.null(run$managed_backend_payload_sha256)) backend, deadline
+    )
   }
   list(run = run, backend = backend, status = status)
 }
 
-publish_grouped_decisions_proof <- function(run, seal, backend = NULL) {
+publish_grouped_decisions_proof <- function(run, seal, backend = NULL, deadline = NULL) {
   path <- grouped_decisions_proof_path(run)
   if (is.na(fs::file_info(path, follow = FALSE, fail = FALSE)$type)) {
     receipt <- grouped_decisions_proof_address(run)
@@ -307,8 +312,8 @@ publish_grouped_decisions_proof <- function(run, seal, backend = NULL) {
   if (!identical(saved$source_manifest_sha256, seal)) grouped_decisions_identity_error(run)
   # A receipt published by another session may still need synchronization.
   receipts <- c("run-handle.json", basename(path))
-  if (is.null(backend)) sync_grouped_receipts(run, receipts) else
-    sync_managed_scoring_receipts(backend, run, receipts)
+  if (is.null(backend)) sync_grouped_receipts(run, receipts, deadline) else
+    sync_managed_scoring_receipts(backend, run, receipts, deadline)
   saved
 }
 
@@ -351,7 +356,7 @@ bound_decisions_progress_supported <- function(target, progress) {
   TRUE
 }
 
-start_grouped_decisions <- function(target, timeout, progress, api_key = NULL) {
+start_grouped_decisions <- function(target, timeout, progress, api_key = NULL, deadline = NULL) {
   run <- target$run
   seal <- run$source_manifest_sha256
   display <- NULL
@@ -361,7 +366,7 @@ start_grouped_decisions <- function(target, timeout, progress, api_key = NULL) {
     !is.null(run$managed_backend_payload_sha256) &&
     (isTRUE(progress) || (is.null(progress) && rubric_interactive()))
   common_progress <- windows_progress ||
-    (scoring_progress_requested(progress) && common_study_backend(target$backend))
+    (scoring_progress_requested(progress) && common_study_backend(target$backend, deadline))
   if (!windows_progress && (common_progress || bound_decisions_progress_supported(target, progress))) {
     suspendInterrupts(display <- scoring_progress_display())
   }
@@ -373,11 +378,17 @@ start_grouped_decisions <- function(target, timeout, progress, api_key = NULL) {
     scoring_progress_reader(display$write_input, preparing = "opening the original preparation",
                             decisions_mode = if (common_progress) run$mode)
   }
+  report_progress <- if (!is.null(run$managed_backend_payload_sha256)) {
+    scoring_work_progress(progress, "Decisions execution")
+  }
+  if (!is.null(report_progress)) report_progress("Waiting for original provider requests")
   response <- scoring_lifecycle_call(c("runs", "start"), run, target$backend,
     extra = c("--preparation-seal", seal, if (!is.null(callback)) {
       if (common_progress) "--decisions-progress" else "--progress-jsonl"
     }),
-    api_key = api_key, timeout = timeout, stderr_callback = callback)
+    api_key = api_key, timeout = timeout, stderr_callback = callback,
+    on_poll = report_progress, deadline = deadline)
+  if (!is.null(report_progress)) report_progress("Verifying the original preparation seal")
   require_grouped_decisions_seal(response, run, seal)
   if (response$status == "ok" && response$run_status != "completed") {
     grouped_decisions_identity_error(run)

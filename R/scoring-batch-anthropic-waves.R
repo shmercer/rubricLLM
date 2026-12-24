@@ -21,14 +21,14 @@ anthropic_retry_wave_roles <- function(manifest, reading = FALSE) {
   } else anthropic_wave_retry_backend_role
 }
 
-check_anthropic_wave_backend <- function(run, backend, reading = FALSE) {
+check_anthropic_wave_backend <- function(run, backend, reading = FALSE, deadline = NULL) {
   manifest <- read_anthropic_batch_preparation(run)
   expanded <- check_anthropic_wave_preparation(run, manifest)
   roles <- if (manifest$ordinary_partition$max_input_bytes > anthropic_historical_wave_input_bytes) {
     c(anthropic_large_input_wave_role, if (reading) anthropic_large_input_retry_wait_role)
   } else if (expanded) anthropic_expanded_wave_backend_role else anthropic_wave_backend_role
-  identity <- check_named_batch_audit_backend(backend, 3L, run, roles)
-  if (!scoring_progress_capability(backend, "anthropic-messages-original-wave-wait-v1")) {
+  identity <- check_named_batch_audit_backend(backend, 3L, run, roles, deadline = deadline)
+  if (!scoring_progress_capability(backend, "anthropic-messages-original-wave-wait-v1", deadline)) {
     batch_unsupported("The installed JudgmentLLM console must advertise original Anthropic wave advancement.", run)
   }
   invisible(identity)

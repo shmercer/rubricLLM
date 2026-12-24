@@ -441,13 +441,19 @@ test_that("a lost submit envelope leaves an unresolved claim across calls", {
   submissions <- 0L
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, ..., timeout) {
+    discover_scoring_backend = function(..., deadline) {
+      expect_true(is.numeric(deadline))
+      list(executable = "fixture", version = "0.1.0a3")
+    },
+    run_backend_process = function(executable, args, ..., timeout, deadline = NULL) {
       if (args[[2L]] == "submit") {
         submissions <<- submissions + 1L
         expect_identical(args, c("batch", "submit", "--run", prepared$run_id, "--store", store,
                                 "--config", file.path(store, "scoring.json"),
                                 "--deadline-seconds", "90.25", "--max-io-steps", "2048", "--json"))
         expect_identical(timeout, 125)
+        expect_true(scoring_remaining_time(deadline) > 0)
+        expect_lte(scoring_remaining_time(deadline), timeout)
         expect_identical(read_scoring_run(store)$outcome, "unknown")
         expect_error(submit_scoring_batch(store), class = "rubricllm_batch_submission_state_error")
         return(list(status = 1L, stdout = "", stderr = "synthetic"))

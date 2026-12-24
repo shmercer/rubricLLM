@@ -223,7 +223,7 @@ test_that("one exact reference is saved and explicit historical selection stays 
   local_mocked_bindings(
     decisions_results_handle = function(...) run,
     decisions_results_backend = function(...) list(executable = "fixture"),
-    prove_grouped_decisions = function(run, backend, inspect) expect_true(inspect),
+    prove_grouped_decisions = function(run, backend, inspect, deadline = NULL) expect_true(inspect),
     decisions_result_reference_io = function(run, args = character()) {
       file <- if (nzchar(document)) "2:3" else "-"
       if (!length(args)) return(paste0("1:2 ", file, "\n", document))

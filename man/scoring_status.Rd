@@ -13,7 +13,7 @@ resume_scoring(
   run,
   backend = NULL,
   api_key = NULL,
-  timeout = 3600,
+  timeout = NULL,
   mock_fixture = NULL,
   retry_task_ids = NULL,
   retry_id = NULL,
@@ -42,8 +42,9 @@ to read the next page. The default reads the first page.}
 in the resume subprocess environment. Use the original provider/account
 context for recovery.}
 
-\item{timeout}{Positive finite time limit in seconds. For saved V3 runs it
-covers backend discovery, verification and continuation together.}
+\item{timeout}{Optional positive elapsed limit in seconds for discovery,
+verification and continuation together. The default supplies no overall
+deadline for continuation. Provider request timeouts still apply.}
 
 \item{mock_fixture}{Original synthetic fixture file, if supplied to
 \code{\link[=score_responses]{score_responses()}}.}

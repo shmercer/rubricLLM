@@ -298,7 +298,7 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questio
   }
   if (stream && byte_length > 16L * 1024L^2) {
     resolved <- audit_resolved_path(path, entry[["name"]])
-    if (!fs::path_has_parent(resolved, run_dir) ||
+    if (!fs::path_has_parent(resolved, audit_resolved_path(run_dir, entry[["name"]])) ||
         audit_regular_file_size(resolved, entry[["name"]]) != byte_length) mismatch()
     return(read_streamed_audit_records(entry, resolved, mismatch, progress))
   }
@@ -317,7 +317,7 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questio
     if (project_questions) max_bytes <- 32L * 1024L^2
     if (byte_length > max_bytes) oversized()
     path <- audit_resolved_path(path, label)
-    if (!fs::path_has_parent(path, run_dir)) {
+    if (!fs::path_has_parent(path, audit_resolved_path(run_dir, label))) {
       stop(label, " must resolve inside the audit run directory.", call. = FALSE)
     }
     size <- audit_regular_file_size(path, label)

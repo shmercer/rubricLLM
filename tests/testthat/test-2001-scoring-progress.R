@@ -56,23 +56,32 @@ test_that("a display error or short write ends reporting and retains interrupts"
   expect_s3_class(tryCatch(feed(reader), interrupt = identity), "interrupt")
 })
 
-test_that("Windows progress drains separately from the control reply", {
+test_that("Windows managed Decisions progress arrives before the control reply", {
   skip_if_not(.Platform$OS.type == "windows")
   skip_if_not_installed("processx", "3.9.0")
   launcher <- file.path(R.home(), "bin", "Rscript.exe")
   fixture <- tempfile(fileext = ".R")
-  withr::defer(unlink(fixture))
+  marker <- tempfile()
+  withr::defer(unlink(c(fixture, marker)))
+  frame <- '{"schema_version":1,"event":"decisions_progress","mode":"bulk_live","stage":"executing","elapsed_seconds":15,"local":null}'
   writeLines(c(
     'writeLines("private diagnostic", stderr())',
-    paste0("writeLines(", sQuote(scoring_progress_test_frame, q = FALSE), ", stderr())"),
+    paste0("writeLines(", sQuote(frame, q = FALSE), ", stderr())"),
+    "flush(stderr())",
+    "Sys.sleep(1)",
+    'writeLines("ready", commandArgs(TRUE)[[1L]])',
     'writeLines("control")'
   ), fixture)
   rendered <- character()
+  before_reply <- FALSE
   reader <- scoring_progress_reader(function(line) {
     rendered <<- c(rendered, line)
+    before_reply <<- !file.exists(marker)
     raw()
-  })
-  reply <- run_backend_process(launcher, c("--vanilla", fixture), stderr_callback = reader)
+  }, decisions_mode = "bulk_live")
+  reply <- run_backend_process(launcher, c("--vanilla", fixture, marker), stderr_callback = reader)
+  expect_true(before_reply)
+  expect_true(file.exists(marker))
   expect_match(rendered, "^Scoring executing")
   expect_identical(reply$status, 0L)
   expect_match(reply$stdout, "^control\r?\n$")
