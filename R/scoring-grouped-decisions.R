@@ -49,17 +49,17 @@ rubric_decisions_backend_roles <- function(run, openai_roles) {
   openai_roles
 }
 
-grouped_decisions_can_start <- function(run, backend) {
+grouped_decisions_can_start <- function(run, backend, deadline = NULL) {
   if (!is.null(run$managed_backend_payload_sha256)) return(TRUE)
   if (jev_bound_decisions_route(run)) {
-    verify_decisions_backend(backend, run, rubric_decisions_backend_roles(run))
+    verify_decisions_backend(backend, run, rubric_decisions_backend_roles(run), deadline = deadline)
     return(TRUE)
   }
   if (gemini_bound_decisions_route(run)) {
     # Older consoles still support grouped local preparation. Only the
     # reviewed builds with Gemini result handoff can proceed to start.
     return(tryCatch({
-      verify_decisions_backend(backend, run, gemini_decisions_backend_roles)
+      verify_decisions_backend(backend, run, gemini_decisions_backend_roles, deadline = deadline)
       TRUE
     }, rubricllm_backend_command_error = function(e) FALSE))
   }
@@ -68,10 +68,10 @@ grouped_decisions_can_start <- function(run, backend) {
   # Keep the historical preparation-only and grouped start contracts.
   # Current consoles also need the verified result handoff before dispatch.
   help <- run_backend_process(backend$executable, c("runs", "start", "--help"),
-    env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"))
+    env = c(backend_process_env(), NO_COLOR = "1", TERMINAL_WIDTH = "160"), deadline = deadline)
   if (identical(help$status, 0L)) {
     if (grepl("Start or recover an eligible Decisions preparation", help$stdout, fixed = TRUE)) {
-      verify_decisions_backend(backend, run, roles = decisions_results_roles)
+      verify_decisions_backend(backend, run, roles = decisions_results_roles, deadline = deadline)
       return(TRUE)
     }
     if (grepl("Start or recover an eligible grouped preparation", help$stdout, fixed = TRUE)) {
@@ -99,7 +99,7 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
                                           report_progress = report_progress, deadline = deadline)
   run <- target$run
   outcome_path <- file.path(run$store, "run-outcome.json")
-  if (grouped_decisions_can_start(run, target$backend)) {
+  if (grouped_decisions_can_start(run, target$backend, deadline)) {
     response <- tryCatch(
       start_grouped_decisions(target, scoring_remaining_time(deadline, run), progress,
                               api_key = api_key, deadline = deadline),
@@ -331,12 +331,13 @@ require_grouped_decisions_seal <- function(response, run, seal) {
   }
 }
 
-bound_decisions_progress_supported <- function(target, progress) {
+bound_decisions_progress_supported <- function(target, progress, deadline = NULL) {
   run <- target$run
   if (!openai_decisions_route(run) || !run$mode %in% live_modes ||
       !identical(unname(Sys.info()[["sysname"]]), "Linux") ||
       !scoring_progress_requested(progress) ||
-      !scoring_progress_capability(target$backend, "openai-decisions-grouped-rubric-bound-start-progress-v1")) {
+      !scoring_progress_capability(target$backend, "openai-decisions-grouped-rubric-bound-start-progress-v1",
+                                    deadline)) {
     return(FALSE)
   }
 
@@ -352,7 +353,7 @@ bound_decisions_progress_supported <- function(target, progress) {
   if (!identical(manifest$execution$mode, run$mode) ||
       !identical(manifest$execution$request_grouping$mode, "auto")) return(FALSE)
 
-  verify_decisions_backend(target$backend, run, roles = openai_bound_progress_roles)
+  verify_decisions_backend(target$backend, run, roles = openai_bound_progress_roles, deadline = deadline)
   TRUE
 }
 
@@ -367,7 +368,7 @@ start_grouped_decisions <- function(target, timeout, progress, api_key = NULL, d
     (isTRUE(progress) || (is.null(progress) && rubric_interactive()))
   common_progress <- windows_progress ||
     (scoring_progress_requested(progress) && common_study_backend(target$backend, deadline))
-  if (!windows_progress && (common_progress || bound_decisions_progress_supported(target, progress))) {
+  if (!windows_progress && (common_progress || bound_decisions_progress_supported(target, progress, deadline))) {
     suspendInterrupts(display <- scoring_progress_display())
   }
   callback <- if (windows_progress) {

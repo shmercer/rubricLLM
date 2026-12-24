@@ -174,7 +174,11 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire)) {
     ordinary_scoring_backend(backend, deadline)
-  } else rubricllm_backend(backend)
+  } else if (is.null(deadline)) {
+    rubricllm_backend(backend)
+  } else {
+    discover_scoring_backend(backend, deadline = deadline)
+  }
   if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire) &&
       common_study_backend(backend, deadline)) {
     if (is.null(wire$execution$request_grouping)) {
@@ -199,7 +203,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   drain_display <- FALSE
   on.exit(scoring_progress_stop(display, drain_display), add = TRUE)
   run <- tryCatch({
-    if (scoring_progress_supported(wire, backend, progress)) {
+    if (scoring_progress_supported(wire, backend, progress, deadline = deadline)) {
       # Keep the handle reachable by on.exit even if launch is interrupted.
       suspendInterrupts(display <- scoring_progress_display())
     }

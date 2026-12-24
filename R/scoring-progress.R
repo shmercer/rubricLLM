@@ -23,10 +23,12 @@ scoring_work_progress <- function(progress, operation, clock = proc.time) {
   }
 }
 
-scoring_progress_supported <- function(wire, backend, progress, os_type = .Platform$OS.type) {
+scoring_progress_supported <- function(wire, backend, progress, os_type = .Platform$OS.type,
+                                        deadline = NULL) {
   openai_decisions_route(wire) && grouped_decisions_spec(wire) &&
     scoring_progress_requested(progress, os_type) &&
-    scoring_progress_capability(backend, "openai-decisions-grouped-rubric-scoring-receipt-progress-v1")
+    scoring_progress_capability(backend, "openai-decisions-grouped-rubric-scoring-receipt-progress-v1",
+                                 deadline)
 }
 
 scoring_progress_requested <- function(progress, os_type = .Platform$OS.type) {

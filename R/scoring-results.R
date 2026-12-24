@@ -406,7 +406,8 @@ decisions_backend_hint <- function(roles) {
 }
 
 verify_decisions_backend <- function(backend, run = NULL, roles,
-                                     identity = installed_backend_identity(backend)) {
+                                     identity = installed_backend_identity(backend, deadline),
+                                     deadline = NULL) {
   pins <- lapply(roles, read_backend_pin)
   hint <- decisions_backend_hint(roles)
   if (all(vapply(pins, is.null, logical(1)))) {

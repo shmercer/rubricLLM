@@ -152,7 +152,7 @@ scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
     return(status)
   }
   if (original_job_offset != 0L) batch_unsupported("Job paging requires a study Batch run.", run)
-  target <- scoring_lifecycle_target(run, backend, inspect = TRUE)
+  target <- scoring_lifecycle_target(run, backend, inspect = TRUE, allow_unsealed_status = TRUE)
   if (is.null(target$run$run_id)) {
     return(list(candidate_run_id = target$status$run_id, candidate_status = target$status))
   }
@@ -235,7 +235,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = NULL,
       )
     }
     target <- scoring_lifecycle_target(run, backend, deadline = deadline)
-    if (!grouped_decisions_can_start(target$run, target$backend)) {
+    if (!grouped_decisions_can_start(target$run, target$backend, deadline)) {
       grouped_decisions_unsupported(
         paste(c(
           "Bound production rubric dispatch is unavailable for this route on the selected backend.",
@@ -357,9 +357,10 @@ reject_batch_in_live_lifecycle <- function(run) {
   }
 }
 
-scoring_lifecycle_target <- function(run, backend, inspect = FALSE, deadline = NULL) {
+scoring_lifecycle_target <- function(run, backend, inspect = FALSE, deadline = NULL,
+                                     allow_unsealed_status = FALSE) {
   reject_batch_in_live_lifecycle(run)
-  if (!inspect && unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
+  if (!allow_unsealed_status && unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
   if (grouped_decisions_handle(run)) {
     require_saved_decisions_seal(run)
     if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
@@ -405,7 +406,8 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE, deadline = N
   # A legacy receipt may lack a schema marker or its staged configuration.
   # Backend status may identify a Decisions run, but cannot provide its seal
   # as authorization for any action.
-  if (!inspect && (!is.null(status$data[["saved_run"]]) || !is.null(status$data[["decisions"]]))) {
+  if (!allow_unsealed_status &&
+      (!is.null(status$data[["saved_run"]]) || !is.null(status$data[["decisions"]]))) {
     require_saved_decisions_seal(run)
   }
   list(run = run, backend = backend, status = status)
