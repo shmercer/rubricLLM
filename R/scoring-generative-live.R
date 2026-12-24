@@ -254,7 +254,21 @@ start_original_scoring <- function(target, deadline, progress, max_new_requests 
   }
   if (!is.null(report_progress)) report_progress("Continuing eligible original work")
   remaining <- scoring_remaining_time(deadline, run)
-  response <- scoring_lifecycle_call(
+  retain_interruption <- function(e) {
+    if (is.null(run$original_live$catalog) ||
+        !(inherits(e, c("interrupt", "rubricllm_scoring_interrupted")) ||
+          isTRUE(e$exit_status %in% c(130L, -2L)))) return(invisible(NULL))
+    run$outcome <- "interrupted"
+    run$exit_status <- 130L
+    run$category <- "interrupted"
+    run$retryable <- FALSE
+    suspendInterrupts(tryCatch(
+      write_live_handle(run, file.path(run$store, "run-handle.json")),
+      error = function(e) NULL
+    ))
+    invisible(NULL)
+  }
+  response <- withCallingHandlers(scoring_lifecycle_call(
     c("runs", "start"), run, target$backend, timeout = remaining, stderr_callback = callback,
     deadline = deadline,
     on_poll = if (is.null(callback)) report_progress,
@@ -263,7 +277,7 @@ start_original_scoring <- function(target, deadline, progress, max_new_requests 
                 c("--max-new-requests", as.character(as.integer(max_new_requests)))
               },
               if (!is.null(callback)) "--progress-jsonl")
-  )
+  ), interrupt = retain_interruption, error = retain_interruption)
   drain_display <- TRUE
   verify_original_scoring_reference(run, response)
   run$run_status <- response$run_status
