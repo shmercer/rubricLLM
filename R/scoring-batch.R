@@ -21,6 +21,8 @@
 #' @param queue_input_tokens,queue_utilization_percent Optional positive
 #'   whole-number OpenAI Responses input-token queue allowance and utilization
 #'   percentage (1 to 100).
+#' @param automatic_retry Opt in to verified automatic retries on the saved
+#'   ordinary managed native Batch run. Defaults to `FALSE`.
 #' @param batch_capacity Optional list with `basis` (`"total"` or
 #'   `"available"`) and positive whole-number `amount`. Messages uses
 #'   physical requests. Responses and Gemini use estimated input tokens.
@@ -192,7 +194,8 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
                                   gemini_stream_result_file = FALSE, max_job_requests = NULL,
                                   max_job_input_bytes = NULL, queue_input_tokens = NULL,
                                   queue_utilization_percent = NULL, timeout = NULL,
-                                  batch_capacity = NULL, progress = NULL) {
+                                  batch_capacity = NULL, progress = NULL, automatic_retry = FALSE) {
+  if (!live_flag(automatic_retry)) stop("`automatic_retry` must be TRUE or FALSE.", call. = FALSE)
   deadline <- if (!is.null(timeout)) scoring_deadline(timeout)
   report_progress <- scoring_work_progress(progress, "Batch preparation")
   if (!live_flag(gemini_stream_result_file)) {
@@ -218,6 +221,13 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
     identical(wire$prompt$structured_output, "native")
   managed <- if (eligible) backend$managed %||% managed_backend_for_run(backend, deadline = deadline)
   study <- eligible && (!is.null(managed) || common_study_backend(backend, deadline))
+  if (automatic_retry) {
+    if (!study || is.null(managed) || !scoring_progress_capability(
+      backend, "managed-native-batch-retry-v1", deadline
+    )) batch_unsupported("Automatic retry requires a retry-capable ordinary managed native Batch backend.")
+    wire$execution$automatic_retry <- TRUE
+  }
+
   explicit <- identical(wire$execution$cache_policy, "explicit")
   ordinary_cache <- ordinary && !is.null(managed) &&
     backend_ordinary_cache_feature(wire$provider, "batch") %in% features
@@ -530,7 +540,7 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
                     haiku_refresh = c("batch", "status"), c("batch", action))
   if (refresh) extra <- c("--refresh", "--max-polls", "1", extra)
   name <- paste(command, collapse = " ")
-  retry_dispatch <- action == "retry" && !"--inspect" %in% extra
+  retry_dispatch <- action == "retry" && !any(c("--inspect", "--action=outcome") %in% extra)
   phase <- switch(action, prepare = "Preparing the original requests",
                   submit = "Sending eligible original jobs and saving receipts",
                   resume = "Reconciling or advancing eligible original jobs",
@@ -580,7 +590,7 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
     }
   )
   response <- batch_response(process, name, run, refresh = refresh,
-                             retry_inspect = action == "retry" && !retry_dispatch)
+                             retry_inspect = action == "retry" && "--inspect" %in% extra)
   attr(response, "backend_version") <- backend$version
   attr(response, "exit_status") <- process$status
   response
@@ -685,7 +695,7 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
   } else {
     if (!identical(batch_path(response$artifacts$store), run$store)) invalid()
     if (!valid_gemini_cache_usage(response$data$gemini_cache_usage, run$provider)) invalid()
-    if (command != "results provenance") {
+    if (!command %in% c("results provenance", "batch result-cut")) {
       summary <- response$data[["batch"]]
       if (!batch_summary(summary) ||
           (!is.null(gemini_cache_recovery_guidance(response$data)) && !summary$recovery_required)) invalid()

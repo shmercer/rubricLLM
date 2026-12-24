@@ -11,6 +11,30 @@ Native Batch freezes a set of requests and submits them to a provider's
 asynchronous Batch service in a separate step. Managed bulk-live schedules
 ordinary live requests with the live service's pricing and controls.
 
+
+## Retry from a saved ordinary managed run
+
+Prepare with the default retry policy to keep Batch retries explicit. Set
+`automatic_retry = TRUE` in `prepare_scoring_batch()` to permit a verified
+OpenAI or Anthropic member expiration or a Gemini Developer terminal code 14
+on an advancing resume or wait. Explicit retry also admits typed eligible
+Anthropic server errors and Gemini terminal code 13. Both paths share the
+same one-attempt allowance. Each selected physical request may incur a charge.
+
+```{r, eval=FALSE, purl=FALSE}
+run <- read_scoring_run("batch-store")
+eligibility <- retry_scoring_batch(run, inspect = TRUE)
+retry_scoring_batch(run, item_ids = "001")
+retry_scoring_batch(run, action = "outcome")
+collect_scoring_batch(run, save_reference = TRUE)
+scoring_batch_usage(run, include_retries = TRUE)
+```
+
+Repeat the same selection to recover its saved operation. Use
+`action = "new"` for a different disjoint selection after the active one
+settles. Use `action = "resume"` to continue under the original credential
+and `action = "outcome"` to read the saved disposition offline.
+
 ## Prepare and recover a study Batch
 
 Use the consolidated JudgmentLLM installation for ordinary OpenAI Responses,

@@ -1,6 +1,13 @@
 #' Retry verified expired requests from a saved Batch run
 #'
 #' @inheritParams submit_scoring_batch
+#' @param page_size Between 1 and 256 verified physical requests per managed
+#'   inspection page.
+#' @param cursor A continuation returned by the previous managed inspection
+#'   page. Start again if the saved evidence changes.
+#' @param action On a retry-capable managed run, use `retry` for the first
+#'   selection, `new` for a different disjoint selection, `resume` to continue
+#'   saved work, or `outcome` to read its current disposition offline.
 #' @param item_ids Optional character vector of original essay IDs. Each
 #'   selected essay contributes all its eligible requests. A grouped request
 #'   includes every trait in that request. Omit to retry all eligible requests.
@@ -21,7 +28,11 @@
 #'   follow-up job on an original wave seal above 4 MiB per job, select
 #'   `anthropic_large_input_retry_wait_backend` and supply the same explicit
 #'   `item_ids` used to register the retry.
-#' @return For Gemini Developer inspection on the consolidated build, a list
+#' @return For a retry-capable managed run, inspection returns a list with
+#'   separate scientific and physical counts, verified dispositions, group
+#'   membership and the next cursor when available. Explicit work returns the
+#'   run control response. Offline outcome reads include the saved operation
+#'   disposition and observed usage counters. For a historical run, Gemini Developer inspection on the consolidated build, a list
 #'   of candidate records with the backend's dispatch qualification status.
 #'   For Responses and Messages inspection, a data frame with one row per original physical
 #'   request, its essay and traits, eligibility and the backend reason.
@@ -118,10 +129,25 @@
 #' @export
 retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = NULL,
                                 inspect = FALSE, timeout = 60, progress = NULL, bundle_id = NULL,
-                                wait_seconds = NULL) {
+                                wait_seconds = NULL, action = "retry", page_size = 128L, cursor = NULL) {
+  if (!credential_choice(action, c("retry", "new", "resume", "outcome"))) {
+    stop("Choose a supported Batch retry action.", call. = FALSE)
+  }
+  deadline <- if (!missing(timeout)) scoring_deadline(timeout)
   if (!live_flag(inspect)) stop("`inspect` must be TRUE or FALSE.", call. = FALSE)
   wait_args <- batch_wait_seconds(wait_seconds, "wait_seconds", maximum = 86400)
   waiting <- length(wait_args) > 0L
+  if (!(is.numeric(page_size) && length(page_size) == 1L && is.finite(page_size)) || page_size != floor(page_size) ||
+      page_size < 1L || page_size > 256L) {
+    stop("Choose a retry page size from 1 to 256.", call. = FALSE)
+  }
+  if (!is.null(cursor) && (!is.character(cursor) || length(cursor) != 1L ||
+      is.na(cursor) || !grepl("^[0-9a-f]{64}:[1-9][0-9]*$", cursor))) {
+    stop("Use a cursor returned by retry inspection.", call. = FALSE)
+  }
+  if (!inspect && (page_size != 128L || !is.null(cursor))) {
+    stop("Use page controls with retry inspection.", call. = FALSE)
+  }
   if (inspect && waiting) stop("Omit `wait_seconds` for offline retry inspection.", call. = FALSE)
   if (inspect && (!is.null(item_ids) || !is.null(api_key))) {
     stop("Omit `item_ids` and `api_key` for offline retry inspection.", call. = FALSE)
@@ -140,11 +166,49 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   if (study && missing(timeout)) timeout <- 3600
   if (waiting && missing(timeout)) timeout <- max(timeout, wait_seconds + 30)
   live_timeout(timeout)
-  if (study && run$provider == "gemini") {
-    if (!inspect) batch_unsupported("Gemini Developer Batch production retry is not enabled.", run)
-    if (!is.null(inspection_progress)) inspection_progress("Inspecting Gemini retry diagnostics for the saved cut")
-    return(inspect_study_gemini_retry(run, backend, bundle_id))
+  if (study) {
+    selected_backend <- scoring_run_backend(run, backend, deadline)
+    check_study_batch_backend(run, selected_backend, inspect = inspect || action == "outcome")
+    if (is.null(bundle_id) && scoring_progress_capability(
+      selected_backend, "managed-native-batch-retry-v1", deadline
+    )) {
+      if (action %in% c("resume", "outcome") && length(item_ids)) {
+        stop("Use the saved run without essay IDs for this retry action.", call. = FALSE)
+      }
+      if (action == "outcome" && (!is.null(api_key) || waiting)) {
+        stop("An offline retry outcome does not take credentials or a wait window.", call. = FALSE)
+      }
+      selector <- if (length(item_ids) > 32L) {
+        path <- tempfile("native-batch-selection-")
+        on.exit(unlink(path), add = TRUE)
+        if (!file.create(path) || !Sys.chmod(path, "0600")) {
+          stop("Could not protect the temporary retry selector.", call. = FALSE)
+        }
+        writeLines(enc2utf8(unlist(item_ids, use.names = FALSE)), path, useBytes = TRUE)
+        paste0("--item-id-file=", path)
+      } else if (length(item_ids)) paste0("--item-id=", unlist(item_ids, use.names = FALSE))
+      page <- c(if (page_size != 128L) paste0("--page-size=", page_size),
+                if (!is.null(cursor)) paste0("--cursor=", cursor))
+      args <- c(if (inspect) "--inspect" else paste0("--action=", action),
+                selector, page,
+                wait_args)
+      reply <- batch_call("retry", run, selected_backend, args, api_key = api_key,
+                          timeout = Inf, progress = progress, reporter = inspection_progress, deadline = deadline)
+      if (reply$status == "error") batch_command_error(reply, run)
+      if (inspect) return(reply$data)
+      return(reply)
+    }
+    if (run$provider == "gemini") {
+      if (!inspect || action != "retry") {
+        batch_unsupported("This saved Gemini Batch seal uses its original recovery and inspection interface.", run)
+      }
+      return(inspect_study_gemini_retry(run, backend, bundle_id))
+    }
   }
+  if (page_size != 128L || !is.null(cursor)) {
+    stop("This saved Batch uses the historical inspection interface.", call. = FALSE)
+  }
+  if (action != "retry") batch_unsupported("This saved run uses the historical retry interface.", run)
   waves <- batch_original_waves(run)
   openai_waves <- batch_openai_waves(run)
   if (waiting && !(openai_waves || batch_anthropic_waves(run))) {

@@ -13,7 +13,10 @@ retry_scoring_batch(
   timeout = 60,
   progress = NULL,
   bundle_id = NULL,
-  wait_seconds = NULL
+  wait_seconds = NULL,
+  action = "retry",
+  page_size = 128L,
+  cursor = NULL
 )
 }
 \arguments{
@@ -50,9 +53,23 @@ if the original call omitted them. For one registered Anthropic
 follow-up job on an original wave seal above 4 MiB per job, select
 \code{anthropic_large_input_retry_wait_backend} and supply the same explicit
 \code{item_ids} used to register the retry.}
+
+\item{action}{On a retry-capable managed run, use \code{retry} for the first
+selection, \code{new} for a different disjoint selection, \code{resume} to continue
+saved work, or \code{outcome} to read its current disposition offline.}
+
+\item{page_size}{Between 1 and 256 verified physical requests per managed
+inspection page.}
+
+\item{cursor}{A continuation returned by the previous managed inspection
+page. Start again if the saved evidence changes.}
 }
 \value{
-For Gemini Developer inspection on the consolidated build, a list
+For a retry-capable managed run, inspection returns a list with
+separate scientific and physical counts, verified dispositions, group
+membership and the next cursor when available. Explicit work returns the
+run control response. Offline outcome reads include the saved operation
+disposition and observed usage counters. For a historical run, Gemini Developer inspection on the consolidated build, a list
 of candidate records with the backend's dispatch qualification status.
 For Responses and Messages inspection, a data frame with one row per original physical
 request, its essay and traits, eligibility and the backend reason.

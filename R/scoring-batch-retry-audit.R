@@ -5,16 +5,23 @@ collect_batch_retry_audit <- function(run, backend, response, save_reference) {
   audit <- read_batch_retry_audit(run, backend, id)
   attr(response, "bundle_id") <- id
   batch <- response$data$batch
-  if (save_reference && response$status == "ok" && length(audit$jobs) == batch$accepted_jobs &&
+  settled <- response$status == "ok" ||
+    (isTRUE(backend$managed_native_retry) && identical(response$status, "partial") &&
+      batch$missing_members == 0L && batch$unresolved_operations == 0L)
+  if (save_reference && settled && length(audit$jobs) == batch$accepted_jobs &&
       batch$jobs == batch$accepted_jobs && !batch$recovery_required &&
       batch$conflicts == 0L &&
       all(vapply(audit$jobs, function(job) !is.null(job$submission_id), logical(1))) &&
       all(vapply(audit$members, function(member) !is.null(member$evidence), logical(1)))) {
     candidate <- batch_retry_cut(audit, run)
-    path <- file.path(batch_retry_directory(run), paste0("cut-", candidate$jobs, ".json"))
-    saved <- write_batch_retry_document(candidate, path, run)
-    if (!identical(candidate, saved)) read_batch_retry_audit(run, backend, saved$bundle_id, saved)
-    attr(response, "result_reference") <- saved
+    if (isTRUE(backend$managed_native_retry)) {
+      attr(response, "result_reference") <- candidate
+    } else {
+      path <- file.path(batch_retry_directory(run), paste0("cut-", candidate$jobs, ".json"))
+      saved <- write_batch_retry_document(candidate, path, run)
+      if (!identical(candidate, saved)) read_batch_retry_audit(run, backend, saved$bundle_id, saved)
+      attr(response, "result_reference") <- saved
+    }
   }
   response
 }
@@ -60,12 +67,19 @@ read_batch_retry_cut <- function(run) {
 read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   if (!result_sha256(bundle_id)) batch_result_reference_error("Invalid Batch retry audit ID.", run)
   waves <- batch_original_waves(run)
-  cut <- read_retry_original(run)
-  original_audit <- if (waves) {
-    read_batch_wave_audit(run, backend, cut$bundle_id, cut)
+  managed <- isTRUE(backend$managed_native_retry)
+  if (managed) {
+    original <- read_managed_retry_scope(run, backend, "original")
+    original_audit <- read_batch_wave_audit(run, backend, original$bundle_id)
+    cut <- batch_wave_reference(run, original_audit)
   } else {
-    original <- verify_batch_audit(run, backend, cut$bundle_id, cut)
-    read_audit_bundle(original$data$manifest, batch_path(original$data$manifest_path))
+    cut <- read_retry_original(run)
+    original_audit <- if (waves) {
+      read_batch_wave_audit(run, backend, cut$bundle_id, cut)
+    } else {
+      original <- verify_batch_audit(run, backend, cut$bundle_id, cut)
+      read_audit_bundle(original$data$manifest, batch_path(original$data$manifest_path))
+    }
   }
   reply <- verify_batch_audit(run, backend, bundle_id)
   audit <- read_audit_bundle(reply$data$manifest, batch_path(reply$data$manifest_path))
@@ -79,7 +93,7 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   }
   jobs <- batch_audit_job_ids(audit$jobs, run, invalid)
   if (length(audit$jobs) <= length(original_audit$jobs) ||
-      (anthropic && (!isTRUE(backend$anthropic_partitioned_retry) ||
+      (!managed && anthropic && (!isTRUE(backend$anthropic_partitioned_retry) ||
         isTRUE(backend$anthropic_large_input_retry_wait)) &&
        length(audit$jobs) != length(original_audit$jobs) + 1L) ||
       !all(audit$results$model %in% run$model) ||
@@ -114,7 +128,7 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
         identical(new[[field]], base[[field]][task])
       }, logical(1)))) invalid()
 
-  receipts <- if (!anthropic) {
+  receipts <- if (!managed && !anthropic) {
     files <- list.files(batch_retry_directory(run), pattern = "^accepted-[a-f0-9]{64}[.]json$",
                         full.names = TRUE)
     lapply(files, read_batch_retry_document, run = run)
@@ -125,7 +139,7 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   original_shards <- vapply(original_jobs, `[[`, "", "shard_id")
   job_shards <- vapply(jobs, `[[`, "", "shard_id")
   if (!identical(jobs[match(original_shards, job_shards)], original_jobs)) invalid()
-  if (anthropic) {
+  if (!managed && anthropic) {
     prepared_shards <- vapply(audit$jobs, function(job) job$preparation$shard_id, "")
     if (!setequal(children$shard_id, setdiff(prepared_shards, original_shards))) invalid()
     pending <- Filter(function(op) is.null(op$receipt), audit$operations)
@@ -144,13 +158,20 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   for (job in jobs) {
     operation <- Filter(function(op) identical(op$intent$shard_id, job$shard_id), creates)
     if (length(operation) != 1L) invalid()
+    if (managed) {
+      checked <- operation[[1L]]
+      if (!identical(checked$intent$run_id, run$run_id) ||
+          !identical(checked$intent$manifest_sha256, run$batch$manifest_sha256) ||
+          !identical(checked$receipt$instance_id, job$submission_id) ||
+          !identical(checked$receipt$remote_id, job$remote_id)) invalid()
+    }
     if (job$shard_id %in% original_shards) {
       original_create <- Filter(function(op) identical(op$intent$kind, "create") &&
                                   identical(op$intent$shard_id, job$shard_id),
                                 original_audit$operations)
       if (!identical(operation, original_create)) invalid()
       receipt <- original_create[[1L]]$receipt
-    } else if (!anthropic) {
+    } else if (!managed && !anthropic) {
       accepted <- Filter(function(record) identical(record$retry_shard_id, job$shard_id), receipts)
       # A wave audit is attested by JudgmentLLM using the retry journal and
       # per-job receipts. Collection can project an acknowledgment that R
@@ -174,6 +195,7 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
         invalid()
       }
     }
+    if (managed) next
     if (anthropic) {
       check_anthropic_create_operation(run, job, operation[[1L]], invalid)
     } else {
@@ -189,4 +211,11 @@ read_batch_retry_audit <- function(run, backend, bundle_id, reference = NULL) {
   audit$provenance <- reply
   audit$includes_retries <- TRUE
   structure(audit, class = "rubric_batch_audit")
+}
+
+
+read_managed_retry_scope <- function(run, backend, scope) {
+  reply <- batch_call("result-cut", run, backend, paste0("--scope=", scope), timeout = Inf)
+  if (reply$status == "error") batch_command_error(reply, run)
+  batch_audit_manifest(reply, run)
 }

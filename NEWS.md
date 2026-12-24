@@ -1,5 +1,10 @@
 # rubricLLM 0.0.0.9000
 
+* Retry verified failed members of saved ordinary managed native Batch runs
+  through the public R workflow. Automatic retries are off by default.
+  Explicit and automatic retries share one extra physical attempt, and
+  inspection and outcome retrieval work offline.
+
 * Use the backend's versioned Gemini cache capabilities for public live and
   Batch scoring. Prepared Gemini Batch previews verify the protected prefix
   and show that the final provider body depends on the cache binding.

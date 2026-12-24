@@ -45,3 +45,13 @@ deadlines and distinguish provider waits from local verification.
 Keep ordinary managed execution uncapped when the caller omits an overall
 deadline. Apply an explicit elapsed budget across discovery, preparation and
 execution while preserving individual provider and collection limits.
+
+## Verified native Batch retry
+
+Adopt JudgmentLLM’s #134/#221 verified terminal new-attempt, managed authority
+and public execution contracts. Use the installed CLI for eligibility,
+complete-group selections by stable research IDs, saved-operation recovery,
+optional automatic policy, immutable result cuts and attempt/resource
+accounting. Keep routine inspection offline and collect-only non-dispatching.
+Preserve historical pins and never infer eligibility or grant authority for
+unsupported live or Decisions retry.

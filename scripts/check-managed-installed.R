@@ -98,7 +98,9 @@ switch(phase,
     pins <- jsonlite::read_json(system.file("compatibility.json", package = "rubricLLM",
                                            mustWork = TRUE))
     setup <- check_setup(details = TRUE, quiet = TRUE)$build
-    role <- if ("managed_study_backend_g2" %in% setup$roles) {
+    role <- if ("managed_study_backend_g3" %in% setup$roles) {
+      "managed_study_backend_g3"
+    } else if ("managed_study_backend_g2" %in% setup$roles) {
       "managed_study_backend_g2"
     } else {
       "managed_study_backend"
@@ -113,9 +115,15 @@ switch(phase,
     print(sessionInfo())
     preview_batch_case(batch_spec("openai"), "openai")
     gemini <- prepare_batch_case("gemini", "gemini-store")
-    assert_refused(function() retry_scoring_batch(gemini$store, item_ids = "001"),
-                   "Gemini Developer Batch production retry is not enabled")
-    cat("Verified refusal of Gemini Developer retry dispatch\n")
+    if (identical(role, "managed_study_backend_g3")) {
+      pending <- retry_scoring_batch(gemini$store, inspect = TRUE)
+      stopifnot(pending$dispatch_qualified, pending$eligible_explicit$physical_requests == 0L)
+      err <- tryCatch(retry_scoring_batch(gemini$store, item_ids = "001"), error = identity)
+      stopifnot(inherits(err, "rubricllm_backend_command_error"), err$category == "validation")
+    } else {
+      assert_refused(function() retry_scoring_batch(gemini$store, item_ids = "001"),
+                     "Gemini Developer Batch production retry is not enabled")
+    }
     check_installed_case("test-0113-prepared-membership.R",
                         "prepared scoring verifies complete physical grouping and native rubric schema")
     check_installed_case("test-0113-prepared-membership.R",
@@ -212,7 +220,8 @@ switch(phase,
               !anyDuplicated(usage$attempt_id), setequal(usage$attempt_id, results$attempt_id),
               all(usage$input_tokens == 7), all(usage$output_tokens == 3))
 
-    ordinary <- "managed_study_backend_g2" %in% check_setup(details = TRUE, quiet = TRUE)$build$roles
+    ordinary <- any(c("managed_study_backend_g2", "managed_study_backend_g3") %in%
+      check_setup(details = TRUE, quiet = TRUE)$build$roles)
     for (run in readRDS("explicit-preparations.rds")) {
       status <- scoring_status(run$store)
       stopifnot(identical(status$run_id, run$run_id), status$data$batch$jobs == 2L,
