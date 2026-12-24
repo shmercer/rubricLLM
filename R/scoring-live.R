@@ -128,10 +128,12 @@
 #'   Inspect or recover the original store. A local interruption
 #'   or timeout does not establish a provider outcome.
 #' @seealso [validate_scoring()], [scoring_status()], [read_rubric_results()]
+#' @param automatic_retry Opt in to supported managed automatic retry. The default is off.
 #' @export
 score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
                             timeout = NULL, mock_fixture = NULL, recovery_safe = NULL,
-                            progress = NULL) {
+                            progress = NULL, automatic_retry = FALSE) {
+  automatic_retry <- scoring_value(automatic_retry, "bool", "automatic_retry")
   deadline <- scoring_deadline(timeout)
   wire <- scoring_wire(spec, rebase = TRUE)
   mode <- wire$execution$mode
@@ -161,13 +163,15 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
       if (!is.null(api_key) || !is.null(mock_fixture)) {
         scoring_invalid("credentials", "use the configured credential for sealed V3 execution")
       }
-      run <- stage_original_scoring(wire, run_dir, backend, deadline, progress)
+      run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
       resume_original_scoring(run, backend, deadline, progress)
       return(read_scoring_run(run$store))
     }
+    if (automatic_retry) scoring_invalid("automatic_retry", "requires managed generative live execution")
     return(score_grouped_decisions(wire, run_dir, backend, api_key,
                                    timeout, mock_fixture, progress, deadline = deadline))
   }
+  if (automatic_retry) scoring_invalid("automatic_retry", "requires managed generative live execution")
   fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
   if (!is.null(api_key)) api_key <- validate_explicit_backend_key(provider, api_key)
@@ -333,7 +337,7 @@ live_run_scope <- function(artifacts, data, run) {
 live_store_matches <- function(artifacts, run) {
   store <- artifacts[["store"]]
   if (.Platform$OS.type == "windows" && result_string(store)) store <- chartr("\\", "/", store)
-  identical(store, run$store)
+  identical(store, scoring_live_store(run))
 }
 
 live_flag <- function(x) identical(x, TRUE) || identical(x, FALSE)
@@ -471,7 +475,10 @@ read_scoring_run_file <- function(path, store, invalid, wrong_location = invalid
       !original_scoring_route(run) || !run$mode %in% live_modes || is.null(run$run_id) ||
       !result_sha256(run$managed_backend_payload_sha256) ||
       !result_has_fields(run$original_live,
-                         c("reference_version", "configuration_file_sha256", "source_manifest_sha256")) ||
+                         c("reference_version", "configuration_file_sha256", "source_manifest_sha256",
+                           if (!is.null(run$original_live$catalog)) "catalog")) ||
+      (!is.null(run$original_live$catalog) &&
+       !identical(run$original_live$catalog, file.path(store, "authority"))) ||
       !result_sha256(run$original_live$configuration_file_sha256) ||
       (!is.null(run$original_live$source_manifest_sha256) &&
        !result_sha256(run$original_live$source_manifest_sha256)) ||

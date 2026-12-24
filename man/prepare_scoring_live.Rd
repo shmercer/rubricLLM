@@ -10,7 +10,8 @@ prepare_scoring_live(
   run_dir,
   backend = NULL,
   timeout = NULL,
-  progress = NULL
+  progress = NULL,
+  automatic_retry = FALSE
 )
 
 preview_scoring_live(
@@ -41,6 +42,8 @@ progress in interactive R. Use \code{FALSE} for quiet scoring or \code{TRUE} to
 request it in scripts as well. The reviewed managed backend supports
 advisory progress in live and bulk-live modes. Original generative bulk
 runs can report physical requests in flight and the observed peak.}
+
+\item{automatic_retry}{Opt in to supported managed automatic retry. The default is off.}
 
 \item{run}{A saved original generative scoring handle or its directory.}
 
