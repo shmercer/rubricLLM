@@ -86,3 +86,25 @@ test_that("invalid and original-only scoring retry requests cannot dispatch", {
   expect_error(retry_scoring_live("saved", operation_id = "id"), "only when reading an outcome")
   expect_error(retry_scoring_live("saved", inspect = TRUE), "original continuation only")
 })
+
+test_that("scoring retry selector staging consumes the caller deadline", {
+  elapsed <- 0
+  serialize <- jsonlite::stream_out
+  local_mocked_bindings(
+    stream_out = function(...) {
+      serialize(...)
+      elapsed <<- 0.35
+    },
+    .package = "jsonlite"
+  )
+  local_mocked_bindings(
+    scoring_elapsed_time = function() elapsed,
+    original_scoring_target = function(...) stop("Unexpected backend discovery."),
+    run_backend_credential_process = function(...) stop("Unexpected advancement.")
+  )
+  expect_error(
+    retry_scoring_live("saved", selection = data.frame(item_id = "001", trait = "01"),
+                       timeout = 0.10),
+    class = "rubricllm_backend_timeout"
+  )
+})

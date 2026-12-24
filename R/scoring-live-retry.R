@@ -68,6 +68,7 @@ retry_scoring_live <- function(run, selection = NULL, backend = NULL, inspect = 
                                timeout = NULL, progress = NULL, action = "retry",
                                selection_file = NULL, page_size = 256L, cursor = NULL,
                                operation_id = NULL) {
+  deadline <- scoring_deadline(timeout)
   inspect <- scoring_value(inspect, "bool", "inspect")
   if (!credential_choice(action, c("retry", "new", "resume", "outcome"))) {
     scoring_invalid("action", "use retry, new, resume, or outcome")
@@ -101,7 +102,7 @@ retry_scoring_live <- function(run, selection = NULL, backend = NULL, inspect = 
     jsonlite::stream_out(selection, file(staged), verbose = FALSE)
     selection_file <- staged
   }
-  deadline <- scoring_deadline(timeout)
+  scoring_remaining_time(deadline)
   target <- original_scoring_target(run, backend, deadline)
   run <- target$run
   if (is.null(run$original_live$catalog)) {
