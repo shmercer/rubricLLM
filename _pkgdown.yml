@@ -44,6 +44,8 @@ reference:
 - title: Score responses
   contents:
   - score_responses
+  - prepare_scoring_live
+  - retry_scoring_live
   - prepare_scoring_batch
   - collect_scoring_batch
   - retry_scoring_batch
@@ -54,6 +56,7 @@ reference:
   contents:
   - publish_scoring_results
   - export_scoring_results
+  - read_scoring_live_results
   - summary.rubric_scoring_results
   - read_rubric_results
   - as_score_table
