@@ -16,6 +16,22 @@
 #' @param page_size Maximum requests per inspection page.
 #' @param cursor The continuation cursor from an inspection page.
 #' @return The verified eligibility or operation report.
+#' @details Use a private local directory and the configured original provider credential
+#'   when advancing a run. The original cut freezes when the first nonempty retry
+#'   is registered. The cumulative cut includes later verified attempts and results.
+#' @examples
+#' \dontrun{
+#' # Run from the directory containing your V3 scoring configuration.
+#' spec <- read_scoring_spec("scoring.json")
+#' run <- prepare_scoring_live(spec, "scoring")
+#' resume_scoring(run)
+#' retry_scoring_live("scoring", inspect = TRUE)
+#' retry_scoring_live("scoring")
+#' retry_scoring_live("scoring", action = "outcome")
+#' original <- read_scoring_live_results("scoring", view = "original")
+#' combined <- read_scoring_live_results("scoring", view = "cumulative")
+#' scoring_usage(combined)
+#' }
 #' @export
 retry_scoring_live <- function(run, selection = NULL, backend = NULL, inspect = FALSE,
                                timeout = NULL, progress = NULL, action = "retry",

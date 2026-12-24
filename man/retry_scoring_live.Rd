@@ -48,3 +48,22 @@ Supply a saved run or its original run directory. Inspection and saved
 outcome retrieval are local. An explicit retry uses the configured original
 provider credential and resubmits only verified eligible complete requests.
 }
+\details{
+Use a private local directory and the configured original provider credential
+when advancing a run. The original cut freezes when the first nonempty retry
+is registered. The cumulative cut includes later verified attempts and results.
+}
+\examples{
+\dontrun{
+# Run from the directory containing your V3 scoring configuration.
+spec <- read_scoring_spec("scoring.json")
+run <- prepare_scoring_live(spec, "scoring")
+resume_scoring(run)
+retry_scoring_live("scoring", inspect = TRUE)
+retry_scoring_live("scoring")
+retry_scoring_live("scoring", action = "outcome")
+original <- read_scoring_live_results("scoring", view = "original")
+combined <- read_scoring_live_results("scoring", view = "cumulative")
+scoring_usage(combined)
+}
+}
