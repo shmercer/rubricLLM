@@ -14,7 +14,8 @@ retry_scoring_live(
   action = "retry",
   selection_file = NULL,
   page_size = 256L,
-  cursor = NULL
+  cursor = NULL,
+  operation_id = NULL
 )
 }
 \arguments{
@@ -32,13 +33,19 @@ Omit to select all eligible requests. Include every assessment of a group.}
 \item{progress}{Enable or suppress progress, or use the interactive default.}
 
 \item{action}{One of \code{"retry"}, \code{"new"}, \code{"resume"}, or \code{"outcome"}.
-Repeating a selection recovers its original operation.}
+Repeating a selection can advance its saved operation. Use \code{"new"}
+for a disjoint selection after it settles and \code{"resume"} to continue
+an active operation.}
 
 \item{selection_file}{Optional UTF-8 JSONL file of item and trait selectors.}
 
 \item{page_size}{Maximum requests per inspection page.}
 
-\item{cursor}{The continuation cursor from an inspection page.}
+\item{cursor}{The continuation cursor from an inspection page with the
+same selection.}
+
+\item{operation_id}{For \code{action = "outcome"}, the saved ID reported in
+\code{operation$operation_id}. Omit to read the latest operation.}
 }
 \value{
 The verified eligibility or operation report.
@@ -52,6 +59,8 @@ provider credential and resubmits only verified eligible complete requests.
 Use a private local directory and the configured original provider credential
 when advancing a run. The original cut freezes when the first nonempty retry
 is registered. The cumulative cut includes later verified attempts and results.
+Inspection \code{counts} cover all matching requests in the run. The
+\code{requests} list holds only the current page of physical groups.
 }
 \examples{
 \dontrun{
@@ -59,9 +68,33 @@ is registered. The cumulative cut includes later verified attempts and results.
 spec <- read_scoring_spec("scoring.json")
 run <- prepare_scoring_live(spec, "scoring")
 resume_scoring(run)
-retry_scoring_live("scoring", inspect = TRUE)
-retry_scoring_live("scoring")
-retry_scoring_live("scoring", action = "outcome")
+page <- retry_scoring_live(run, inspect = TRUE, page_size = 1L)
+page$counts
+page$requests
+if (!is.null(page$cursor)) {
+  next_page <- retry_scoring_live(run, inspect = TRUE, page_size = 1L,
+                                  cursor = page$cursor)
+  next_page$requests
+}
+reasons <- c("eligible_pacing", "eligible_terminal")
+retry_all <- TRUE # Set FALSE to retry eligible groups from this page.
+retried <- NULL
+if (retry_all && any(reasons \%in\% names(page$counts))) {
+  retried <- retry_scoring_live(run)
+} else {
+  eligible <- Filter(function(group) group$disposition$reason \%in\% reasons,
+                     page$requests)
+  if (length(eligible)) {
+    members <- unlist(lapply(eligible, `[[`, "members"), recursive = FALSE)
+    selected <- data.frame(item_id = vapply(members, `[[`, "", "item_id"),
+                           trait = vapply(members, `[[`, "", "trait"))
+    retried <- retry_scoring_live(run, selection = selected)
+  }
+}
+if (!is.null(retried$operation)) {
+  retry_scoring_live(run, action = "outcome",
+                     operation_id = retried$operation$operation_id)
+}
 original <- read_scoring_live_results("scoring", view = "original")
 combined <- read_scoring_live_results("scoring", view = "cumulative")
 scoring_usage(combined)
