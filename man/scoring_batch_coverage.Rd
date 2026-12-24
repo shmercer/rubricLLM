@@ -95,9 +95,9 @@ attempt count and the full total when available.
 Compare planned and admitted scores for a saved rubric Batch cut
 }
 \details{
-The consolidated build verifies the original plan for Responses,
-Messages and Gemini Developer. Responses and Messages also support
-combined retry cuts and reopen the saved cumulative cut when
+The consolidated managed build verifies the original plan and
+combined retry cuts for Responses, Messages and Gemini Developer. It
+reopens the saved cumulative cut when
 \code{include_retries = TRUE} and \code{bundle_id} is omitted.
 Score and failure evidence is pinned to the named cut. With
 \code{inspect_retries = TRUE}, eligibility is checked against the current

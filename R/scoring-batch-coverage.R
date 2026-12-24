@@ -67,9 +67,9 @@
 #'     `usage_summary` uses [summary()][summary.rubric_batch_audit], with
 #'     a `known_total` for each token counter alongside the reporting
 #'     attempt count and the full total when available.
-#' @details The consolidated build verifies the original plan for Responses,
-#'   Messages and Gemini Developer. Responses and Messages also support
-#'   combined retry cuts and reopen the saved cumulative cut when
+#' @details The consolidated managed build verifies the original plan and
+#'   combined retry cuts for Responses, Messages and Gemini Developer. It
+#'   reopens the saved cumulative cut when
 #'   `include_retries = TRUE` and `bundle_id` is omitted.
 #'   Score and failure evidence is pinned to the named cut. With
 #'   `inspect_retries = TRUE`, eligibility is checked against the current
@@ -148,8 +148,8 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   anthropic_waves <- anthropic && batch_anthropic_waves(run)
   study <- batch_study_waves(run)
   waves <- (openai && batch_openai_waves(run)) || anthropic_waves || study
-  if (include_retries && (!waves || run$provider == "gemini")) {
-    batch_unsupported("Combined task-level coverage requires an OpenAI Responses or Anthropic Messages wave run.", run)
+  if (include_retries && !waves) {
+    batch_unsupported("Combined task-level coverage requires a Batch wave run with retry support.", run)
   }
   if (batch_original_waves(run) && !waves) {
     batch_unsupported(paste("Task-level coverage for this multi-job route is unavailable.",
@@ -188,8 +188,23 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   identity <- if (study) check_study_batch_backend(run, backend, inspect = diagnostic_cut) else
     check_named_batch_audit_backend(backend, schema, run,
                                    c(roles, if (diagnostic_cut) batch_terminal_outcomes_backend_role))
-  if ((!gemini || study) && missing(bundle_id)) {
-    settled <- if (include_retries) read_batch_retry_cut(run) else read_batch_result_reference(run)
+  managed_retry <- include_retries && study && study_managed_retry_supported(backend)
+  if (include_retries && gemini && !managed_retry) {
+    batch_unsupported("Combined Gemini coverage requires the managed Batch retry backend.", run)
+  }
+  if (missing(bundle_id)) {
+    if (managed_retry) {
+      cumulative <- read_managed_retry_scope(run, backend, "cumulative")
+      bundle_id <- cumulative$bundle_id
+      jobs <- Filter(function(file) identical(file$name, "jobs.jsonl"), cumulative$files)
+      if (length(jobs) != 1L || !result_count(jobs[[1L]]$rows) ||
+          jobs[[1L]]$rows < batch_original_job_count(run)) {
+        batch_protocol_error("batch result-cut", run)
+      }
+      include_retries <- jobs[[1L]]$rows > batch_original_job_count(run)
+    } else if (!gemini || study) {
+      settled <- if (include_retries) read_batch_retry_cut(run) else read_batch_result_reference(run)
+    }
   }
   if (!is.null(settled)) bundle_id <- settled$bundle_id
   if (!result_sha256(bundle_id)) {
