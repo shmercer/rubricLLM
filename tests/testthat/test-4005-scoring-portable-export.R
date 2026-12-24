@@ -13,6 +13,7 @@ test_that("portable exports only report completeness supported before publicatio
   status <- list(run_status = "running", artifacts = list(run_directory = source_directory),
                  data = list(executor_active = TRUE, recovery_required = FALSE,
                              unresolved_submissions = 0L, results = 1L))
+  export_stores <- character()
   local_mocked_bindings(
     scoring_saved_handle = function(...) run,
     saved_run_backend = function(...) list(executable = "reviewed-console"),
@@ -22,6 +23,7 @@ test_that("portable exports only report completeness supported before publicatio
     },
     run_backend_process = function(executable, args, ...) {
       expect_identical(args[1:2], c("results", "export"))
+      export_stores <<- c(export_stores, args[match("--store", args) + 1L])
       list(status = 0L, stdout = rubric_encode_json(envelope))
     }
   )
@@ -46,6 +48,20 @@ test_that("portable exports only report completeness supported before publicatio
   expect_false(received("confirmed-cut")$export$data$incomplete_source)
   envelope$data$incomplete_source <- TRUE
   expect_true(received("backend-incomplete")$export$data$incomplete_source)
+  expect_identical(export_stores, rep(root, 4L))
+
+  catalog <- file.path(root, "authority")
+  managed_directory <- file.path(catalog, "run")
+  dir.create(managed_directory, recursive = TRUE)
+  managed_artifact <- file.path(managed_directory, "history.jsonl")
+  expect_true(file.copy(artifact, managed_artifact))
+  run$original_live <- list(catalog = catalog)
+  status$artifacts$run_directory <- managed_directory
+  envelope$artifacts$store <- catalog
+  envelope$data$files[[1L]]$path <- managed_artifact
+  envelope$data$incomplete_source <- FALSE
+  expect_false(received("managed-cut")$export$data$incomplete_source)
+  expect_identical(tail(export_stores, 1L), catalog)
 })
 
 test_that("status can inspect a legacy Decisions receipt that cannot authorize export", {
