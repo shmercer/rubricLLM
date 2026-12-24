@@ -131,10 +131,16 @@ switch(args[[1L]],
       progress <<- c(progress, trimws(conditionMessage(event)))
       invokeRestart("muffleMessage")
     })
+    phases <- grepl("^Batch retry \\| ", progress)
+    progress[phases] <- sub(" \\| [0-9]+ s elapsed$", "", progress[phases])
+    progress <- progress[!phases | !duplicated(progress)]
     stopifnot(answer$status == "partial", answer$data$retried_requests == 0L,
               is.null(answer$data$create_receipt), answer$data$selected_requests == n_retry,
-              identical(progress, c("Batch: Checking the saved retry.",
-                                    "Batch: Retry acceptance unresolved.")))
+              identical(progress, c("Batch retry | Verifying the original cut",
+                                    "Batch retry | Processing the saved retry",
+                                    "Batch: Checking the saved retry.",
+                                    "Batch: Retry acceptance unresolved.",
+                                    "Batch retry | Saved retry outcome verified")))
     saveRDS(answer$data$retry_shard_id, "pending-shard.rds")
   },
   uncertain = {

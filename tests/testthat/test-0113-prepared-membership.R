@@ -39,7 +39,7 @@ test_that("prepared scoring verifies complete physical grouping and native rubri
     wire_format = "openai-native-batch-v1", requests = list(first, second))
   envelope <- preflight_envelope("templates preview", data)
   local_mocked_bindings(
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     installed_backend_identity = function(...) {
       pin <- read_backend_pin(managed_study_backend_role)
       list(package_version = pin$version, package_payload_sha256 = pin$package_payload_sha256)

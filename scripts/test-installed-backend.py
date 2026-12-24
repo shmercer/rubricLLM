@@ -148,10 +148,12 @@ class GatedProgressObserverTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.now = 0
-        self.forward_at = 15.25
-        self.result_at = 16
+        self.start_at = 17
+        self.forward_at = 19.25
+        self.result_at = 20
         self.events = [
-            (13.95, b"Scoring opening the original preparation\nScoring executing\n"),
+            (16, b"Scoring opening the original preparation\n"),
+            (17.95, b"Scoring executing\n"),
             (self.result_at, b"Scoring executing. Local counts (logical tasks completed 12).\n"),
         ]
         self.child = SimpleNamespace(poll=lambda: None, stderr=SimpleNamespace(fileno=lambda: 0))
@@ -164,6 +166,9 @@ class GatedProgressObserverTest(unittest.TestCase):
 
     def advance(self, delay):
         self.now += delay
+        if self.start_at is not None and self.now >= self.start_at:
+            (self.root / "starts").write_text("progress\n")
+            self.start_at = None
         if self.forward_at is not None and self.now >= self.forward_at:
             self.assertFalse((self.root / "release-1").exists())
             self.assertFalse((self.root / "release-2").exists())
@@ -193,12 +198,44 @@ class GatedProgressObserverTest(unittest.TestCase):
         self.assertEqual(self.now, self.result_at)
         self.assertTrue((self.root / "release-2").exists())
 
+    def test_missing_bound_start_keeps_both_gates_closed(self):
+        self.start_at = self.forward_at = None
+        del self.events[1:]
+        with self.assertRaisesRegex(AssertionError, "waiting for bound start.*bound start marker False"):
+            self.observe()
+        self.assertEqual(self.now, 30)
+        self.assertFalse((self.root / "release-1").exists())
+        self.assertFalse((self.root / "release-2").exists())
+
+    def test_missing_initial_progress_keeps_both_gates_closed_after_start(self):
+        self.forward_at = None
+        del self.events[1:]
+        with self.assertRaisesRegex(AssertionError, "waiting for execution progress.*bound start marker True"):
+            self.observe()
+        self.assertAlmostEqual(self.now, 32, delta=0.051)
+        self.assertFalse((self.root / "release-1").exists())
+        self.assertFalse((self.root / "release-2").exists())
+
+    def test_delayed_observer_wakeup_cannot_admit_a_late_bound_start(self):
+        self.start_at = 31
+        self.forward_at = None
+
+        def delayed_select(*_args):
+            self.advance(31)
+            return [], [], []
+
+        with patch.dict(observe_gated.__globals__, {"select": SimpleNamespace(select=delayed_select)}):
+            with self.assertRaisesRegex(AssertionError, "waiting for bound start.*bound start marker True"):
+                self.observe()
+        self.assertFalse((self.root / "release-1").exists())
+        self.assertFalse((self.root / "release-2").exists())
+
     def test_missing_forward_keeps_both_gates_closed(self):
         self.forward_at = None
         (self.root / "forwarding.jsonl").write_bytes(b'{"request":1}\n')
         with self.assertRaisesRegex(AssertionError, "waiting for fixture forwarding.*forwards 1/2"):
             self.observe()
-        self.assertAlmostEqual(self.now, 18.95)
+        self.assertAlmostEqual(self.now, 22.95)
         self.assertFalse((self.root / "release-1").exists())
         self.assertFalse((self.root / "release-2").exists())
 
@@ -206,7 +243,7 @@ class GatedProgressObserverTest(unittest.TestCase):
         self.events.pop()
         with self.assertRaisesRegex(AssertionError, "waiting for execution progress.*forwards 2/2"):
             self.observe()
-        self.assertAlmostEqual(self.now, 20.25, delta=0.011)
+        self.assertAlmostEqual(self.now, 24.25, delta=0.011)
         self.assertTrue((self.root / "release-1").exists())
         self.assertFalse((self.root / "release-2").exists())
 

@@ -37,6 +37,63 @@ lifecycle_test_process <- function(response, exit = 0L) {
   list(status = exit, stdout = rubric_encode_json(response), stderr = "synthetic stderr")
 }
 
+test_that("Gemini cache status preserves counts and reports an unresolved charge", {
+  run <- lifecycle_test_run("gemini", "models.generate_content")
+  response <- jsonlite::parse_json(lifecycle_test_response(run)$stdout)
+  usage <- list(usage_version = 1L, create_intents = 3L, confirmed_resources = 1L,
+                unresolved_creates = 1L, rejected_creates = 1L, resources_with_usage = 1L,
+                confirmed_prefix_tokens = 4000L, estimated_storage_token_seconds = 14400000L,
+                actual_charge_usd = NULL)
+  response$data$gemini_cache_usage <- usage
+  verified <- scoring_lifecycle_response(lifecycle_test_process(response), "runs status", run, run$run_id)
+  expect_identical(verified$data$gemini_cache_usage, usage)
+  expect_true(verified$data$recovery_required)
+  expect_message(report_gemini_cache_recovery(verified$data), "may have incurred a charge")
+  expect_null(gemini_cache_recovery_guidance(list()))
+  expect_false(valid_gemini_cache_usage(usage, "openai"))
+
+  unsent <- usage
+  unsent$unresolved_creates <- 0L
+  unsent$unsent_creates <- 1L
+  response$data$gemini_cache_usage <- unsent
+  response$data$recovery_required <- FALSE
+  verified <- scoring_lifecycle_response(lifecycle_test_process(response), "runs status", run, run$run_id)
+  expect_identical(verified$data$gemini_cache_usage$unsent_creates, 1L)
+  expect_null(gemini_cache_recovery_guidance(verified$data))
+  expect_false(valid_gemini_cache_usage(modifyList(unsent, list(unsent_creates = -1L)), "gemini"))
+
+  response$data$gemini_cache_usage$confirmed_resources <- 3L
+  expect_error(scoring_lifecycle_response(lifecycle_test_process(response), "runs status", run, run$run_id),
+               class = "rubricllm_backend_protocol_error")
+})
+
+test_that("saved Gemini preview labels the deferred provider wire", {
+  run <- lifecycle_test_run("gemini", "models.generate_content")
+  commitment <- function(value) {
+    bytes <- charToRaw(value)
+    list(sha256 = digest::digest(bytes, algo = "sha256", serialize = FALSE), byte_length = length(bytes))
+  }
+  cache <- list(version = 1L, protected_prefix = commitment("rubric prefix"), ttl_seconds = 3600L,
+                final_provider_wire = "deferred_until_cache_binding")
+  prompt <- "rubric prefix\nResponse for this prompt"
+  entry <- list(payload_text = "{}", prompt_text = prompt, payload = commitment("{}"),
+                prompt = commitment(prompt), gemini_named_cache = cache)
+  data <- c(list(prepared_request_preview_version = 1L, availability = "exact",
+                 preparation_run_id = run$run_id, requests = list(entry)),
+            unclass(run)[c("provider", "endpoint", "model", "mode")])
+  local_mocked_bindings(
+    original_scoring_target = function(...) list(run = run, seal = strrep("a", 64L)),
+    original_scoring_query = function(...) list(data = data)
+  )
+  expect_identical(preview_scoring_live(run, "001", progress = FALSE)$requests[[1L]]$gemini_named_cache,
+                   cache)
+  data$requests[[1L]]$gemini_named_cache$protected_prefix <- commitment("wrong prefix!")
+  expect_error(preview_scoring_live(run, "001", progress = FALSE), class = "rubricllm_run_identity_error")
+  data$requests[[1L]]$gemini_named_cache <- cache
+  data$requests[[1L]]$gemini_named_cache$final_provider_wire <- "exact"
+  expect_error(preview_scoring_live(run, "001", progress = FALSE), class = "rubricllm_run_identity_error")
+})
+
 test_that("sealed generative resume sends 100000 as a decimal request limit", {
   run <- lifecycle_test_run("openai", "responses")
   seal <- strrep("a", 64L)
@@ -56,7 +113,7 @@ test_that("sealed generative resume sends 100000 as a decimal request limit", {
   }
   start_args <- NULL
   local_mocked_bindings(
-    rubricllm_backend = function(executable) list(executable = executable, version = "0.1.0a3"),
+    discover_scoring_backend = function(executable, ...) list(executable = executable, version = "0.1.0a3"),
     verify_managed_backend = function(...) list(package_payload_sha256 = run$managed_backend_payload_sha256),
     run_backend_process = function(...) reply("runs status", 0L),
     run_backend_credential_process = function(executable, args, ...) {
@@ -72,13 +129,38 @@ test_that("sealed generative resume sends 100000 as a decimal request limit", {
   expect_identical(resumed$status, "partial")
 })
 
+test_that("saved generative continuation cannot dispatch after verification uses the deadline", {
+  now <- 200
+  run <- lifecycle_test_run("openai", "responses")
+  run$managed_backend_payload_sha256 <- strrep("b", 64L)
+  run$original_live <- list(reference_version = 1L, source_manifest_sha256 = strrep("a", 64L),
+    configuration_file_sha256 = digest::digest(file.path(run$store, "scoring.json"),
+                                               algo = "sha256", file = TRUE))
+  write_live_handle(run, file.path(run$store, "run-handle.json"))
+  local_mocked_bindings(
+    scoring_elapsed_time = function() now,
+    scoring_lifecycle_target = function(run, backend, deadline) {
+      expect_identical(deadline, 205)
+      now <<- 205
+      list(run = run, backend = backend, status = list(run_status = "partial"))
+    },
+    scoring_lifecycle_call = function(...) stop("Unexpected start subprocess")
+  )
+  for (show in c(FALSE, TRUE)) {
+    now <- 200
+    error <- expect_error(resume_scoring(run, timeout = 5, progress = show),
+                          class = "rubricllm_backend_timeout")
+    expect_identical(error$run$run_id, run$run_id)
+  }
+})
+
 test_that("managed synthetic Decisions start delivers advisory progress", {
   run <- lifecycle_test_run()
   run$provider <- "mock"
   run$endpoint <- "synthetic"
   received <- NULL
   consume <- function(bytes) received <<- bytes
-  local_mocked_bindings(run_backend_process = function(executable, args, timeout, stderr_callback) {
+  local_mocked_bindings(run_backend_process = function(executable, args, timeout, stderr_callback, ...) {
     expect_identical(executable, "fixture")
     expect_true("--decisions-progress" %in% args)
     stderr_callback(charToRaw("advisory progress\n"))

@@ -11,9 +11,8 @@
 #' @param timeout Maximum time in seconds to wait for the retry subprocess.
 #'   With `wait_seconds`, the default allows at least 30 seconds beyond the
 #'   backend wait for startup and reporting.
-#' @param progress Show local inspection progress when `inspect = TRUE`.
-#'   Dispatch progress requires POSIX. The default shows applicable progress
-#'   in interactive R.
+#' @param progress Logical scalar or `NULL` for interactive defaults.
+#'   Show progress during inspection, verification and retry dispatch.
 #' @param wait_seconds Optional positive wait of up to 86,400 seconds. With
 #'   the reviewed `openai_retry_wait_backend` or `anthropic_retry_wait_backend`
 #'   console, collect and advance an already registered multi-job retry.
@@ -133,17 +132,14 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
     assessment_unique(item_ids, "item_ids")
   }
   item_ids <- as.list(sort(unname(item_ids %||% character()), method = "radix"))
-  unix <- .Platform$OS.type == "unix"
-  progress <- progress %||% ((inspect || unix) && rubric_interactive())
-  if (!live_flag(progress)) stop("`progress` must be TRUE or FALSE.", call. = FALSE)
-  if (!inspect && progress && !unix) stop("Use `progress = FALSE` outside POSIX R.", call. = FALSE)
-  inspection_progress <- if (inspect) batch_read_progress(progress)
-  if (waiting && missing(timeout)) timeout <- max(timeout, wait_seconds + 30)
-  live_timeout(timeout)
-
+  inspection_progress <- scoring_work_progress(progress, "Batch retry")
+  progress <- !is.null(inspection_progress)
   run <- scoring_saved_handle(run)
   batch_require_qualified_cache(run)
   study <- batch_study_waves(run)
+  if (study && missing(timeout)) timeout <- 3600
+  if (waiting && missing(timeout)) timeout <- max(timeout, wait_seconds + 30)
+  live_timeout(timeout)
   if (study && run$provider == "gemini") {
     if (!inspect) batch_unsupported("Gemini Developer Batch production retry is not enabled.", run)
     if (!is.null(inspection_progress)) inspection_progress("Inspecting Gemini retry diagnostics for the saved cut")
@@ -175,7 +171,7 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
     return(batch_retry_inspect(run, backend, cut, audit, ready, progress = inspection_progress)$requests)
   }
   cut <- read_retry_original(run)
-  if (waves && !is.null(inspection_progress)) inspection_progress("Verifying the original cut for retry inspection")
+  if (!is.null(inspection_progress)) inspection_progress("Verifying the original cut")
   audit <- if (waves) read_batch_wave_audit(run, backend, cut$bundle_id, cut,
                                          progress = inspection_progress)
   if (anthropic && !waves) {
@@ -219,7 +215,7 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   }
   response <- with_batch_retry_arguments(run, pending$arguments, function(args) {
     batch_call("retry", run, backend, c(args, wait_args), api_key = api_key, env = env,
-               timeout = timeout, progress = progress)
+               timeout = timeout, progress = progress, reporter = inspection_progress)
   })
   if (response$status == "error") {
     # A replay can already have registered the same retry ID.
@@ -284,6 +280,7 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
     }
   }
   if (anthropic && !partitioned && response$status == "partial") response$error$message <- anthropic_retry_pending
+  if (!is.null(inspection_progress)) inspection_progress("Saved retry outcome verified")
   response
 }
 

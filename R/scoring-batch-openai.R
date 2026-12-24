@@ -1,7 +1,7 @@
 batch_direct_responses <- function(run) {
   identical(run$mode, "batch_native") && identical(run$provider, "openai") &&
     identical(run$endpoint, "responses") &&
-    credential_choice(run[["model"]], c("gpt-6-luna", "gpt-6.1-terra"))
+    (batch_study_waves(run) || credential_choice(run[["model"]], c("gpt-6-luna", "gpt-6.1-terra")))
 }
 
 # V13 has no rubric native-output marker. Select the R handoff from the

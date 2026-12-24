@@ -4,7 +4,7 @@
 \alias{list_scoring_runs}
 \title{List saved scoring runs in a study directory}
 \usage{
-list_scoring_runs(path, backend = NULL)
+list_scoring_runs(path, backend = NULL, progress = NULL)
 }
 \arguments{
 \item{path}{An existing project directory, or the original directory of
@@ -12,6 +12,8 @@ one saved run.}
 
 \item{backend}{\code{NULL} for ordinary \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery, or the
 path or descriptor of a reviewed JudgmentLLM console.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 A data frame with run location, verification, last verified

@@ -4,7 +4,13 @@
 \alias{read_rubric_results}
 \title{Read JudgmentLLM rubric results offline}
 \usage{
-read_rubric_results(path, export = NULL, na_string = "NA", format = NULL)
+read_rubric_results(
+  path,
+  export = NULL,
+  na_string = "NA",
+  format = NULL,
+  progress = NULL
+)
 }
 \arguments{
 \item{path}{Path to a local normalized rubric JSONL, canonical CSV, or
@@ -20,6 +26,8 @@ Canonical CSV has its own fixed null encoding.}
 \item{format}{File format, \code{"jsonl"} or \code{"csv"}. Defaults to the format in
 \code{export} if supplied, or the file extension. The CSV header identifies
 the canonical or R-compatible view.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 A list with \code{results}, a data frame in export order, and \code{export},

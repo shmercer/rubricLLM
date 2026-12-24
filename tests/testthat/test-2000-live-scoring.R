@@ -63,18 +63,20 @@ test_that("live scoring stages the original typed config and dispatches exactly 
   withr::local_envvar(OPENAI_API_KEY = "synthetic-unrelated-live-key")
   local_mocked_bindings(
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(executable) {
+    discover_scoring_backend = function(executable, deadline = NULL) {
       expect_identical(executable, "fixture")
       checked <<- checked + 1L
       list(executable = executable, version = "0.1.0a3")
     },
-    run_backend_process = function(executable, args, env, timeout) {
+    run_backend_process = function(executable, args, env, timeout, deadline) {
       runs <<- runs + 1L
       store <- args[[5L]]
       expect_identical(executable, "fixture")
       expect_identical(args, c("run", "--config", file.path(store, "scoring.json"), "--store", store,
                               "--mock-fixture", fixture_path, "--json", "--scoring-receipt"))
-      expect_identical(timeout, 42)
+      expect_gt(timeout, 0)
+      expect_lte(timeout, 42)
+      expect_lte(scoring_remaining_time(deadline), timeout)
       expect_false("OPENAI_API_KEY" %in% names(env))
       expect_identical(read_scoring_run(store)$outcome, "unknown")
       wire <- jsonlite::read_json(args[[3L]])
@@ -107,7 +109,7 @@ test_that("live scoring stages the original typed config and dispatches exactly 
 test_that("modes, malformed keys, and mock controls are rejected before dispatch", {
   root <- withr::local_tempdir()
   store <- file.path(root, "store")
-  local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend lookup"))
+  local_mocked_bindings(discover_scoring_backend = function(...) stop("Unexpected backend lookup"))
   for (mode in list(NULL, "batch_native")) {
     spec <- if (identical(mode, "batch_native")) {
       scoring_spec("mock", "synthetic", "offline", "items.jsonl", "rubric.json",
@@ -189,7 +191,7 @@ test_that("managed bulk-live stages grouping and limits and preserves a rejected
   local_mocked_bindings(
     grouped_receipt_helper = function(...) stop("Unexpected bound lifecycle lookup"),
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       calls <<- c(calls, args[[1L]])
       store <- args[[5L]]
@@ -225,7 +227,7 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
   local_mocked_bindings(
     installed_backend_identity = function(...) NULL,
     grouped_receipt_helper = function(...) "synthetic-helper",
-    sync_grouped_receipts = function(run, files) {
+    sync_grouped_receipts = function(run, files, deadline = NULL) {
       if ("preparation-proof.json" %in% files && !sync_proof) {
         grouped_receipt_storage_error("Synthetic receipt sync failure.", run)
       }
@@ -243,7 +245,7 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
       suppressWarnings(file.link(from, to))
     },
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       command <- paste(args[1:2], collapse = " ")
       commands <<- c(commands, command)
@@ -332,7 +334,7 @@ test_that("the recovery-safe first call requires publication and retains a parti
     sync_grouped_receipts = function(...) NULL,
     link_grouped_decisions_proof = function(from, to) publish && file.link(from, to),
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       command <- paste(args[1:2], collapse = " ")
       commands <<- c(commands, command)
@@ -364,7 +366,7 @@ test_that("the recovery-safe first call requires publication and retains a parti
 
 test_that("the recovery-safe opt-in rejects unsupported requests before backend lookup", {
   store <- file.path(withr::local_tempdir(), "store")
-  local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend lookup"))
+  local_mocked_bindings(discover_scoring_backend = function(...) stop("Unexpected backend lookup"))
   spec <- live_test_spec()
   for (value in list(NA, 1, "TRUE")) {
     expect_error(score_responses(spec, store, recovery_safe = value), "`recovery_safe` must be TRUE or FALSE")
@@ -396,34 +398,85 @@ test_that("verified generative scoring defaults to one saved preparation and ori
   backend <- list(executable = "fixture", version = "0.1.0a3")
   calls <- character()
   refuse <- FALSE
+  now <- 40
   local_mocked_bindings(
-    rubricllm_backend = function(...) backend,
-    scoring_progress_capability = function(selected, capability) {
+    scoring_elapsed_time = function() now,
+    discover_scoring_backend = function(executable, managed, deadline) {
+      expect_identical(deadline, 50)
+      now <<- 42
+      backend
+    },
+    scoring_progress_capability = function(selected, capability, ...) {
       expect_identical(selected, backend)
       expect_identical(capability, "generative-original-live-v1")
       TRUE
     },
-    stage_original_scoring = function(wire, run_dir, selected, timeout) {
+    stage_original_scoring = function(wire, run_dir, selected, deadline, progress) {
       calls <<- c(calls, "prepare")
       expect_identical(selected, backend)
       expect_identical(wire$execution$mode, "bulk_live")
       expect_identical(wire$model, "gpt-6-luna")
+      expect_identical(deadline, 50)
       if (refuse) stop("Unsupported saved preparation")
+      now <<- 47
       list(store = run_dir)
     },
-    resume_scoring = function(run, selected, timeout, progress) {
+    resume_original_scoring = function(run, selected, deadline, progress) {
       calls <<- c(calls, "original start")
       expect_identical(run$store, file.path(root, "saved"))
       expect_identical(selected, backend)
+      expect_identical(scoring_remaining_time(deadline), 3)
     },
     read_scoring_run = function(location) location,
     run_backend_process = function(...) stop("Unexpected legacy dispatch")
   )
-  expect_identical(score_responses(spec, file.path(root, "saved")), file.path(root, "saved"))
+  expect_identical(score_responses(spec, file.path(root, "saved"), timeout = 10), file.path(root, "saved"))
   expect_identical(calls, c("prepare", "original start"))
   refuse <- TRUE
-  expect_error(score_responses(spec, file.path(root, "rejected")), "Unsupported saved preparation")
+  now <- 40
+  expect_error(score_responses(spec, file.path(root, "rejected"), timeout = 10), "Unsupported saved preparation")
   expect_identical(calls, c("prepare", "original start", "prepare"))
+})
+
+test_that("saved Gemini preparation stops before dispatch when staging exhausts the deadline", {
+  now <- 100
+  stage <- stage_scoring_run
+  run_dir <- file.path(withr::local_tempdir(), "run")
+  spec <- scoring_spec("gemini", "models.generate_content", "fixture", "items.jsonl", "rubric.json",
+    execution = execution_spec("live", cache_policy = "explicit"),
+    prompt = prompt_spec(structured_output = "native",
+      native_mechanism = "gemini.generate_content.response_json_schema",
+      cache_breakpoints = list(list(after = "assessment"))))
+  local_mocked_bindings(
+    scoring_elapsed_time = function() now,
+    discover_scoring_backend = function(executable, managed, deadline) {
+      expect_identical(deadline, 108)
+      now <<- 102
+      list(executable = "fixture", version = "0.1.0a3",
+           managed = list(package_payload_sha256 = strrep("a", 64L)))
+    },
+    backend_ordinary_capabilities = function(backend, deadline) {
+      expect_identical(deadline, 108)
+      now <<- 103
+      c("ordinary-native-live", "gemini-explicit-cache-live")
+    },
+    scoring_progress_capability = function(backend, capability, deadline) {
+      expect_identical(deadline, 108)
+      now <<- 104
+      TRUE
+    },
+    stage_scoring_run = function(..., deadline) {
+      expect_identical(deadline, 108)
+      run <- stage(..., deadline = deadline)
+      now <<- 108
+      run
+    },
+    scoring_lifecycle_call = function(...) stop("Unexpected prepare subprocess")
+  )
+  error <- expect_error(prepare_scoring_live(spec, run_dir, timeout = 8, progress = FALSE),
+                        class = "rubricllm_backend_timeout")
+  expect_identical(error$run$store, normalizePath(run_dir, winslash = "/"))
+  expect_null(read_scoring_run(run_dir)$original_live$source_manifest_sha256)
 })
 
 test_that("an earlier backend or explicit opt-out preserves the generative wire and path", {
@@ -433,7 +486,7 @@ test_that("an earlier backend or explicit opt-out preserves the generative wire 
     prompt = prompt_spec(file = "prompt.txt", structured_output = "text"))
   probes <- launches <- 0L
   local_mocked_bindings(
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     scoring_progress_capability = function(...) {
       probes <<- probes + 1L
       FALSE
@@ -464,7 +517,7 @@ test_that("an explicit single-question baseline uses the original wire mode", {
     request_grouping = list(mode = "single", max_questions_per_request = 1L))
   local_mocked_bindings(
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       expect_identical(args[[1L]], "run")
       grouping <- jsonlite::read_json(args[[3L]])$execution$request_grouping
@@ -483,7 +536,7 @@ test_that("bound single-question scoring requires the reviewed OpenAI Decisions 
   local_mocked_bindings(
     grouped_receipt_helper = function(...) "synthetic-helper",
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       expect_identical(args, c("installed-identity", "--json"))
       list(status = 0L, stdout = rubric_encode_json(list(
@@ -548,7 +601,7 @@ test_that("both bound Jev groupings require a handoff-compatible build before st
   local_mocked_bindings(
     grouped_receipt_helper = function(...) "synthetic-helper",
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env, ...) {
       expect_identical(args, c("installed-identity", "--json"))
       expect_false("TYPESAFE_API_KEY" %in% names(env))
@@ -579,7 +632,7 @@ test_that("public auto grouping forwards custom mock fixtures in both live modes
   local_mocked_bindings(
     grouped_receipt_helper = function(...) stop("Unexpected bound lifecycle lookup"),
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       expect_identical(args[[1L]], "run")
       expect_identical(args[6:7], c("--mock-fixture", fixture))
@@ -607,7 +660,7 @@ test_that("bound auto grouping with a cap of one requires the original preparati
     installed_backend_identity = function(...) NULL,
     grouped_receipt_helper = function(...) "synthetic-helper",
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       launches <<- c(launches, paste(args[1:2], collapse = " "))
       backend_process_error("Lost identity reply.", "rubricllm_backend_timeout")
@@ -629,13 +682,13 @@ test_that("grouped preparation never launches if the identity cannot be synchron
   local_mocked_bindings(
     installed_backend_identity = function(...) NULL,
     grouped_receipt_helper = function(...) "synthetic-helper",
-    sync_grouped_receipts = function(run, files) {
+    sync_grouped_receipts = function(run, files, deadline = NULL) {
       expect_identical(files, c("scoring.json", "run-handle.json"))
       expect_identical(read_scoring_run(store)$preparation_identity, "opaque-original")
       grouped_receipt_storage_error("Synthetic receipt sync failure.", run)
     },
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       command <- paste(args[1:2], collapse = " ")
       launches <<- c(launches, command)
@@ -654,7 +707,7 @@ test_that("grouped scoring fails closed without a receipt sync helper", {
   local_mocked_bindings(
     backend_exec_helper = function() NULL,
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     installed_backend_identity = function(...) NULL,
     run_backend_process = function(...) stop("Unexpected scoring operation")
   )
@@ -667,7 +720,7 @@ test_that("partial, rejected, interrupted, and ambiguous runs retain distinct ha
   handler <- NULL
   local_mocked_bindings(
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) handler(args[[5L]])
   )
   score <- function(name) score_responses(live_test_spec(), file.path(root, name))
@@ -723,7 +776,7 @@ test_that("live scoring scopes the explicit key and shields its output on failur
   interrupt <- FALSE
   local_mocked_bindings(
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env, ...) {
       checked <<- checked + 1L
       expect_true(identical(env[["GOOGLE_API_KEY"]], key))
@@ -801,7 +854,7 @@ test_that("only validated receipt tokens can match a selected credential", {
                       OPENAI_API_KEY = "synthetic-unrelated-key")
   local_mocked_bindings(
     common_study_backend = function(...) FALSE,
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env, ...) {
       expect_identical(env[["GOOGLE_API_KEY"]], "partial")
       expect_identical(env[["GEMINI_API_KEY"]], "synthetic-receipt-alias")
@@ -835,6 +888,7 @@ test_that("discovered managed scoring can recover its exact detached publication
   withr::local_options(list(rubricllm.backend = NULL))
   withr::local_envvar(c(RUBRICLLM_BACKEND = NA))
   withr::local_path(dirname(executable))
+  producer <- rubricllm_backend(managed = TRUE)$managed
   project <- withr::local_tempdir(tmpdir = path.expand("~"))
   input <- file.path(project, "items.csv")
   write.csv(data.frame(item_id = "001", text = "The path stayed dry."), input, row.names = FALSE)
@@ -847,8 +901,7 @@ test_that("discovered managed scoring can recover its exact detached publication
       request_grouping = list(mode = "auto", max_questions_per_request = 2L)))
   run <- score_responses(spec, file.path(project, "run"), recovery_safe = TRUE)
   expect_identical(run$outcome, "completed")
-  expect_identical(run$managed_backend_payload_sha256,
-    read_backend_pin(managed_study_backend_role)$package_payload_sha256)
+  expect_identical(run$managed_backend_payload_sha256, producer$package_payload_sha256)
   destination <- file.path(project, "detached")
   process <- run_backend_process
   lose_reply <- TRUE

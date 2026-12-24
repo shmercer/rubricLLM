@@ -1,5 +1,5 @@
-common_study_backend <- function(backend) {
-  identity <- installed_backend_identity(backend)
+common_study_backend <- function(backend, deadline = NULL) {
+  identity <- installed_backend_identity(backend, deadline)
   backend_identity_matches(identity, read_backend_pin(study_batch_backend_role)) ||
     !is.null(managed_backend_pin(identity))
 }

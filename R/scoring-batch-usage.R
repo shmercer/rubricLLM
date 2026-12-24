@@ -42,15 +42,22 @@
 #'   Use [summary()][summary.rubric_batch_audit] on an audit already in memory
 #'   for usage totals and coverage.
 #' @seealso [scoring_batch_provenance()], [scoring_usage()]
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @export
-scoring_batch_usage <- function(run, bundle_id = NULL, backend = NULL, include_retries = FALSE) {
+scoring_batch_usage <- function(run, bundle_id = NULL, backend = NULL, include_retries = FALSE,
+                                progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Batch usage")
   audit <- if (missing(bundle_id)) {
-    scoring_batch_provenance(run, backend = backend, include_retries = include_retries)
+    scoring_batch_provenance(run, backend = backend, include_retries = include_retries,
+                             progress = progress)
   } else {
     scoring_batch_provenance(run, bundle_id = bundle_id, backend = backend,
-                             include_retries = include_retries)
+                             include_retries = include_retries, progress = progress)
   }
-  batch_usage_rows(audit)
+  if (!is.null(report_progress)) report_progress("Aggregating physical usage")
+  usage <- batch_usage_rows(audit)
+  if (!is.null(report_progress)) report_progress("Verified usage ready")
+  usage
 }
 
 batch_usage_counters <- c("input_tokens", "output_tokens", "total_tokens", "cache_read_tokens",

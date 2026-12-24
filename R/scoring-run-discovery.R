@@ -11,6 +11,7 @@
 #'   one saved run.
 #' @param backend `NULL` for ordinary [rubricllm_backend()] discovery, or the
 #'   path or descriptor of a reviewed JudgmentLLM console.
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @return A data frame with run location, verification, last verified
 #'   status, model, execution mode, creation time, and planned and completed
 #'   task counts. Times are in the format reported by JudgmentLLM. Counts
@@ -40,14 +41,15 @@
 #'   the original at its recorded location if available. To analyze results
 #'   from a portable export after moving files, use [read_rubric_results()].
 #' @export
-list_scoring_runs <- function(path, backend = NULL) {
+list_scoring_runs <- function(path, backend = NULL, progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Saved scoring runs")
   root <- path.expand(scoring_value(path, "path", "path"))
   root <- tryCatch(normalizePath(root, winslash = "/", mustWork = TRUE),
                    error = function(e) NA_character_, warning = function(w) NA_character_)
   if (is.na(root) || !dir.exists(root) || identical(dirname(root), root)) {
     stop("Supply an existing project or run directory in `path`.", call. = FALSE)
   }
-  locations <- saved_run_locations(root)
+  locations <- saved_run_locations(root, report_progress)
   if (!length(locations)) return(saved_run_row()[FALSE, ])
 
   runs <- lapply(locations, saved_run_locator)
@@ -55,17 +57,23 @@ list_scoring_runs <- function(path, backend = NULL) {
   if (any(usable)) {
     inspect <- vapply(runs[usable], saved_run_can_inspect, logical(1))
     selected <- if (any(inspect)) tryCatch(saved_run_backend(backend), error = identity)
-    runs[usable] <- lapply(runs[usable], saved_run_status_row, backend = selected, root = root)
+    candidates <- runs[usable]
+    runs[usable] <- lapply(seq_along(candidates), function(index) {
+      if (!is.null(report_progress)) report_progress("Verifying saved references", index - 1L,
+                                                     length(candidates))
+      saved_run_status_row(candidates[[index]], backend = selected, root = root)
+    })
   }
   result <- do.call(rbind, runs)
   rows <- which(result$verification == "verified")
   duplicates <- rows[duplicated(result[rows, c("location", "run_id")])]
   result <- result[!seq_len(nrow(result)) %in% duplicates, , drop = FALSE]
   row.names(result) <- NULL
+  if (!is.null(report_progress)) report_progress("Saved run scan complete")
   result
 }
 
-saved_run_locations <- function(root) {
+saved_run_locations <- function(root, progress = NULL) {
   max_depth <- 4L
   max_directories <- 2048L
   max_locations <- 128L
@@ -74,6 +82,7 @@ saved_run_locations <- function(root) {
   truncated <- FALSE
   visit <- function(directory, depth) {
     visited <<- visited + 1L
+    if (!is.null(progress)) progress("Searching local run directories")
     if (file.access(directory, mode = 5L) != 0L) {
       locations <<- c(locations, directory)
       return(invisible(NULL))

@@ -9,26 +9,20 @@ vignette: >
 
 ## Set up a study in R or RStudio
 
-Install the reviewed R packages in your project library. Ask the study
-maintainer for the matching offline JudgmentLLM bundle and its installation
-command. Follow [Install JudgmentLLM for R](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/install-judgmentllm-for-r.md).
-The installer checks the build and runtime and prints a selection command
-for both R packages. There is no public managed bundle download for every
-platform yet.
-
-Restart R or RStudio. Paste the printed selection if the shared console is
-not already on your PATH. Confirm that both packages find the same reviewed
-executable and verify managed support.
+Install rubricLLM and R dependencies from your project's package source as
+usual. In R or RStudio run the check for the provider you plan to use.
 
 ```{r managed-study-setup, eval=FALSE}
-rubricLLM::check_setup(quiet = FALSE)
-pairwiseLLM::check_setup(quiet = FALSE)
-rubricLLM::rubricllm_backend(managed = TRUE)
-pairwiseLLM::pairwisellm_backend(managed = TRUE)
+rubricLLM::check_setup(provider = "openai", quiet = FALSE)
 ```
 
+The package finds compatible JudgmentLLM installations automatically. If it
+cannot find a usable backend, get the compatible setup bundle for your
+computer, follow [Install JudgmentLLM for R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md),
+and run the check again. You can share one installation with pairwiseLLM.
+
 For a new managed run, choose a private writable directory owned by your
-account on local ext4 with barriers (Linux), APFS (Intel macOS), or fixed
+account on local ext4 with barriers (Linux), APFS (macOS), or fixed
 NTFS (Windows). Use a short location under your Windows user profile.
 You can keep the RStudio project and source files in their usual locations
 and pass this separate active path as `run_dir`. Preparation checks the
@@ -42,7 +36,8 @@ Save a detached cut for offline analysis. Start with the editable synthetic stud
 
 Set `options(rubricllm.backend = "/absolute/path/to/judgmentllm")` for the
 session or set `RUBRICLLM_BACKEND` to the console path. Discovery tries the
-explicit path, then the option, then the environment variable, then `PATH`.
+explicit path, then the option, then the environment variable, then searches
+the installed console locations.
 On Windows select the console `.exe`. To diagnose a particular installation
 without changing your session, pass its console path as `executable`.
 

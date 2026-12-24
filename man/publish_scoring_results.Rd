@@ -8,13 +8,22 @@
 publish_scoring_results(
   run,
   backend = NULL,
-  save_reference = FALSE,
+  save_reference = NULL,
   destination = NULL,
   cut_id = NULL,
-  recover = FALSE
+  recover = FALSE,
+  progress = NULL,
+  timeout = 3600
 )
 
-scoring_results(run, handoff_sha256, backend = NULL, destination = NULL)
+scoring_results(
+  run,
+  handoff_sha256,
+  backend = NULL,
+  destination = NULL,
+  progress = NULL,
+  timeout = 3600
+)
 }
 \arguments{
 \item{run}{The original live or managed bulk-live Decisions handle from
@@ -28,11 +37,12 @@ An explicit executable path or \code{\link[=rubricllm_backend]{rubricllm_backend
 precedence. The common reviewed backend is
 \code{consolidated_native_batch_backend} in \code{compatibility.json}.}
 
-\item{save_reference}{Logical. Set to \code{TRUE} to save one result reference
-beside the original run handle. The default returns the publication
-digest without saving a reference.}
+\item{save_reference}{Logical or \code{NULL}. By default an ordinary managed
+publication saves a result reference beside the original run handle.
+Set \code{TRUE} to save an explicit publication or \code{FALSE} to leave it detached.}
 
 \item{destination}{Separate output directory for a managed Decisions export.
+Omit it to use the saved reference's directory or an adjacent results directory.
 To reopen it without the active store, supply the original run handle,
 publication digest and export directory explicitly.}
 
@@ -46,6 +56,10 @@ named receipt and returns its verified digest without selecting a new cut.
 If the receipt is absent and a sealed ID was reported, use \code{cut_id}
 instead. Keep the original store and destination for reconciliation if
 neither is available.}
+
+\item{progress}{Logical scalar or \code{NULL} for the interactive default.}
+
+\item{timeout}{Seconds to allow for the local backend publication or open command.}
 
 \item{handoff_sha256}{The digest returned by \code{\link[=publish_scoring_results]{publish_scoring_results()}}.
 Omit it to read the result reference saved for the original run.}
@@ -90,9 +104,10 @@ validation and synchronization.
 Managed reopening checks the sealed export against the original handle.
 Historical reopening verifies the saved cut in the original store on
 stable local Linux storage (verified on ext4).
-The backend caps the receipt at 16 KiB, metadata at 1 MiB per file and
-each JSONL file at 16 MiB. R checks the exact bytes it consumes against
-the verified cut and preserves missing scores, selections and explanations.
+The receipt and metadata have separate size limits. R reads checked JSONL
+snapshots in bounded chunks, with a 16 MiB limit per record. It preserves
+missing scores, selections and explanations. Published cut sizes also
+depend on the verified backend.
 Gemini and Jev results retain the ordered native probabilities, provider expected
 index, code-weighted expected score, modal category and supplied confidence
 in their respective normalized fields.

@@ -2,7 +2,8 @@
 #'
 #' Find the selected console and check its version and installed build identity
 #' offline. Use a trusted installation. Discovery follows [rubricllm_backend()]
-#' and keeps the selected console even when the check finds a problem.
+#' and prefers a compatible managed installation when available.
+#' The check reports problems with an explicitly selected console.
 #'
 #' @param provider Optional exact lowercase JudgmentLLM provider ID for a
 #'   local API-key presence check (see [check_llm_api_keys()]). The check uses
@@ -55,7 +56,7 @@ check_setup <- function(provider = NULL, executable = NULL,
   }
 
   backend <- tryCatch(
-    rubricllm_backend(executable),
+    ordinary_scoring_backend(executable),
     rubricllm_backend_not_found = function(e) e,
     rubricllm_backend_process_error = function(e) e,
     rubricllm_backend_version_failed = function(e) e,
@@ -83,13 +84,14 @@ setup_backend_status <- function(backend) {
   if (inherits(backend, "rubricllm_backend_not_found")) {
     missing <- identical(backend$source, "`PATH`")
     description <- if (missing) {
-      "JudgmentLLM was not found on PATH."
+      "No JudgmentLLM installation was found."
     } else {
       paste("The JudgmentLLM selection from", backend$source, "is not usable.")
     }
     return(list(
       status = if (missing) "missing" else "unusable",
-      message = paste(description, "See the Backend Setup guide to select a reviewed console."),
+      message = paste(description,
+        "Follow the Backend Setup vignette to install JudgmentLLM once, then run check_setup() again."),
       version = NULL
     ))
   }

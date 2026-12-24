@@ -48,9 +48,11 @@
 #'   including separate retries. Result, question, and member references are
 #'   preserved in their original form. Unknown and unreported evidence remains
 #'   `NULL`. The reader does not open retained prompts or provider responses.
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @export
 read_rubric_audit <- function(path, run_dir = NULL, max_companion_bytes = 16L * 1024L^2,
-                             usage_only = FALSE) {
+                             usage_only = FALSE, progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Scoring audit")
   if (!result_count(max_companion_bytes) || max_companion_bytes >= .Machine$integer.max) {
     stop("`max_companion_bytes` must be a nonnegative whole number below .Machine$integer.max.",
          call. = FALSE)
@@ -61,7 +63,8 @@ read_rubric_audit <- function(path, run_dir = NULL, max_companion_bytes = 16L * 
   path <- assessment_text(path, "path", 1L)
   bytes <- read_audit_manifest_bytes(path)
   manifest <- result_json(rubric_decode_text(bytes, "Audit"), "Audit manifest")
-  read_audit_bundle(manifest, path, run_dir, max_companion_bytes, usage_only)
+  read_audit_bundle(manifest, path, run_dir, max_companion_bytes, usage_only,
+                    progress = report_progress)
 }
 
 read_audit_manifest_bytes <- function(path) {
@@ -272,7 +275,7 @@ read_audit_bytes <- function(path, size) {
 }
 
 read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questions = FALSE,
-                               progress = NULL) {
+                               progress = NULL, stream = FALSE) {
   artifact <- entry[["artifact"]]
   if (!identical(entry[["schema_version"]], 1L) || !result_count(entry[["rows"]]) ||
       !is.list(artifact) || anyDuplicated(names(artifact)) ||
@@ -293,6 +296,13 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questio
   if (!is.null(progress)) {
     progress(sprintf("Reading and verifying %s (%.2f MiB)", entry[["name"]], byte_length / 1024^2))
   }
+  if (stream && byte_length > 16L * 1024L^2) {
+    resolved <- audit_resolved_path(path, entry[["name"]])
+    if (!fs::path_has_parent(resolved, audit_resolved_path(run_dir, entry[["name"]])) ||
+        audit_regular_file_size(resolved, entry[["name"]]) != byte_length) mismatch()
+    return(read_streamed_audit_records(entry, resolved, mismatch, progress))
+  }
+  if (stream) max_bytes <- 16L * 1024L^2
   if (is.null(max_bytes)) {
     if (file.size(result_file(path)) != byte_length) mismatch()
     bytes <- readBin(path, "raw", n = byte_length)
@@ -307,7 +317,7 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questio
     if (project_questions) max_bytes <- 32L * 1024L^2
     if (byte_length > max_bytes) oversized()
     path <- audit_resolved_path(path, label)
-    if (!fs::path_has_parent(path, run_dir)) {
+    if (!fs::path_has_parent(path, audit_resolved_path(run_dir, label))) {
       stop(label, " must resolve inside the audit run directory.", call. = FALSE)
     }
     size <- audit_regular_file_size(path, label)
@@ -330,6 +340,34 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questio
     stop(entry[["name"]], " does not match its published record count or shape.", call. = FALSE)
   }
   records
+}
+
+read_streamed_audit_records <- function(entry, path, mismatch, progress) {
+  directory <- tempfile("rubric-verified-cut-")
+  if (!dir.create(directory, mode = "0700")) {
+    stop("Cannot create temporary space for the verified Decisions cut.", call. = FALSE)
+  }
+  on.exit(unlink(directory, recursive = TRUE))
+  snapshot <- file.path(directory, "cut.jsonl")
+  artifact <- entry[["artifact"]]
+  size <- artifact[["byte_length"]]
+  on_bytes <- if (!is.null(progress)) function(written) {
+    progress(paste("Copying", entry[["name"]]), written, size, unit = "bytes")
+  }
+  copy_audit_bytes(path, snapshot, size, 256L * 1024L, mismatch, progress = on_bytes)
+  if (!is.null(progress)) progress(paste("Verifying", entry[["name"]]))
+  if (!identical(digest::digest(snapshot, algo = "sha256", file = TRUE), artifact[["sha256"]])) {
+    mismatch()
+  }
+  chunks <- list()
+  original_scoring_scan(snapshot, entry[["rows"]], mismatch, function(lines, at) {
+    batch <- lapply(lines, result_json, where = entry[["name"]])
+    if (!all(vapply(batch, live_object, logical(1)))) mismatch()
+    chunks[[length(chunks) + 1L]] <<- batch
+    if (!is.null(progress)) progress(paste("Parsing", entry[["name"]]),
+                                      at[[length(at)]], entry[["rows"]])
+  })
+  as.list(unlist(chunks, recursive = FALSE, use.names = FALSE))
 }
 
 read_audit_usage_questions <- function(path, artifact, rows, mismatch) {
@@ -373,17 +411,19 @@ read_audit_usage_questions <- function(path, artifact, rows, mismatch) {
   as.list(unlist(chunks, recursive = FALSE, use.names = FALSE))
 }
 
-copy_audit_bytes <- function(path, snapshot, size, chunk_size, mismatch) {
+copy_audit_bytes <- function(path, snapshot, size, chunk_size, mismatch, progress = NULL) {
   input <- file(path, "rb")
   on.exit(close(input))
   output <- file(snapshot, "wb")
   on.exit(close(output), add = TRUE)
-  while (size > 0L) {
-    n <- min(size, chunk_size)
+  remaining <- size
+  while (remaining > 0L) {
+    n <- min(remaining, chunk_size)
     bytes <- readBin(input, "raw", n = n)
     if (length(bytes) != n) mismatch()
     writeBin(bytes, output)
-    size <- size - n
+    remaining <- remaining - n
+    if (!is.null(progress)) progress(size - remaining)
   }
   if (length(readBin(input, "raw", n = 1L))) mismatch()
 }

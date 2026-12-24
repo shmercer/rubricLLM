@@ -11,7 +11,9 @@ rubricllm_backend(executable = NULL, managed = FALSE)
 Use an absolute path or an explicit relative path such as
 \code{./.venv/bin/judgmentllm}. On Windows select the console \code{.exe}.}
 
-\item{managed}{Require the exact shared managed wheel and native runtime.}
+\item{managed}{Verify the reviewed managed backend and compatible native runtime.
+When discovery uses only \code{PATH}, prefer the current reviewed managed build.
+Use a compatible supported fallback when the current build is unavailable.}
 }
 \value{
 A list with \code{executable} (an absolute path) and \code{version} (the

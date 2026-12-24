@@ -75,8 +75,10 @@ test_that("audit progress leaves JSONL records and error offsets unchanged", {
   expect_null(batch_read_progress(FALSE))
   now <- 0
   progress <- batch_read_progress(TRUE, clock = function() c(elapsed = now))
-  expect_message(progress("Opening verified evidence"), "Batch | Opening verified evidence.", fixed = TRUE)
-  expect_no_message(progress("Parsing", 1024, 2050))
+  expect_message(progress("Opening verified evidence"), "Batch | Opening verified evidence", fixed = TRUE)
+  expect_message(progress("Parsing", 1024, 2050), "1024/2050 records", fixed = TRUE)
   now <- 3
+  expect_no_message(progress("Parsing", 1500, 2050))
+  now <- 15
   expect_message(progress("Parsing", 2048, 2050), "2048/2050 records", fixed = TRUE)
 })

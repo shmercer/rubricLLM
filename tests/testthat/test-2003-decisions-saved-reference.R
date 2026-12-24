@@ -3,13 +3,39 @@ test_that("legacy ordinary and unsealed bound Decisions fail before backend look
               mode = "live", decisions_reference_version = 1L)
   local_mocked_bindings(scoring_run_backend = function(...) stop("Unexpected backend lookup"))
   expect_error(scoring_lifecycle_target(run, NULL), class = "rubricllm_run_identity_error")
+  expect_error(scoring_lifecycle_target(run, NULL, inspect = TRUE, allow_unsealed_status = TRUE),
+               class = "rubricllm_run_identity_error")
   run$decisions_reference_version <- NULL
   run$provider <- "openai"
   run$endpoint <- "decisions"
   run$schema_version <- 1L
   expect_error(scoring_lifecycle_target(run, NULL), class = "rubricllm_run_identity_error")
+  expect_error(scoring_lifecycle_target(run, NULL, inspect = TRUE, allow_unsealed_status = TRUE),
+               class = "rubricllm_run_identity_error")
   run$schema_version <- 2L
   expect_error(scoring_lifecycle_target(run, NULL), class = "rubricllm_run_identity_error")
+})
+
+test_that("historical Decisions capability probes share the original execution deadline", {
+  deadline_expected <- scoring_deadline(20)
+  backend <- list(executable = "reviewed-console")
+  run <- list(provider = "openai", endpoint = "decisions", mode = "live")
+  probes <- character()
+  local_mocked_bindings(
+    run_backend_process = function(executable, args, ..., deadline) {
+      expect_identical(deadline, deadline_expected)
+      probes <<- c(probes, paste(args, collapse = " "))
+      list(status = 0L, stdout = "Start or recover an eligible Decisions preparation")
+    },
+    installed_backend_identity = function(backend, deadline) {
+      expect_identical(deadline, deadline_expected)
+      probes <<- c(probes, "installed identity")
+      pin <- read_backend_pin(decisions_results_roles[[1L]])
+      list(package_version = pin$version, package_payload_sha256 = pin$package_payload_sha256)
+    }
+  )
+  expect_true(grouped_decisions_can_start(run, backend, deadline_expected))
+  expect_identical(probes, c("runs start --help", "installed identity"))
 })
 
 test_that("ordinary Decisions receipts require the closed receipt run ID format", {

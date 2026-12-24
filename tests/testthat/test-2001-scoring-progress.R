@@ -56,23 +56,32 @@ test_that("a display error or short write ends reporting and retains interrupts"
   expect_s3_class(tryCatch(feed(reader), interrupt = identity), "interrupt")
 })
 
-test_that("Windows progress drains separately from the control reply", {
+test_that("Windows managed Decisions progress arrives before the control reply", {
   skip_if_not(.Platform$OS.type == "windows")
   skip_if_not_installed("processx", "3.9.0")
   launcher <- file.path(R.home(), "bin", "Rscript.exe")
   fixture <- tempfile(fileext = ".R")
-  withr::defer(unlink(fixture))
+  marker <- tempfile()
+  withr::defer(unlink(c(fixture, marker)))
+  frame <- '{"schema_version":1,"event":"decisions_progress","mode":"bulk_live","stage":"executing","elapsed_seconds":15,"local":null}'
   writeLines(c(
     'writeLines("private diagnostic", stderr())',
-    paste0("writeLines(", sQuote(scoring_progress_test_frame, q = FALSE), ", stderr())"),
+    paste0("writeLines(", sQuote(frame, q = FALSE), ", stderr())"),
+    "flush(stderr())",
+    "Sys.sleep(1)",
+    'writeLines("ready", commandArgs(TRUE)[[1L]])',
     'writeLines("control")'
   ), fixture)
   rendered <- character()
+  before_reply <- FALSE
   reader <- scoring_progress_reader(function(line) {
     rendered <<- c(rendered, line)
+    before_reply <<- !file.exists(marker)
     raw()
-  })
-  reply <- run_backend_process(launcher, c("--vanilla", fixture), stderr_callback = reader)
+  }, decisions_mode = "bulk_live")
+  reply <- run_backend_process(launcher, c("--vanilla", fixture, marker), stderr_callback = reader)
+  expect_true(before_reply)
+  expect_true(file.exists(marker))
   expect_match(rendered, "^Scoring executing")
   expect_identical(reply$status, 0L)
   expect_match(reply$stdout, "^control\r?\n$")
@@ -119,4 +128,42 @@ test_that("scoring progress probes the selected backend only for eligible calls"
   reply$status <- 2L
   reply$stdout <- paste0('["', token, '"]')
   expect_false(check(TRUE))
+})
+
+test_that("a material phase is visible before return while stdout stays machine-readable", {
+  skip_if_not_installed("processx", "3.9.0")
+  if (.Platform$OS.type == "unix") skip_if(is.null(backend_exec_helper()))
+  local_mocked_bindings(rubric_interactive = function() FALSE)
+  path <- tempfile(fileext = ".R")
+  marker <- tempfile()
+  withr::defer(unlink(c(path, marker)))
+  writeLines(c("Sys.sleep(0.5)",
+               'writeLines("ready", commandArgs(TRUE)[[1L]])',
+               'cat("{\\"status\\":\\"ok\\"}\\n")'), path)
+  argv <- c("--vanilla", path, marker)
+  rscript <- file.path(R.home(), "bin", if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  messages <- character()
+  time <- 0L
+  clock <- function() {
+    time <<- time + 15L
+    c(elapsed = time)
+  }
+  for (enabled in c(TRUE, FALSE)) {
+    report <- scoring_work_progress(enabled, "Scoring", clock)
+    reply <- withCallingHandlers({
+      if (!is.null(report)) report("Verifying original results")
+      run_backend_process(rscript, argv, timeout = 5, on_poll = report)
+    }, message = function(condition) {
+      if (!length(messages)) expect_false(file.exists(marker))
+      messages <<- c(messages, conditionMessage(condition))
+      invokeRestart("muffleMessage")
+    })
+    expect_identical(jsonlite::parse_json(reply$stdout), list(status = "ok"))
+    expect_true(file.exists(marker))
+    unlink(marker)
+    if (enabled) {
+      expect_true(sum(grepl("Verifying original results", messages, fixed = TRUE)) >= 2)
+    } else expect_length(messages, 0L)
+    messages <- character()
+  }
 })

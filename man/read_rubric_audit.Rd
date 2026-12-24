@@ -8,7 +8,8 @@ read_rubric_audit(
   path,
   run_dir = NULL,
   max_companion_bytes = 16L * 1024L^2,
-  usage_only = FALSE
+  usage_only = FALSE,
+  progress = NULL
 )
 }
 \arguments{
@@ -27,6 +28,8 @@ physical companion.}
 
 \item{usage_only}{If \code{TRUE}, retain only the question fields needed by
 \code{\link[=scoring_usage]{scoring_usage()}} in a synthetic Decisions v1 rubric bundle.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 A list with the original parsed \code{manifest} and its JSONL companions.

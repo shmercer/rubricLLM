@@ -29,3 +29,53 @@ test_that("invalid version output is rejected without echoing it", {
     )
   }
 })
+
+test_that("ordinary capability discovery is versioned, offline and model-independent", {
+  envelope <- list(schema_version = 1L, status = "ok", command = "capabilities",
+                   artifacts = structure(list(), names = character()), data = list(capability_contract_version = 1L,
+                               features = list("ordinary-native-batch", "openai-explicit-cache-batch",
+                                               "gemini-explicit-cache-live", "gemini-explicit-cache-batch")))
+  local_mocked_bindings(
+    run_backend_process = function(executable, args, env, timeout, ...) {
+      expect_identical(args, c("capabilities", "--json"))
+      expect_false("OPENAI_API_KEY" %in% names(env))
+      list(status = 0L, stdout = rubric_encode_json(envelope))
+    }
+  )
+  advertised <- backend_ordinary_capabilities(list(executable = "test-console"))
+  expect_identical(advertised, unlist(envelope$data$features))
+  expect_true(backend_ordinary_cache_feature("gemini", "live") %in% advertised)
+  expect_true(backend_ordinary_cache_feature("gemini", "batch") %in% advertised)
+  input <- list(provider = "openai", endpoint = "responses", mode = "batch_native",
+                model = "gpt-6-luna-fixture-new")
+  expect_true(batch_study_route(input, ordinary = TRUE))
+  expect_false(batch_study_route(input, ordinary = FALSE))
+  expect_false(batch_study_route(modifyList(input, list(endpoint = "decisions")), ordinary = TRUE))
+  envelope$data$capability_contract_version <- 2L
+  expect_identical(backend_ordinary_capabilities(list(executable = "test-console")), character())
+})
+
+test_that("managed compatibility still checks the reviewed backend and platform", {
+  platform <- switch(unname(Sys.info()[["sysname"]]), Linux = "linux", Darwin = "darwin",
+                     Windows = "win32")
+  skip_if(is.null(platform))
+  pin <- list(version = "0.1.0a3", package_payload_sha256 = strrep("a", 64),
+              managed_runtime_contract_version = 1L)
+  data <- list(managed_installation_version = 2L, managed_runtime_contract_version = 1L,
+               package_version = pin$version, package_payload_sha256 = pin$package_payload_sha256,
+               managed_runtime_profile_id = strrep("b", 64), runtime_archive_sha256 = NULL,
+               runtime_platform = platform, runtime_architecture = "arm64",
+               runtime_python_version = "3.13.1", runtime_sqlite_version = "3.55.1",
+               runtime_filesystem = "native")
+  local_mocked_bindings(run_backend_process = function(...) {
+    report <- list(schema_version = 1L, command = "installed-identity", status = "ok",
+                   artifacts = structure(list(), names = character()), data = data)
+    list(status = 0L, stdout = rubric_encode_json(report))
+  })
+  backend <- list(executable = "test-console")
+  expect_identical(verify_managed_backend(backend, pin)$runtime_python_version, "3.13.1")
+  expect_error(verify_managed_backend(backend, pin[names(pin) != "managed_runtime_contract_version"]),
+               class = "rubricllm_managed_backend_unavailable")
+  data$package_payload_sha256 <- strrep("c", 64)
+  expect_error(verify_managed_backend(backend, pin), class = "rubricllm_managed_backend_unavailable")
+})

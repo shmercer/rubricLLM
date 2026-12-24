@@ -7,7 +7,9 @@
 #' @param api_key Optional explicit key for the original route. It goes only
 #'   in the resume subprocess environment. Use the original provider/account
 #'   context for recovery.
-#' @param timeout Positive finite time limit in seconds for the resume process.
+#' @param timeout Optional positive elapsed limit in seconds for discovery,
+#'   verification and continuation together. The default supplies no overall
+#'   deadline for continuation. Provider request timeouts still apply.
 #' @param mock_fixture Original synthetic fixture file, if supplied to
 #'   [score_responses()].
 #' @param retry_task_ids Optional character vector of distinct task IDs from
@@ -38,6 +40,11 @@
 #'   `data$unresolved_submissions`, `data$submission_certainty`,
 #'   `data$executor_active` and `data$recovery_required` alongside
 #'   `run_status`. The saved handle remains the receipt of the original launch.
+#'   For Gemini named caching, `data$gemini_cache_usage`, when available,
+#'   reports confirmed resources, unresolved and rejected creation attempts,
+#'   and any creation intents proven to remain unsent. It also reports prefix
+#'   tokens and estimated storage token-seconds when available. Actual charges
+#'   can remain unknown. Keep the saved run if cache creation is unresolved.
 #' @details `scoring_status()` reads committed local state without credentials
 #'   or the original assessment files. If the launch outcome is unknown or
 #'   interrupted and the receipt lacks an ID, status can show the sole matching
@@ -112,6 +119,7 @@ scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
   }
   if (run$mode == "batch_native") {
     status <- scoring_batch_status(run, backend, original_job_offset = as.integer(original_job_offset))
+    if (interactive()) report_gemini_cache_recovery(status$data)
     if (interactive() && !is.null(status$data$original_progress)) {
       jobs <- status$data$original_progress
       message(sprintf("Batch originals: %d prepared, %d accepted, %d unsubmitted, %d uncertain.",
@@ -144,20 +152,54 @@ scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
     return(status)
   }
   if (original_job_offset != 0L) batch_unsupported("Job paging requires a study Batch run.", run)
-  target <- scoring_lifecycle_target(run, backend, inspect = TRUE)
+  target <- scoring_lifecycle_target(run, backend, inspect = TRUE, allow_unsealed_status = TRUE)
   if (is.null(target$run$run_id)) {
     return(list(candidate_run_id = target$status$run_id, candidate_status = target$status))
   }
+  if (interactive()) report_gemini_cache_recovery(target$status$data)
   target$status
+}
+
+valid_gemini_cache_usage <- function(usage, provider) {
+  if (is.null(usage)) return(TRUE)
+  counts <- c("create_intents", "confirmed_resources", "unresolved_creates",
+              "rejected_creates", "resources_with_usage", intersect("unsent_creates", names(usage)))
+  estimates <- c("confirmed_prefix_tokens", "estimated_storage_token_seconds")
+  schema <- intersect("schema_version", names(usage))
+  if (!identical(provider, "gemini") ||
+      !result_has_fields(usage, c(schema, "usage_version", counts, estimates, "actual_charge_usd")) ||
+      (length(schema) && !identical(usage$schema_version, 1L)) ||
+      !identical(usage$usage_version, 1L) ||
+      !all(vapply(usage[counts], result_count, logical(1))) ||
+      !all(vapply(usage[estimates], function(value) is.null(value) || result_count(value), logical(1)))) {
+    return(FALSE)
+  }
+  charge <- usage$actual_charge_usd
+  (is.null(charge) || (result_number(charge) && charge >= 0)) &&
+    usage$resources_with_usage <= usage$confirmed_resources &&
+    sum(usage$confirmed_resources, usage$unresolved_creates, usage$rejected_creates,
+        usage$unsent_creates %||% 0L) <= usage$create_intents
+}
+
+gemini_cache_recovery_guidance <- function(data) {
+  unresolved <- data$gemini_cache_usage$unresolved_creates
+  if (!is.null(unresolved) && unresolved > 0) {
+    "Gemini cache creation is unresolved and may have incurred a charge. Keep the saved run and reconcile the original creation evidence before continuing."
+  }
+}
+
+report_gemini_cache_recovery <- function(data) {
+  hint <- gemini_cache_recovery_guidance(data)
+  if (!is.null(hint)) message(hint)
 }
 
 #' @rdname scoring_status
 #' @export
-resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
+resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = NULL,
                            mock_fixture = NULL, retry_task_ids = NULL, retry_id = NULL,
                            allow_completed = FALSE, use_frozen_snapshot = FALSE, progress = NULL,
                            max_new_requests = NULL) {
-  live_timeout(timeout)
+  deadline <- scoring_deadline(timeout)
   if (!is.null(progress) && !live_flag(progress)) {
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
@@ -182,8 +224,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
       stop("Sealed generative continuation uses original requests, original inputs, and the configured credential.",
            call. = FALSE)
     }
-    return(start_original_scoring(scoring_lifecycle_target(run, backend), timeout,
-                                  progress, max_new_requests))
+    return(resume_original_scoring(run, backend, deadline, progress, max_new_requests))
   }
   if (grouped_decisions_handle(run)) {
     if (!is.null(retry_task_ids) || isTRUE(use_frozen_snapshot) ||
@@ -193,8 +234,8 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
         run
       )
     }
-    target <- scoring_lifecycle_target(run, backend)
-    if (!grouped_decisions_can_start(target$run, target$backend)) {
+    target <- scoring_lifecycle_target(run, backend, deadline = deadline)
+    if (!grouped_decisions_can_start(target$run, target$backend, deadline)) {
       grouped_decisions_unsupported(
         paste(c(
           "Bound production rubric dispatch is unavailable for this route on the selected backend.",
@@ -204,7 +245,8 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
         target$run
       )
     }
-    return(start_grouped_decisions(target, timeout, progress))
+    return(start_grouped_decisions(target, scoring_remaining_time(deadline, run), progress,
+                                   deadline = deadline))
   }
   if (identical(run$mode, "bulk_live") && !is.null(retry_task_ids)) {
     stop(errorCondition("Explicit retry requires an ordinary live run on the reviewed JudgmentLLM pin.",
@@ -215,7 +257,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
     stop(errorCondition("Explicit production retry requires backend verification of the original provider account. See JudgmentLLM #144.",
                         class = "rubricllm_scoring_retry_unsupported", run = run))
   }
-  target <- scoring_lifecycle_target(run, backend)
+  target <- scoring_lifecycle_target(run, backend, deadline = deadline)
   run <- target$run
   config_args <- if (!use_frozen_snapshot) {
     config <- file.path(run$store, "scoring.json")
@@ -228,7 +270,8 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = 3600,
   fixture_args <- live_fixture_args(run, mock_fixture)
   scoring_lifecycle_call("resume", run, target$backend,
                          extra = c(config_args, frozen_args, retry_args, fixture_args),
-                         api_key = api_key, timeout = timeout)
+                         api_key = api_key, timeout = scoring_remaining_time(deadline, run),
+                         deadline = deadline)
 }
 
 scoring_retry_args <- function(task_ids, retry_id, allow_completed) {
@@ -314,14 +357,19 @@ reject_batch_in_live_lifecycle <- function(run) {
   }
 }
 
-scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
+scoring_lifecycle_target <- function(run, backend, inspect = FALSE, deadline = NULL,
+                                     allow_unsealed_status = FALSE) {
   reject_batch_in_live_lifecycle(run)
-  if (unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
+  # Early OpenAI launch receipts could lose their run ID on interruption.
+  # Only status can look up the sole candidate for that historical receipt.
+  interrupted_openai <- allow_unsealed_status && openai_decisions_route(run) &&
+    !ordinary_decisions_handle(run) && is.null(run$run_id) && identical(run$outcome, "unknown")
+  if (!interrupted_openai && unsealed_decisions_handle(run)) require_saved_decisions_seal(run)
   if (grouped_decisions_handle(run)) {
     require_saved_decisions_seal(run)
     if (is.null(run$preparation_identity)) grouped_decisions_identity_error(run)
-    backend <- scoring_run_backend(run, backend)
-    return(prove_grouped_decisions(run, backend, inspect = inspect))
+    backend <- scoring_run_backend(run, backend, deadline)
+    return(prove_grouped_decisions(run, backend, inspect = inspect, deadline = deadline))
   }
   identity_error <- function(message) {
     stop(errorCondition(message, class = "rubricllm_run_identity_error", run = run))
@@ -336,9 +384,10 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
     }
   }
 
-  backend <- scoring_run_backend(run, backend)
+  backend <- scoring_run_backend(run, backend, deadline)
   if (is.null(run_id)) {
-    page <- scoring_lifecycle_call(c("runs", "list"), run, backend, extra = c("--limit", "2"))
+    page <- scoring_lifecycle_call(c("runs", "list"), run, backend, extra = c("--limit", "2"),
+                                   deadline = deadline)
     records <- page$data[["runs"]]
     if (length(records) != 1L || !is.null(page$data[["next_cursor"]])) {
       identity_error("The original store does not identify a sole candidate. Inspect it with JudgmentLLM runs list.")
@@ -352,7 +401,7 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
     }
     run_id <- record[["run_id"]]
   }
-  status <- scoring_lifecycle_call(c("runs", "status"), run, backend, run_id = run_id)
+  status <- scoring_lifecycle_call(c("runs", "status"), run, backend, run_id = run_id, deadline = deadline)
   if (original_scoring_run(run)) {
     verify_original_scoring_reference(run, status)
   } else if (!is.null(status$data[["generative_run"]])) {
@@ -361,21 +410,33 @@ scoring_lifecycle_target <- function(run, backend, inspect = FALSE) {
   # A legacy receipt may lack a schema marker or its staged configuration.
   # Backend status may identify a Decisions run, but cannot provide its seal
   # as authorization for any action.
-  if (!is.null(status$data[["saved_run"]]) || !is.null(status$data[["decisions"]])) {
+  if (!allow_unsealed_status &&
+      (!is.null(status$data[["saved_run"]]) || !is.null(status$data[["decisions"]]))) {
     require_saved_decisions_seal(run)
   }
   list(run = run, backend = backend, status = status)
 }
 
-scoring_run_backend <- function(run, backend) {
+scoring_run_backend <- function(run, backend, deadline = NULL) {
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
-  backend <- rubricllm_backend(backend)
+  check <- function(path) {
+    selected <- if (is.null(deadline)) rubricllm_backend(path) else discover_scoring_backend(path, deadline = deadline)
+    check_scoring_run_backend(run, selected, deadline)
+  }
+  if (!is.null(run$managed_backend_payload_sha256) && implicit_backend_selection(backend)) {
+    matched <- find_compatible_backend(check, deadline = deadline)
+    if (!is.null(matched)) return(matched)
+  }
+  check(backend)
+}
+
+check_scoring_run_backend <- function(run, backend, deadline = NULL) {
   if (!identical(backend$version, run$backend_version)) {
     stop(errorCondition("Use the backend version recorded in the original scoring handle.",
                         class = "rubricllm_unsupported_backend_version", run = run))
   }
   if (!is.null(run$managed_backend_payload_sha256)) {
-    backend$managed <- verify_managed_backend(backend)
+    backend$managed <- verify_managed_backend(backend, deadline = deadline)
     if (!identical(backend$managed$package_payload_sha256, run$managed_backend_payload_sha256)) {
       managed_backend_error("Use the exact managed JudgmentLLM backend recorded for this run.")
     }
@@ -385,7 +446,7 @@ scoring_run_backend <- function(run, backend) {
 
 scoring_lifecycle_call <- function(command, run, backend, extra = character(),
                                    api_key = NULL, timeout = 30, run_id = run$run_id,
-                                   stderr_callback = NULL) {
+                                   stderr_callback = NULL, on_poll = NULL, deadline = NULL) {
   name <- paste(command, collapse = " ")
   args <- c(command, if (!is.null(run_id)) c("--run", run_id),
             "--store", run$store, extra, "--json")
@@ -393,16 +454,17 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     if (name %in% c("resume", "runs resume")) {
       provider <- if (run$provider != "mock") run$provider
       run_backend_credential_process(backend$executable, args, provider, api_key, timeout = timeout,
-                                     stderr_callback = stderr_callback)
+                                     stderr_callback = stderr_callback, on_poll = on_poll, deadline = deadline)
     } else if (identical(name, "runs start") &&
                (bound_rubric_decisions_route(run) || original_scoring_run(run))) {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      check_configured = TRUE, timeout = timeout,
-                                     stderr_callback = stderr_callback)
+                                     stderr_callback = stderr_callback, on_poll = on_poll, deadline = deadline)
     } else if (!is.null(stderr_callback)) {
-      run_backend_process(backend$executable, args, timeout = timeout, stderr_callback = stderr_callback)
+      run_backend_process(backend$executable, args, timeout = timeout, stderr_callback = stderr_callback,
+                          on_poll = on_poll, deadline = deadline)
     } else {
-      run_backend_process(backend$executable, args, timeout = timeout)
+      run_backend_process(backend$executable, args, timeout = timeout, on_poll = on_poll, deadline = deadline)
     },
     rubricllm_backend_process_error = function(e) {
       e$run <- run
@@ -425,6 +487,7 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     if (original_scoring_run(run)) {
       hint <- original_scoring_diagnostic(name, error) %||% hint
     }
+    hint <- gemini_cache_recovery_guidance(response$data) %||% hint
     hint <- scoring_storage_guidance(response$data$storage_failure) %||% hint
     stop(errorCondition(
       sprintf("JudgmentLLM %s returned %s (exit %d). %s",
@@ -475,12 +538,14 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
   if (!is.null(response$run_status)) {
     data <- response$data
     if (!live_run_scope(response$artifacts, data, run)) invalid()
+    if (!valid_gemini_cache_usage(data$gemini_cache_usage, run$provider)) invalid()
     certainty <- data[["submission_certainty"]]
     if (!result_has_fields(certainty, c("not_started", "not_submitted", "unknown", "accepted")) ||
         !all(vapply(certainty, result_count, logical(1))) ||
         !"executor_active" %in% names(data) ||
         (!is.null(data[["executor_active"]]) && !live_flag(data[["executor_active"]])) ||
-        !live_flag(data[["recovery_required"]])) invalid()
+        !live_flag(data[["recovery_required"]]) ||
+        (!is.null(gemini_cache_recovery_guidance(data)) && !data[["recovery_required"]])) invalid()
   } else {
     if (!result_has_fields(response$artifacts, character())) invalid()
     if (command == "runs list" && outcome == "completed") {

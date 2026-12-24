@@ -1,8 +1,8 @@
 test_that("setup distinguishes missing, unusable and unsupported selections", {
   root <- withr::local_tempdir()
   withr::local_options(rubricllm.backend = NULL)
-  withr::local_envvar(c(RUBRICLLM_BACKEND = NA, PATH = root))
-  expect_message(report <- check_setup(quiet = FALSE), "not found on PATH")
+  withr::local_envvar(c(RUBRICLLM_BACKEND = NA, PATH = root, R_USER_DATA_DIR = root))
+  expect_message(report <- check_setup(quiet = FALSE), "No JudgmentLLM installation was found")
   expect_identical(report$backend$status, "missing")
   expect_identical(report$build$status, "not_checked")
   expect_identical(report$credentials, list(

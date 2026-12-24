@@ -1,5 +1,10 @@
 managed_study_backend_role <- "managed_study_backend"
-managed_study_backend_roles <- c(managed_study_backend_role, "managed_study_backend_package_f",
+current_managed_backend_role <- "managed_study_backend_g2"
+managed_study_backend_roles <- c(current_managed_backend_role, managed_study_backend_role,
+                                 "managed_study_backend_g2_padded_qualification",
+                                 "managed_study_backend_g2_qualification",
+                                 "managed_study_backend_g2_original",
+                                 "managed_study_backend_package_f",
                                  "managed_study_backend_package_e")
 
 managed_backend_pin <- function(identity) {
@@ -14,11 +19,11 @@ managed_backend_error <- function(detail) {
   stop(errorCondition(detail, class = "rubricllm_managed_backend_unavailable"))
 }
 
-verify_managed_backend <- function(backend, pin = NULL) {
+verify_managed_backend <- function(backend, pin = NULL, deadline = NULL) {
   reply <- run_backend_process(
     backend$executable, c("installed-identity", "--managed", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-    timeout = 30, max_output_bytes = 4096L
+    timeout = 30, max_output_bytes = 4096L, deadline = deadline
   )
   report <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
   identity <- report$data
@@ -26,29 +31,46 @@ verify_managed_backend <- function(backend, pin = NULL) {
   platform <- switch(unname(Sys.info()[["sysname"]]), Linux = "linux", Darwin = "darwin",
                      Windows = "win32", "unsupported")
   runtime <- pin$runtimes[[platform]]
+  exact <- !is.null(runtime) &&
+    identical(identity$managed_installation_version, pin$managed_installation_version) &&
+    identical(identity$managed_runtime_profile_id, runtime$profile_id) &&
+    identical(identity$runtime_archive_sha256, runtime$archive_sha256)
+  compatible <- identical(pin$managed_runtime_contract_version, 1L) &&
+    identical(identity$managed_installation_version, 2L) &&
+    identical(identity$managed_runtime_contract_version, 1L) &&
+    result_sha256(identity$managed_runtime_profile_id) &&
+    "runtime_archive_sha256" %in% names(identity) &&
+    is.null(identity$runtime_archive_sha256) &&
+    all(vapply(identity[c("runtime_architecture", "runtime_python_version",
+                          "runtime_sqlite_version", "runtime_filesystem")],
+               function(value) result_string(value) && nzchar(value), logical(1)))
   if (!identical(reply$status, 0L) || !identical(report$schema_version, 1L) ||
       !identical(report$command, "installed-identity") || !identical(report$status, "ok") ||
       !is.null(report$error) || !is.null(report$run_id) || !is.null(report$run_status) ||
-      !live_object(report$artifacts) || length(report$artifacts) || is.null(runtime) ||
-      !identical(identity$managed_installation_version, pin$managed_installation_version) ||
-      !backend_identity_matches(identity, pin) || !identical(identity$runtime_platform, platform) ||
-      !identical(identity$managed_runtime_profile_id, runtime$profile_id) ||
-      !identical(identity$runtime_archive_sha256, runtime$archive_sha256)) {
-    managed_backend_error("Select the reviewed JudgmentLLM wheel installed with its qualified managed runtime.")
+      !live_object(report$artifacts) || length(report$artifacts) ||
+      is.null(pin) || !backend_identity_matches(identity, pin) ||
+      platform == "unsupported" || !identical(identity$runtime_platform, platform) ||
+      !(exact || compatible)) {
+    managed_backend_error(paste(
+      "Select the reviewed JudgmentLLM installation with a supported Python and local filesystem.",
+      "Use the supported fallback installation described in the setup guide if needed."
+    ))
   }
   identity
 }
 
-managed_backend_for_run <- function(backend, identity = installed_backend_identity(backend)) {
+managed_backend_for_run <- function(backend, identity = installed_backend_identity(backend, deadline),
+                                    deadline = NULL) {
   pin <- managed_backend_pin(identity)
   if (!is.null(pin)) {
-    verify_managed_backend(backend, pin)
+    verify_managed_backend(backend, pin, deadline)
   }
 }
 
-initialize_managed_scoring_store <- function(backend, store) {
+initialize_managed_scoring_store <- function(backend, store, deadline = NULL) {
   reply <- run_backend_process(backend$executable, c("runs", "init", "--store", store, "--json"),
-                               env = backend_process_env(), timeout = 30, max_output_bytes = 4096L)
+                               env = backend_process_env(), timeout = 30, max_output_bytes = 4096L,
+                               deadline = deadline)
   report <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
   if (identical(reply$status, 2L) &&
       result_has_fields(report, c("schema_version", "command", "status", "run_id",
@@ -75,11 +97,11 @@ initialize_managed_scoring_store <- function(backend, store) {
 }
 
 
-sync_managed_scoring_receipts <- function(backend, run, files) {
+sync_managed_scoring_receipts <- function(backend, run, files, deadline = NULL) {
   args <- c("runs", "sync-scoring-receipts", "--store", run$store,
             as.vector(rbind("--file", files)), "--json")
   reply <- run_backend_process(backend$executable, args, env = backend_process_env(),
-                               timeout = 30, max_output_bytes = 4096L)
+                               timeout = 30, max_output_bytes = 4096L, deadline = deadline)
   report <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
   if (!identical(reply$status, 0L) || !identical(report$schema_version, 1L) ||
       !identical(report$command, "runs") || !identical(report$status, "ok") ||

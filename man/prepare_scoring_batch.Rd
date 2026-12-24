@@ -16,17 +16,19 @@ prepare_scoring_batch(
   queue_input_tokens = NULL,
   queue_utilization_percent = NULL,
   timeout = NULL,
-  batch_capacity = NULL
+  batch_capacity = NULL,
+  progress = NULL
 )
 
 submit_scoring_batch(
   run,
   backend = NULL,
   api_key = NULL,
-  timeout = 3600,
+  timeout = NULL,
   mock_fixture = NULL,
   deadline_seconds = 30,
-  max_io_steps = 1024L
+  max_io_steps = 1024L,
+  progress = NULL
 )
 }
 \arguments{
@@ -59,11 +61,11 @@ reports the effective limits and any earlier split in \code{\link[=scoring_statu
 whole-number OpenAI Responses input-token queue allowance and utilization
 percentage (1 to 100).}
 
-\item{timeout}{Positive finite time limit in seconds for the R subprocess.
-Preparation defaults to 3,600 seconds on the consolidated study build
-and 30 seconds on earlier builds.
-Allow at least five seconds beyond \code{deadline_seconds} for startup and
-reporting the outcome.}
+\item{timeout}{Optional positive elapsed limit in seconds. For preparation
+and submission it includes discovery and local verification. Submission
+has no default overall elapsed limit. Its provider operation bounds still
+apply. When supplying a submission timeout, allow at least five seconds
+beyond \code{deadline_seconds} for startup and reporting.}
 
 \item{batch_capacity}{Optional list with \code{basis} (\code{"total"} or
 \code{"available"}) and positive whole-number \code{amount}. Messages uses
@@ -71,6 +73,9 @@ physical requests. Responses and Gemini use estimated input tokens.
 Use the total limit or the available allowance for this saved run.
 Omit the list to rely on provider acceptance. Requires managed native
 Batch with cache off. Use one queue allowance.}
+
+\item{progress}{Logical scalar or \code{NULL}. The default reports progress in
+interactive R and RStudio. Set \code{TRUE} in scripts or \code{FALSE} to stay quiet.}
 
 \item{run}{A prepared handle or the path to its original directory.}
 

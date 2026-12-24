@@ -20,7 +20,7 @@ test_that("portable exports only report completeness supported before publicatio
       expect_true(inspect)
       list(backend = backend, status = status)
     },
-    run_backend_process = function(executable, args) {
+    run_backend_process = function(executable, args, ...) {
       expect_identical(args[1:2], c("results", "export"))
       list(status = 0L, stdout = rubric_encode_json(envelope))
     }
@@ -46,4 +46,30 @@ test_that("portable exports only report completeness supported before publicatio
   expect_false(received("confirmed-cut")$export$data$incomplete_source)
   envelope$data$incomplete_source <- TRUE
   expect_true(received("backend-incomplete")$export$data$incomplete_source)
+})
+
+test_that("status can inspect a legacy Decisions receipt that cannot authorize export", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/")
+  backend <- list(executable = "reviewed-console")
+  run <- list(mode = "live", schema_version = 1L, run_id = "0123456789ab4def8123456789abcdef",
+              store = store, provider = "mock", endpoint = "synthetic")
+  status <- list(run_id = run$run_id, run_status = "interrupted",
+                 data = list(decisions = list(recovery_required = TRUE)))
+  calls <- character()
+  local_mocked_bindings(
+    scoring_saved_handle = function(...) run,
+    saved_run_backend = function(...) backend,
+    scoring_run_backend = function(...) backend,
+    scoring_lifecycle_call = function(command, ...) {
+      calls <<- c(calls, paste(command, collapse = " "))
+      status
+    },
+    run_backend_process = function(...) stop("Unexpected publication without the original seal")
+  )
+  expect_identical(scoring_status(run, backend), status)
+  directory <- file.path(store, "export")
+  expect_error(export_scoring_results(run, directory, backend = backend),
+               class = "rubricllm_run_identity_error")
+  expect_false(dir.exists(directory))
+  expect_identical(calls, rep("runs status", 2L))
 })

@@ -8,7 +8,7 @@ ordinary_gemini_batch_roles <- c(gemini_batch_preflight_role, gemini_batch_strea
 # original store contains its named create receipt and credential binding.
 batch_gemini_route <- function(run) {
   identical(run$provider, "gemini") && identical(run$endpoint, "models.generate_content") &&
-    credential_choice(run$model, c("gemini-3.5-flash-lite", "gemini-3.8-flash")) &&
+    (batch_study_waves(run) || credential_choice(run$model, c("gemini-3.5-flash-lite", "gemini-3.8-flash"))) &&
     identical(run[["mode"]] %||% run[["execution"]][["mode"]], "batch_native")
 }
 
@@ -21,7 +21,7 @@ batch_gemini_stream_run <- function(run) {
   }
 }
 
-check_gemini_batch_run <- function(run, backend, submitting = FALSE) {
+check_gemini_batch_run <- function(run, backend, submitting = FALSE, deadline = NULL) {
   manifest <- read_batch_sealed_json(run$batch$manifest, run$batch$manifest_sha256, run)
   version <- manifest[["schema_version"]]
   stream <- identical(version, 19L)
@@ -37,7 +37,7 @@ check_gemini_batch_run <- function(run, backend, submitting = FALSE) {
   roles <- if (stream) gemini_batch_stream_role else if (submitting) {
     c(gemini_batch_preflight_role, gemini_batch_stream_role)
   } else ordinary_gemini_batch_roles
-  check_named_batch_audit_backend(backend, 4L, run, roles)
+  check_named_batch_audit_backend(backend, 4L, run, roles, deadline = deadline)
 }
 
 # Earlier V16 audit fixtures did not have an R-owned route marker or claim.
@@ -51,8 +51,10 @@ batch_gemini_configured <- function(run) {
     dir.exists(batch_submit_claim(run))
 }
 
-batch_gemini_native_spec <- function(wire) {
-  batch_gemini_route(wire) && identical(wire$prompt$structured_output, "native") &&
+batch_gemini_native_spec <- function(wire, ordinary = FALSE) {
+  route <- if (ordinary) identical(wire$provider, "gemini") && original_scoring_route(wire) else
+    batch_gemini_route(wire)
+  route && identical(wire$prompt$structured_output, "native") &&
     identical(wire$prompt$native_mechanism, "gemini.generate_content.response_json_schema")
 }
 
@@ -67,10 +69,11 @@ batch_gemini_prepare_remote <- function(wire, backend) {
 }
 
 # Submit independently verifies the preparation again under executor ownership.
-check_gemini_batch_preparation <- function(run, backend, config) {
+check_gemini_batch_preparation <- function(run, backend, config, deadline = NULL) {
   action <- "verify-gemini-preparation"
   seal <- run$batch$manifest_sha256
-  response <- batch_call(action, run, backend, c("--config", config, "--manifest-sha256", seal))
+  response <- batch_call(action, run, backend, c("--config", config, "--manifest-sha256", seal),
+                         deadline = deadline)
   if (response$status == "error") batch_command_error(response, run)
   proof <- response$data
   fields <- c("preparation_proof_version", "store", "config", "source_manifest_sha256")
@@ -87,10 +90,10 @@ check_gemini_batch_preparation <- function(run, backend, config) {
 # Use the backend's offline resolver with exactly the same Gemini-only child
 # environment that submission will use. This happens before the permanent R
 # claim; once claimed, no absence of wire calls authorizes a second submit.
-check_gemini_configured_credential <- function(run, backend, env) {
+check_gemini_configured_credential <- function(run, backend, env, deadline = NULL) {
   args <- c("auth", "status", "--require", "gemini", "--json")
   process <- run_backend_credential_process(backend$executable, args, "gemini",
-                                            env = env, check_configured = TRUE)
+                                            env = env, check_configured = TRUE, deadline = deadline)
   status <- parse_auth_response(process, "status", backend$version)
   if (!identical(status$data$required_providers, list("gemini"))) {
     batch_protocol_error("auth status", run, process$status)

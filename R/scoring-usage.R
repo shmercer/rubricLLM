@@ -48,8 +48,10 @@
 #'   runs from different stores. For run totals and completeness of reported
 #'   usage and cost, see `audit$manifest$totals` in the original bundle.
 #' @seealso [read_rubric_audit()], [read_rubric_results()]
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @export
-scoring_usage <- function(audit) {
+scoring_usage <- function(audit, progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Scoring usage")
   if (inherits(audit, "rubric_scoring_live_results")) return(audit$usage)
   if (inherits(audit, "rubric_scoring_results")) {
     return(structure(audit$usage, handoff_sha256 = audit$handoff_sha256))
@@ -78,7 +80,14 @@ scoring_usage <- function(audit) {
     stop("Supply only one audit snapshot per run. After recovery, replace the earlier snapshot.",
          call. = FALSE)
   }
-  do.call(rbind, unname(lapply(audit, decisions_usage_rows)))
+  rows <- lapply(seq_along(audit), function(index) {
+    if (!is.null(report_progress)) report_progress("Aggregating verified physical usage",
+                                                   index - 1L, length(audit), unit = "cuts")
+    decisions_usage_rows(audit[[index]])
+  })
+  usage <- do.call(rbind, rows)
+  if (!is.null(report_progress)) report_progress("Verified usage ready")
+  usage
 }
 
 decisions_usage_counters <- c("input_tokens", "output_tokens", "total_tokens",

@@ -1,22 +1,50 @@
-scoring_progress_supported <- function(wire, backend, progress, os_type = .Platform$OS.type) {
+# Display only local phase and count information. The reporter does not own
+# the process deadline, cadence of provider polling, or recovery state.
+scoring_work_progress <- function(progress, operation, clock = proc.time) {
+  if (!is.null(progress) && !live_flag(progress)) {
+    stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
+  }
+  if (identical(progress, FALSE) || (is.null(progress) && !rubric_interactive())) return(NULL)
+  started <- last <- clock()[["elapsed"]]
+  phase <- NULL
+  active <- TRUE
+  function(stage = NULL, completed = NULL, total = NULL, unit = "records") {
+    if (!active) return(invisible(NULL))
+    now <- clock()[["elapsed"]]
+    changed <- !is.null(stage) && !identical(stage, phase)
+    if (!is.null(stage)) phase <<- stage
+    if (is.null(phase) || (!changed && now - last < 15)) return(invisible(NULL))
+    last <<- now
+    counts <- if (!is.null(completed)) sprintf(" (%.0f/%.0f %s)", completed, total, unit) else ""
+    elapsed <- max(0, floor(now - started))
+    tryCatch(message(sprintf("%s | %s%s | %.0f s elapsed", operation, phase, counts, elapsed)),
+             error = function(e) active <<- FALSE)
+    invisible(NULL)
+  }
+}
+
+scoring_progress_supported <- function(wire, backend, progress, os_type = .Platform$OS.type,
+                                        deadline = NULL) {
   openai_decisions_route(wire) && grouped_decisions_spec(wire) &&
     scoring_progress_requested(progress, os_type) &&
-    scoring_progress_capability(backend, "openai-decisions-grouped-rubric-scoring-receipt-progress-v1")
+    scoring_progress_capability(backend, "openai-decisions-grouped-rubric-scoring-receipt-progress-v1",
+                                 deadline)
 }
 
 scoring_progress_requested <- function(progress, os_type = .Platform$OS.type) {
   os_type == "unix" && (isTRUE(progress) || (is.null(progress) && rubric_interactive()))
 }
 
-scoring_progress_capability <- function(backend, capability) {
+scoring_progress_capability <- function(backend, capability, deadline = NULL) {
   capabilities <- tryCatch({
     reply <- run_backend_process(
       backend$executable, "--capabilities",
       env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-      timeout = 5, max_output_bytes = 4096L
+      timeout = 5, max_output_bytes = 4096L, deadline = deadline
     )
     if (identical(reply$status, 0L)) jsonlite::parse_json(reply$stdout)
   }, error = function(e) NULL, warning = function(w) NULL)
+  scoring_remaining_time(deadline)
   is.list(capabilities) && is.null(names(capabilities)) &&
     all(vapply(capabilities, result_string, logical(1))) &&
     capability %in% capabilities

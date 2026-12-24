@@ -4,7 +4,7 @@
 \alias{scoring_usage}
 \title{Report request-level rubric usage offline}
 \usage{
-scoring_usage(audit)
+scoring_usage(audit, progress = NULL)
 }
 \arguments{
 \item{audit}{A verified cut from \code{\link[=scoring_results]{scoring_results()}} or
@@ -13,6 +13,8 @@ Decisions v1 rubric bundle from
 \code{\link[=read_rubric_audit]{read_rubric_audit()}}, or a list of those bundles with one snapshot per run.
 Use \code{read_rubric_audit(..., usage_only = TRUE)} for a larger question
 companion when you need only the usage report.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 A data frame with one row per physical attempt for generative cuts

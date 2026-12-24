@@ -6,10 +6,13 @@
 #'   backends still read their supported bound Decisions cuts.
 #' @param handoff_sha256 The digest returned by [publish_scoring_results()].
 #'   Omit it to read the result reference saved for the original run.
-#' @param save_reference Logical. Set to `TRUE` to save one result reference
-#'   beside the original run handle. The default returns the publication
-#'   digest without saving a reference.
+#' @param save_reference Logical or `NULL`. By default an ordinary managed
+#'   publication saves a result reference beside the original run handle.
+#'   Set `TRUE` to save an explicit publication or `FALSE` to leave it detached.
+#' @param progress Logical scalar or `NULL` for the interactive default.
+#' @param timeout Seconds to allow for the local backend publication or open command.
 #' @param destination Separate output directory for a managed Decisions export.
+#'   Omit it to use the saved reference's directory or an adjacent results directory.
 #'   To reopen it without the active store, supply the original run handle,
 #'   publication digest and export directory explicitly.
 #' @param cut_id Optional exact managed cut ID reported by JudgmentLLM when
@@ -60,9 +63,10 @@
 #'   Managed reopening checks the sealed export against the original handle.
 #'   Historical reopening verifies the saved cut in the original store on
 #'   stable local Linux storage (verified on ext4).
-#'   The backend caps the receipt at 16 KiB, metadata at 1 MiB per file and
-#'   each JSONL file at 16 MiB. R checks the exact bytes it consumes against
-#'   the verified cut and preserves missing scores, selections and explanations.
+#'   The receipt and metadata have separate size limits. R reads checked JSONL
+#'   snapshots in bounded chunks, with a 16 MiB limit per record. It preserves
+#'   missing scores, selections and explanations. Published cut sizes also
+#'   depend on the verified backend.
 #'   Gemini and Jev results retain the ordered native probabilities, provider expected
 #'   index, code-weighted expected score, modal category and supplied confidence
 #'   in their respective normalized fields.
@@ -70,20 +74,29 @@
 #'   the selected backend's installed payload fingerprint. A missing or
 #'   incompatible selection stops the operation. Only use trusted consoles.
 #' @export
-publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE, destination = NULL,
-                                    cut_id = NULL, recover = FALSE) {
-  if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
+publish_scoring_results <- function(run, backend = NULL, save_reference = NULL, destination = NULL,
+                                    cut_id = NULL, recover = FALSE, progress = NULL, timeout = 3600) {
+  report_progress <- scoring_work_progress(progress, "Decisions publication")
+  live_timeout(timeout)
+  if (!is.null(save_reference) && !live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
   if (!live_flag(recover)) stop("`recover` must be TRUE or FALSE.", call. = FALSE)
   if (!is.null(cut_id) && (!result_sha256(cut_id) || recover)) {
     stop("Supply an exact managed cut ID without `recover = TRUE`.", call. = FALSE)
   }
-  portable <- recover && !save_reference && !is.null(destination) &&
+  portable <- recover && !isTRUE(save_reference) && !is.null(destination) &&
     inherits(run, "rubricllm_run") && result_sha256(run$managed_backend_payload_sha256)
+  if (!is.null(report_progress)) report_progress("Verifying the original run")
   run <- decisions_results_handle(run, portable = portable)
-  if (!is.null(run$managed_backend_payload_sha256)) {
+  managed <- !is.null(run$managed_backend_payload_sha256)
+  save_reference <- save_reference %||% (managed && is.null(destination) && is.null(cut_id))
+  if (!is.null(report_progress)) report_progress("Publishing or reopening the verified cut")
+  call_results <- function(...) decisions_results_call(..., timeout = timeout, on_poll = report_progress)
+  if (managed) {
     backend <- decisions_results_backend(run, backend)
     original <- if (save_reference) read_managed_scoring_reference(run, allow_missing = TRUE)
-    destination <- managed_scoring_export_directory(run, destination %||% original$destination)
+    destination <- managed_scoring_export_directory(
+      run, destination %||% original$destination %||% paste0(run$store, "-results")
+    )
     if (!is.null(original) && !identical(destination, original$destination)) {
       decisions_result_reference_error("A different managed export is already saved for this run.", run)
     }
@@ -93,13 +106,14 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE,
     cut <- if (is.null(original)) {
       if (recover) {
         digest <- managed_scoring_publication_digest(run, destination)
-        decisions_results_call("open-decisions", run, backend, digest, destination)
+        call_results("open-decisions", run, backend, digest, destination)
       } else if (!is.null(cut_id)) {
-        decisions_results_call("publish-decisions", run, backend, destination = destination, cut_id = cut_id)
-      } else decisions_results_call("publish-decisions", run, backend, destination = destination)
-    } else decisions_results_call("open-decisions", run, backend, original$handoff_sha256, destination)
+        call_results("publish-decisions", run, backend, destination = destination, cut_id = cut_id)
+      } else call_results("publish-decisions", run, backend, destination = destination)
+    } else call_results("open-decisions", run, backend, original$handoff_sha256, destination)
     verify_decisions_result_source(cut, read_decisions_handoff(cut, run), run)
     if (save_reference) save_managed_scoring_reference(run, backend, destination, cut$digest)
+    if (!is.null(report_progress)) report_progress("Publication verified")
     return(cut$digest)
   }
   if (recover || !is.null(cut_id)) decisions_cut_invalid("Recovery requires the original managed run.")
@@ -110,21 +124,26 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = FALSE,
   backend <- decisions_results_backend(run, backend)
   if (is.null(saved)) {
     prove_grouped_decisions(run, backend, inspect = TRUE)
-    cut <- decisions_results_call("publish-decisions", run, backend)
+    cut <- call_results("publish-decisions", run, backend)
   } else {
-    cut <- decisions_results_call("open-decisions", run, backend, saved)
+    cut <- call_results("open-decisions", run, backend, saved)
   }
   receipt <- read_decisions_handoff(cut, run)
   if (identical(cut$version, 5L) || save_reference) {
     verify_decisions_result_source(cut, receipt, run)
   }
   if (save_reference) save_decisions_result_reference(saved_run, cut$digest, reference)
+  if (!is.null(report_progress)) report_progress("Publication verified")
   cut$digest
 }
 
 #' @rdname publish_scoring_results
 #' @export
-scoring_results <- function(run, handoff_sha256, backend = NULL, destination = NULL) {
+scoring_results <- function(run, handoff_sha256, backend = NULL, destination = NULL,
+                            progress = NULL, timeout = 3600) {
+  report_progress <- scoring_work_progress(progress, "Decisions results")
+  live_timeout(timeout)
+  if (!is.null(report_progress)) report_progress("Checking the saved reference")
   if (!missing(handoff_sha256) && !result_sha256(handoff_sha256)) {
     stop("Supply the SHA-256 digest from publish_scoring_results().", call. = FALSE)
   }
@@ -143,12 +162,17 @@ scoring_results <- function(run, handoff_sha256, backend = NULL, destination = N
   }
   destination <- managed_scoring_export_directory(run, destination)
   backend <- decisions_results_backend(run, backend)
+  if (!is.null(report_progress)) report_progress("Verifying the saved cut")
   cut <- if (is.null(destination)) {
-    decisions_results_call("open-decisions", run, backend, handoff_sha256)
-  } else decisions_results_call("open-decisions", run, backend, handoff_sha256, destination)
+    decisions_results_call("open-decisions", run, backend, handoff_sha256,
+                           timeout = timeout, on_poll = report_progress)
+  } else decisions_results_call("open-decisions", run, backend, handoff_sha256, destination,
+                                timeout = timeout, on_poll = report_progress)
   receipt <- read_decisions_handoff(cut, run)
   verify_decisions_result_source(cut, receipt, run)
-  read_decisions_results(cut, receipt, run)
+  result <- read_decisions_results(cut, receipt, run, progress = report_progress)
+  if (!is.null(report_progress)) report_progress("Verified results ready")
+  result
 }
 
 verify_decisions_result_source <- function(cut, receipt, run) {
@@ -382,7 +406,8 @@ decisions_backend_hint <- function(roles) {
 }
 
 verify_decisions_backend <- function(backend, run = NULL, roles,
-                                     identity = installed_backend_identity(backend)) {
+                                     identity = installed_backend_identity(backend, deadline),
+                                     deadline = NULL) {
   pins <- lapply(roles, read_backend_pin)
   hint <- decisions_backend_hint(roles)
   if (all(vapply(pins, is.null, logical(1)))) {
@@ -415,7 +440,7 @@ decisions_extra_cut_marks <- function(run, version = decisions_handoff_version(r
 }
 
 decisions_results_call <- function(operation, run, backend, digest = NULL, destination = NULL,
-                                   cut_id = NULL) {
+                                   cut_id = NULL, timeout = 3600, on_poll = NULL) {
   command <- paste("results", operation)
   publish <- operation == "publish-decisions"
   snapshot <- publish && isTRUE(backend$decisions_snapshots) && is.null(cut_id)
@@ -427,7 +452,7 @@ decisions_results_call <- function(operation, run, backend, digest = NULL, desti
                           if (!is.null(cut_id)) c("--cut-id", cut_id),
                           if (snapshot) "--snapshot", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-    max_output_bytes = 16384L
+    max_output_bytes = 16384L, timeout = timeout, on_poll = on_poll
   )
   response <- tryCatch(jsonlite::parse_json(reply$stdout), error = function(e) NULL)
   invalid <- function() stop(errorCondition(
@@ -560,7 +585,7 @@ read_decisions_handoff <- function(cut, run) {
   receipt
 }
 
-read_decisions_results <- function(cut, receipt, run) {
+read_decisions_results <- function(cut, receipt, run, progress = NULL) {
   file <- receipt$provenance_manifest
   if (!live_object(file) || !identical(file$schema_version, 1L) ||
       !identical(file$media_type, "application/json") || !result_count(file$byte_length) ||
@@ -586,12 +611,14 @@ read_decisions_results <- function(cut, receipt, run) {
                                                                "physical.jsonl", "physical.csv"))) {
     decisions_cut_invalid("Provenance does not match the saved result cut.")
   }
-  read_records <- function(entry) read_audit_records(entry, cut$directory, 16L * 1024L^2)
+  read_records <- function(entry) read_audit_records(entry, cut$directory, progress = progress,
+                                                    stream = TRUE)
   records <- read_records(list(name = "results.jsonl", schema_version = 1L,
                                rows = receipt$result_rows, artifact = receipt$results))
   results <- rubric_result_frame(records)
   questions <- read_records(files[[1L]])
   physical <- read_records(files[[3L]])
+  if (!is.null(progress)) progress("Checking result and usage links")
   usage <- decisions_usage_rows(list(manifest = manifest, questions = questions, physical = physical))
   task_ids <- vapply(questions, decisions_usage_task, "")
   question_key <- if (v5) {

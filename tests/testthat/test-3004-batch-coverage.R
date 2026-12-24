@@ -137,7 +137,7 @@ test_that("only Responses coverage accepts the earlier schedule console", {
   backend <- list(version = "0.1.0a3")
   pin <- read_backend_pin("openai_rubric_batch_schedule_backend")
   testthat::local_mocked_bindings(
-    probe_backend_identity = function(backend) {
+    probe_backend_identity = function(backend, deadline = NULL) {
       identity <- list(installed_identity_version = 1L, package_version = pin$version,
                        package_payload_sha256 = pin$package_payload_sha256,
                        named_batch_audit_verification =
@@ -193,7 +193,7 @@ test_that("Anthropic wave coverage binds its backend role to the verified input 
       dispatches <<- c(dispatches, "discover")
       list(version = pin$version)
     },
-    probe_backend_identity = function(backend) {
+    probe_backend_identity = function(backend, deadline = NULL) {
       dispatches <<- c(dispatches, "identity")
       info <- list(installed_identity_version = 1L, package_version = pin$version,
                    package_payload_sha256 = pin$package_payload_sha256,
@@ -260,7 +260,7 @@ test_that("the exact schedule build is accepted for the direct lifecycle", {
   run <- list()
   payload <- pin$package_payload_sha256
   testthat::local_mocked_bindings(
-    probe_backend_identity = function(backend) {
+    probe_backend_identity = function(backend, deadline = NULL) {
       response <- list(schema_version = 1L, command = "installed-identity", status = "ok",
                        run_id = NULL, run_status = NULL, artifacts = structure(list(), names = character()),
                        data = list(installed_identity_version = 1L, package_version = pin$version,
@@ -287,7 +287,7 @@ test_that("Gemini coverage selects only the verified schedule console", {
   pin <- read_backend_pin("gemini_rubric_batch_schedule_backend")
   payload <- pin$package_payload_sha256
   testthat::local_mocked_bindings(
-    probe_backend_identity = function(backend) {
+    probe_backend_identity = function(backend, deadline = NULL) {
       response <- list(schema_version = 1L, command = "installed-identity", status = "ok",
                        run_id = NULL, run_status = NULL, artifacts = structure(list(), names = character()),
                        data = list(installed_identity_version = 1L, package_version = pin$version,

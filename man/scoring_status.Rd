@@ -13,7 +13,7 @@ resume_scoring(
   run,
   backend = NULL,
   api_key = NULL,
-  timeout = 3600,
+  timeout = NULL,
   mock_fixture = NULL,
   retry_task_ids = NULL,
   retry_id = NULL,
@@ -42,7 +42,9 @@ to read the next page. The default reads the first page.}
 in the resume subprocess environment. Use the original provider/account
 context for recovery.}
 
-\item{timeout}{Positive finite time limit in seconds for the resume process.}
+\item{timeout}{Optional positive elapsed limit in seconds for discovery,
+verification and continuation together. The default supplies no overall
+deadline for continuation. Provider request timeouts still apply.}
 
 \item{mock_fixture}{Original synthetic fixture file, if supplied to
 \code{\link[=score_responses]{score_responses()}}.}
@@ -82,6 +84,11 @@ can return \code{status = "partial"} with unresolved work. Inspect
 \code{data$unresolved_submissions}, \code{data$submission_certainty},
 \code{data$executor_active} and \code{data$recovery_required} alongside
 \code{run_status}. The saved handle remains the receipt of the original launch.
+For Gemini named caching, \code{data$gemini_cache_usage}, when available,
+reports confirmed resources, unresolved and rejected creation attempts,
+and any creation intents proven to remain unsent. It also reports prefix
+tokens and estimated storage token-seconds when available. Actual charges
+can remain unknown. Keep the saved run if cache creation is unresolved.
 }
 \description{
 Inspect a scoring run, or resume or stop live and managed bulk-live scoring

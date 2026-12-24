@@ -9,6 +9,29 @@ generative_preview <- function() {
          contract = list(task_kind = "rubric", traits = list(list(trait_id = "02")))))
 }
 
+test_that("Gemini named live validation checks the same original-only preparation as execution", {
+  mode <- "live"
+  local_mocked_bindings(
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
+      config <- jsonlite::read_json(args[[match("--config", args) + 1L]])
+      expect_identical(config$execution$original_only, if (mode != "batch_native") TRUE)
+      expect_identical(config$prompt$gemini_cache_ttl_seconds, 93600L)
+      expect_false(any(c("GOOGLE_API_KEY", "GEMINI_API_KEY") %in% names(env)))
+      preflight_process(preflight_envelope("validate", list(valid = TRUE, issues = list(), total_issues = 0L)))
+    }
+  )
+  for (mode in c("live", "bulk_live", "batch_native")) {
+    spec <- scoring_spec("gemini", "models.generate_content", "fixture", "items.jsonl", "rubric.json",
+      execution = execution_spec(mode, cache_policy = "explicit"),
+      prompt = prompt_spec(structured_output = "native",
+        native_mechanism = "gemini.generate_content.response_json_schema",
+        cache_breakpoints = list(list(after = "assessment")), gemini_cache_ttl_seconds = 93600L))
+    expect_true(validate_scoring(spec, progress = FALSE)$data$valid)
+    expect_null(spec$execution$original_only)
+  }
+})
+
 test_that("native Batch preflight stages only the ordered response records and cleans up", {
   responses <- rubric_responses(data.frame(
     essay = c("007", "\u96ea", "7"),
@@ -19,7 +42,7 @@ test_that("native Batch preflight stages only the ordered response records and c
     execution = execution_spec("batch_native"), prompt = prompt_spec(structured_output = "text"))
   paths <- character()
   local_mocked_bindings(
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, env, ...) {
       config <- args[[match("--config", args) + 1L]]
       input <- jsonlite::read_json(config)$input
@@ -54,7 +77,8 @@ test_that("native Batch preflight stages only the ordered response records and c
   expect_error(scoring_json(spec), "requires a response file")
   live <- spec
   live$execution <- execution_spec("live")
-  expect_error(plan_scoring(live), "only on supported native Batch routes")
+  expect_identical(plan_scoring(live)$data$logical_tasks, 3L)
+  expect_false(file.exists(paths[[3L]]))
   modified <- spec
   modified$input$ID[2L] <- "007"
   expect_error(plan_scoring(modified), "must be unique")
@@ -65,19 +89,19 @@ test_that("native Batch preflight stages only the ordered response records and c
   expect_error(plan_scoring(modified), "allow_empty_text")
   modified$input <- as.data.frame(responses)
   expect_error(plan_scoring(modified), "mapped with rubric_responses")
-  expect_length(paths, 2L)
+  expect_length(paths, 3L)
 })
 
 test_that("prepared preview requires explicit selectors and a capable reviewed console", {
   spec <- scoring_spec("gemini", "decisions", "gemini-decision-1", "items.jsonl", "rubric.json", 4L)
   console <- "fixture-console"
   local_mocked_bindings(
-    rubricllm_backend = function(executable) {
+    discover_scoring_backend = function(executable, ...) {
       expect_true(is.null(executable) || identical(executable, console))
       list(executable = console, version = "0.1.0a3")
     },
-    installed_backend_identity = function(backend) NULL,
-    run_backend_process = function(executable, args, env, timeout) {
+    installed_backend_identity = function(backend, ...) NULL,
+    run_backend_process = function(executable, args, env, timeout, ...) {
       expect_identical(args, c("templates", "preview", "--help"))
       list(status = 0L, stdout = " --prepared-other  Private diagnostic")
     }
@@ -106,8 +130,8 @@ test_that("prepared preview stages exact arguments and keeps failures and unavai
   status <- 0L
   config <- NULL
   local_mocked_bindings(
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
-    installed_backend_identity = function(backend) {
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    installed_backend_identity = function(backend, ...) {
       pin <- read_backend_pin("consolidated_native_batch_backend")
       list(package_version = pin$version, package_payload_sha256 = pin$package_payload_sha256)
     },
@@ -191,7 +215,7 @@ test_that("prepared preview verifies the combined prompt and the original native
                wire_format = "gemini-decisions-production-v1", requests = list(entry))
   envelope <- preflight_envelope("templates preview", data)
   local_mocked_bindings(
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     run_backend_process = function(executable, args, ...) {
       if (identical(args, c("templates", "preview", "--help"))) {
         return(list(status = 0L, stdout = "  --prepared  Inspect offline."))
@@ -257,10 +281,13 @@ test_that("Responses Batch prepared preview requires a scoped console and exact 
     spec$model <- "gpt-6-luna"
     expect_error(preview_scoring(spec, "007", prepared = TRUE), "luna_batch_preview_backend",
                  class = "rubricllm_backend_command_error")
-  }, rubricllm_backend = function(...) stop(errorCondition(
+  }, discover_scoring_backend = function(...) stop(errorCondition(
     "No test console.", class = "rubricllm_backend_not_found"
   )))
-  local_mocked_bindings(rubricllm_backend = function(...) stop("Unexpected backend discovery."))
+  local_mocked_bindings(
+    discover_scoring_backend = function(...) list(executable = "fixture"),
+    backend_ordinary_capabilities = function(...) character()
+  )
   variants <- list(
     list(model = "gpt-6-luna-latest"),
     list(endpoint = "chat.completions"),
@@ -310,7 +337,7 @@ test_that("Terra prepared preview validates the exact UTF-8 text and typed Batch
                wire_format = "openai-native-batch-v1", requests = list(entry))
   envelope <- preflight_envelope("templates preview", data)
   local_mocked_bindings(
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
     installed_backend_identity = function(...) NULL,
     run_backend_process = function(executable, args, ...) {
       if (identical(args, c("templates", "preview", "--help"))) {
@@ -359,11 +386,11 @@ test_that("preflight stages only the typed config and preserves paths and select
   backend <- list(executable = "placeholder", version = "unchecked")
   config <- NULL
   local_mocked_bindings(
-    rubricllm_backend = function(executable) {
+    discover_scoring_backend = function(executable, ...) {
       expect_identical(executable, backend$executable)
       list(executable = executable, version = "0.1.0a3")
     },
-    run_backend_process = function(executable, args, env) {
+    run_backend_process = function(executable, args, env, ...) {
       config <<- args[[4L]]
       expect_false(any(c("OPENAI_API_KEY", "HOME", "PYTHONPATH", "TIKTOKEN_CACHE_DIR") %in% names(env)))
       expect_identical(args, c("templates", "preview", "--config", config,
@@ -406,8 +433,8 @@ test_that("exhaustive rendering is an explicit CLI option outside the RunSpec", 
   expected <- scoring_json(spec)
   options <- list()
   local_mocked_bindings(
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
       expect_identical(args[1:2], c("validate", "--config"))
       options[length(options) + 1L] <<- list(args[-c(1:3, length(args))])
       wire <- jsonlite::read_json(args[[3L]])
@@ -457,8 +484,8 @@ test_that("Gemini Developer native Batch preview preserves only the versioned re
   data <- exact
   calls <- 0L
   local_mocked_bindings(
-    rubricllm_backend = function(executable) list(executable = executable, version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    discover_scoring_backend = function(executable, ...) list(executable = executable, version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
       calls <<- calls + 1L
       expect_identical(args, c("templates", "preview", "--config", args[[4L]],
                                "--item-id=007", "--trait=02", "--json"))
@@ -532,8 +559,8 @@ test_that("explicit-cache preview uses the redacted selector-free CLI form", {
   expected_env <- c(base_env, TIKTOKEN_CACHE_DIR = cache_dir)
   selectors <- character()
   local_mocked_bindings(
-    rubricllm_backend = function(...) list(executable = "placeholder", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    discover_scoring_backend = function(...) list(executable = "placeholder", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
       expect_identical(args, c("templates", "preview", "--config", args[[4L]], selectors, "--json"))
       wire <- jsonlite::read_json(args[[4L]])
       expect_identical(wire$execution$cache_policy, "explicit")
@@ -567,8 +594,8 @@ test_that("explicit-cache validation and planning forward the local tokenizer di
   expected_env <- c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1", PYTHONUTF8 = "1",
                     TIKTOKEN_CACHE_DIR = cache_dir)
   local_mocked_bindings(
-    rubricllm_backend = function(...) list(executable = "placeholder", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    discover_scoring_backend = function(...) list(executable = "placeholder", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
       expect_identical(env, expected_env)
       expect_false(any(grepl(cache_dir, readLines(args[[3L]]), fixed = TRUE)))
       data <- switch(args[[1L]],
@@ -595,8 +622,8 @@ test_that("preflight preserves validation rejection and raises typed command fai
   config <- NULL
   calls <- 0L
   local_mocked_bindings(
-    rubricllm_backend = function(executable) list(executable = "placeholder", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    discover_scoring_backend = function(executable, ...) list(executable = "placeholder", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
       calls <<- calls + 1L
       config <<- args[[3L]]
       expect_false("TIKTOKEN_CACHE_DIR" %in% names(env))
@@ -641,8 +668,8 @@ test_that("preflight guides researchers when a complete fixed partition exceeds 
   rejection <- list(category = "validation", message = "Input validation failed.", retryable = FALSE)
   invalid <- list(valid = FALSE, issues = list(issue), total_issues = 1L)
   local_mocked_bindings(
-    rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, env) {
+    discover_scoring_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
+    run_backend_process = function(executable, args, env, ...) {
       wire <- jsonlite::read_json(args[[3L]])
       expect_identical(wire$execution$groups, lapply(groups, as.list))
       expect_identical(wire$execution$max_traits_per_request, 1L)
@@ -775,7 +802,11 @@ test_that("installed native direct previews and explicit preparation remain offl
       run <- prepare_scoring_batch(spec, file.path(root, provider), max_job_requests = 1L)
       expect_identical(scoring_status(run)$data$batch$accepted_jobs, 0L)
       expect_identical(scoring_status(run)$data$batch$jobs, 2L)
-      expect_error(submit_scoring_batch(run), "Provider operations require separate qualification")
+      # This witness only prepares and inspects. Previous exact builds mark
+      # their experimental explicit cache as offline-only.
+      if (isTRUE(run$batch$offline_explicit_cache)) {
+        expect_error(submit_scoring_batch(run), "Provider operations require separate qualification")
+      }
     }
   }
 })

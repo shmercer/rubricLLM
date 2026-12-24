@@ -24,10 +24,13 @@
 #'   how many trait questions it contains. Zero counters and zero charges
 #'   contribute only when reported. Score ranges use the original rubric
 #'   codes and expectations without pooling traits or score kinds.
+#' @param progress Logical scalar or `NULL` for interactive progress.
 #' @export
-summary.rubric_scoring_results <- function(object, ...) {
-  scores <- as_score_table(object)
-  usage <- scoring_usage(object)
+summary.rubric_scoring_results <- function(object, ..., progress = NULL) {
+  report_progress <- scoring_work_progress(progress, "Scoring summary")
+  if (!is.null(report_progress)) report_progress("Checking scores and physical usage")
+  scores <- as_score_table(object, progress = FALSE)
+  usage <- scoring_usage(object, progress = FALSE)
 
   counters <- usage[decisions_usage_counters]
   tokens <- data.frame(
@@ -44,6 +47,7 @@ summary.rubric_scoring_results <- function(object, ...) {
   row.names(charge_groups) <- NULL
   charge_groups$n_submissions <- tabulate(charge_group, nrow(charge_groups))
 
+  if (!is.null(report_progress)) report_progress("Summarizing the verified result cut")
   structure(list(
     run_id = unique(usage$run_id),
     source_manifest_sha256 = unique(usage$source_manifest_sha256),

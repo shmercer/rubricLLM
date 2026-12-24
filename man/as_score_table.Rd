@@ -9,10 +9,11 @@ as_score_table(
   results,
   layout = c("long", "wide"),
   value = NULL,
-  attempt_ids = NULL
+  attempt_ids = NULL,
+  progress = NULL
 )
 
-as_probability_table(results, attempt_ids = NULL)
+as_probability_table(results, attempt_ids = NULL, progress = NULL)
 }
 \arguments{
 \item{results}{The list returned by \code{\link[=read_rubric_results]{read_rubric_results()}}, the verified
@@ -29,6 +30,8 @@ Choose \code{"category_label"}, \code{"numeric_category_value"},
 \item{attempt_ids}{Optional data frame with character columns \code{run_id},
 \code{task_id}, and \code{attempt_id}. Each row must match an imported result and
 each run/task can have at most one explicit choice.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 A data frame. \code{attr(x, "attempts")} contains the original attempt

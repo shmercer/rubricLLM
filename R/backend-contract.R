@@ -10,16 +10,16 @@ read_backend_compatibility <- function() {
   jsonlite::read_json(pin_file)
 }
 
-probe_backend_identity <- function(backend) {
+probe_backend_identity <- function(backend, deadline = NULL) {
   run_backend_process(
     backend$executable, c("installed-identity", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-    timeout = 5, max_output_bytes = 4096L
+    timeout = 5, max_output_bytes = 4096L, deadline = deadline
   )
 }
 
-installed_backend_identity <- function(backend) {
-  reply <- probe_backend_identity(backend)
+installed_backend_identity <- function(backend, deadline = NULL) {
+  reply <- if (is.null(deadline)) probe_backend_identity(backend) else probe_backend_identity(backend, deadline)
   if (!identical(reply$status, 0L)) return(NULL)
   response <- tryCatch(jsonlite::parse_json(reply$stdout),
                        error = function(e) NULL, warning = function(w) NULL)
@@ -40,8 +40,35 @@ installed_backend_identity <- function(backend) {
 }
 
 backend_identity_matches <- function(identity, pin) {
-  identical(identity$package_version, pin$version) &&
+  is.list(identity) && is.list(pin) &&
+    identical(identity$package_version, pin$version) &&
     identical(identity$package_payload_sha256, pin$package_payload_sha256)
+}
+
+# An old producer reports no ordinary capability contract. Accept feature
+# names only in the versioned, credential-free command envelope.
+backend_ordinary_capabilities <- function(backend, deadline = NULL) {
+  report <- tryCatch({
+    reply <- run_backend_process(backend$executable, c("capabilities", "--json"),
+                                 env = backend_process_env(), timeout = 5,
+                                 max_output_bytes = 4096L, deadline = deadline)
+    if (identical(reply$status, 0L)) jsonlite::parse_json(reply$stdout)
+  }, error = function(e) NULL, warning = function(w) NULL)
+  scoring_remaining_time(deadline)
+  if (!identical(report$schema_version, 1L) || !identical(report$status, "ok") ||
+      !identical(report$command, "capabilities") ||
+      !is.null(report$run_status) || !is.null(report$run_id) || !is.null(report$error) ||
+      !live_object(report$artifacts) || length(report$artifacts) ||
+      !identical(report$data$capability_contract_version, 1L)) return(character())
+  features <- report$data$features
+  if (!is.list(features) || !is.null(names(features)) ||
+      !all(vapply(features, result_string, logical(1))) ||
+      anyDuplicated(unlist(features, use.names = FALSE))) return(character())
+  as.character(unlist(features, use.names = FALSE))
+}
+
+backend_ordinary_cache_feature <- function(provider, mode) {
+  paste(provider, "explicit", "cache", mode, sep = "-")
 }
 
 # The caller checks the process exit status before passing stdout here.

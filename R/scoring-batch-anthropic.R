@@ -8,7 +8,10 @@ batch_ordinary_sonnet <- function(run) {
     identical(run$model, "claude-sonnet-5-5")
 }
 
-batch_ordinary_anthropic <- function(run) batch_ordinary_haiku(run) || batch_ordinary_sonnet(run)
+batch_ordinary_anthropic <- function(run) {
+  (batch_study_waves(run) && identical(run$provider, "anthropic") &&
+   identical(run$endpoint, "messages")) || batch_ordinary_haiku(run) || batch_ordinary_sonnet(run)
+}
 
 # The current Messages wheel covers both models. Keep the reviewed Sonnet-only
 # wheel compatible with Sonnet stores and existing installations.

@@ -73,6 +73,28 @@ test_that("native Batch validates optional accepted-result collection status", {
   expect_false(batch_summary(c(summary, list(undocumented_field = TRUE))))
 })
 
+test_that("Gemini Batch status retains cache creation holds", {
+  store <- normalizePath(withr::local_tempdir(), winslash = "/")
+  run <- list(store = store, run_id = "001", provider = "gemini", endpoint = "models.generate_content",
+              model = "fixture")
+  reply <- batch_test_response(c("batch", "status", "--run", run$run_id, "--store", store))
+  envelope <- jsonlite::parse_json(reply$stdout)
+  envelope$data$gemini_cache_usage <- list(
+    schema_version = 1L, usage_version = 1L, create_intents = 1L, confirmed_resources = 0L, unresolved_creates = 1L,
+    rejected_creates = 0L, resources_with_usage = 0L, confirmed_prefix_tokens = NULL,
+    estimated_storage_token_seconds = NULL, actual_charge_usd = NULL
+  )
+  reply$stdout <- rubric_encode_json(envelope)
+  observed <- batch_response(reply, "batch status", run)
+  expect_identical(observed$data$gemini_cache_usage, envelope$data$gemini_cache_usage)
+  expect_message(report_gemini_cache_recovery(observed$data), "may have incurred a charge")
+  expect_false(valid_gemini_cache_usage(modifyList(envelope$data$gemini_cache_usage,
+                                                   list(schema_version = 2L)), "gemini"))
+  envelope$data$batch$recovery_required <- FALSE
+  reply$stdout <- rubric_encode_json(envelope)
+  expect_error(batch_response(reply, "batch status", run), class = "rubricllm_backend_protocol_error")
+})
+
 test_that("collection forwards wait controls and keeps the original receipt", {
   store <- file.path(withr::local_tempdir(), "store")
   controls <- NULL
@@ -419,13 +441,19 @@ test_that("a lost submit envelope leaves an unresolved claim across calls", {
   submissions <- 0L
   local_mocked_bindings(
     rubricllm_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
-    run_backend_process = function(executable, args, ..., timeout) {
+    discover_scoring_backend = function(..., deadline) {
+      expect_true(is.numeric(deadline))
+      list(executable = "fixture", version = "0.1.0a3")
+    },
+    run_backend_process = function(executable, args, ..., timeout, deadline = NULL) {
       if (args[[2L]] == "submit") {
         submissions <<- submissions + 1L
         expect_identical(args, c("batch", "submit", "--run", prepared$run_id, "--store", store,
                                 "--config", file.path(store, "scoring.json"),
                                 "--deadline-seconds", "90.25", "--max-io-steps", "2048", "--json"))
         expect_identical(timeout, 125)
+        expect_true(scoring_remaining_time(deadline) > 0)
+        expect_lte(scoring_remaining_time(deadline), timeout)
         expect_identical(read_scoring_run(store)$outcome, "unknown")
         expect_error(submit_scoring_batch(store), class = "rubricllm_batch_submission_state_error")
         return(list(status = 1L, stdout = "", stderr = "synthetic"))

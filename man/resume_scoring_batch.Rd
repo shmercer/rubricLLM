@@ -10,7 +10,8 @@ resume_scoring_batch(
   api_key = NULL,
   timeout = 60,
   deadline_seconds = 30,
-  max_io_steps = 1024L
+  max_io_steps = 1024L,
+  progress = NULL
 )
 }
 \arguments{
@@ -22,6 +23,7 @@ path, or a backend descriptor.}
 \item{api_key}{Optional original provider key, passed only in the child environment.}
 
 \item{timeout}{Positive finite time limit in seconds for the R subprocess.
+An explicit Batch preparation limit also covers discovery and input staging.
 Preparation defaults to 3,600 seconds on the consolidated study build
 and 30 seconds on earlier builds.
 Allow at least five seconds beyond \code{deadline_seconds} for startup and
@@ -32,6 +34,8 @@ waves allow up to 30 seconds.}
 
 \item{max_io_steps}{Positive whole-number limit for the pass. Historical
 waves allow up to 1,024 steps.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 The JudgmentLLM response envelope, with an updated run view in

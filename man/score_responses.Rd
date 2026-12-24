@@ -11,7 +11,7 @@ score_responses(
   run_dir,
   backend = NULL,
   api_key = NULL,
-  timeout = 3600,
+  timeout = NULL,
   mock_fixture = NULL,
   recovery_safe = NULL,
   progress = NULL
@@ -34,8 +34,9 @@ path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_back
 \item{api_key}{Optional explicit key for the selected route. It goes only
 in the scoring subprocess environment. The backend resolves credentials.}
 
-\item{timeout}{Positive finite time limit in seconds for the scoring process.
-For recovery-safe scoring it applies separately to prepare and start.}
+\item{timeout}{Optional positive elapsed limit in seconds. It covers
+backend discovery, preparation and execution together. The default
+supplies no overall deadline. Provider request timeouts still apply.}
 
 \item{mock_fixture}{Optional path to a synthetic fixture for the installed
 CLI's \code{--mock-fixture} option on the unbound \code{mock} / \code{synthetic} path.

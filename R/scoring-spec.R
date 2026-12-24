@@ -4,7 +4,7 @@
 #'   open strings. JudgmentLLM validates the requested route and controls.
 #' @param input A response CSV/JSONL path, or a named list with `path` and
 #'   optional `format` (`"csv"` or `"jsonl"`) and `allow_empty_text` (logical).
-#'   For supported native Batch routes, pass a [rubric_responses()] object
+#'   For supported live, managed or native Batch routes, pass a [rubric_responses()] object
 #'   directly. Use that constructor to map the ID and text columns of a data frame.
 #' @param rubric A [rubric_spec()] object or a JudgmentLLM rubric YAML/JSON path.
 #' @param schema_version `3` for generative scoring, `4` for Decisions, or
@@ -109,8 +109,8 @@ read_scoring_spec <- function(path) {
 #' @param bulk_limits Optional named list with `requests_per_minute` and
 #'   `tokens_per_minute` (positive whole numbers or `NULL`). Supply the block
 #'   only in `"bulk_live"` mode. JudgmentLLM checks route-specific limits.
-#' @param cache_policy Optional `"off"` or V3 `"explicit"` for the scoped
-#'   JudgmentLLM offline candidate. New runs use `"off"` by default.
+#' @param cache_policy Optional `"off"` or V3 `"explicit"` where the installed
+#'   JudgmentLLM route supports it. New runs use `"off"` by default.
 #' @param preset,file Optional V3 preset name from [list_prompt_presets()]
 #'   or a custom template file path. JudgmentLLM checks preset applicability.
 #'   Supply at most one source. In V4, `file` supplies the question template.
@@ -126,8 +126,14 @@ read_scoring_spec <- function(path) {
 #' @param cache_breakpoints V3 ordered list of one to four named lists with an
 #'   `after` selector (`"assessment"`, `"exemplar"`, `"output_instructions"`).
 #'   Only `"exemplar"` needs an `exemplar_id`.
+#' @param gemini_cache_ttl_seconds Optional positive whole seconds for explicit
+#'   Gemini Developer GenerateContent caching on a supported route.
+#' @param gemini_cache_max_creates Optional positive integer limit on named
+#'   cache creation attempts in one saved Gemini Developer GenerateContent run.
+#'   Counts all prefix cohorts and resource generations, including unresolved
+#'   and rejected attempts.
 #' @param anthropic_cache_ttl Optional V3 lifetime, `"5m"` or `"1h"`, for
-#'   explicit-cache Anthropic Messages native Batch previews. Omit to use
+#'   explicit-cache Anthropic Messages on supported execution routes. Omit to use
 #'   JudgmentLLM's default. Previewing sends no requests.
 #' @param output_instructions Optional V4 nonblank replacement text, preserved
 #'   verbatim. `NULL` uses the backend default.
@@ -161,7 +167,8 @@ execution_spec <- function(mode = NULL, grouping = NULL, groups = NULL,
 prompt_spec <- function(preset = NULL, file = NULL, advanced = NULL, limits = NULL,
                         output_order = NULL, structured_output = NULL, native_mechanism = NULL,
                         cache_breakpoints = NULL, exemplar_ids_by_trait = NULL,
-                        output_instructions = NULL, anthropic_cache_ttl = NULL) {
+                        output_instructions = NULL, anthropic_cache_ttl = NULL,
+                        gemini_cache_ttl_seconds = NULL, gemini_cache_max_creates = NULL) {
   scoring_section(scoring_arguments(match.call(), environment()), "prompt", prompt_wire)
 }
 
@@ -215,11 +222,19 @@ scoring_wire <- function(spec, rebase = FALSE) {
                           list(provider = "id", endpoint = "id", model = "id"))
   if (!is.null(prompt$anthropic_cache_ttl) &&
       !(identical(route$provider, "anthropic") && identical(route$endpoint, "messages") &&
-        route$model %in% c("claude-haiku-5-5", "claude-sonnet-5-5") &&
-        identical(execution$mode, "batch_native") && identical(execution$cache_policy, "explicit") &&
+        credential_choice(execution$mode, c("live", "bulk_live", "batch_native")) &&
+        identical(execution$cache_policy, "explicit") &&
         identical(prompt$native_mechanism, "anthropic.messages.output_config.format") &&
         length(prompt$cache_breakpoints))) {
-    scoring_invalid("prompt.anthropic_cache_ttl", "requires explicit Anthropic Messages native Batch with cache breakpoints")
+    scoring_invalid("prompt.anthropic_cache_ttl", "requires explicit Anthropic Messages with cache breakpoints")
+  }
+  gemini_cache_fields <- Filter(function(field) !is.null(prompt[[field]]),
+                                c("gemini_cache_ttl_seconds", "gemini_cache_max_creates"))
+  if (length(gemini_cache_fields) &&
+      !(identical(route$provider, "gemini") && identical(route$endpoint, "models.generate_content") &&
+        identical(execution$cache_policy, "explicit"))) {
+    scoring_invalid(paste0("prompt.", gemini_cache_fields[[1L]]),
+                    "requires explicit Gemini Developer GenerateContent caching")
   }
   input <- scoring_input(spec[["input"]], route, execution$mode)
   wire <- c(list(schema_version = as.integer(version), task_kind = "rubric",
@@ -278,7 +293,7 @@ scoring_version_rules <- function(version, generation, execution, prompt, prompt
   } else {
     if (length(generation) || any(c("grouping", "groups", "max_traits_per_request") %in% names(execution)) ||
         any(c("preset", "output_order", "structured_output", "native_mechanism", "cache_breakpoints",
-              "anthropic_cache_ttl") %in% prompt_fields)) {
+              "anthropic_cache_ttl", "gemini_cache_ttl_seconds", "gemini_cache_max_creates") %in% prompt_fields)) {
       scoring_invalid("spec", "generative controls require schema_version = 3")
     }
     if (identical(execution$mode, "batch_native") || isTRUE(execution$explanations) ||

@@ -4,7 +4,13 @@
 \alias{export_scoring_results}
 \title{Save a portable export of recorded scoring results}
 \usage{
-export_scoring_results(run, directory, backend = NULL)
+export_scoring_results(
+  run,
+  directory,
+  backend = NULL,
+  progress = NULL,
+  timeout = 3600
+)
 }
 \arguments{
 \item{run}{A saved \code{\link[=score_responses]{score_responses()}} handle or its original directory.}
@@ -13,6 +19,10 @@ export_scoring_results(run, directory, backend = NULL)
 
 \item{backend}{\code{NULL} for ordinary \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery or the
 path or descriptor of a reviewed JudgmentLLM console.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
+
+\item{timeout}{Seconds to allow for the local backend export.}
 }
 \value{
 Invisibly, a list with paths \code{results} and \code{export} to the two files.

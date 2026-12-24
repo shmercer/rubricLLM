@@ -10,7 +10,9 @@
 #' @param executable `NULL` to discover the backend, or a single file path.
 #'   Use an absolute path or an explicit relative path such as
 #'   `./.venv/bin/judgmentllm`. On Windows select the console `.exe`.
-#' @param managed Require the exact shared managed wheel and native runtime.
+#' @param managed Verify the reviewed managed backend and compatible native runtime.
+#'   When discovery uses only `PATH`, prefer the current reviewed managed build.
+#'   Use a compatible supported fallback when the current build is unavailable.
 #' @return A list with `executable` (an absolute path) and `version` (the
 #'   checked version string).
 #' @details Install the reviewed JudgmentLLM wheel in a separate environment
@@ -25,13 +27,71 @@
 #'   A missing or incompatible helper requires reinstalling rubricLLM.
 #' @export
 rubricllm_backend <- function(executable = NULL, managed = FALSE) {
+  discover_scoring_backend(executable, managed)
+}
+
+discover_scoring_backend <- function(executable, managed = FALSE, deadline = NULL) {
   if (!live_flag(managed)) stop("Supply TRUE or FALSE for managed.", call. = FALSE)
-  executable <- find_backend_executable(executable)
+  if (managed && implicit_backend_selection(executable)) {
+    backend <- find_compatible_backend(function(path) verified_backend_console(path, TRUE, deadline),
+      prefer = reviewed_ordinary_backend(read_backend_pin(current_managed_backend_role)), deadline = deadline)
+    if (!is.null(backend)) return(backend)
+  }
+  resolved <- find_backend_executable(executable)
+  verified_backend_console(resolved, managed, deadline)
+}
+
+ordinary_scoring_backend <- function(executable, deadline = NULL) {
+  pin <- if (implicit_backend_selection(executable)) read_backend_pin(current_managed_backend_role)
+  if (identical(pin$ordinary_capability_contract_version, 1L)) {
+    backend <- tryCatch(find_compatible_backend(function(path) {
+      candidate <- verified_backend_console(path, FALSE, deadline)
+      candidate$managed <- verify_managed_backend(candidate, pin, deadline)
+      candidate
+    }, deadline = deadline), error = function(e) NULL)
+    scoring_remaining_time(deadline)
+    if (!is.null(backend)) return(backend)
+  }
+  if (is.null(deadline)) rubricllm_backend(executable) else discover_scoring_backend(executable, deadline = deadline)
+}
+
+reviewed_ordinary_backend <- function(pin) {
+  if (identical(pin$ordinary_capability_contract_version, 1L)) {
+    function(backend) backend_identity_matches(backend$managed, pin)
+  }
+}
+
+implicit_backend_selection <- function(executable) {
+  is.null(executable) && is.null(getOption("rubricllm.backend")) && !nzchar(Sys.getenv("RUBRICLLM_BACKEND"))
+}
+
+find_compatible_backend <- function(check, prefer = NULL, deadline = NULL) {
+  first_issue <- NULL
+  fallback <- NULL
+  for (candidate in backend_path_locations()) {
+    scoring_remaining_time(deadline)
+    resolved <- resolve_backend_file(candidate)
+    if (is.null(resolved)) next
+    result <- tryCatch(check(resolved), error = identity)
+    scoring_remaining_time(deadline)
+    if (inherits(result, "error")) {
+      first_issue <- first_issue %||% result
+    } else {
+      if (is.null(prefer) || prefer(result)) return(result)
+      fallback <- fallback %||% result
+    }
+  }
+  if (!is.null(fallback)) return(fallback)
+  if (!is.null(first_issue)) stop(first_issue)
+  NULL
+}
+
+verified_backend_console <- function(executable, managed, deadline = NULL) {
   pin <- read_backend_pin()
   result <- run_backend_process(
     executable, unlist(pin$version_args, use.names = FALSE),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
-    timeout = 5, max_output_bytes = 4096L
+    timeout = 5, max_output_bytes = 4096L, deadline = deadline
   )
   if (!isTRUE(result$status == 0L)) {
     stop(errorCondition(
@@ -42,7 +102,7 @@ rubricllm_backend <- function(executable = NULL, managed = FALSE) {
   }
   version <- check_backend_version(result$stdout, pin$version)
   backend <- list(executable = executable, version = version)
-  if (managed) backend$managed <- verify_managed_backend(backend)
+  if (managed) backend$managed <- verify_managed_backend(backend, deadline = deadline)
   backend
 }
 
@@ -60,11 +120,7 @@ find_backend_executable <- function(executable) {
 
   if (is.null(executable)) {
     source <- "`PATH`"
-    directories <- strsplit(Sys.getenv("PATH"), .Platform$path.sep,
-                            fixed = TRUE)[[1L]]
-    directories <- directories[nzchar(directories)]
-    command <- if (.Platform$OS.type == "windows") "judgmentllm.exe" else "judgmentllm"
-    for (candidate in file.path(directories, command)) {
+    for (candidate in backend_path_locations()) {
       resolved <- resolve_backend_file(candidate)
       if (!is.null(resolved)) return(resolved)
     }
@@ -79,6 +135,15 @@ find_backend_executable <- function(executable) {
                    "from the reviewed JudgmentLLM wheel."), source),
     class = "rubricllm_backend_not_found", source = source
   ))
+}
+
+backend_path_locations <- function() {
+  directories <- strsplit(Sys.getenv("PATH"), .Platform$path.sep, fixed = TRUE)[[1L]]
+  windows <- .Platform$OS.type == "windows"
+  command <- if (windows) "judgmentllm.exe" else "judgmentllm"
+  user_install <- file.path(tools::R_user_dir("judgmentllm", "data"), "local-backend",
+                            if (windows) "Scripts" else "bin")
+  unique(file.path(c(directories[nzchar(directories)], user_install), command))
 }
 
 resolve_backend_file <- function(path) {

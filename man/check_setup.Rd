@@ -44,7 +44,8 @@ are both \code{"unknown"}, including when no provider is selected.}
 \description{
 Find the selected console and check its version and installed build identity
 offline. Use a trusted installation. Discovery follows \code{\link[=rubricllm_backend]{rubricllm_backend()}}
-and keeps the selected console even when the check finds a problem.
+and prefers the current reviewed managed build on \code{PATH} when available.
+The check reports problems with an explicitly selected console.
 }
 \details{
 Build verification compares reported package metadata with

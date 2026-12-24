@@ -4,12 +4,14 @@
 \alias{summary.rubric_batch_audit}
 \title{Summarize a verified native Batch cut offline}
 \usage{
-\method{summary}{rubric_batch_audit}(object, ...)
+\method{summary}{rubric_batch_audit}(object, ..., progress = NULL)
 }
 \arguments{
 \item{object}{The verified audit returned by \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}}.}
 
 \item{...}{Unused.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 A printable list with the run ID, source manifest SHA-256, bundle

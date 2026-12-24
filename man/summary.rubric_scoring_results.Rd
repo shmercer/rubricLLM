@@ -4,12 +4,14 @@
 \alias{summary.rubric_scoring_results}
 \title{Summarize a verified Decisions rubric cut offline}
 \usage{
-\method{summary}{rubric_scoring_results}(object, ...)
+\method{summary}{rubric_scoring_results}(object, ..., progress = NULL)
 }
 \arguments{
 \item{object}{The verified cut returned by \code{\link[=scoring_results]{scoring_results()}}.}
 
 \item{...}{Unused.}
+
+\item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 }
 \value{
 A printable list with the run ID, source manifest SHA-256, handoff
