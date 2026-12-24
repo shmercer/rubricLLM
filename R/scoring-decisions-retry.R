@@ -21,6 +21,9 @@
 #'   recovers its saved operation. Use `action = "new"` for a later disjoint
 #'   selection. When an original cut ID is returned, pass it to
 #'   [publish_scoring_results()] with a separate export directory.
+#'   A settled nonempty operation supplies `operation$result_reference` and
+#'   `operation$usage_reference`. Both name the same cut, which includes results
+#'   and usage through the saved operation. Use its `cut_id` to publish that cut.
 #' @examples
 #' # With a saved synthetic Decisions score run:
 #' if (exists("decisions_run", inherits = FALSE)) {
@@ -35,6 +38,12 @@
 #'   }, logical(1)))) {
 #'     retried <- retry_scoring_decisions(decisions_run)
 #'     retry_scoring_decisions(decisions_run, action = "resume")
+#'     outcome <- retry_scoring_decisions(decisions_run, action = "outcome")
+#'     if (!is.null(outcome$operation$result_reference)) {
+#'       publish_scoring_results(decisions_run,
+#'         cut_id = outcome$operation$result_reference$cut_id,
+#'         destination = tempfile("decisions-outcome-"), save_reference = FALSE)
+#'     }
 #'   }
 #' }
 #' @seealso [scoring_status()], [publish_scoring_results()]

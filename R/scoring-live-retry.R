@@ -136,6 +136,9 @@ scoring_saved_retry <- function(run, selection, backend, inspect, timeout, progr
             if (!is.null(selection_file)) c("--selection-file", path.expand(selection_file)), "--json")
   report <- scoring_work_progress(progress, "Scoring retry")
   remaining <- scoring_remaining_time(deadline, run)
+  if (decisions && is.finite(remaining)) {
+    args <- c(args, "--deadline-seconds", rubric_encode_json(remaining))
+  }
   process <- if (decisions || inspect || identical(action, "outcome")) {
     run_backend_process(target$backend$executable, args, timeout = remaining,
                         on_poll = report, deadline = deadline)
