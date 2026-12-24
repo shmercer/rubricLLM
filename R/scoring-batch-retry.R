@@ -144,7 +144,7 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
     stop("Choose a retry page size from 1 to 256.", call. = FALSE)
   }
   if (!is.null(cursor) && (!is.character(cursor) || length(cursor) != 1L ||
-      is.na(cursor) || !grepl("^[0-9a-f]{64}:[1-9][0-9]*$", cursor))) {
+      is.na(cursor) || !grepl("^[0-9a-f]{64}:([0-9a-f]{48}:)?[1-9][0-9]{0,10}$", cursor))) {
     stop("Use a cursor returned by retry inspection.", call. = FALSE)
   }
   if (!inspect && (page_size != 128L || !is.null(cursor))) {
