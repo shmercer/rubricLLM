@@ -21,16 +21,16 @@ status, model, execution mode, creation time, and planned and completed
 task counts. Times are in the format reported by JudgmentLLM. Counts
 refer to task execution. Use the scientific result views to count
 admitted scores. \code{interrupted} records a reported local interruption.
-A verified Batch audit can report unresolved job submissions
-and terminal job outcomes at that cut. The reviewed backend's
-non-writing checks leave \code{created_at}, \code{status} and \code{completed_tasks}
-as \code{NA}.
+A verified Batch audit can report unresolved job submissions and terminal
+job outcomes at that cut. A preparation proof alone leaves current
+execution status and completed task counts as \code{NA}.
 }
 \description{
 Find the saved rubricLLM runs in a selected project or run directory.
-JudgmentLLM verifies bound Decisions preparations and published Batch
-evidence using non-writing checks. Current run status is unavailable
-when the installed backend only offers queries that can change sidecars.
+JudgmentLLM verifies managed generative live runs, bound Decisions
+preparations and published Batch evidence using non-writing checks.
+Use a verified managed generative location with \code{\link[=scoring_status]{scoring_status()}} or
+\code{\link[=retry_scoring_live]{retry_scoring_live()}}.
 To reopen a verified run, choose its location and pass it to
 \code{\link[=read_scoring_run]{read_scoring_run()}}.
 }

@@ -1,9 +1,10 @@
 #' List saved scoring runs in a study directory
 #'
 #' Find the saved rubricLLM runs in a selected project or run directory.
-#' JudgmentLLM verifies bound Decisions preparations and published Batch
-#' evidence using non-writing checks. Current run status is unavailable
-#' when the installed backend only offers queries that can change sidecars.
+#' JudgmentLLM verifies managed generative live runs, bound Decisions
+#' preparations and published Batch evidence using non-writing checks.
+#' Use a verified managed generative location with [scoring_status()] or
+#' [retry_scoring_live()].
 #' To reopen a verified run, choose its location and pass it to
 #' [read_scoring_run()].
 #'
@@ -17,10 +18,9 @@
 #'   task counts. Times are in the format reported by JudgmentLLM. Counts
 #'   refer to task execution. Use the scientific result views to count
 #'   admitted scores. `interrupted` records a reported local interruption.
-#'   A verified Batch audit can report unresolved job submissions
-#'   and terminal job outcomes at that cut. The reviewed backend's
-#'   non-writing checks leave `created_at`, `status` and `completed_tasks`
-#'   as `NA`.
+#'   A verified Batch audit can report unresolved job submissions and terminal
+#'   job outcomes at that cut. A preparation proof alone leaves current
+#'   execution status and completed task counts as `NA`.
 #' @details Discovery is local and requires no credentials. It does not
 #'   resume, retry, collect, or start runs. A recognizable directory that
 #'   cannot be verified has an explanation in `detail`. Its `location`
@@ -172,9 +172,15 @@ saved_run_backend <- function(backend) {
   backend
 }
 
+saved_run_managed_live <- function(run) {
+  original_scoring_run(run) && !is.null(run$original_live$catalog) &&
+    result_sha256(run$original_live$source_manifest_sha256)
+}
+
 saved_run_can_inspect <- function(run) {
   !is.null(run$run_id) &&
-    ((grouped_decisions_handle(run) && result_sha256(run$source_manifest_sha256)) ||
+    (saved_run_managed_live(run) ||
+     (grouped_decisions_handle(run) && result_sha256(run$source_manifest_sha256)) ||
      (identical(run$mode, "batch_native") && !is.null(run$batch)))
 }
 
@@ -209,7 +215,8 @@ saved_run_status_row <- function(run, backend, root) {
     return(row)
   }
   managed <- any(managed_study_backend_roles %in% backend$roles)
-  if (!managed && !study_batch_backend_role %in% backend$roles) {
+  live <- saved_run_managed_live(run)
+  if (!managed && (live || !study_batch_backend_role %in% backend$roles)) {
     row$detail <- "This installation has no reviewed non-writing discovery check for this reference."
     return(row)
   }
@@ -222,14 +229,20 @@ saved_run_status_row <- function(run, backend, root) {
 
   bound <- grouped_decisions_handle(run)
   evidence <- tryCatch({
-    if (managed) verify_managed_backend(backend)
-    if (bound) grouped_decisions_preparation_seal(run, backend) else
-      saved_run_batch_evidence(run, backend, scratch)
+    if (live) {
+      original_scoring_target(run, backend)$status
+    } else {
+      if (managed) verify_managed_backend(backend)
+      if (bound) grouped_decisions_preparation_seal(run, backend) else
+        saved_run_batch_evidence(run, backend, scratch)
+    }
   }, error = identity)
   if (inherits(evidence, "error")) {
     if (identical(evidence$category, "unsupported_capability")) {
       row$verification <- "incompatible"
       row$detail <- "This run requires verification support from the JudgmentLLM build and filesystem."
+    } else if (live) {
+      row$detail <- "JudgmentLLM could not verify the original managed generative run and preparation."
     } else if (bound && identical(evidence$category, "execution")) {
       row$detail <- paste("JudgmentLLM could not verify the original storage identity or saved data integrity.",
                           "Use the original location if available.")
@@ -241,7 +254,19 @@ saved_run_status_row <- function(run, backend, root) {
     }
     return(row)
   }
-  if (bound) {
+  if (live) {
+    data <- evidence$data
+    row$verification <- "verified"
+    row$run_id <- run$run_id
+    row$status <- evidence$run_status
+    if (result_string(data$created_at)) row$created_at <- data$created_at
+    if (result_count(data$planned_tasks)) row$planned_tasks <- as.double(data$planned_tasks)
+    if (result_count(data$completed_tasks)) row$completed_tasks <- as.double(data$completed_tasks)
+    if (result_count(data$unresolved_submissions)) {
+      row$provider_outcome_unresolved <- data$unresolved_submissions > 0L ||
+        isTRUE(data$gemini_cache_usage$unresolved_creates > 0L)
+    }
+  } else if (bound) {
     row$verification <- "verified"
     row$run_id <- run$run_id
     row$detail <- "Original Decisions preparation verified. Current status is unavailable in discovery."

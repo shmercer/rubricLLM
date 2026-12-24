@@ -14,7 +14,8 @@ score_responses(
   timeout = NULL,
   mock_fixture = NULL,
   recovery_safe = NULL,
-  progress = NULL
+  progress = NULL,
+  automatic_retry = FALSE
 )
 
 read_scoring_run(run_dir)
@@ -53,6 +54,8 @@ progress in interactive R. Use \code{FALSE} for quiet scoring or \code{TRUE} to
 request it in scripts as well. The reviewed managed backend supports
 advisory progress in live and bulk-live modes. Original generative bulk
 runs can report physical requests in flight and the observed peak.}
+
+\item{automatic_retry}{Opt in to supported managed automatic retry. The default is off.}
 
 \item{x}{A scoring handle.}
 

@@ -325,7 +325,8 @@ scoring_saved_handle <- function(run) {
   if (!identical(unclass(run)[scoring_identity_fields], unclass(saved)[scoring_identity_fields]) ||
       !identical(original_scoring_run(run), original_scoring_run(saved)) ||
       (original_scoring_run(saved) &&
-       (!identical(run$original_live$configuration_file_sha256,
+       (!identical(run$original_live$catalog, saved$original_live$catalog) ||
+        !identical(run$original_live$configuration_file_sha256,
                    saved$original_live$configuration_file_sha256) ||
         (!is.null(run$original_live$source_manifest_sha256) &&
          !identical(run$original_live$source_manifest_sha256,
@@ -449,7 +450,7 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
                                    stderr_callback = NULL, on_poll = NULL, deadline = NULL) {
   name <- paste(command, collapse = " ")
   args <- c(command, if (!is.null(run_id)) c("--run", run_id),
-            "--store", run$store, extra, "--json")
+            "--store", scoring_live_store(run), extra, "--json")
   process <- tryCatch(
     if (name %in% c("resume", "runs resume")) {
       provider <- if (run$provider != "mock") run$provider

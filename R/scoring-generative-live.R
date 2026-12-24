@@ -13,10 +13,13 @@
 #'   commitment and time-to-live. The final provider body depends on the cache
 #'   resource resolved during execution.
 #' @seealso [read_scoring_run()], [scoring_status()], [resume_scoring()]
+#' @param automatic_retry Opt in to supported managed automatic retry. The default is off.
 #' @export
-prepare_scoring_live <- function(spec, run_dir, backend = NULL, timeout = NULL, progress = NULL) {
+prepare_scoring_live <- function(spec, run_dir, backend = NULL, timeout = NULL,
+                                 progress = NULL, automatic_retry = FALSE) {
   deadline <- scoring_deadline(timeout)
-  stage_original_scoring(scoring_wire(spec, rebase = TRUE), run_dir, backend, deadline, progress)
+  stage_original_scoring(scoring_wire(spec, rebase = TRUE), run_dir, backend, deadline,
+                         progress, automatic_retry)
 }
 
 #' @rdname prepare_scoring_live
@@ -112,12 +115,14 @@ original_scoring_target <- function(run, backend, deadline = NULL) {
   target
 }
 
+scoring_live_store <- function(run) run$original_live$catalog %||% run$store
+
 original_scoring_query <- function(target, command, extra = character(), max_bytes = 1024L * 1024L,
                                    timeout = 30, on_poll = NULL, deadline = NULL) {
   run <- target$run
   process <- run_backend_process(
     target$backend$executable,
-    c(command, "--run", run$run_id, "--store", run$store, extra, "--json"),
+    c(command, "--run", run$run_id, "--store", scoring_live_store(run), extra, "--json"),
     max_output_bytes = max_bytes, timeout = timeout, on_poll = on_poll, deadline = deadline
   )
   report <- result_json(process$stdout, "Original live response")
@@ -130,7 +135,8 @@ original_scoring_query <- function(target, command, extra = character(), max_byt
   report
 }
 
-stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = NULL) {
+stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = NULL,
+                                    automatic_retry = FALSE) {
   report_progress <- scoring_work_progress(progress, "Scoring preparation")
   if (!is.null(report_progress)) report_progress("Checking the local scoring contract")
   if (!identical(wire$schema_version, 3L) || !original_scoring_route(wire) ||
@@ -150,9 +156,12 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
   if (!scoring_progress_capability(backend, "generative-original-live-v1", deadline)) {
     managed_backend_error("Use the reviewed JudgmentLLM backend with original generative live execution.")
   }
-  wire <- scoring_original_live_wire(wire)
-  # The verified managed installation supplies the native runtime. This
-  # operation explicitly stages a V3 store without creating managed authority.
+  automatic_retry <- scoring_value(automatic_retry, "bool", "automatic_retry")
+  managed_retry <- scoring_progress_capability(backend, "managed-generative-live-retry-v1", deadline)
+  if (automatic_retry && !managed_retry) {
+    managed_backend_error("Automatic live retry needs the compatible managed generative backend.")
+  }
+  if (!managed_retry) wire <- scoring_original_live_wire(wire)
   if (!is.null(report_progress)) report_progress("Staging the original inputs")
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(),
                            progress = report_progress, deadline = deadline)
@@ -163,12 +172,14 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
     configuration_file_sha256 = digest::digest(config, algo = "sha256", file = TRUE),
     source_manifest_sha256 = NULL
   )
+  if (managed_retry) run$original_live$catalog <- file.path(run$store, "authority")
   path <- file.path(run$store, "run-handle.json")
   write_live_handle(run, path)
   if (!is.null(report_progress)) report_progress("Sealing the original requests")
   remaining <- scoring_remaining_time(deadline, run)
   status <- scoring_lifecycle_call(c("runs", "prepare"), run, backend,
-                                  extra = c("--config", config), timeout = remaining,
+                                  extra = c("--config", config, if (automatic_retry) "--automatic-retry"),
+                                  timeout = remaining,
                                   on_poll = report_progress, deadline = deadline)
   run <- save_original_scoring_seal(run, status)
   if (!is.null(report_progress)) report_progress("Original reference saved")
@@ -178,10 +189,13 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
 verify_original_scoring_reference <- function(run, status) {
   ref <- status$data$generative_run
   saved <- run$original_live
-  if (!result_has_fields(ref, c("reference_version", "run_id", "store", "mode",
-                               "source_manifest_sha256", "configuration_file_sha256")) ||
+  fields <- c("reference_version", "run_id", "store", "mode",
+              "source_manifest_sha256", "configuration_file_sha256")
+  if (!is.null(saved$catalog)) fields <- c(fields, "managed_live_retry")
+  if (!result_has_fields(ref, fields) ||
       !identical(ref$reference_version, 1L) || !identical(ref$run_id, run$run_id) ||
       !live_store_matches(ref, run) || !identical(ref$mode, run$mode) ||
+      !identical(isTRUE(ref$managed_live_retry), !is.null(saved$catalog)) ||
       !identical(ref$configuration_file_sha256, saved$configuration_file_sha256) ||
       !result_sha256(ref$source_manifest_sha256) ||
       (!is.null(saved$source_manifest_sha256) &&
@@ -240,7 +254,21 @@ start_original_scoring <- function(target, deadline, progress, max_new_requests 
   }
   if (!is.null(report_progress)) report_progress("Continuing eligible original work")
   remaining <- scoring_remaining_time(deadline, run)
-  response <- scoring_lifecycle_call(
+  retain_interruption <- function(e) {
+    if (is.null(run$original_live$catalog) ||
+        !(inherits(e, c("interrupt", "rubricllm_scoring_interrupted")) ||
+          isTRUE(e$exit_status %in% c(130L, -2L)))) return(invisible(NULL))
+    run$outcome <- "interrupted"
+    run$exit_status <- 130L
+    run$category <- "interrupted"
+    run$retryable <- FALSE
+    suspendInterrupts(tryCatch(
+      write_live_handle(run, file.path(run$store, "run-handle.json")),
+      error = function(e) NULL
+    ))
+    invisible(NULL)
+  }
+  response <- withCallingHandlers(scoring_lifecycle_call(
     c("runs", "start"), run, target$backend, timeout = remaining, stderr_callback = callback,
     deadline = deadline,
     on_poll = if (is.null(callback)) report_progress,
@@ -249,7 +277,7 @@ start_original_scoring <- function(target, deadline, progress, max_new_requests 
                 c("--max-new-requests", as.character(as.integer(max_new_requests)))
               },
               if (!is.null(callback)) "--progress-jsonl")
-  )
+  ), interrupt = retain_interruption, error = retain_interruption)
   drain_display <- TRUE
   verify_original_scoring_reference(run, response)
   run$run_status <- response$run_status

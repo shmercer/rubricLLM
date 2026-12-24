@@ -64,7 +64,7 @@ export_scoring_results <- function(run, directory, backend = NULL, progress = NU
   if (!is.null(report_progress)) report_progress("Publishing the original results")
   reply <- run_backend_process(
     target$backend$executable,
-    c("results", "export", "--run", run$run_id, "--store", run$store, "--json"),
+    c("results", "export", "--run", run$run_id, "--store", scoring_live_store(run), "--json"),
     timeout = timeout, on_poll = report_progress
   )
   if (!identical(reply$status, 0L)) {

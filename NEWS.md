@@ -1,5 +1,7 @@
 # rubricLLM 0.0.0.9000
 
+- Add managed generative live retry through `retry_scoring_live()`, with local inspection, saved-operation recovery and opt-in automatic pacing retry.
+
 * Retry verified failed members of saved ordinary managed native Batch runs
   through the public R workflow. Automatic retries are off by default.
   Explicit and automatic retries share one extra physical attempt, and

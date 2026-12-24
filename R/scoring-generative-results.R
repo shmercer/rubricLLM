@@ -40,9 +40,12 @@
 #' })
 #' }
 #' @seealso [scoring_usage()], [scoring_status()]
+#' @param view Read the immutable original cut or cumulative verified results for a managed run.
 #' @export
 read_scoring_live_results <- function(run, backend = NULL, on_chunk = NULL, chunk_size = 1024L,
-                                      timeout = 3600, progress = NULL) {
+                                      timeout = 3600, progress = NULL,
+                                      view = c("cumulative", "original")) {
+  view <- match.arg(view)
   report_progress <- scoring_work_progress(progress, "Scoring results")
   if (!is.null(on_chunk) && !is.function(on_chunk)) {
     stop("`on_chunk` must be a function or NULL.", call. = FALSE)
@@ -57,17 +60,21 @@ read_scoring_live_results <- function(run, backend = NULL, on_chunk = NULL, chun
   fail <- function() original_scoring_error(run)
   expected_kind <- if (run$mode == "bulk_live") "generative_bulk_live" else "generative_live"
   directory <- batch_path(target$status$artifacts$run_directory)
-  if (!result_string(directory) || !identical(dirname(directory), file.path(run$store, "runs")) ||
+  if (!result_string(directory) || !identical(dirname(directory), file.path(scoring_live_store(run), "runs")) ||
       !result_sha256(basename(directory)) || !identical(saved_run_real_path(directory), directory)) fail()
   if (!is.null(report_progress)) report_progress("Opening physical usage and provenance")
-  report <- original_scoring_query(target, c("results", "provenance"), timeout = timeout,
+  managed <- !is.null(run$original_live$catalog)
+  report <- original_scoring_query(target, c("results", "provenance"),
+                                   if (managed) c("--view", view) else character(),
+                                   timeout = timeout,
                                    on_poll = report_progress)
   manifest <- report$data$manifest
   if (!live_object(manifest) || !is.list(manifest$files) ||
       !all(vapply(manifest$files, live_object, logical(1)))) fail()
   companions <- original_scoring_text(manifest$files, "name", fail, required = TRUE)
   has_schedule <- identical(companions, c("physical.jsonl", "physical.csv", "assessments.jsonl"))
-  if (!identical(report$run_id, run$run_id) || !identical(manifest$schema_version, 1L) ||
+  if ((managed && !identical(manifest$view, view)) ||
+      !identical(report$run_id, run$run_id) || !identical(manifest$schema_version, 1L) ||
       !identical(manifest$normalized_result_schema, 1L) ||
       !identical(manifest$kind, expected_kind) || !identical(manifest$run_id, run$run_id) ||
       !identical(manifest$source_manifest_sha256, target$seal) ||
@@ -177,6 +184,7 @@ original_scoring_physical <- function(entry, directory, work, run, manifest, pro
     links <- data.frame(
       task_id = unlist(usage$task_ids, use.names = FALSE),
       attempt_id = rep(usage$attempt_id, usage$n_score_slots),
+      attempt_number = rep(usage$attempt_number, usage$n_score_slots),
       request_uid = rep(usage$request_uid, usage$n_score_slots),
       result_seq = sequence,
       result_sha256 = vapply(members, function(member) member$result_sha256 %||% NA_character_, "")
@@ -188,18 +196,21 @@ original_scoring_physical <- function(entry, directory, work, run, manifest, pro
   usage <- if (length(usage_chunks)) do.call(rbind, usage_chunks) else
     original_scoring_usage(list(), run, manifest)
   links <- if (length(link_chunks)) do.call(rbind, link_chunks) else data.frame(
-    task_id = character(), attempt_id = character(), request_uid = character(),
+    task_id = character(), attempt_id = character(), attempt_number = integer(), request_uid = character(),
     result_seq = numeric(), result_sha256 = character()
   )
-  if (anyDuplicated(usage$attempt_id) || anyDuplicated(usage$request_uid) ||
+  if (anyDuplicated(usage$attempt_id) ||
+      anyDuplicated(usage[c("request_uid", "attempt_number")]) ||
       anyDuplicated(stats::na.omit(usage$submission_id)) ||
-      anyDuplicated(stats::na.omit(usage$observation_id)) || anyDuplicated(links$task_id)) fail()
+      anyDuplicated(stats::na.omit(usage$observation_id)) ||
+      anyDuplicated(links[c("task_id", "attempt_number")])) fail()
   list(usage = usage, links = links)
 }
 
 original_scoring_assessments <- function(entry, directory, work, links, fail, progress = NULL) {
   path <- original_scoring_companion(entry, directory, work, fail)
-  if (entry$rows != nrow(links)) fail()
+  original <- links[links$attempt_number == 1L, , drop = FALSE]
+  if (entry$rows != nrow(original)) fail()
   fields <- c("item_id", "trait_id", "task_id", "request_uid")
   chunks <- list()
   original_scoring_scan(path, entry$rows, fail, function(lines, at) {
@@ -216,9 +227,16 @@ original_scoring_assessments <- function(entry, directory, work, links, fail, pr
     stats::setNames(rep(list(character()), length(fields)), fields)
   )
   if (anyDuplicated(plan[c("item_id", "trait_id")]) ||
-      !identical(plan$task_id, links$task_id) || !identical(plan$request_uid, links$request_uid)) fail()
-  plan$attempt_id <- links$attempt_id
-  plan$result_seq <- links$result_seq
+      !identical(plan$task_id, original$task_id) ||
+      !identical(plan$request_uid, original$request_uid)) fail()
+  additional <- links[links$attempt_number == 2L, , drop = FALSE]
+  if (nrow(additional)) {
+    selected <- original[original$request_uid %in% additional$request_uid, , drop = FALSE]
+    if (!identical(additional$task_id, selected$task_id) ||
+        !identical(additional$request_uid, selected$request_uid)) fail()
+  }
+  plan$attempt_id <- original$attempt_id
+  plan$result_seq <- original$result_seq
   plan
 }
 
@@ -230,6 +248,9 @@ original_scoring_rows <- function(path, count, links, run, manifest, plan, work,
   if (length(selected) != count || anyDuplicated(sequences) ||
       max(c(0, sequences)) != manifest$result_high_water_mark) fail()
   selected <- selected[order(sequences)]
+  planned <- if (is.null(plan)) NULL else match(links$task_id, plan$task_id)
+  if (!is.null(plan) && (anyNA(planned) ||
+      any(links$request_uid != plan$request_uid[planned]))) fail()
   scope <- c(run[c("run_id", "provider", "endpoint", "model", "mode")],
              list(manifest_sha256 = manifest$source_manifest_sha256))
   chunks <- list()
@@ -244,8 +265,8 @@ original_scoring_rows <- function(path, count, links, run, manifest, plan, work,
       }, logical(1))) || !identical(row$attempt_id, links$attempt_id[[index]]) ||
           !identical(row$request_uid, links$request_uid[[index]]) ||
           !identical(row$task_id, links$task_id[[index]]) ||
-          (!is.null(plan) && (!identical(row$item_id, plan$item_id[[index]]) ||
-                              !identical(row$trait_id, plan$trait_id[[index]]))) ||
+          (!is.null(plan) && (!identical(row$item_id, plan$item_id[[planned[[index]]]]) ||
+                              !identical(row$trait_id, plan$trait_id[[planned[[index]]]]))) ||
           !identical(original_scoring_result_sha(lines[[i]], row, fail),
                      links$result_sha256[[index]])) fail()
       row
@@ -269,8 +290,15 @@ original_scoring_rows <- function(path, count, links, run, manifest, plan, work,
     plan$primary_score <- rep(NA_real_, nrow(plan))
     if (length(outcomes)) {
       outcome <- do.call(rbind, outcomes)
-      plan$status[selected] <- outcome$status
-      plan$primary_score[selected] <- outcome$primary_score
+      targets <- planned[selected]
+      successes <- outcome$status == "complete"
+      if (anyDuplicated(targets[successes])) fail()
+      ranked <- order(targets, !successes, -links$result_seq[selected])
+      used <- ranked[!duplicated(targets[ranked])]
+      plan$status[targets[used]] <- outcome$status[used]
+      plan$primary_score[targets[used]] <- outcome$primary_score[used]
+      plan$attempt_id[targets[used]] <- links$attempt_id[selected[used]]
+      plan$result_seq[targets[used]] <- links$result_seq[selected[used]]
     }
     plan$score_admitted <- !is.na(plan$status) & plan$status == "complete"
     coverage <- original_scoring_coverage(plan)
@@ -349,8 +377,12 @@ original_scoring_usage <- function(physical, run, manifest) {
     if (!is.list(row$members) || !length(row$members) ||
         !all(vapply(row$members, live_object, logical(1)))) fail()
     task_ids[[i]] <- ids(row$members, "task_id")
-    if (!identical(row$attempt_number, 1L) || !is.null(row$authorization_id) ||
-        anyDuplicated(task_ids[[i]]) || !result_sha256(row$payload_sha256)) fail()
+    if ((!identical(row$attempt_number, 1L) ||
+         !is.null(row$authorization_id)) &&
+        (!identical(manifest$view, "cumulative") ||
+         !identical(row$attempt_number, 2L) ||
+         !result_string(row$authorization_id))) fail()
+    if (anyDuplicated(task_ids[[i]]) || !result_sha256(row$payload_sha256)) fail()
     selected <- row$selected_usage
     if (!is.null(selected) &&
         (!live_object(selected) || !identical(selected$run_id, run$run_id) ||
@@ -388,7 +420,8 @@ original_scoring_usage <- function(physical, run, manifest) {
     source_manifest_sha256 = rep(manifest$source_manifest_sha256, length(physical)),
     run_id = rep(run$run_id, length(physical)),
     bundle_id = rep(manifest$bundle_id, length(physical)), request_uid = request_uid,
-    attempt_id = attempt_id, submission_id = submission_id, observation_id = observation_id,
+    attempt_id = attempt_id, attempt_number = vapply(physical, `[[`, 1L, "attempt_number"),
+    submission_id = submission_id, observation_id = observation_id,
     attempt_state = ids(physical, "attempt_state"), submission_state = state,
     submission_certainty = certainty, task_ids = I(task_ids), n_score_slots = lengths(task_ids),
     provider = rep(run$provider, length(physical)), endpoint = rep(run$endpoint, length(physical)),

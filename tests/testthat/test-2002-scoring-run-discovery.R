@@ -13,6 +13,43 @@ discovery_test_run <- function(store, id = "original", outcome = "unknown") {
   run
 }
 
+test_that("discovery verifies an interrupted managed generative run without advancing it", {
+  project <- withr::local_tempdir()
+  run <- discovery_test_run(file.path(project, "scored"), outcome = "interrupted")
+  run$provider <- "openai"
+  run$endpoint <- "responses"
+  run$managed_backend_payload_sha256 <- strrep("a", 64L)
+  run$original_live <- list(reference_version = 1L, configuration_file_sha256 = strrep("b", 64L),
+                            source_manifest_sha256 = strrep("c", 64L),
+                            catalog = file.path(run$store, "authority"))
+  handle <- file.path(run$store, "run-handle.json")
+  write_live_handle(run, handle)
+  calls <- 0L
+  local_mocked_bindings(
+    saved_run_backend = function(...) list(version = run$backend_version, roles = managed_study_backend_roles),
+    original_scoring_target = function(run, backend, ...) {
+      expect_identical(run$run_id, "original")
+      calls <<- calls + 1L
+      list(status = list(run_status = "running", data = list(
+        planned_tasks = 2L, completed_tasks = 0L, unresolved_submissions = 0L)))
+    },
+    run_backend_credential_process = function(...) stop("Unexpected advancement.")
+  )
+  row <- list_scoring_runs(project)
+  expect_identical(row$run_id, "original")
+  expect_identical(row$verification, "verified")
+  expect_identical(row$status, "running")
+  expect_true(row$interrupted)
+  expect_false(row$provider_outcome_unresolved)
+  expect_identical(row$completed_tasks, 0)
+  expect_identical(calls, 1L)
+
+  run$original_live$catalog <- NULL
+  write_live_handle(run, handle)
+  expect_identical(list_scoring_runs(project)$verification, "unverifiable")
+  expect_identical(calls, 1L)
+})
+
 test_that("discovery keeps invalid and relocated records visible without backend lookup", {
   project <- withr::local_tempdir()
   empty <- file.path(project, "empty")

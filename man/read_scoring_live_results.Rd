@@ -10,7 +10,8 @@ read_scoring_live_results(
   on_chunk = NULL,
   chunk_size = 1024L,
   timeout = 3600,
-  progress = NULL
+  progress = NULL,
+  view = c("cumulative", "original")
 )
 }
 \arguments{
@@ -29,6 +30,8 @@ full cut has been checked. Omit it to return a complete results data frame.}
 command. R-side verification and chunk delivery run after publication.}
 
 \item{progress}{Logical scalar or \code{NULL} for interactive progress.}
+
+\item{view}{Read the immutable original cut or cumulative verified results for a managed run.}
 }
 \value{
 The normalized rubric \code{results}, physical \code{usage} and verified
