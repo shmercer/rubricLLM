@@ -79,6 +79,7 @@ def observe_gated(child, root, case, preparing=b"Scoring preparing sources", wai
     # Bound starts have separate waits for forwarding and the first bulk result.
     # Each starts at its prerequisite, so a late startup cannot consume it.
     bound_phase_seconds = 5
+    bound_start = root / "starts"
     forwarding = root / "forwarding.jsonl"
     first_execution = None
 
@@ -99,19 +100,37 @@ def observe_gated(child, root, case, preparing=b"Scoring preparing sources", wai
             f"{case}: {phase}: {outcome} after {monotonic() - started:.2f}s "
             f"(executing events {progress}/{expected}, forwards {forwarded}/{expected}, "
             f"first executing event {first_event}, "
-            f"bound start marker {(root / 'starts').is_file()}, "
+            f"bound start marker {bound_start.is_file()}, "
             f"fixture imported {(root / 'import-origin.txt').is_file()}, "
             f"first release {(root / 'release-1').exists()})"
         )
 
-    while lines.count(b"Scoring executing") < expected:
-        remaining = deadline - monotonic()
-        if remaining <= 0 or not select.select([child.stderr], [], [], remaining)[0]:
-            fail("waiting for execution progress", "deadline expired")
+    def read_progress(phase, timeout):
+        nonlocal lines
+        if not select.select([child.stderr], [], [], timeout)[0]:
+            return False
         chunk = os.read(child.stderr.fileno(), 4096)
         if not chunk or child.poll() is not None:
-            fail("reading execution progress", "progress stream closed")
+            fail(phase, "progress stream closed")
         lines += chunk
+        return True
+
+    if wait_for_send:
+        # R prepares the original and probes the legacy console before the
+        # wrapper records its first real start. Bound that setup separately.
+        startup_deadline = started + 30
+        phase = "waiting for bound start"
+        while not bound_start.is_file():
+            remaining = startup_deadline - monotonic()
+            if remaining <= 0 or child.poll() is not None:
+                fail(phase, "deadline expired")
+            read_progress(phase, min(0.05, remaining))
+        observed_start = monotonic()
+        if observed_start >= startup_deadline:
+            fail(phase, "deadline expired")
+        deadline = observed_start + 15
+
+    while True:
         if b"Scoring executing" in lines:
             if first_execution is None:
                 first_execution = monotonic() - started
@@ -129,6 +148,12 @@ def observe_gated(child, root, case, preparing=b"Scoring preparing sources", wai
                 (root / "release-1").touch()
                 if wait_for_send and expected == 2:
                     deadline = monotonic() + bound_phase_seconds
+        if lines.count(b"Scoring executing") >= expected:
+            break
+        remaining = deadline - monotonic()
+        phase = "waiting for execution progress"
+        if remaining <= 0 or not read_progress(phase, remaining):
+            fail(phase, "deadline expired")
     assert preparing in lines
     if expected == 2:
         assert b"logical tasks completed 12" in lines
