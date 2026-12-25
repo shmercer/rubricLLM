@@ -46,6 +46,7 @@ reference:
   - score_responses
   - prepare_scoring_live
   - retry_scoring_live
+  - retry_scoring_decisions
   - prepare_scoring_batch
   - collect_scoring_batch
   - retry_scoring_batch

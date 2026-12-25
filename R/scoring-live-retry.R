@@ -68,6 +68,13 @@ retry_scoring_live <- function(run, selection = NULL, backend = NULL, inspect = 
                                timeout = NULL, progress = NULL, action = "retry",
                                selection_file = NULL, page_size = 256L, cursor = NULL,
                                operation_id = NULL) {
+  scoring_saved_retry(run, selection, backend, inspect, timeout, progress, action,
+                      selection_file, page_size, cursor, operation_id, decisions = FALSE)
+}
+
+scoring_saved_retry <- function(run, selection, backend, inspect, timeout, progress,
+                                action, selection_file, page_size, cursor, operation_id,
+                                decisions) {
   deadline <- scoring_deadline(timeout)
   inspect <- scoring_value(inspect, "bool", "inspect")
   if (!credential_choice(action, c("retry", "new", "resume", "outcome"))) {
@@ -94,28 +101,45 @@ retry_scoring_live <- function(run, selection = NULL, backend = NULL, inspect = 
   }
   if (!is.null(selection)) {
     if (!is.data.frame(selection) || !identical(sort(names(selection)), c("item_id", "trait")) ||
-        !is.character(selection$item_id) || !is.character(selection$trait) || !nrow(selection)) {
+        !is.character(selection$item_id) || !is.character(selection$trait) ||
+        (!decisions && !nrow(selection))) {
       scoring_invalid("selection", "supply item_id and trait character columns")
     }
     staged <- tempfile("rubric-live-retry-", fileext = ".jsonl")
     on.exit(unlink(staged), add = TRUE)
-    jsonlite::stream_out(selection, file(staged), verbose = FALSE)
+    if (nrow(selection)) jsonlite::stream_out(selection, file(staged), verbose = FALSE) else file.create(staged)
     selection_file <- staged
   }
   scoring_remaining_time(deadline)
-  target <- original_scoring_target(run, backend, deadline)
-  run <- target$run
-  if (is.null(run$original_live$catalog)) {
-    scoring_invalid("run", "this saved run supports original continuation only")
+  if (decisions) {
+    target <- scoring_lifecycle_target(scoring_saved_handle(run), backend, inspect = TRUE,
+                                       deadline = deadline)
+    run <- target$run
+    if (is.null(run$managed_backend_payload_sha256) || !grouped_decisions_route(run)) {
+      scoring_invalid("run", "use the original managed Decisions scoring reference")
+    }
+    operation <- "retry-decisions"
+    store <- run$store
+  } else {
+    target <- original_scoring_target(run, backend, deadline)
+    run <- target$run
+    if (is.null(run$original_live$catalog)) {
+      scoring_invalid("run", "this saved run supports original continuation only")
+    }
+    operation <- "live-retry"
+    store <- scoring_live_store(run)
   }
-  args <- c("runs", "live-retry", "--run", run$run_id, "--store", scoring_live_store(run),
+  args <- c("runs", operation, "--run", run$run_id, "--store", store,
             if (inspect) c("--inspect", "--page-size", as.character(page_size)) else c("--action", action),
             if (!is.null(cursor)) c("--cursor", cursor),
             if (!is.null(operation_id)) c("--operation-id", operation_id),
             if (!is.null(selection_file)) c("--selection-file", path.expand(selection_file)), "--json")
   report <- scoring_work_progress(progress, "Scoring retry")
   remaining <- scoring_remaining_time(deadline, run)
-  process <- if (inspect || identical(action, "outcome")) {
+  if (decisions && is.finite(remaining)) {
+    args <- c(args, "--deadline-seconds", rubric_encode_json(remaining))
+  }
+  process <- if (decisions || inspect || identical(action, "outcome")) {
     run_backend_process(target$backend$executable, args, timeout = remaining,
                         on_poll = report, deadline = deadline)
   } else {
@@ -125,7 +149,7 @@ retry_scoring_live <- function(run, selection = NULL, backend = NULL, inspect = 
   }
   reply <- result_json(process$stdout, "Managed scoring retry")
   if (!identical(process$status, 0L) || !identical(reply$status, "ok") ||
-      !identical(reply$command, "runs live-retry") ||
+      !identical(reply$command, paste("runs", operation)) ||
       !identical(reply$run_id, run$run_id)) {
     stop(errorCondition(reply$error$message %||% "The verified scoring retry did not settle.",
                         class = "rubricllm_scoring_retry_error", run = run))
