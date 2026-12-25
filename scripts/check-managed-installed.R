@@ -98,7 +98,9 @@ switch(phase,
     pins <- jsonlite::read_json(system.file("compatibility.json", package = "rubricLLM",
                                            mustWork = TRUE))
     setup <- check_setup(details = TRUE, quiet = TRUE)$build
-    role <- if ("managed_study_backend_g3" %in% setup$roles) {
+    role <- if ("managed_study_backend_h" %in% setup$roles) {
+      "managed_study_backend_h"
+    } else if ("managed_study_backend_g3" %in% setup$roles) {
       "managed_study_backend_g3"
     } else if ("managed_study_backend_g2" %in% setup$roles) {
       "managed_study_backend_g2"
@@ -115,7 +117,7 @@ switch(phase,
     print(sessionInfo())
     preview_batch_case(batch_spec("openai"), "openai")
     gemini <- prepare_batch_case("gemini", "gemini-store")
-    if (identical(role, "managed_study_backend_g3")) {
+    if (role %in% c("managed_study_backend_h", "managed_study_backend_g3")) {
       pending <- retry_scoring_batch(gemini$store, inspect = TRUE)
       stopifnot(pending$dispatch_qualified, pending$eligible_explicit$physical_requests == 0L)
       err <- tryCatch(retry_scoring_batch(gemini$store, item_ids = "001"), error = identity)
@@ -220,7 +222,7 @@ switch(phase,
               !anyDuplicated(usage$attempt_id), setequal(usage$attempt_id, results$attempt_id),
               all(usage$input_tokens == 7), all(usage$output_tokens == 3))
 
-    ordinary <- any(c("managed_study_backend_g2", "managed_study_backend_g3") %in%
+    ordinary <- any(c("managed_study_backend_g2", "managed_study_backend_g3", "managed_study_backend_h") %in%
       check_setup(details = TRUE, quiet = TRUE)$build$roles)
     for (run in readRDS("explicit-preparations.rds")) {
       status <- scoring_status(run$store)

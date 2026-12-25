@@ -162,14 +162,66 @@ finish_study_anthropic_original <- function(run, backend, response, save_referen
   attach_batch_wave_cut(run, backend, response, audit, save_reference, candidate)
 }
 
+scoring_batch_execution_control <- function(run, backend, action, api_key = NULL,
+                                             timeout = NULL, progress = NULL) {
+  deadline <- scoring_deadline(timeout)
+  reporter <- scoring_work_progress(progress, "Batch")
+  if (!is.null(reporter)) reporter("Checking the original saved run")
+  if (!batch_study_waves(run) || is.null(run$managed_backend_payload_sha256)) {
+    batch_unsupported("Use a managed native Batch saved run with execution controls.", run)
+  }
+  backend <- scoring_run_backend(run, backend, deadline)
+  capability <- if (action == "stop") "managed-execution-controls-v1" else
+    paste0("managed-native-batch-", run$provider, "-cancel-v1")
+  if (!scoring_progress_capability(backend, capability, deadline)) {
+    batch_unsupported(if (action == "stop") "Local stop requires the reviewed execution-controls backend."
+                      else "Provider cancellation is unavailable for this saved route. Use stop_scoring() and collect the original jobs.", run)
+  }
+  status <- scoring_batch_status(run, backend, checked = TRUE, deadline = deadline)
+  if (!identical(status$data$source_manifest_sha256, run$batch$manifest_sha256)) {
+    batch_protocol_error("batch status", run)
+  }
+  if (action == "cancel" && isTRUE(status$data$executor_active)) {
+    stop(errorCondition(paste("The saved run has an active executor.",
+      "Use stop_scoring() to stop local scheduling, then request cancellation once it drains."),
+      class = "rubricllm_scoring_batch_busy", run = run))
+  }
+  if (!is.null(reporter)) reporter(if (action == "stop") "Stopping local scheduling" else
+    "Requesting cancellation for verified original jobs")
+  args <- paste0("--expected-seal=", run$batch$manifest_sha256)
+  if (action == "cancel" && !is.null(deadline)) {
+    args <- c(args, paste0("--deadline-seconds=", scoring_remaining_time(deadline, run)))
+  }
+  result <- batch_call(action, run, backend, args, api_key = api_key,
+                       timeout = scoring_remaining_time(deadline, run), reporter = reporter,
+                       deadline = deadline)
+  if (result$status == "error") batch_command_error(result, run)
+  if (!identical(result$data$source_manifest_sha256, run$batch$manifest_sha256) ||
+      !isTRUE(result$data$batch$local_stop)) batch_protocol_error(paste("batch", action), run)
+  attr(result, "run") <- run
+  result
+}
+
 collect_study_batch <- function(run, backend, api_key, args, timeout, progress, save_reference,
                                 advance_waves) {
-  if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   backend <- scoring_run_backend(run, backend)
   report_progress <- scoring_work_progress(progress, "Batch collection")
   if (!is.null(report_progress)) report_progress("Checking the saved run and original jobs")
   status <- scoring_batch_status(run, backend, checked = TRUE)
-  remote <- study_batch_original_args(run, backend, status, advancing = advance_waves)
+  batch <- status$data$batch
+  if (isTRUE(batch$local_stop) && batch$accepted_jobs == 0L && batch$unresolved_operations == 0L) {
+    published <- batch_call("provenance", run, backend, reporter = report_progress)
+    if (published$status == "error") batch_command_error(published, run)
+    bundle_id <- batch_audit_manifest(published, run)$bundle_id
+    read_batch_wave_audit(run, backend, bundle_id, progress = report_progress)
+    attr(status, "bundle_id") <- bundle_id
+    attr(status, "run") <- run
+    return(status)
+  }
+  if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
+  remote <- study_batch_original_args(run, backend, status, advancing = advance_waves &&
+                                       !isTRUE(batch$local_stop))
+  if (isTRUE(batch$local_stop)) args <- setdiff(args, "--advance-waves")
   response <- batch_call("collect", run, backend, c(args, remote), api_key = api_key,
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)

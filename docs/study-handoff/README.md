@@ -257,3 +257,17 @@ keep its original directory, and call `resume_scoring()` explicitly in R
 with your normal provider credentials. Use `scoring_status()` and
 `read_scoring_live_results()` to inspect the original run offline.
 [Shared public R workflow](https://github.com/shmercer/judgmentLLM/blob/main/docs/study-handoff/public-r-execution.md)
+
+### Stop and collect an original run
+
+Keep the saved run reference. In a second R session, call `stop_scoring(run)`
+to stop new local work. Check `scoring_status(run)` while accepted work drains.
+Ctrl+C ends the current call. An explicit stop is permanent for that run.
+
+On OpenAI Responses or Anthropic Messages native Batch, `cancel_scoring(run)`
+uses the original credential to request cancellation of currently verified
+jobs. An acknowledged request can still yield successful results. Use
+`collect_scoring_batch(run)` to keep attributable results from the same jobs.
+Use its `bundle_id` attribute with `scoring_batch_provenance()` to reopen the
+named audit, including a stopped run before any job was accepted. Gemini
+Developer supports local stop and original collection.

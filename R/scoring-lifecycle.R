@@ -1,11 +1,11 @@
-#' Inspect a scoring run, or resume or stop live and managed bulk-live scoring
+#' Inspect or control a saved scoring run
 #'
 #' @param run A [rubricllm_run][read_scoring_run] handle or the path to its
 #'   original run directory.
 #' @param backend `NULL` for [rubricllm_backend()] discovery, an executable
 #'   path, or a descriptor returned by [rubricllm_backend()].
 #' @param api_key Optional explicit key for the original route. It goes only
-#'   in the resume subprocess environment. Use the original provider/account
+#'   in the resume or cancel subprocess environment. Use the original provider/account
 #'   context for recovery.
 #' @param timeout Optional positive elapsed limit in seconds for discovery,
 #'   verification and continuation together. The default supplies no overall
@@ -94,13 +94,19 @@
 #'   Explicit managed bulk-live retries signal the same error because the
 #'   pinned backend can stall on a synthetic retry.
 #'
-#'   `stop_scoring()` asks JudgmentLLM to stop scheduling an idle run under
-#'   its ownership lock. For an active foreground call, interrupt the R call
-#'   instead. Earlier accepted observations can still be recovered. Neither a
-#'   local stop nor interruption provides evidence of provider cancellation.
-#'   `cancel_scoring()` signals `rubricllm_scoring_cancel_unsupported` for live
-#'   and managed bulk-live handles. The pinned CLI supports provider
-#'   cancellation on specific native Batch routes.
+#'   `stop_scoring()` irreversibly stops new local work for a managed generative
+#'   live, bulk-live or Batch run. Call it from a second R session during an
+#'   active run. Work that already crossed the send boundary can still settle.
+#'   Ctrl+C interrupts the current call. Use the saved run to inspect what
+#'   actually stopped and collect late results. Earlier live and Decisions
+#'   handles use their existing idle stop.
+#'   `cancel_scoring()` explicitly requests cancellation of verified accepted
+#'   jobs on supported managed native Batch routes using the original credential.
+#'   Local stop persists once the cancellation target set is saved. A busy run
+#'   can be stopped locally and cancelled after the executor drains. Collect
+#'   accepted jobs even after a cancel acknowledgment. Cancel again explicitly
+#'   if recovery discovers another job. Gemini Developer Batch supports local
+#'   stop and collection. Live and bulk-live support local stop.
 #'
 #'   Command failures carry `run`, `exit_status`, `category`, `retryable`,
 #'   and the validated envelope in `response`. Local R interruption raises
@@ -139,11 +145,21 @@ scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
         "Configured %s allowance: %s %s. Known local reservations: %s. Known local remaining: %s.",
         capacity$basis, capacity$amount, gsub("_", " ", capacity$unit),
         capacity$known_reserved %||% "unavailable", capacity$known_remaining %||% "unavailable"))
+      if (isTRUE(status$data$batch$local_stop) && isTRUE(status$data$executor_active)) {
+        message("The active executor is settling work admitted before local stop.")
+      }
+      cancel <- status$data$batch$managed_cancellation
+      if (!is.null(cancel)) {
+        message(sprintf("Provider cancel acknowledged for %d job(s). %d request(s) remain unresolved.",
+                        cancel$acknowledged, cancel$unresolved))
+      }
       if (length(status$data$provider_pressure)) {
         message("A rate-limit response was recorded for an unresolved provider operation. Acceptance remains uncertain.")
       }
       if (jobs$uncertain > 0L) {
         message("Keep this saved run and collect accepted jobs. Reconcile the uncertain operation before submitting replacement work.")
+      } else if (isTRUE(status$data$batch$local_stop)) {
+        message("Local scheduling stopped. Collect the original jobs to recover available results.")
       } else if (jobs$unsubmitted > 0L) {
         message("After submitting this saved run, use collect_scoring_batch() with wait_seconds and advance_waves = TRUE to advance when capacity is available.")
       }
@@ -296,24 +312,30 @@ scoring_retry_args <- function(task_ids, retry_id, allow_completed) {
 #' @rdname scoring_status
 #' @export
 stop_scoring <- function(run, backend = NULL) {
-  target <- scoring_lifecycle_target(scoring_saved_handle(run), backend)
-  scoring_lifecycle_call(c("runs", "cancel"), target$run, target$backend)
+  run <- scoring_saved_handle(run)
+  if (run$mode == "batch_native") return(scoring_batch_execution_control(run, backend, "stop"))
+  target <- scoring_lifecycle_target(run, backend)
+  extra <- if (original_scoring_run(run) && scoring_progress_capability(
+      target$backend, "managed-execution-controls-v1")) {
+    paste0("--expected-seal=", target$status$data$generative_run$source_manifest_sha256)
+  }
+  status <- scoring_lifecycle_call(c("runs", "cancel"), target$run, target$backend, extra = extra)
+  if (length(extra) && !identical(status$data$local_scheduling_stopped, TRUE)) {
+    stop(errorCondition("The checked local stop is unavailable. Inspect the original store.",
+                        class = "rubricllm_backend_protocol_error", run = run))
+  }
+  status
 }
 
 #' @rdname scoring_status
 #' @export
-cancel_scoring <- function(run) {
+cancel_scoring <- function(run, backend = NULL, api_key = NULL, timeout = NULL, progress = NULL) {
   run <- scoring_saved_handle(run)
-  if (run$mode == "batch_native") {
-    batch_unsupported(
-      "rubricLLM does not support native Batch cancellation. Inspect the original store with scoring_status().",
-      run
-    )
+  if (run$mode != "batch_native") {
+    stop(errorCondition("Use stop_scoring() to stop local live or bulk-live scheduling.",
+      class = "rubricllm_scoring_cancel_unsupported", run = run))
   }
-  stop(errorCondition(
-    "JudgmentLLM has no public provider cancellation command for live or bulk-live runs. Use stop_scoring() to stop local scheduling.",
-    class = "rubricllm_scoring_cancel_unsupported", run = run
-  ))
+  scoring_batch_execution_control(run, backend, "cancel", api_key, timeout, progress)
 }
 
 scoring_identity_fields <- c("schema_version", "run_id", "backend_version", "provider", "endpoint", "model", "mode",

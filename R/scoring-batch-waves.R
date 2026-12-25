@@ -306,7 +306,8 @@ attach_batch_wave_cut <- function(run, backend, response, audit, save_reference,
     all(codes %in% c("row_provider_error", "row_invalid_output")) &&
     identical(response$data$collection$pending_sources, 0L) &&
     identical(response$data$collection$failed_sources, 0L)
-  if (save_reference && (response$status == "ok" || outcomes_recorded) &&
+  if (save_reference && !isTRUE(batch$local_stop) &&
+      (response$status == "ok" || outcomes_recorded) &&
       batch$accepted_jobs == batch$jobs && batch$missing_members == 0L &&
       batch$unresolved_operations == 0L && batch$conflicts == 0L) {
     check_batch_wave_complete(run, audit)

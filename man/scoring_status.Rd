@@ -5,7 +5,7 @@
 \alias{resume_scoring}
 \alias{stop_scoring}
 \alias{cancel_scoring}
-\title{Inspect a scoring run, or resume or stop live and managed bulk-live scoring}
+\title{Inspect or control a saved scoring run}
 \usage{
 scoring_status(run, backend = NULL, original_job_offset = 0L)
 
@@ -25,7 +25,13 @@ resume_scoring(
 
 stop_scoring(run, backend = NULL)
 
-cancel_scoring(run)
+cancel_scoring(
+  run,
+  backend = NULL,
+  api_key = NULL,
+  timeout = NULL,
+  progress = NULL
+)
 }
 \arguments{
 \item{run}{A \link[=read_scoring_run]{rubricllm_run} handle or the path to its
@@ -39,7 +45,7 @@ Use the \code{next_job_ordinal} returned in the provider's capacity descriptor
 to read the next page. The default reads the first page.}
 
 \item{api_key}{Optional explicit key for the original route. It goes only
-in the resume subprocess environment. Use the original provider/account
+in the resume or cancel subprocess environment. Use the original provider/account
 context for recovery.}
 
 \item{timeout}{Optional positive elapsed limit in seconds for discovery,
@@ -91,7 +97,7 @@ tokens and estimated storage token-seconds when available. Actual charges
 can remain unknown. Keep the saved run if cache creation is unresolved.
 }
 \description{
-Inspect a scoring run, or resume or stop live and managed bulk-live scoring
+Inspect or control a saved scoring run
 }
 \details{
 \code{scoring_status()} reads committed local state without credentials
@@ -143,13 +149,19 @@ The reviewed pin lacks this check and R signals
 Explicit managed bulk-live retries signal the same error because the
 pinned backend can stall on a synthetic retry.
 
-\code{stop_scoring()} asks JudgmentLLM to stop scheduling an idle run under
-its ownership lock. For an active foreground call, interrupt the R call
-instead. Earlier accepted observations can still be recovered. Neither a
-local stop nor interruption provides evidence of provider cancellation.
-\code{cancel_scoring()} signals \code{rubricllm_scoring_cancel_unsupported} for live
-and managed bulk-live handles. The pinned CLI supports provider
-cancellation on specific native Batch routes.
+\code{stop_scoring()} irreversibly stops new local work for a managed generative
+live, bulk-live or Batch run. Call it from a second R session during an
+active run. Work that already crossed the send boundary can still settle.
+Ctrl+C interrupts the current call. Use the saved run to inspect what
+actually stopped and collect late results. Earlier live and Decisions
+handles use their existing idle stop.
+\code{cancel_scoring()} explicitly requests cancellation of verified accepted
+jobs on supported managed native Batch routes using the original credential.
+Local stop persists once the cancellation target set is saved. A busy run
+can be stopped locally and cancelled after the executor drains. Collect
+accepted jobs even after a cancel acknowledgment. Cancel again explicitly
+if recovery discovers another job. Gemini Developer Batch supports local
+stop and collection. Live and bulk-live support local stop.
 
 Command failures carry \code{run}, \code{exit_status}, \code{category}, \code{retryable},
 and the validated envelope in \code{response}. Local R interruption raises
