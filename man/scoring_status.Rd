@@ -82,7 +82,7 @@ run. Pause after admitting at most this many new physical requests in
 this call. Reconcile the original store before explicitly continuing.}
 }
 \value{
-For status, resume and local stop, the version-1 CLI control
+For status, resume, local stop and cancel, the version-1 CLI control
 envelope with \code{backend_version} and \code{exit_status} attributes. When the
 saved receipt lacks an ID, \code{scoring_status()} can return a list with
 \code{candidate_run_id} and its control envelope in \code{candidate_status}. Resume
@@ -151,18 +151,43 @@ pinned backend can stall on a synthetic retry.
 
 \code{stop_scoring()} irreversibly stops new local work for a managed generative
 live, bulk-live or Batch run. Call it from a second R session during an
-active run. Work that already crossed the send boundary can still settle.
-Ctrl+C interrupts the current call. Use the saved run to inspect what
-actually stopped and collect late results. Earlier live and Decisions
-handles use their existing idle stop.
-\code{data$cancel_pass} reports the selected targets, additional work and verified outcomes.
-\code{cancel_scoring()} explicitly requests cancellation of verified accepted
-jobs on supported managed native Batch routes using the original credential.
-Local stop persists once the cancellation target set is saved. A busy run
-can be stopped locally and cancelled after the executor drains. Collect
-accepted jobs even after a cancel acknowledgment. Cancel again explicitly
-if recovery discovers another job. Gemini Developer Batch supports local
-stop and collection. Live and bulk-live support local stop.
+active run. Local stop needs no provider credential and sends no provider
+request. Work admitted before the stop can still settle. Ctrl+C or a timeout
+interrupts the current call without itself recording a durable stop.
+Inspect the original saved run to see what committed. Earlier live and
+Decisions handles use their existing idle stop.
+
+\code{cancel_scoring()} uses the original credential to explicitly request
+provider cancellation of verified accepted jobs on managed OpenAI Responses
+and Anthropic Messages native Batch. Saving a valid cancellation snapshot
+durably stops local scheduling. A busy executor or unsupported route
+refuses the request without queuing it. For a busy run, stop locally and
+wait for the executor to drain before requesting cancellation. Gemini
+Developer Batch supports local stop and original collection. Its remote
+cancellation is unavailable.
+
+\code{data$cancel_pass} reports this invocation's checked set of targets.
+\itemize{
+\item \code{selected} counts the jobs in the snapshot, up to 128.
+\code{additional_eligible} is true if another eligible job was detected beyond
+the snapshot. A false value still allows selected targets to be unfinished.
+\item \code{unattempted} counts selected jobs whose checks did not start.
+\code{read_failed} counts jobs whose provider status could not be verified.
+\code{refused_before_forward} counts jobs with a checked refusal before any
+cancellation send. \code{budget_exhausted} reports that the invocation reached
+its execution budget during the pass.
+\item \code{skipped_terminal} and \code{skipped_cancel_pending} count jobs already observed
+as terminal or already being cancelled, respectively.
+\item \code{acknowledged} counts jobs whose cancellation request the provider acknowledged.
+Check the job's later status to establish its terminal outcome.
+\code{unknown} counts requests with unverified outcomes after possible sends.
+These unresolved intents are never resent.
+}
+
+A fresh explicit cancellation can address jobs left untouched, status
+reads that failed, or newly verified eligible jobs. Collection can recover
+late successful results from the original accepted jobs.
+See \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} to publish and reopen a named cut.
 
 Command failures carry \code{run}, \code{exit_status}, \code{category}, \code{retryable},
 and the validated envelope in \code{response}. Local R interruption raises
