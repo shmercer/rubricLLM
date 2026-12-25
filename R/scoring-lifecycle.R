@@ -100,6 +100,7 @@
 #'   Ctrl+C interrupts the current call. Use the saved run to inspect what
 #'   actually stopped and collect late results. Earlier live and Decisions
 #'   handles use their existing idle stop.
+#'   `data$cancel_pass` reports the selected targets, additional work and verified outcomes.
 #'   `cancel_scoring()` explicitly requests cancellation of verified accepted
 #'   jobs on supported managed native Batch routes using the original credential.
 #'   Local stop persists once the cancellation target set is saved. A busy run

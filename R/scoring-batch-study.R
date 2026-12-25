@@ -198,8 +198,37 @@ scoring_batch_execution_control <- function(run, backend, action, api_key = NULL
   if (result$status == "error") batch_command_error(result, run)
   if (!identical(result$data$source_manifest_sha256, run$batch$manifest_sha256) ||
       !isTRUE(result$data$batch$local_stop)) batch_protocol_error(paste("batch", action), run)
+  pass <- result$data$cancel_pass
+  if (action == "cancel" && !is.null(pass)) {
+    dispositions <- c("unattempted", "read_failed", "skipped_terminal", "skipped_cancel_pending",
+                      "acknowledged", "unknown", "refused_before_forward")
+    if (!is.list(pass) || !identical(pass$schema_version, 1L) ||
+        !all(dispositions %in% names(pass)) ||
+        !all(vapply(pass[dispositions], result_count, logical(1))) ||
+        !result_count(pass$selected) || pass$selected > 128L ||
+        sum(unlist(pass[dispositions], use.names = FALSE)) != pass$selected ||
+        !is.logical(pass$additional_eligible) || length(pass$additional_eligible) != 1L ||
+        is.na(pass$additional_eligible) || !is.logical(pass$budget_exhausted) ||
+        length(pass$budget_exhausted) != 1L || is.na(pass$budget_exhausted)) {
+      batch_protocol_error(paste("batch", action), run)
+    }
+  }
   attr(result, "run") <- run
   result
+}
+
+attach_stopped_local_batch_cut <- function(run, backend, status, reporter) {
+  published <- batch_call("provenance", run, backend, reporter = reporter)
+  if (published$status == "error") batch_command_error(published, run)
+  bundle_id <- batch_audit_manifest(published, run)$bundle_id
+  read_batch_wave_audit(run, backend, bundle_id, progress = reporter)
+  if (status$data$batch$unresolved_operations > 0L) {
+    status$status <- "partial"
+    attr(status, "exit_status") <- 3L
+  }
+  attr(status, "bundle_id") <- bundle_id
+  attr(status, "run") <- run
+  status
 }
 
 collect_study_batch <- function(run, backend, api_key, args, timeout, progress, save_reference,
@@ -209,14 +238,8 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
   if (!is.null(report_progress)) report_progress("Checking the saved run and original jobs")
   status <- scoring_batch_status(run, backend, checked = TRUE)
   batch <- status$data$batch
-  if (isTRUE(batch$local_stop) && batch$accepted_jobs == 0L && batch$unresolved_operations == 0L) {
-    published <- batch_call("provenance", run, backend, reporter = report_progress)
-    if (published$status == "error") batch_command_error(published, run)
-    bundle_id <- batch_audit_manifest(published, run)$bundle_id
-    read_batch_wave_audit(run, backend, bundle_id, progress = report_progress)
-    attr(status, "bundle_id") <- bundle_id
-    attr(status, "run") <- run
-    return(status)
+  if (isTRUE(batch$local_stop) && batch$accepted_jobs == 0L) {
+    return(attach_stopped_local_batch_cut(run, backend, status, report_progress))
   }
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   remote <- study_batch_original_args(run, backend, status, advancing = advance_waves &&
@@ -227,6 +250,9 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
   if (response$status == "error") batch_command_error(response, run)
   if (!is.null(report_progress)) report_progress("Verifying collected evidence")
   attr(response, "run") <- batch_wave_run_view(run, response, "collected")
+  if (isTRUE(response$data$batch$local_stop) && response$data$batch$accepted_jobs == 0L) {
+    return(attach_stopped_local_batch_cut(run, backend, response, report_progress))
+  }
   if ("--original-only" %in% remote) {
     return(finish_study_anthropic_original(run, backend, response, save_reference))
   }
