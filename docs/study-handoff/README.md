@@ -257,3 +257,59 @@ keep its original directory, and call `resume_scoring()` explicitly in R
 with your normal provider credentials. Use `scoring_status()` and
 `read_scoring_live_results()` to inspect the original run offline.
 [Shared public R workflow](https://github.com/shmercer/judgmentLLM/blob/main/docs/study-handoff/public-r-execution.md)
+
+### Stop and collect an original run
+
+In a second R session, call `stop_scoring(run)` to stop local scheduling for
+a saved managed run. The stop is permanent and needs no provider credential
+or traffic. Work admitted before the stop can still settle. Ctrl+C or a
+timeout interrupts a call without itself recording a durable stop. Use
+`scoring_status(run)` with the original run to see what committed.
+
+On managed OpenAI Responses and Anthropic Messages native Batch,
+`cancel_scoring(run)` uses the original credential to request cancellation
+of a checked set of accepted jobs. Saving a valid cancellation snapshot
+also stops local scheduling. A busy executor or unsupported route refuses
+the request without queuing it. Stop a busy run locally and let the executor
+drain before requesting provider cancellation. The cancellation reply
+describes the selected jobs and whether any remain to address. Its
+acknowledgments can precede late successful results. See `?cancel_scoring`
+for the pass report and when to request another explicit cancellation.
+Gemini Developer Batch supports local stop and original collection. Remote
+cancellation is unavailable on that route.
+
+For a stopped Batch prepared on the current managed backend, use its original
+store as `run_dir`. The collect-only call can read accepted jobs with the
+original configured credential. Even a stop before any verified job
+acceptance can return a named cut.
+
+```r
+run <- read_scoring_run(run_dir)
+collected <- collect_scoring_batch(run, advance_waves = FALSE)
+early_cut <- attr(collected, "bundle_id")
+saveRDS(early_cut, "batch-stopped-cut.rds")
+```
+
+Reopen the cut offline with the same run. Coverage retains every planned
+assessment. Its usage table counts each physical attempt once, even when
+that attempt scores several traits. Use one cut per run for usage totals.
+
+```r
+early_cut <- readRDS("batch-stopped-cut.rds")
+early <- scoring_batch_coverage(run, bundle_id = early_cut)
+early$results
+early$overall
+early$usage
+```
+
+When accepted jobs may have settled, collect again with the original
+credential and keep the later cut separately. The earlier cut still opens
+with its original evidence.
+
+```r
+later <- collect_scoring_batch(run, advance_waves = FALSE, wait_seconds = 15)
+later_cut <- attr(later, "bundle_id")
+saveRDS(later_cut, "batch-later-cut.rds")
+earlier <- scoring_batch_coverage(run, bundle_id = early_cut)
+latest <- scoring_batch_coverage(run, bundle_id = later_cut)
+```

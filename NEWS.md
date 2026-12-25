@@ -1,5 +1,7 @@
 # rubricLLM 0.0.0.9000
 
+- Managed native Batch can stop local scheduling or explicitly request provider cancellation for verified OpenAI Responses and Anthropic Messages jobs. Original collection can publish a named partial audit after a stop.
+
 * Inspect saved native Decisions eligibility and reopen retry outcomes offline.
   Added managed synthetic retry for complete groups. Production retry remains closed.
 

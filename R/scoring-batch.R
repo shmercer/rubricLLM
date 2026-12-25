@@ -562,7 +562,7 @@ batch_call <- function(action, run, backend, extra = character(), api_key = NULL
         function(bytes) render_batch_retry_progress(bytes, partitioned = TRUE)
       } else if (retry_dispatch) render_batch_retry_progress else render_batch_progress)
     }
-    if ((refresh || retry_dispatch || action %in% c("submit", "collect", "resume")) &&
+    if ((refresh || retry_dispatch || action %in% c("submit", "collect", "resume", "cancel")) &&
         run$provider != "mock") {
       run_backend_credential_process(backend$executable, args, run$provider, api_key,
                                      timeout = timeout,
@@ -653,7 +653,7 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
   retry <- command == "batch retry"
   # #287 dispatches terminal-outcomes but labels its envelope "batch".
   reported_command <- if (command == "batch terminal-outcomes") "batch" else command
-  partial_commands <- c("batch submit", "batch collect", "batch resume", "batch retry",
+  partial_commands <- c("batch submit", "batch collect", "batch resume", "batch retry", "batch cancel", "batch stop",
                         if (batch_study_waves(run)) "batch status")
   if (is.null(outcome) || outcome == "unknown" ||
       !result_has_fields(response, fields) || !identical(response$schema_version, 1L) ||
@@ -766,7 +766,16 @@ batch_summary <- function(summary) {
   counts <- c("jobs", "accepted_jobs", "unresolved_operations", "missing_members", "conflicts")
   flags <- c("local_stop", "cancel_all", "recovery_required",
              intersect("accepted_collection_pending", names(summary)))
-  result_has_fields(summary, c("schema_version", counts, flags)) &&
+  cancellation <- summary[["managed_cancellation"]]
+  cancel_counts <- c("requested", "acknowledged", "unresolved", "observed_terminal_jobs")
+  (is.null(cancellation) ||
+    (result_has_fields(cancellation, c("schema_version", cancel_counts)) &&
+     identical(cancellation$schema_version, 1L) &&
+     all(vapply(cancellation[cancel_counts], result_count, logical(1))) &&
+     cancellation$requested == cancellation$acknowledged + cancellation$unresolved)) &&
+    result_has_fields(summary, c("schema_version", counts, flags,
+      intersect(c("managed_cancellation", "stopped_before_forward"), names(summary)))) &&
+    (is.null(summary$stopped_before_forward) || result_count(summary$stopped_before_forward)) &&
     identical(summary[["schema_version"]], 1L) &&
     all(vapply(summary[counts], result_count, logical(1))) &&
     all(vapply(summary[flags], live_flag, logical(1))) &&

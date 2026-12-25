@@ -5,7 +5,7 @@
 \alias{resume_scoring}
 \alias{stop_scoring}
 \alias{cancel_scoring}
-\title{Inspect a scoring run, or resume or stop live and managed bulk-live scoring}
+\title{Inspect or control a saved scoring run}
 \usage{
 scoring_status(run, backend = NULL, original_job_offset = 0L)
 
@@ -25,7 +25,13 @@ resume_scoring(
 
 stop_scoring(run, backend = NULL)
 
-cancel_scoring(run)
+cancel_scoring(
+  run,
+  backend = NULL,
+  api_key = NULL,
+  timeout = NULL,
+  progress = NULL
+)
 }
 \arguments{
 \item{run}{A \link[=read_scoring_run]{rubricllm_run} handle or the path to its
@@ -39,7 +45,7 @@ Use the \code{next_job_ordinal} returned in the provider's capacity descriptor
 to read the next page. The default reads the first page.}
 
 \item{api_key}{Optional explicit key for the original route. It goes only
-in the resume subprocess environment. Use the original provider/account
+in the resume or cancel subprocess environment. Use the original provider/account
 context for recovery.}
 
 \item{timeout}{Optional positive elapsed limit in seconds for discovery,
@@ -76,7 +82,7 @@ run. Pause after admitting at most this many new physical requests in
 this call. Reconcile the original store before explicitly continuing.}
 }
 \value{
-For status, resume and local stop, the version-1 CLI control
+For status, resume, local stop and cancel, the version-1 CLI control
 envelope with \code{backend_version} and \code{exit_status} attributes. When the
 saved receipt lacks an ID, \code{scoring_status()} can return a list with
 \code{candidate_run_id} and its control envelope in \code{candidate_status}. Resume
@@ -91,7 +97,7 @@ tokens and estimated storage token-seconds when available. Actual charges
 can remain unknown. Keep the saved run if cache creation is unresolved.
 }
 \description{
-Inspect a scoring run, or resume or stop live and managed bulk-live scoring
+Inspect or control a saved scoring run
 }
 \details{
 \code{scoring_status()} reads committed local state without credentials
@@ -143,13 +149,46 @@ The reviewed pin lacks this check and R signals
 Explicit managed bulk-live retries signal the same error because the
 pinned backend can stall on a synthetic retry.
 
-\code{stop_scoring()} asks JudgmentLLM to stop scheduling an idle run under
-its ownership lock. For an active foreground call, interrupt the R call
-instead. Earlier accepted observations can still be recovered. Neither a
-local stop nor interruption provides evidence of provider cancellation.
-\code{cancel_scoring()} signals \code{rubricllm_scoring_cancel_unsupported} for live
-and managed bulk-live handles. The pinned CLI supports provider
-cancellation on specific native Batch routes.
+\code{stop_scoring()} irreversibly stops new local work for a managed generative
+live, bulk-live or Batch run. Call it from a second R session during an
+active run. Local stop needs no provider credential and sends no provider
+request. Work admitted before the stop can still settle. Ctrl+C or a timeout
+interrupts the current call without itself recording a durable stop.
+Inspect the original saved run to see what committed. Earlier live and
+Decisions handles use their existing idle stop.
+
+\code{cancel_scoring()} uses the original credential to explicitly request
+provider cancellation of verified accepted jobs on managed OpenAI Responses
+and Anthropic Messages native Batch. Saving a valid cancellation snapshot
+durably stops local scheduling. A busy executor or unsupported route
+refuses the request without queuing it. For a busy run, stop locally and
+wait for the executor to drain before requesting cancellation. Gemini
+Developer Batch supports local stop and original collection. Its remote
+cancellation is unavailable.
+
+\code{data$cancel_pass} reports this invocation's checked set of targets.
+\itemize{
+\item \code{selected} counts the jobs in the snapshot, up to 128.
+\code{additional_eligible} is true if another eligible job was detected beyond
+the snapshot. A false value still allows selected targets to be unfinished.
+\item \code{unattempted} counts selected jobs for which no cancellation was sent
+before the budget ended, including jobs whose status was already checked.
+\code{read_failed} counts jobs whose provider status could not be verified.
+\code{refused_before_forward} counts jobs with a checked refusal before any
+cancellation send. \code{budget_exhausted} reports that the invocation reached
+its execution budget during the pass.
+\item \code{skipped_terminal} and \code{skipped_cancel_pending} count jobs already observed
+as terminal or already being cancelled, respectively.
+\item \code{acknowledged} counts jobs whose cancellation request the provider acknowledged.
+Check the job's later status to establish its terminal outcome.
+\code{unknown} counts requests with unverified outcomes after possible sends.
+These unresolved intents are never resent.
+}
+
+A fresh explicit cancellation can address jobs left untouched, status
+reads that failed, or newly verified eligible jobs. Collection can recover
+late successful results from the original accepted jobs.
+See \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} to publish and reopen a named cut.
 
 Command failures carry \code{run}, \code{exit_status}, \code{category}, \code{retryable},
 and the validated envelope in \code{response}. Local R interruption raises

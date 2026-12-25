@@ -159,6 +159,9 @@ resume_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   backend <- scoring_run_backend(run, backend)
   if (!is.null(report_progress)) report_progress("Verifying the original job state")
   status <- scoring_batch_status(run, backend, checked = TRUE)
+  if (study && isTRUE(status$data$batch$local_stop) && status$data$batch$accepted_jobs == 0L) {
+    return(attach_stopped_local_batch_cut(run, backend, status, report_progress))
+  }
   if (study && missing(max_io_steps)) bounds <- utils::head(bounds, -2L)
   if (study && missing(deadline_seconds)) bounds <- bounds[!seq_along(bounds) %in% 1:2]
   remote <- if (study) study_batch_original_args(run, backend, status, advancing = TRUE)
@@ -306,7 +309,8 @@ attach_batch_wave_cut <- function(run, backend, response, audit, save_reference,
     all(codes %in% c("row_provider_error", "row_invalid_output")) &&
     identical(response$data$collection$pending_sources, 0L) &&
     identical(response$data$collection$failed_sources, 0L)
-  if (save_reference && (response$status == "ok" || outcomes_recorded) &&
+  if (save_reference && !isTRUE(batch$local_stop) &&
+      (response$status == "ok" || outcomes_recorded) &&
       batch$accepted_jobs == batch$jobs && batch$missing_members == 0L &&
       batch$unresolved_operations == 0L && batch$conflicts == 0L) {
     check_batch_wave_complete(run, audit)
