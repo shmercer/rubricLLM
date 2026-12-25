@@ -431,7 +431,7 @@ test_that("typed Batch prepare and status keep the exact local identity", {
   for (fun in list(resume_scoring, stop_scoring)) {
     expect_error(fun(prepared), class = "rubricllm_scoring_batch_unsupported")
   }
-  expect_error(cancel_scoring(prepared), "Inspect the original store with scoring_status",
+  expect_error(cancel_scoring(prepared), "Use a managed native Batch saved run with execution controls",
                class = "rubricllm_scoring_batch_unsupported")
   expect_identical(calls, c("prepare", "status"))
 })
