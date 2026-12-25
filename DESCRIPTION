@@ -17,6 +17,6 @@ VignetteBuilder: knitr
 Config/testthat/edition: 3
 SystemRequirements: JudgmentLLM command-line executable and Python (optional;
     required for scoring lifecycle operations, validation, planning, and preview)
-URL: https://github.com/shmercer/rubricLLM
+URL: https://shmercer.github.io/rubricLLM/, https://github.com/shmercer/rubricLLM
 BugReports: https://github.com/shmercer/rubricLLM/issues
 Config/roxygen2/version: 8.1.0
