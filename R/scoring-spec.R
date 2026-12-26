@@ -209,9 +209,7 @@ scoring_wire <- function(spec, rebase = FALSE) {
   prompt <- section("prompt", prompt_wire)
   if (version == 3L && identical(prompt$structured_output, "native") &&
       is.null(prompt$native_mechanism)) {
-    prompt$native_mechanism <- switch(paste(spec$provider, spec$endpoint, sep = "/"),
-      "openai/responses" = "openai.responses.text.format",
-      "anthropic/messages" = "anthropic.messages.output_config.format")
+    prompt$native_mechanism <- judgment_native_output_default(spec$provider, spec$endpoint, execution$mode)
   }
   if (version == 2 && (!identical(spec$provider, "mock") ||
                        !identical(spec$endpoint, "synthetic") ||

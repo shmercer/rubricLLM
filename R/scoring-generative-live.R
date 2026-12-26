@@ -19,8 +19,16 @@ prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout =
                                  progress = NULL, automatic_retry = FALSE) {
   deadline <- scoring_deadline(timeout)
   wire <- scoring_wire(spec, rebase = TRUE)
+  named <- !is.null(run_dir)
   run_dir <- scoring_study_location(run_dir)
-  if (dir.exists(run_dir)) return(scoring_matching_study(run_dir, wire, automatic_retry))
+  if (named) {
+    lock <- scoring_preparation_lock(run_dir, deadline)
+    on.exit(filelock::unlock(lock), add = TRUE)
+  }
+  if (dir.exists(run_dir)) {
+    run <- scoring_matching_study(run_dir, wire, automatic_retry)
+    return(reopen_original_scoring_preparation(run, backend, deadline))
+  }
   run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
   if (isTRUE(progress) || (is.null(progress) && rubric_interactive())) {
     message("Saved run: ", run$store, " (", run$counts$planned_tasks, " planned assessments)")
@@ -192,6 +200,14 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
   run <- save_original_scoring_seal(run, status)
   if (!is.null(report_progress)) report_progress("Original reference saved")
   run
+}
+
+reopen_original_scoring_preparation <- function(run, backend, deadline) {
+  target <- original_scoring_target(run, backend, deadline)
+  if (is.null(run$original_live$source_manifest_sha256)) {
+    return(save_original_scoring_seal(target$run, target$status))
+  }
+  target$run
 }
 
 verify_original_scoring_reference <- function(run, status) {

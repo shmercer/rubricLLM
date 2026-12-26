@@ -68,10 +68,12 @@ implicit_backend_selection <- function(executable) {
 find_compatible_backend <- function(check, prefer = NULL, deadline = NULL) {
   first_issue <- NULL
   fallback <- NULL
-  for (candidate in backend_path_locations()) {
+  candidates <- backend_path_locations()
+  for (candidate in candidates) {
     scoring_remaining_time(deadline)
+    if (!judgment_trusted_console(candidate, candidates)) next
     resolved <- resolve_backend_file(candidate)
-    if (is.null(resolved) || !judgment_trusted_legacy(resolved)) next
+    if (is.null(resolved)) next
     result <- tryCatch(check(resolved), error = identity)
     scoring_remaining_time(deadline)
     if (inherits(result, "error")) {
@@ -120,9 +122,11 @@ find_backend_executable <- function(executable) {
 
   if (is.null(executable)) {
     source <- "`PATH`"
-    for (candidate in backend_path_locations()) {
+    candidates <- backend_path_locations()
+    for (candidate in candidates) {
+      if (!judgment_trusted_console(candidate, candidates)) next
       resolved <- resolve_backend_file(candidate)
-      if (!is.null(resolved) && judgment_trusted_legacy(resolved)) return(resolved)
+      if (!is.null(resolved)) return(resolved)
     }
   } else {
     resolved <- resolve_backend_file(executable)
@@ -143,8 +147,7 @@ backend_path_locations <- function() {
   command <- if (windows) "judgmentllm.exe" else "judgmentllm"
   user_install <- file.path(tools::R_user_dir("judgmentllm", "data"), "local-backend",
                             if (windows) "Scripts" else "bin")
-  unique(c(judgment_registered_consoles(),
-           file.path(c(user_install, directories[nzchar(directories)]), command)))
+  judgment_backend_candidates(file.path(c(user_install, directories[nzchar(directories)]), command))
 }
 
 resolve_backend_file <- function(path) {

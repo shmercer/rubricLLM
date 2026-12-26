@@ -195,7 +195,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   if (missing(bundle_id)) {
     if (study && !include_retries && !file.exists(batch_result_reference_path(run)) &&
         identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
-      chosen <- scoring_single_named_batch_cut(run)
+      chosen <- scoring_single_named_batch_cut(run, backend)
       if (is.null(chosen)) {
         batch_result_reference_error("Collect the original Batch before selecting a result cut.", run)
       }

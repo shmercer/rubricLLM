@@ -105,12 +105,12 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = NULL, 
     }
     cut <- if (is.null(original)) {
       if (recover) {
-        if (file.exists(file.path(destination, "handoff.json"))) {
-          digest <- managed_scoring_publication_digest(run, destination)
-          call_results("open-decisions", run, backend, digest, destination)
-        } else if (identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+        if (identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
           call_results("publish-decisions", run, backend, destination = destination,
                        recover_bound = TRUE)
+        } else if (file.exists(file.path(destination, "handoff.json"))) {
+          digest <- managed_scoring_publication_digest(run, destination)
+          call_results("open-decisions", run, backend, digest, destination)
         } else {
           decisions_result_reference_error("No verified publication receipt was found.", run)
         }
@@ -175,6 +175,11 @@ scoring_results <- function(run, handoff_sha256, backend = NULL, destination = N
       }
       handoff_sha256 <- record$handoff_sha256
     } else handoff_sha256 <- read_decisions_result_reference(run)$digest
+  } else if (!is.null(run$managed_backend_payload_sha256) && is.null(destination)) {
+    record <- read_managed_scoring_reference(run, allow_missing = TRUE)
+    if (!is.null(record) && identical(record$handoff_sha256, handoff_sha256)) {
+      destination <- record$destination
+    }
   }
   destination <- managed_scoring_export_directory(run, destination)
   backend <- decisions_results_backend(run, backend)

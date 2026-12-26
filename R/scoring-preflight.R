@@ -1,6 +1,6 @@
 #' Validate, plan, and preview scoring offline
 #'
-#' @param spec A typed [scoring_spec()] configuration.
+#' @param spec A typed [scoring_spec()] configuration. With `prepared = TRUE`, the preview also accepts the saved managed Batch reference returned by preparation.
 #' @param backend `NULL` for normal [rubricllm_backend()] discovery, an
 #'   executable path, or a descriptor returned by [rubricllm_backend()].
 #' @param progress Logical scalar or `NULL` for interactive progress. Set
@@ -174,6 +174,36 @@ preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL,
   prepared <- scoring_value(prepared, "bool", "prepared")
   if (prepared && is.null(item_id)) {
     stop("Supply `item_id` for a prepared request preview.", call. = FALSE)
+  }
+  if (prepared && (inherits(spec, "rubricllm_run") || result_string(spec))) {
+    run <- scoring_saved_handle(spec)
+    if (!identical(run$mode, "batch_native") || !result_sha256(run$batch$manifest_sha256)) {
+      stop("Supply a sealed Batch run from prepare_scoring_batch().", call. = FALSE)
+    }
+    deadline <- scoring_deadline(timeout)
+    target <- list(run = run, backend = scoring_run_backend(run, backend, deadline))
+    response <- original_scoring_query(target, c("runs", "preview"),
+      c("--expected-seal", run$batch$manifest_sha256, "--item-id", item_id,
+        if (!is.null(trait)) c("--trait", trait)), max_bytes = 16L * 1024L^2 + 4096L,
+      timeout = timeout, on_poll = scoring_work_progress(progress, "Batch preview"), deadline = deadline)
+    report <- response$data
+    if (!identical(report$prepared_request_preview_version, 1L) ||
+        !credential_choice(report$availability, c("exact", "minimal_capture", "withheld"))) {
+      original_scoring_error(run)
+    }
+    if (identical(report$availability, "exact")) {
+      if (!identical(report$preparation_run_id, run$run_id) ||
+          !all(vapply(c("provider", "endpoint", "model", "mode"), function(key) {
+            identical(report[[key]], run[[key]])
+          }, logical(1))) || !length(report$requests)) original_scoring_error(run)
+      response$data$requests <- lapply(report$requests, function(entry) {
+        if (is.null(entry$batch_member) || !prepared_bytes_match(entry$payload_text, entry$payload) ||
+            !prepared_bytes_match(entry$prompt_text, entry$prompt)) original_scoring_error(run)
+        entry$body <- jsonlite::parse_json(entry$payload_text)
+        entry
+      })
+    }
+    return(response)
   }
   run_scoring_preflight(spec, backend, c("templates", "preview"), item_id, trait,
                         prepared = prepared, progress = progress, timeout = timeout)

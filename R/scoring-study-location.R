@@ -33,3 +33,16 @@ scoring_matching_study <- function(run_dir, wire, options = FALSE) {
   stop("That run directory is occupied. Reopen the original run or choose a new location for changed inputs.",
        call. = FALSE)
 }
+
+scoring_preparation_lock <- function(run_dir, deadline) {
+  parent <- normalizePath(dirname(run_dir), winslash = "/", mustWork = TRUE)
+  lock_path <- file.path(parent, paste0(".", basename(run_dir), ".rubric-prepare.lock"))
+  info <- fs::file_info(lock_path, follow = FALSE, fail = FALSE)
+  if (!is.na(info$type) && info$type != "file") {
+    stop("Choose a local study location with a regular preparation lock.", call. = FALSE)
+  }
+  remaining <- scoring_remaining_time(deadline)
+  lock <- filelock::lock(lock_path, timeout = if (is.null(remaining)) Inf else floor(1000 * remaining))
+  if (is.null(lock)) stop("The original is still being prepared. Reopen its saved directory shortly.", call. = FALSE)
+  lock
+}
