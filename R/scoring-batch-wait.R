@@ -124,9 +124,12 @@
 #'   independently accepted jobs with `advance_waves = FALSE` while acceptance
 #'   is uncertain. To advance an authorized retry, repeat
 #'   [retry_scoring_batch()] with the same selection and `wait_seconds`.
-#'   An available cut is identified by `attr(result, "bundle_id")`. Use that
-#'   ID to reopen a partial or historical cut. `save_reference = TRUE` records
-#'   the settled original or cumulative cut for default reopening.
+#'   An available named cut is identified by `attr(result, "bundle_id")`.
+#'   Its verified scope is `attr(result, "cut_kind")`, either `"original"`
+#'   or `"combined"`. To reopen that exact cut with [scoring_batch_coverage()],
+#'   pass the ID and set `include_retries` to `TRUE` for a combined cut.
+#'   `save_reference = TRUE` records the settled original or cumulative
+#'   cut for default reopening.
 #'
 #'   The collector waits on original accepted jobs in `mock/synthetic`
 #'   and the supported OpenAI Responses, Chat Completions and ordinary Haiku
@@ -447,6 +450,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     bundle_id <- batch_audit_manifest(published, run)$bundle_id
     audit <- scoring_batch_provenance(run, bundle_id, backend)
     attr(response, "bundle_id") <- bundle_id
+    attr(response, "cut_kind") <- "original"
     batch <- response$data$batch
     if (stream && save_reference && response$status == "ok" && !batch$local_stop &&
         batch$missing_members == 0L && batch$unresolved_operations == 0L && batch$conflicts == 0L &&
@@ -460,6 +464,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   if (legacy_haiku) {
     if (!identical(response$data$batch$accepted_jobs, 1L)) invalid()
     attr(response, "bundle_id") <- haiku_batch_audit(run, backend)$bundle_id
+    attr(response, "cut_kind") <- "original"
   }
   if (retry && response$data$batch$jobs > 1L) {
     if (!is.null(cut)) invalid()

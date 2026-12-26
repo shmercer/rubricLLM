@@ -58,11 +58,24 @@ spec
 # The CSV is a study index. The original and its cuts remain in the saved run.
 index_path <- file.path(study_path, "prepared-runs.csv")
 read_scoring_index <- function() {
-  if (file.exists(index_path)) return(utils::read.csv(index_path, colClasses = "character"))
+  if (file.exists(index_path)) {
+    index <- utils::read.csv(index_path, colClasses = "character")
+    # Earlier indexes opened selected Batch cuts in original-only mode.
+    if (!"cut_kind" %in% names(index)) {
+      index$cut_kind <- ifelse(index$mode == "batch_native" & !is.na(index$cut_id),
+                               "original", NA_character_)
+    }
+    return(index)
+  }
   data.frame(prompt_id = character(), mode = character(), run_id = character(),
-             reference = character(), cut_id = character())
+             reference = character(), cut_id = character(), cut_kind = character())
 }
-remember_scoring_run <- function(prompt_id, mode, run_id, reference, cut_id = NULL) {
+remember_scoring_run <- function(prompt_id, mode, run_id, reference, cut_id = NULL,
+                                 cut_kind = NA_character_) {
+  if (mode == "batch_native" && !is.null(cut_id) &&
+      !(length(cut_kind) == 1L && cut_kind %in% c("original", "combined"))) {
+    stop("Save the verified original or combined scope with the Batch cut ID.")
+  }
   index <- read_scoring_index()
   i <- which(index$prompt_id == prompt_id & index$mode == mode)
   if (length(i)) {
@@ -70,9 +83,10 @@ remember_scoring_run <- function(prompt_id, mode, run_id, reference, cut_id = NU
               identical(index$reference[i], reference))
     if (is.null(cut_id)) return(invisible(index[i, ]))
     index$cut_id[i] <- cut_id
+    index$cut_kind[i] <- cut_kind
   } else {
     index <- rbind(index, data.frame(prompt_id, mode, run_id, reference,
-                                    cut_id = if (is.null(cut_id)) NA_character_ else cut_id))
+                                    cut_id = if (is.null(cut_id)) NA_character_ else cut_id, cut_kind))
   }
   draft <- tempfile(".prepared-runs-", tmpdir = study_path)
   on.exit(unlink(draft), add = TRUE)
@@ -161,6 +175,7 @@ if (lesson == "local" && mode == "native_score") {
 # Explicit wave advancement and eligible retries can send paid requests.
 #
 # For live/bulk-live, inspect the current cumulative view before choosing it.
+# cut_kind <- NA_character_
 # current <- rubricLLM::read_scoring_live_results(selected$reference, view = "cumulative")
 # chosen <- current$provenance$bundle_id
 #
@@ -169,15 +184,17 @@ if (lesson == "local" && mode == "native_score") {
 #   save_reference = TRUE, advance_waves = FALSE)
 # rubricLLM::retry_scoring_batch(selected$reference, inspect = TRUE) # Local eligibility
 # chosen <- attr(collected, "bundle_id")
+# cut_kind <- attr(collected, "cut_kind") # Original or combined with retries
 #
 # For native Score, choose mode == "native_score". Publish a local immutable cut.
+# cut_kind <- NA_character_
 # chosen <- rubricLLM::publish_scoring_results(selected$reference)
 #
 # Record the cut only after choosing it. No available Batch cut leaves the
 # existing selection in place. Then rerun the script with lesson <- "reopen".
 # if (length(chosen) == 1L && !is.na(chosen) && nzchar(chosen)) {
 #   remember_scoring_run(selected$prompt_id, selected$mode, selected$run_id,
-#                        selected$reference, chosen)
+#                        selected$reference, chosen, cut_kind = cut_kind)
 # } else message("No new cut is available. Keep the original and check its status later.")
 
 ## ---- synthetic-rehearsal
@@ -205,7 +222,11 @@ if (lesson == "synthetic") {
 open_scoring_cut <- function(selected) {
   stopifnot(nrow(selected) == 1L, !is.na(selected$cut_id))
   if (selected$mode == "batch_native") {
-    return(rubricLLM::scoring_batch_coverage(selected$reference, bundle_id = selected$cut_id))
+    stopifnot(length(selected$cut_kind) == 1L, selected$cut_kind %in% c("original", "combined"))
+    out <- rubricLLM::scoring_batch_coverage(selected$reference, bundle_id = selected$cut_id,
+      include_retries = selected$cut_kind == "combined")
+    stopifnot(identical(out$cut$bundle_id, selected$cut_id))
+    return(out)
   }
   if (selected$mode %in% c("native_score", "synthetic_score")) {
     out <- rubricLLM::scoring_results(selected$reference, handoff_sha256 = selected$cut_id)
@@ -234,14 +255,30 @@ export_scoring_cut <- function(scores, selected, attempt_ids = NULL) {
     ids <- if (selected$prompt_id == "bridge") responses$item_id else maintenance_responses$item_id
     plan <- expand.grid(item_id = ids, trait_id = "reason", stringsAsFactors = FALSE)
   }
-  coverage <- unique(plan[c("item_id", "trait_id")])
-  complete <- long[long$status %in% "complete", c("item_id", "trait_id"), drop = FALSE]
-  unsuccessful <- long[!is.na(long$status) & long$status != "complete",
-                         c("item_id", "trait_id"), drop = FALSE]
-  key <- function(x) paste(x$item_id, x$trait_id, sep = "\t")
-  coverage$status <- ifelse(key(coverage) %in% key(complete), "admitted",
-                            ifelse(key(coverage) %in% key(unsuccessful), "unsuccessful", "missing"))
-  print(table(factor(coverage$status, levels = c("admitted", "unsuccessful", "missing"))))
+  if (selected$mode == "batch_native") {
+    # Verified job outcomes can establish a failure without a normalized row.
+    # Keep both outcomes when the selected result and latest attempt differ.
+    coverage <- plan[c("item_id", "trait_id", "result_status", "outcome", "latest_outcome")]
+    outcome <- coverage$outcome
+    coverage$status <- rep("unresolved", nrow(coverage))
+    coverage$status[is.na(outcome) | outcome == "missing_result"] <- "missing"
+    waiting <- outcome %in% c("pending", "not_submitted")
+    coverage$status[waiting] <- outcome[waiting]
+    coverage$status[outcome %in% c("terminal_failure", "terminal_job_failure",
+                                   "submission_rejected")] <- "unsuccessful"
+    coverage$status[plan$score_admitted %in% TRUE] <- "admitted"
+    counts <- c("admitted", "unsuccessful", "missing", "unresolved", "pending", "not_submitted")
+  } else {
+    coverage <- unique(plan[c("item_id", "trait_id")])
+    complete <- long[long$status %in% "complete", c("item_id", "trait_id"), drop = FALSE]
+    unsuccessful <- long[!is.na(long$status) & long$status != "complete",
+                           c("item_id", "trait_id"), drop = FALSE]
+    key <- function(x) paste(x$item_id, x$trait_id, sep = "\t")
+    coverage$status <- ifelse(key(coverage) %in% key(complete), "admitted",
+                              ifelse(key(coverage) %in% key(unsuccessful), "unsuccessful", "missing"))
+    counts <- c("admitted", "unsuccessful", "missing")
+  }
+  print(table(factor(coverage$status, levels = counts)))
   print(coverage[coverage$status != "admitted", ])
   # Missing usage is unknown. Zero counts only when the provider reported zero.
   print(c(physical_rows = nrow(usage), unknown_total_tokens = sum(is.na(usage$total_tokens)),
@@ -250,6 +287,7 @@ export_scoring_cut <- function(scores, selected, attempt_ids = NULL) {
   label <- function(x) {
     x$prompt_id <- rep(selected$prompt_id, nrow(x))
     x$cut_id <- rep(selected$cut_id, nrow(x))
+    if (selected$mode == "batch_native") x$cut_kind <- rep(selected$cut_kind, nrow(x))
     x
   }
   prefix <- file.path(study_path, paste(selected$prompt_id, selected$mode, selected$cut_id, sep = "-"))

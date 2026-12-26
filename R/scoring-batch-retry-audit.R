@@ -4,6 +4,7 @@ collect_batch_retry_audit <- function(run, backend, response, save_reference) {
   id <- batch_audit_manifest(published, run)$bundle_id
   audit <- read_batch_retry_audit(run, backend, id)
   attr(response, "bundle_id") <- id
+  attr(response, "cut_kind") <- "combined"
   batch <- response$data$batch
   settled <- response$status == "ok" ||
     (isTRUE(backend$managed_native_retry) && identical(response$status, "partial") &&

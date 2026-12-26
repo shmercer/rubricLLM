@@ -167,9 +167,12 @@ An uncertain upload or create stays held for reconciliation. Collect
 independently accepted jobs with \code{advance_waves = FALSE} while acceptance
 is uncertain. To advance an authorized retry, repeat
 \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} with the same selection and \code{wait_seconds}.
-An available cut is identified by \code{attr(result, "bundle_id")}. Use that
-ID to reopen a partial or historical cut. \code{save_reference = TRUE} records
-the settled original or cumulative cut for default reopening.
+An available named cut is identified by \code{attr(result, "bundle_id")}.
+Its verified scope is \code{attr(result, "cut_kind")}, either \code{"original"}
+or \code{"combined"}. To reopen that exact cut with \code{\link[=scoring_batch_coverage]{scoring_batch_coverage()}},
+pass the ID and set \code{include_retries} to \code{TRUE} for a combined cut.
+\code{save_reference = TRUE} records the settled original or cumulative
+cut for default reopening.
 
 The collector waits on original accepted jobs in \code{mock/synthetic}
 and the supported OpenAI Responses, Chat Completions and ordinary Haiku

@@ -6,6 +6,9 @@
 - Prepare named or private runs, recheck the original in a fresh session, and
   reopen an exact managed live result cut. The researcher scoring guide keeps
   selected cuts by prompt and mode, and exports coverage, scores and usage.
+- Batch collection reports whether a named cut covers original work or also
+  includes retries. The scoring lesson retains that scope and reports
+  verified terminal job failures even when no score row was returned.
 - Verify the Windows launch chain when private Python directories carry an
   Owner Rights rule. Shorter new backend paths leave room for dependency files.
 

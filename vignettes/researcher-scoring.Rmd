@@ -58,8 +58,11 @@ Find the originals with `list_scoring_runs(path = study_path)`. The
 script keeps one index entry for each prompt and mode. Repeating preparation
 preserves its previous cut selection. Inspect the current cumulative live
 view, collect an available Batch cut, or publish a local native Score cut.
-Select its ID deliberately. If no cut is available, inspect the original
-and leave any prior selection in place.
+Select its ID deliberately. Batch collection also reports the cut's scope.
+Keep the scope with the exact ID so reopening a combined cut includes
+the original and retry attempts. Older index entries retain their original-only
+selection. If no cut is available, inspect the original and leave any
+prior selection in place.
 
 Open that exact cut and pass the full result object to `as_score_table()`.
 The long table retains response, trait, attempt and explanation. The wide
@@ -67,6 +70,10 @@ table uses a numeric category score for generative scoring or the
 probability-weighted expected score for native Score. The probability
 table retains native contributions by score level. If multiple attempts
 succeeded, inspect and select the intended attempt before exporting.
-The coverage report includes unsuccessful and missing scores, and the
-physical usage table records one row per attempt or submission. Missing
-usage stays unknown. Exports carry the prompt and immutable cut ID.
+The coverage report includes unsuccessful and missing scores. Batch coverage
+also reports the verified assessment outcome and latest attempt outcome.
+A terminal job failure can contribute an unsuccessful assessment without
+a normalized result row or an admitted score. Unresolved acceptance,
+pending requests and unsubmitted work remain distinct. The physical usage
+table records one row per attempt or submission. Missing usage stays unknown.
+Exports carry the prompt and immutable cut ID.

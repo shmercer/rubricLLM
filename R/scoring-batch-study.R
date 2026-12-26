@@ -227,6 +227,7 @@ attach_stopped_local_batch_cut <- function(run, backend, status, reporter) {
     attr(status, "exit_status") <- 3L
   }
   attr(status, "bundle_id") <- bundle_id
+  attr(status, "cut_kind") <- "original"
   attr(status, "run") <- run
   status
 }
