@@ -275,7 +275,7 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   # durable wave lifecycle as larger runs. Other routes do this by default.
   if (study && identical(wire$provider, "openai") && !length(options) &&
       identical(wire$prompt$structured_output, "native") && identical(wire$capture, "full") &&
-      wire$execution$cache_policy %in% c("off", "explicit") &&
+      (wire$execution$cache_policy %||% "off") %in% c("off", "explicit") &&
       !is.null(wire$generation$max_output_tokens) && is.null(wire$generation$temperature) &&
       is.null(wire$generation$top_p)) {
     options <- c("--max-job-requests", "5000")
