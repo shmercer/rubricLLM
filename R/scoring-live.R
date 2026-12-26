@@ -145,9 +145,12 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
       saved <- reopen_original_scoring_preparation(saved, backend, deadline)
     }
     if (grouped_decisions_handle(saved) && !result_sha256(saved$source_manifest_sha256)) {
-      target <- scoring_lifecycle_target(saved, backend, deadline = deadline)
-      saved <- prove_grouped_decisions(target$run, target$backend, status = target$status,
-                                       deadline = deadline)$run
+      if (!valid_grouped_decisions_identity(saved$preparation_identity)) {
+        grouped_decisions_identity_error(saved)
+      }
+      backend <- scoring_run_backend(saved, backend, deadline)
+      status <- scoring_lifecycle_call(c("runs", "status"), saved, backend, deadline = deadline)
+      saved <- prove_grouped_decisions(saved, backend, status = status, deadline = deadline)$run
     }
     message("The original scoring run already exists. Use resume_scoring() to continue it.")
     return(saved)
