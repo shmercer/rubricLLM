@@ -64,6 +64,13 @@ the original and retry attempts. Older index entries retain their original-only
 selection. If no cut is available, inspect the original and leave any
 prior selection in place.
 
+If Batch collection reports a terminal job error, use `scoring_status()` on
+the same original. Then call `publish_scoring_batch_result_cut()` to save a
+verified cut of the local evidence. The cut can report a failed job and
+unsubmitted assessments even when no scores were returned. Save its
+`bundle_id` and `cut_kind` in the index. Publishing and reopening this cut
+require no provider credential.
+
 Open that exact cut and pass the full result object to `as_score_table()`.
 The long table retains response, trait, attempt and explanation. The wide
 table uses a numeric category score for generative scoring or the

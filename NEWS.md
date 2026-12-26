@@ -9,6 +9,8 @@
 - Batch collection reports whether a named cut covers original work or also
   includes retries. The scoring lesson retains that scope and reports
   verified terminal job failures even when no score row was returned.
+- Publish and reopen verified local Batch evidence after a terminal job error
+  with `publish_scoring_batch_result_cut()`.
 - Verify the Windows launch chain when private Python directories carry an
   Owner Rights rule. Shorter new backend paths leave room for dependency files.
 

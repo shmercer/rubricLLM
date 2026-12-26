@@ -186,6 +186,13 @@ if (lesson == "local" && mode == "native_score") {
 # chosen <- attr(collected, "bundle_id")
 # cut_kind <- attr(collected, "cut_kind") # Original or combined with retries
 #
+# If collection reports a terminal job error, inspect the original and
+# publish the evidence already saved locally. These calls use no API key.
+# rubricLLM::scoring_status(selected$reference)
+# local_cut <- rubricLLM::publish_scoring_batch_result_cut(selected$reference)
+# chosen <- local_cut$bundle_id
+# cut_kind <- local_cut$cut_kind
+#
 # For native Score, choose mode == "native_score". Publish a local immutable cut.
 # cut_kind <- NA_character_
 # chosen <- rubricLLM::publish_scoring_results(selected$reference)
