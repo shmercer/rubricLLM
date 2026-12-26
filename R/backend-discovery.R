@@ -71,8 +71,7 @@ find_compatible_backend <- function(check, prefer = NULL, deadline = NULL) {
   candidates <- backend_path_locations()
   for (candidate in candidates) {
     scoring_remaining_time(deadline)
-    if (!judgment_trusted_console(candidate, candidates)) next
-    resolved <- resolve_backend_file(candidate)
+    resolved <- judgment_automatic_console(candidate, candidates)
     if (is.null(resolved)) next
     result <- tryCatch(check(resolved), error = identity)
     scoring_remaining_time(deadline)
@@ -124,8 +123,7 @@ find_backend_executable <- function(executable) {
     source <- "`PATH`"
     candidates <- backend_path_locations()
     for (candidate in candidates) {
-      if (!judgment_trusted_console(candidate, candidates)) next
-      resolved <- resolve_backend_file(candidate)
+      resolved <- judgment_automatic_console(candidate, candidates)
       if (!is.null(resolved)) return(resolved)
     }
   } else {
