@@ -207,6 +207,12 @@ scoring_wire <- function(spec, rebase = FALSE) {
   generation <- section("generation", generation_wire)
   execution <- section("execution", execution_wire)
   prompt <- section("prompt", prompt_wire)
+  if (version == 3L && identical(prompt$structured_output, "native") &&
+      is.null(prompt$native_mechanism)) {
+    prompt$native_mechanism <- switch(paste(spec$provider, spec$endpoint, sep = "/"),
+      "openai/responses" = "openai.responses.text.format",
+      "anthropic/messages" = "anthropic.messages.output_config.format")
+  }
   if (version == 2 && (!identical(spec$provider, "mock") ||
                        !identical(spec$endpoint, "synthetic") ||
                        any(c("prompt", "generation", "account_scope") %in% names(spec)))) {

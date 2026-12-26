@@ -23,6 +23,17 @@ batch_result_reference_error <- function(message, run) {
   stop(errorCondition(message, class = "rubricllm_result_reference_error", run = run))
 }
 
+scoring_single_named_batch_cut <- function(run) {
+  directory <- dirname(batch_audit_manifest_path(run, strrep("0", 64L)))
+  candidates <- sub("[.]json$", "", list.files(directory, pattern = "^[0-9a-f]{64}[.]json$"))
+  if (length(candidates) > 1L) {
+    batch_result_reference_error(
+      paste("Choose the saved bundle_id:", paste(candidates, collapse = ", ")), run
+    )
+  }
+  if (length(candidates)) candidates
+}
+
 read_batch_result_reference <- function(run, missing_message = NULL) {
   version <- if (batch_original_waves(run)) {
     2L

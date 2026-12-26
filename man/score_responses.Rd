@@ -8,7 +8,7 @@
 \usage{
 score_responses(
   spec,
-  run_dir,
+  run_dir = NULL,
   backend = NULL,
   api_key = NULL,
   timeout = NULL,

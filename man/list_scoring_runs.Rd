@@ -4,7 +4,7 @@
 \alias{list_scoring_runs}
 \title{List saved scoring runs in a study directory}
 \usage{
-list_scoring_runs(path, backend = NULL, progress = NULL)
+list_scoring_runs(path = scoring_study_root(), backend = NULL, progress = NULL)
 }
 \arguments{
 \item{path}{An existing project directory, or the original directory of

@@ -1,0 +1,55 @@
+---
+title: "Score your own responses"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Score your own responses}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Install the coordinated R packages using the
+[shared setup guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
+Start RStudio in a private ordinary working directory. The editable script is
+available through the installed package.
+
+```{r scoring-script}
+system.file("examples", "researcher-scoring.R", package = "rubricLLM")
+```
+
+### Choose what you are measuring
+
+Use one specification per task prompt. The example selects a single trait
+and three ordinal categories. Edit the descriptors before scoring. To study
+more than one trait, add a trait to the rubric. Independent scoring requests
+separate judgments. Grouping shares context and one physical request across
+traits. Record your choice because it can affect both validity and usage.
+An exemplar gives the model a separate response and a known category for the
+trait. Use approved references with scores and explanations you can defend.
+
+### Verify and run
+
+Use the installed editable script shown above to create a
+specification, review the exact preview, and choose one execution block.
+Ordinary live requests are a simple way to pilot a few inputs. Managed
+bulk-live adds local concurrency. Native Batch submits an asynchronous job
+where the provider supports it. Reasoning, structured output, caching, and
+output limits vary across providers. Keep changes to model and settings in
+the study record. An output limit can prevent a scientifically valid result
+even when the provider accepted the request.
+
+Preparation, preview, and local status are free of provider activity. Start,
+resume, or submit only when you intend to send the specified responses.
+Collection reads accepted jobs. Explicit wave advancement and eligible
+scientific retries can incur charges. Reopen the original path after leaving R.
+If provider acceptance is uncertain, retain the original and inspect its
+status before continuing. Use a new study location for changed inputs.
+
+### Read and export
+
+Use the coverage table to find missing or unsuccessful assessments. Inspect
+reported explanations and physical usage before exporting. A grouped request
+may have several score rows and one physical usage row. Missing usage remains
+unknown. Save an exact cut ID for reproducibility. The latest view can include
+later outcomes or retry attempts. For a second prompt, keep a CSV with
+`prompt_id`, `run_id`, and the original run location, and join scores by that
+mapping and their character item and trait identifiers.

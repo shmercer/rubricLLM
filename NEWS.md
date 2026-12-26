@@ -1,5 +1,12 @@
 # rubricLLM 0.0.0.9000
 
+## Coordinated researcher workflow
+
+- Install and discover a shared verified JudgmentLLM backend with `install_backend()`.
+- Prepare named or private runs, recheck the original in a fresh session, and
+  reopen an exact managed live result cut. See the researcher scoring guide.
+
+
 - Managed native Batch can stop local scheduling or explicitly request provider cancellation for verified OpenAI Responses and Anthropic Messages jobs. Original collection can publish a named partial audit after a stop.
 
 * Inspect saved native Decisions eligibility and reopen retry outcomes offline.

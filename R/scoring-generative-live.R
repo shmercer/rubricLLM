@@ -15,11 +15,17 @@
 #' @seealso [read_scoring_run()], [scoring_status()], [resume_scoring()]
 #' @param automatic_retry Opt in to supported managed automatic retry. The default is off.
 #' @export
-prepare_scoring_live <- function(spec, run_dir, backend = NULL, timeout = NULL,
+prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout = NULL,
                                  progress = NULL, automatic_retry = FALSE) {
   deadline <- scoring_deadline(timeout)
-  stage_original_scoring(scoring_wire(spec, rebase = TRUE), run_dir, backend, deadline,
-                         progress, automatic_retry)
+  wire <- scoring_wire(spec, rebase = TRUE)
+  run_dir <- scoring_study_location(run_dir)
+  if (dir.exists(run_dir)) return(scoring_matching_study(run_dir, wire, automatic_retry))
+  run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
+  if (isTRUE(progress) || (is.null(progress) && rubric_interactive())) {
+    message("Saved run: ", run$store, " (", run$counts$planned_tasks, " planned assessments)")
+  }
+  run
 }
 
 #' @rdname prepare_scoring_live
@@ -161,10 +167,12 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
   if (automatic_retry && !managed_retry) {
     managed_backend_error("Automatic live retry needs the compatible managed generative backend.")
   }
+  study_fingerprint <- scoring_study_fingerprint(wire, automatic_retry)
   if (!managed_retry) wire <- scoring_original_live_wire(wire)
   if (!is.null(report_progress)) report_progress("Staging the original inputs")
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(),
-                           progress = report_progress, deadline = deadline)
+                           progress = report_progress, deadline = deadline,
+                           study_fingerprint = study_fingerprint)
   config <- file.path(run$store, "scoring.json")
   run$managed_backend_payload_sha256 <- identity$package_payload_sha256
   run$original_live <- list(
