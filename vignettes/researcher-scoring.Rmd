@@ -17,14 +17,12 @@ system.file("examples", "researcher-scoring.R", package = "rubricLLM")
 ```
 
 Copy the installed file into a private study folder. Set `lesson` to
-`"local"` to prepare and inspect two task prompts through the saved originals.
-Use `"synthetic"` to score invented responses locally and record the original
-references and cut IDs in a CSV. After restarting R, run the same script with
-`lesson <- "reopen"` to verify those exact cuts and export. A lesson selected
-from the command line with `Rscript` is equivalent. The default runs the design
-and illustrative analysis only. For the local lesson, select `"live"`,
-`"bulk_live"`, or `"batch_native"` separately. The saved Batch preview checks
-the original seal and the retained request member.
+`"local"` to prepare two named task originals for generative scoring and inspect
+the exact preview. Choose `"live"`, `"bulk_live"` or `"batch_native"`.
+Set `mode <- "native_score"` to preview the native Score example. The default
+runs only the design. Use `"synthetic"` to run the offline mock and
+`"reopen"` in a fresh R session to analyze exact saved cuts. Point
+`study_path` to the same folder if you restart R from another directory.
 
 ### Choose what you are measuring
 
@@ -56,10 +54,19 @@ status before continuing. Use a new study location for changed inputs.
 
 ### Read and export
 
-Use the coverage table to find missing or unsuccessful assessments. Inspect
-reported explanations and physical usage before exporting. A grouped request
-may have several score rows and one physical usage row. Missing usage remains
-unknown. Save an exact cut ID for reproducibility. The latest view can include
-later outcomes or retry attempts. For a second prompt, keep a CSV with
-`prompt_id`, `run_id`, and the original run location, and join scores by that
-mapping and their character item and trait identifiers.
+Find the originals with `list_scoring_runs(path = study_path)`. The
+script keeps one index entry for each prompt and mode. Repeating preparation
+preserves its previous cut selection. Inspect the current cumulative live
+view, collect an available Batch cut, or publish a local native Score cut.
+Select its ID deliberately. If no cut is available, inspect the original
+and leave any prior selection in place.
+
+Open that exact cut and pass the full result object to `as_score_table()`.
+The long table retains response, trait, attempt and explanation. The wide
+table uses a numeric category score for generative scoring or the
+probability-weighted expected score for native Score. The probability
+table retains native contributions by score level. If multiple attempts
+succeeded, inspect and select the intended attempt before exporting.
+The coverage report includes unsuccessful and missing scores, and the
+physical usage table records one row per attempt or submission. Missing
+usage stays unknown. Exports carry the prompt and immutable cut ID.

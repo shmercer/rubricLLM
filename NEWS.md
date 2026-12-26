@@ -4,7 +4,10 @@
 
 - Install and discover a shared verified JudgmentLLM backend with `install_backend()`.
 - Prepare named or private runs, recheck the original in a fresh session, and
-  reopen an exact managed live result cut. See the researcher scoring guide.
+  reopen an exact managed live result cut. The researcher scoring guide keeps
+  selected cuts by prompt and mode, and exports coverage, scores and usage.
+- Verify the Windows launch chain when private Python directories carry an
+  Owner Rights rule. Shorter new backend paths leave room for dependency files.
 
 
 - Managed native Batch can stop local scheduling or explicitly request provider cancellation for verified OpenAI Responses and Anthropic Messages jobs. Original collection can publish a named partial audit after a stop.

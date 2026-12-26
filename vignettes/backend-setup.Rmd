@@ -9,17 +9,22 @@ vignette: >
 
 ## Set up a study in R or RStudio
 
-Install rubricLLM and R dependencies from your project's package source as
-usual. In R or RStudio run the check for the provider you plan to use.
+Install the coordinated R packages using the
+[shared installation guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
+Then install the shared backend explicitly from an ordinary R or RStudio session.
+Both R packages use the same per-user installation.
 
 ```{r managed-study-setup, eval=FALSE}
+rubricLLM::install_backend()
 rubricLLM::check_setup(provider = "openai", quiet = FALSE)
+pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)
 ```
 
-The package finds compatible JudgmentLLM installations automatically. If it
-cannot find a usable backend, get the compatible setup bundle for your
-computer, follow [Install JudgmentLLM for R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md),
-and run the check again. You can share one installation with pairwiseLLM.
+Run `install_backend()` again if setup reports a missing or damaged backend.
+For offline setup, pass the matching verified asset to
+`install_backend(bundle = "path/to/the-backend.zip")`. Existing studies can
+still use their reviewed historical installation through the explicit settings
+below.
 
 For a new managed run, choose a private writable directory owned by your
 account on local ext4 with barriers (Linux), APFS (macOS), or fixed
@@ -30,7 +35,7 @@ location locally before provider execution. If it reports unsuitable
 storage, choose a qualified location for the new run. To recover existing
 work, keep the original directory, saved reference, and installation.
 Save a detached cut for offline analysis. Start with the editable synthetic study in
-[Live and Bulk Scoring](live-and-bulk-scoring.html).
+[Score your own responses](researcher-scoring.html).
 
 ## Diagnostics
 

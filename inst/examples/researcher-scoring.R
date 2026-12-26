@@ -41,19 +41,45 @@ reference <- rubricLLM::rubric_exemplar(
   scores = c(reason = "Specific"), rationales = c(reason = "Names a specific destination.")
 )
 examples <- rubricLLM::rubric_exemplars(list(reference), rubric, responses = input)
-mode <- intersect(commandArgs(trailingOnly = TRUE), c("live", "bulk_live", "batch_native"))
+mode <- intersect(commandArgs(trailingOnly = TRUE), c("live", "bulk_live", "batch_native", "native_score"))
 if (!length(mode)) mode <- "live" # For a separate study, use "bulk_live" or "batch_native".
-run_dir <- paste0("bridge-scores-", mode)
 spec <- rubricLLM::scoring_spec(
   "openai", "responses", "gpt-6-luna", input, rubric,
   prompt = rubricLLM::prompt_spec(structured_output = "native"),
-  execution = rubricLLM::execution_spec(mode, grouping = "independent",
+  execution = rubricLLM::execution_spec(if (mode == "native_score") "live" else mode, grouping = "independent",
                                         explanations = TRUE, cache_policy = "off"),
   generation = rubricLLM::generation_spec(effort = "low", max_output_tokens = 4096L),
   exemplars = examples, capture = "full"
 )
 summary(input)
 spec
+
+## ---- saved-study
+# The CSV is a study index. The original and its cuts remain in the saved run.
+index_path <- file.path(study_path, "prepared-runs.csv")
+read_scoring_index <- function() {
+  if (file.exists(index_path)) return(utils::read.csv(index_path, colClasses = "character"))
+  data.frame(prompt_id = character(), mode = character(), run_id = character(),
+             reference = character(), cut_id = character())
+}
+remember_scoring_run <- function(prompt_id, mode, run_id, reference, cut_id = NULL) {
+  index <- read_scoring_index()
+  i <- which(index$prompt_id == prompt_id & index$mode == mode)
+  if (length(i)) {
+    stopifnot(length(i) == 1L, identical(index$run_id[i], run_id),
+              identical(index$reference[i], reference))
+    if (is.null(cut_id)) return(invisible(index[i, ]))
+    index$cut_id[i] <- cut_id
+  } else {
+    index <- rbind(index, data.frame(prompt_id, mode, run_id, reference,
+                                    cut_id = if (is.null(cut_id)) NA_character_ else cut_id))
+  }
+  draft <- tempfile(".prepared-runs-", tmpdir = study_path)
+  on.exit(unlink(draft), add = TRUE)
+  utils::write.csv(index, draft, row.names = FALSE)
+  fs::file_move(draft, index_path)
+  invisible(index)
+}
 
 ## ---- prepare
 # A second task has its own rubric description and a separate saved original.
@@ -69,7 +95,7 @@ maintenance_trait <- rubricLLM::rubric_trait(
 maintenance_rubric <- rubricLLM::rubric_spec("maintenance", "Maintenance proposal", list(maintenance_trait))
 prompt_ids <- c("bridge", "maintenance")
 
-if (lesson == "local") {
+if (lesson == "local" && mode != "native_score") {
   dir.create(study_path, mode = "0700", showWarnings = FALSE)
   original <- file.path(study_path, paste0(prompt_ids, "-", mode))
   maintenance <- rubricLLM::scoring_spec(
@@ -92,72 +118,165 @@ if (lesson == "local") {
   }
   stopifnot(preview$availability == "exact")
   print(preview$requests[[1]]$payload_text)
-  mapping <- data.frame(prompt_id = prompt_ids, mode = mode,
-    run_id = c(run$run_id, second$run_id), reference = original, cut_id = NA_character_)
-  utils::write.csv(mapping, file.path(study_path, "prepared-runs.csv"), row.names = FALSE)
+  remember_scoring_run("bridge", mode, run$run_id, original[1])
+  remember_scoring_run("maintenance", mode, second$run_id, original[2])
 }
 
 ## ---- execute
-# These commands are intentionally shown for individual execution in RStudio.
-# Read the full preview before submitting approved research data.
+# Choose the exact previewed original. Only the action for its mode applies.
 # rubricLLM::resume_scoring(run)       # Paid live or bulk-live
 # rubricLLM::submit_scoring_batch(run) # Paid native Batch
-#
-# Reload prepared-runs.csv after restarting R and select the reference by prompt.
-# prepared_runs <- utils::read.csv(file.path(study_path, "prepared-runs.csv"), colClasses = "character")
-# reference <- prepared_runs$reference[prepared_runs$prompt_id == "bridge"]
-# rubricLLM::scoring_status(reference) # Local
-# collected <- rubricLLM::collect_scoring_batch(reference, wait_seconds = 30, save_reference = TRUE)
-# rubricLLM::retry_scoring_batch(reference, inspect = TRUE) # Local eligibility
-# batch_cut <- attr(collected, "bundle_id")
-# scores <- rubricLLM::scoring_batch_coverage(reference, bundle_id = batch_cut)
-# scores <- rubricLLM::read_scoring_live_results(reference)
-# live_cut <- scores$provenance$bundle_id
-# scores <- rubricLLM::read_scoring_live_results(reference, bundle_id = live_cut)
-# Keep the chosen cut ID alongside the original reference in your study records.
-# Explicit wave advancement or eligible retries may send paid work.
 
 ## ---- decisions
-# Native Score reports a probability distribution. This route has no native
-# Batch option or provider-generated explanations. The mock rehearsal below
-# uses the same public saved-run and cut functions without a provider.
+# Native Score reports probabilities. This route has no native Batch option or
+# provider-generated explanations. This example covers the bridge prompt.
 decisions <- rubricLLM::scoring_spec(
   "openai", "decisions", "gpt-6-luna", input, rubric, schema_version = 4L,
   execution = rubricLLM::execution_spec("live", request_grouping = list(mode = "single")),
   capture = "full"
 )
-# rubricLLM::preview_scoring(decisions, item_id = "010", prepared = TRUE)
-# rubricLLM::score_responses(decisions, file.path(study_path, "native-score")) # Paid
+native_original <- file.path(study_path, "bridge-native-score")
+if (lesson == "local" && mode == "native_score") {
+  print(rubricLLM::preview_scoring(decisions, item_id = "010", prepared = TRUE)$data)
+}
+# After inspecting the preview, deliberately start the named native Score run.
+# dir.create(study_path, mode = "0700", showWarnings = FALSE)
+# native_run <- rubricLLM::score_responses(decisions, native_original) # Paid
+# remember_scoring_run("bridge", "native_score", native_run$run_id, native_original)
+# After an interruption, inspect the same directory first. If the original is
+# there but the study CSV is missing its row, recover the ID with read_scoring_run().
+# rubricLLM::scoring_status(native_original) # Local
+# rubricLLM::resume_scoring(native_original) # May send eligible remaining work
+
+## ---- select-cut
+# Open the same project folder even if you restart R from another directory.
+# Use an absolute study_path at the top when working from elsewhere.
+# rubricLLM::list_scoring_runs(path = study_path)
+# selected <- subset(read_scoring_index(), prompt_id == "bridge" & mode == "live")
+# stopifnot(nrow(selected) == 1L)
+# rubricLLM::scoring_status(selected$reference) # Local
+#
+# Decide when to select a snapshot for analysis. The following are alternatives
+# for the mode you selected. Fetching accepted Batch jobs can contact the provider.
+# Explicit wave advancement and eligible retries can send paid requests.
+#
+# For live/bulk-live, inspect the current cumulative view before choosing it.
+# current <- rubricLLM::read_scoring_live_results(selected$reference, view = "cumulative")
+# chosen <- current$provenance$bundle_id
+#
+# For Batch, choose mode == "batch_native" above and collect only.
+# collected <- rubricLLM::collect_scoring_batch(selected$reference, wait_seconds = 30,
+#   save_reference = TRUE, advance_waves = FALSE)
+# rubricLLM::retry_scoring_batch(selected$reference, inspect = TRUE) # Local eligibility
+# chosen <- attr(collected, "bundle_id")
+#
+# For native Score, choose mode == "native_score". Publish a local immutable cut.
+# chosen <- rubricLLM::publish_scoring_results(selected$reference)
+#
+# Record the cut only after choosing it. No available Batch cut leaves the
+# existing selection in place. Then rerun the script with lesson <- "reopen".
+# if (length(chosen) == 1L && !is.na(chosen) && nzchar(chosen)) {
+#   remember_scoring_run(selected$prompt_id, selected$mode, selected$run_id,
+#                        selected$reference, chosen)
+# } else message("No new cut is available. Keep the original and check its status later.")
 
 ## ---- synthetic-rehearsal
 if (lesson == "synthetic") {
   dir.create(study_path, mode = "0700", showWarnings = FALSE)
-  synthetic <- rubricLLM::scoring_spec("mock", "synthetic", "offline-live",
-    input, rubric, schema_version = 4L, execution = rubricLLM::execution_spec("live"))
-  synthetic_second <- rubricLLM::scoring_spec("mock", "synthetic", "offline-live",
-    maintenance_input, maintenance_rubric, schema_version = 4L,
-    execution = rubricLLM::execution_spec("live"))
-  originals <- file.path(study_path, paste0(prompt_ids, "-synthetic"))
-  first <- rubricLLM::score_responses(synthetic, originals[1])
-  second <- rubricLLM::score_responses(synthetic_second, originals[2])
-  cut_ids <- vapply(originals, rubricLLM::publish_scoring_results, "")
-  mapping <- data.frame(prompt_id = prompt_ids, run_id = c(first$run_id, second$run_id),
-                        reference = originals, cut_id = unname(cut_ids))
-  utils::write.csv(mapping, file.path(study_path, "synthetic-runs.csv"), row.names = FALSE)
+  originals <- file.path(study_path, paste0(prompt_ids, "-synthetic-score"))
+  synthetic_input <- list(input, maintenance_input)
+  synthetic_rubric <- list(rubric, maintenance_rubric)
+  for (i in seq_along(prompt_ids)) {
+    synthetic <- rubricLLM::scoring_spec("mock", "synthetic", "offline-live",
+      synthetic_input[[i]], synthetic_rubric[[i]], schema_version = 4L,
+      execution = rubricLLM::execution_spec("live"))
+    run <- rubricLLM::score_responses(synthetic, originals[i])
+    remember_scoring_run(prompt_ids[i], "synthetic_score", run$run_id, originals[i])
+    selected <- subset(read_scoring_index(),
+                       prompt_id == prompt_ids[i] & mode == "synthetic_score")
+    if (is.na(selected$cut_id)) {
+      cut_id <- rubricLLM::publish_scoring_results(originals[i])
+      remember_scoring_run(prompt_ids[i], "synthetic_score", run$run_id, originals[i], cut_id)
+    }
+  }
 }
 
 ## ---- reopen
+open_scoring_cut <- function(selected) {
+  stopifnot(nrow(selected) == 1L, !is.na(selected$cut_id))
+  if (selected$mode == "batch_native") {
+    return(rubricLLM::scoring_batch_coverage(selected$reference, bundle_id = selected$cut_id))
+  }
+  if (selected$mode %in% c("native_score", "synthetic_score")) {
+    out <- rubricLLM::scoring_results(selected$reference, handoff_sha256 = selected$cut_id)
+    stopifnot(identical(out$handoff_sha256, selected$cut_id))
+    return(out)
+  }
+  out <- rubricLLM::read_scoring_live_results(selected$reference, bundle_id = selected$cut_id)
+  stopifnot(identical(out$provenance$bundle_id, selected$cut_id))
+  out
+}
+
+# Pass the full verified cut to as_score_table(). Choose the score explicitly.
+# If retries create multiple successful attempts, inspect them and pass an
+# explicit attempt_ids selection to both table functions before exporting.
+export_scoring_cut <- function(scores, selected, attempt_ids = NULL) {
+  native <- selected$mode %in% c("native_score", "synthetic_score")
+  long <- rubricLLM::as_score_table(scores, attempt_ids = attempt_ids)
+  value <- if (native) "expected_value" else "numeric_category_value"
+  wide <- rubricLLM::as_score_table(scores, layout = "wide", value = value,
+                                    attempt_ids = attempt_ids)
+  usage <- if (selected$mode == "batch_native") scores$usage else rubricLLM::scoring_usage(scores)
+  plan <- scores$assessments
+  if (is.null(plan)) {
+    # Historical mock cuts can lack a schedule. Use this original lesson's
+    # authored IDs and trait, as saved with the R script for the study.
+    ids <- if (selected$prompt_id == "bridge") responses$item_id else maintenance_responses$item_id
+    plan <- expand.grid(item_id = ids, trait_id = "reason", stringsAsFactors = FALSE)
+  }
+  coverage <- unique(plan[c("item_id", "trait_id")])
+  complete <- long[long$status %in% "complete", c("item_id", "trait_id"), drop = FALSE]
+  unsuccessful <- long[!is.na(long$status) & long$status != "complete",
+                         c("item_id", "trait_id"), drop = FALSE]
+  key <- function(x) paste(x$item_id, x$trait_id, sep = "\t")
+  coverage$status <- ifelse(key(coverage) %in% key(complete), "admitted",
+                            ifelse(key(coverage) %in% key(unsuccessful), "unsuccessful", "missing"))
+  print(table(factor(coverage$status, levels = c("admitted", "unsuccessful", "missing"))))
+  print(coverage[coverage$status != "admitted", ])
+  # Missing usage is unknown. Zero counts only when the provider reported zero.
+  print(c(physical_rows = nrow(usage), unknown_total_tokens = sum(is.na(usage$total_tokens)),
+          reported_zero = sum(usage$total_tokens == 0, na.rm = TRUE)))
+
+  label <- function(x) {
+    x$prompt_id <- rep(selected$prompt_id, nrow(x))
+    x$cut_id <- rep(selected$cut_id, nrow(x))
+    x
+  }
+  prefix <- file.path(study_path, paste(selected$prompt_id, selected$mode, selected$cut_id, sep = "-"))
+  long <- label(long[c("item_id", "trait_id", "attempt_id", "status", "explanation", value)])
+  print(long)
+  utils::write.csv(long, paste0(prefix, "-scores-long.csv"), row.names = FALSE)
+  utils::write.csv(label(wide), paste0(prefix, "-scores-wide.csv"), row.names = FALSE)
+  utils::write.csv(label(coverage), paste0(prefix, "-coverage.csv"), row.names = FALSE)
+  counters <- intersect(c("request_uid", "attempt_id", "submission_id", "input_tokens",
+                          "output_tokens", "total_tokens"), names(usage))
+  utils::write.csv(label(usage[counters]), paste0(prefix, "-usage.csv"), row.names = FALSE)
+  if (native) {
+    probabilities <- rubricLLM::as_probability_table(scores, attempt_ids = attempt_ids)
+    print(probabilities[c("item_id", "trait_id", "label", "probability")])
+    utils::write.csv(label(probabilities), paste0(prefix, "-probabilities.csv"), row.names = FALSE)
+  }
+  invisible(coverage)
+}
+
 if (lesson %in% c("synthetic", "reopen")) {
-  mapping <- utils::read.csv(file.path(study_path, "synthetic-runs.csv"), colClasses = "character")
-  for (i in seq_len(nrow(mapping))) {
-    scores <- rubricLLM::scoring_results(mapping$reference[i], handoff_sha256 = mapping$cut_id[i])
-    stopifnot(identical(scores$handoff_sha256, mapping$cut_id[i]))
-    long <- rubricLLM::as_score_table(scores)
-    print(table(long$status, useNA = "ifany"))
-    print(long[c("item_id", "trait_id", "attempt_id", "explanation", "primary_score")])
-    print(rubricLLM::scoring_usage(scores))
-    wide <- rubricLLM::as_score_table(scores, layout = "wide", value = "primary_score")
-    wide$prompt_id <- mapping$prompt_id[i]
-    utils::write.csv(wide, file.path(study_path, paste0(mapping$prompt_id[i], "-scores.csv")), row.names = FALSE)
+  if (dir.exists(study_path)) print(rubricLLM::list_scoring_runs(path = study_path))
+  saved <- read_scoring_index()
+  if (lesson == "synthetic") saved <- subset(saved, mode == "synthetic_score")
+  for (i in seq_len(nrow(saved))) {
+    selected <- saved[i, , drop = FALSE]
+    if (is.na(selected$cut_id)) {
+      message(selected$prompt_id, " / ", selected$mode, ": no cut selected. Check the original with scoring_status().")
+    } else export_scoring_cut(open_scoring_cut(selected), selected)
   }
 }
