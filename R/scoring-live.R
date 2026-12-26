@@ -192,6 +192,7 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
   }
   if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire) &&
       common_study_backend(backend, deadline)) {
+    fingerprint <- scoring_study_fingerprint(wire)
     if (is.null(wire$execution$request_grouping)) {
       wire$execution$request_grouping <- list(mode = "single")
     }
@@ -201,7 +202,8 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
       wire$execution$request_grouping <- list(mode = "auto", max_questions_per_request = 1L)
     }
     return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout,
-                                   mock_fixture, progress, common = TRUE, deadline = deadline))
+                                   mock_fixture, progress, common = TRUE, deadline = deadline,
+                                   study_fingerprint = fingerprint))
   }
   env <- backend_credential_env(provider, api_key)
   run <- stage_scoring_run(wire, run_dir, backend, deadline = deadline)
