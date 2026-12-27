@@ -40,8 +40,10 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
     }
     return(NULL)
   }
+  registry <- selected
   if (prepare) {
-    location <- scoring_project_command(selected, "project-reserve", run_dir, deadline = deadline)
+    registry <- scoring_project_writer(selected, deadline)
+    location <- scoring_project_command(registry, "project-reserve", run_dir, deadline = deadline)
   } else {
     location <- scoring_project_command(selected, "project-find", run_dir, deadline = deadline)$location
   }
@@ -50,13 +52,35 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
       !result_string(location$project)) {
     stop("The saved project run location could not be verified.", call. = FALSE)
   }
-  list(location = location, backend = selected)
+  list(location = location, backend = selected, registry = registry)
+}
+
+scoring_project_writer <- function(producer, deadline) {
+  pin <- read_backend_pin(current_managed_backend_role)
+  if (backend_identity_matches(producer$managed, pin)) return(producer)
+  check <- function(path) {
+    backend <- verified_backend_console(path, FALSE, deadline)
+    backend$managed <- verify_managed_backend(backend, pin, deadline)
+    backend
+  }
+  configured <- tryCatch(find_backend_executable(NULL), rubricllm_backend_not_found = function(e) NULL)
+  if (!is.null(configured) && !identical(configured, producer$executable)) {
+    available <- tryCatch(check(configured), error = function(e) NULL)
+    if (!is.null(available)) return(available)
+  }
+  available <- tryCatch(find_compatible_backend(check, deadline = deadline), error = function(e) NULL)
+  scoring_remaining_time(deadline)
+  if (is.null(available)) {
+    stop(errorCondition("Select a current JudgmentLLM installation to prepare or publish this project run.",
+      class = "rubricllm_project_storage_error", code = "project_authority_unavailable"))
+  }
+  available
 }
 
 scoring_publish_project <- function(project, run, deadline = NULL) {
   if (is.null(project)) return(run)
   catalog <- scoring_live_store(run)
-  scoring_project_command(project$backend, "project-publish", project$location$project,
+  scoring_project_command(project$registry, "project-publish", project$location$project,
     c("--catalog", catalog, "--original-run", run$run_id), deadline)
   attr(run, "project_location") <- project$location$project
   run
