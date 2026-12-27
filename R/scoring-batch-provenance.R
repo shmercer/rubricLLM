@@ -77,9 +77,8 @@
 #'   proof saved in the R handle.
 #'   Use [read_rubric_audit()] to inspect detached bundles or older OpenAI v2
 #'   bundles as `"not_verified"`.
-#'   A failed verification raises an error. To publish the current cut, use
-#'   the same console with `results provenance --run ID --store STORE --json`
-#'   and use `data$manifest$bundle_id` from the JSON response to reopen it.
+#'   A failed verification raises an error. For managed Batch, use
+#'   [publish_scoring_batch_result_cut()] to publish the available local evidence.
 #'   Gemini collection publishes and verifies its current named cut and
 #'   returns the ID as the `bundle_id` attribute. Use an explicit ID to
 #'   reopen that cut without credentials. For a V19 final cut saved by

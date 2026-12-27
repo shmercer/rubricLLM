@@ -26,7 +26,7 @@ API-key variable alone. For Ollama there is no API-key variable.}
 payload fingerprint and matching compatibility record names when available.}
 }
 \value{
-Invisibly, a list with three diagnostic lists. Each has a \code{status}
+Invisibly, a list of diagnostics. Each has a \code{status}
 and a human-readable \code{message} (or \code{NULL} for a skipped check).
 \describe{
 \item{\code{backend}}{\code{available}, \code{missing}, \code{unusable} or \code{incompatible}.
@@ -44,7 +44,7 @@ are both \code{"unknown"}, including when no provider is selected.}
 \description{
 Find the selected console and check its version and installed build identity
 offline. Use a trusted installation. Discovery follows \code{\link[=rubricllm_backend]{rubricllm_backend()}}
-and prefers the current reviewed managed build on \code{PATH} when available.
+and prefers a compatible managed installation when available.
 The check reports problems with an explicitly selected console.
 }
 \details{

@@ -87,7 +87,8 @@ grouped_decisions_can_start <- function(run, backend, deadline = NULL) {
 }
 
 score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture, progress,
-                                    common = FALSE, deadline = scoring_deadline(timeout)) {
+                                    common = FALSE, deadline = scoring_deadline(timeout),
+                                    study_fingerprint = scoring_study_fingerprint(wire)) {
   if (!is.null(mock_fixture) || (!is.null(api_key) && (!common || wire$provider == "mock"))) {
     grouped_decisions_unsupported(
       if (common) "For sealed synthetic Decisions scoring, omit api_key and mock_fixture." else
@@ -96,7 +97,8 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   }
   report_progress <- scoring_work_progress(progress, "Decisions preparation")
   target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout, common = common,
-                                          report_progress = report_progress, deadline = deadline)
+                                          report_progress = report_progress, deadline = deadline,
+                                          study_fingerprint = study_fingerprint)
   run <- target$run
   outcome_path <- file.path(run$store, "run-outcome.json")
   if (grouped_decisions_can_start(run, target$backend, deadline)) {
@@ -130,7 +132,8 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
 
 prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, common = FALSE,
                                           report_progress = NULL,
-                                          deadline = scoring_deadline(timeout)) {
+                                          deadline = scoring_deadline(timeout),
+                                          study_fingerprint = scoring_study_fingerprint(wire)) {
   independent <- independent_bound_decisions_spec(wire)
   if (!(grouped_decisions_spec(wire) || independent) ||
       (identical(wire$provider, "typesafe") && !jev_bound_decisions_route(wire)) ||
@@ -162,7 +165,8 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
     verify_decisions_backend(backend, roles = roles, identity = identity)
   }
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE,
-                           managed = managed, progress = report_progress, deadline = deadline)
+                           managed = managed, progress = report_progress, deadline = deadline,
+                           study_fingerprint = study_fingerprint)
   handle_path <- file.path(run$store, "run-handle.json")
   config <- file.path(run$store, "scoring.json")
   guarded <- if (common || !is.null(managed)) {

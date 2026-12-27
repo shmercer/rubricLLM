@@ -105,8 +105,15 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = NULL, 
     }
     cut <- if (is.null(original)) {
       if (recover) {
-        digest <- managed_scoring_publication_digest(run, destination)
-        call_results("open-decisions", run, backend, digest, destination)
+        if (identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+          call_results("publish-decisions", run, backend, destination = destination,
+                       recover_bound = TRUE)
+        } else if (file.exists(file.path(destination, "handoff.json"))) {
+          digest <- managed_scoring_publication_digest(run, destination)
+          call_results("open-decisions", run, backend, digest, destination)
+        } else {
+          decisions_result_reference_error("No verified publication receipt was found.", run)
+        }
       } else if (!is.null(cut_id)) {
         call_results("publish-decisions", run, backend, destination = destination, cut_id = cut_id)
       } else call_results("publish-decisions", run, backend, destination = destination)
@@ -152,13 +159,27 @@ scoring_results <- function(run, handoff_sha256, backend = NULL, destination = N
   run <- decisions_results_handle(run, portable = portable)
   if (missing(handoff_sha256)) {
     if (!is.null(run$managed_backend_payload_sha256)) {
-      record <- read_managed_scoring_reference(run)
+      record <- read_managed_scoring_reference(run, allow_missing = TRUE)
+      if (is.null(record) && is.null(destination) &&
+          identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+        publish_scoring_results(run, backend = backend, recover = TRUE, progress = progress,
+                                timeout = timeout)
+        record <- read_managed_scoring_reference(run, allow_missing = TRUE)
+      }
+      if (is.null(record)) {
+        decisions_result_reference_error("Publish the selected local cut with publish_scoring_results().", run)
+      }
       destination <- destination %||% record$destination
       if (!identical(managed_scoring_export_directory(run, destination), record$destination)) {
         decisions_result_reference_error("Use the saved managed export directory.", run)
       }
       handoff_sha256 <- record$handoff_sha256
     } else handoff_sha256 <- read_decisions_result_reference(run)$digest
+  } else if (!is.null(run$managed_backend_payload_sha256) && is.null(destination)) {
+    record <- read_managed_scoring_reference(run, allow_missing = TRUE)
+    if (!is.null(record) && identical(record$handoff_sha256, handoff_sha256)) {
+      destination <- record$destination
+    }
   }
   destination <- managed_scoring_export_directory(run, destination)
   backend <- decisions_results_backend(run, backend)
@@ -440,17 +461,18 @@ decisions_extra_cut_marks <- function(run, version = decisions_handoff_version(r
 }
 
 decisions_results_call <- function(operation, run, backend, digest = NULL, destination = NULL,
-                                   cut_id = NULL, timeout = 3600, on_poll = NULL) {
+                                   cut_id = NULL, timeout = 3600, on_poll = NULL,
+                                   recover_bound = FALSE) {
   command <- paste("results", operation)
   publish <- operation == "publish-decisions"
-  snapshot <- publish && isTRUE(backend$decisions_snapshots) && is.null(cut_id)
+  snapshot <- publish && isTRUE(backend$decisions_snapshots) && is.null(cut_id) && !recover_bound
   reply <- run_backend_process(
     backend$executable, c("results", operation, "--run", run$run_id,
                           if (is.null(destination) || publish) c("--store", run$store),
                           if (!is.null(destination)) c("--destination", destination),
                           if (!is.null(digest)) c("--handoff-sha256", digest),
                           if (!is.null(cut_id)) c("--cut-id", cut_id),
-                          if (snapshot) "--snapshot", "--json"),
+                          if (snapshot) "--snapshot", if (recover_bound) "--recover", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
     max_output_bytes = 16384L, timeout = timeout, on_poll = on_poll
   )
@@ -475,8 +497,10 @@ decisions_results_call <- function(operation, run, backend, digest = NULL, desti
       failure$cut_id
     } else if (managed_failure && result_string(response$error$message)) {
       prefix <- "Decisions export publication did not complete. Recover cut "
-      tail <- " with --cut-id and use a new destination if it contains another cut."
-      if (startsWith(response$error$message, prefix) && endsWith(response$error$message, tail)) {
+      tails <- c(" with --cut-id and use a new destination if it contains another cut.",
+                 " with --recover at the original destination.")
+      tail <- tails[endsWith(response$error$message, tails)][1L]
+      if (startsWith(response$error$message, prefix) && !is.na(tail)) {
         recovered <- substr(response$error$message, nchar(prefix) + 1L, nchar(response$error$message) - nchar(tail))
         if (result_sha256(recovered)) recovered
       }
@@ -500,7 +524,7 @@ decisions_results_call <- function(operation, run, backend, digest = NULL, desti
   data <- response$data
   version <- data$handoff_version
   v5 <- identical(version, 5L)
-  allowed_versions <- if (snapshot || !is.null(cut_id) || ordinary_decisions_handle(run)) 5L else
+  allowed_versions <- if (snapshot || recover_bound || !is.null(cut_id) || ordinary_decisions_handle(run)) 5L else
     c(decisions_handoff_version(run), if (isTRUE(backend$decisions_snapshots)) 5L)
   if (!identical(reply$status, 0L) || !identical(response$status, "ok") ||
       !identical(response$run_id, run$run_id) || !is.null(response$error) ||

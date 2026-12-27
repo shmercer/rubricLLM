@@ -190,7 +190,7 @@
 #'   is a credential-free local snapshot.
 #' @seealso [scoring_status()], [scoring_spec()]
 #' @export
-prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = NULL,
+prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fixture = NULL,
                                   gemini_stream_result_file = FALSE, max_job_requests = NULL,
                                   max_job_input_bytes = NULL, queue_input_tokens = NULL,
                                   queue_utilization_percent = NULL, timeout = NULL,
@@ -202,6 +202,19 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
     stop("`gemini_stream_result_file` must be TRUE or FALSE.", call. = FALSE)
   }
   wire <- scoring_wire(spec, rebase = TRUE)
+  run_dir <- scoring_study_location(run_dir)
+  study_options <- list(automatic_retry, gemini_stream_result_file, max_job_requests,
+                        max_job_input_bytes, queue_input_tokens, queue_utilization_percent,
+                        batch_capacity)
+  fingerprint <- scoring_study_fingerprint(wire, study_options)
+  if (dir.exists(run_dir)) {
+    original <- scoring_matching_study(run_dir, wire, study_options)
+    if (is.null(original$batch)) {
+      scoring_batch_status(original, backend, deadline = deadline)
+      original <- read_scoring_run(run_dir)
+    }
+    return(original)
+  }
   if (!identical(wire$execution$mode, "batch_native") ||
       !batch_route(wire) ||
       !identical(wire$schema_version, if (wire$provider == "mock") 2L else 3L)) {
@@ -262,7 +275,7 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   # durable wave lifecycle as larger runs. Other routes do this by default.
   if (study && identical(wire$provider, "openai") && !length(options) &&
       identical(wire$prompt$structured_output, "native") && identical(wire$capture, "full") &&
-      wire$execution$cache_policy %in% c("off", "explicit") &&
+      (wire$execution$cache_policy %||% "off") %in% c("off", "explicit") &&
       !is.null(wire$generation$max_output_tokens) && is.null(wire$generation$temperature) &&
       is.null(wire$generation$top_p)) {
     options <- c("--max-job-requests", "5000")
@@ -276,7 +289,8 @@ prepare_scoring_batch <- function(spec, run_dir, backend = NULL, mock_fixture = 
   if (!is.null(report_progress)) report_progress("Staging scoring inputs")
   run_id <- new_scoring_run_id()
   run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id, managed = managed,
-                           progress = report_progress, deadline = deadline)
+                           progress = report_progress, deadline = deadline,
+                           study_fingerprint = fingerprint)
   if (gemini && !dir.create(batch_gemini_marker(run, stream), mode = "0700", showWarnings = FALSE)) {
     stop(errorCondition("Could not record the Gemini preparation route.",
                         class = "rubricllm_run_storage_error", run = run))

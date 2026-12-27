@@ -302,6 +302,7 @@ collect_batch_waves <- function(run, backend, api_key, args, timeout, progress, 
 
 attach_batch_wave_cut <- function(run, backend, response, audit, save_reference, candidate = NULL) {
   attr(response, "bundle_id") <- audit$manifest$bundle_id
+  attr(response, "cut_kind") <- "original"
   batch <- response$data$batch
   gemini <- batch_study_waves(run) && run$provider == "gemini"
   codes <- unlist(response$data$collection$codes, use.names = FALSE)

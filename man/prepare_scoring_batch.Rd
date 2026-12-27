@@ -7,7 +7,7 @@
 \usage{
 prepare_scoring_batch(
   spec,
-  run_dir,
+  run_dir = NULL,
   backend = NULL,
   mock_fixture = NULL,
   gemini_stream_result_file = FALSE,

@@ -1,6 +1,6 @@
 managed_study_backend_role <- "managed_study_backend"
-current_managed_backend_role <- "managed_study_backend_h"
-managed_study_backend_roles <- c(current_managed_backend_role, "managed_study_backend_h_c17e829",
+current_managed_backend_role <- "managed_study_backend_h_release"
+managed_study_backend_roles <- c(current_managed_backend_role, "managed_study_backend_h_release_preview", "managed_study_backend_h", "managed_study_backend_h_c17e829",
                                  "managed_study_backend_h_36989eb",
                                  "managed_study_backend_g3",
                                  managed_study_backend_role,

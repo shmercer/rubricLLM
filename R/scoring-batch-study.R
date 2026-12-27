@@ -217,16 +217,59 @@ scoring_batch_execution_control <- function(run, backend, action, api_key = NULL
   result
 }
 
-attach_stopped_local_batch_cut <- function(run, backend, status, reporter) {
+#' Publish a verified local scoring Batch cut
+#'
+#' @param run The original managed Batch handle or its saved run directory.
+#' @param backend Optional reviewed console path or descriptor. Omit for normal discovery.
+#' @param progress Logical scalar or `NULL` for interactive progress.
+#' @return A list with `run_id`, `bundle_id`, and `cut_kind` (`"original"`
+#'   or `"combined"`).
+#' @details This publishes the available local evidence from the original
+#'   prepared run, including incomplete evidence or a verified terminal job
+#'   failure without scores. It uses the original sealed plan and the reviewed
+#'   managed Batch backend. It requires no provider credential and sends no
+#'   requests. To refresh provider evidence, use [collect_scoring_batch()].
+#'   The published cut is immutable. Save its ID and scope to reopen it with
+#'   [scoring_batch_coverage()], using `include_retries = TRUE` only for a
+#'   combined cut. The settled reference saved by collection is kept separately.
+#' @export
+publish_scoring_batch_result_cut <- function(run, backend = NULL, progress = NULL) {
+  reporter <- scoring_work_progress(progress, "Batch cut")
+  run <- scoring_saved_handle(run)
+  if (!batch_study_waves(run) || !batch_study_route(run)) {
+    batch_unsupported("Local cut publication requires an original managed scoring Batch run.", run)
+  }
+  backend <- scoring_run_backend(run, backend)
+  check_study_batch_backend(run, backend)
+  if (!is.null(reporter)) reporter("Publishing the saved local evidence")
+  manifest <- publish_study_batch_manifest(run, backend, reporter)
+  jobs <- Filter(function(file) identical(file$name, "jobs.jsonl"), manifest$files)
+  originals <- batch_original_job_count(run)
+  if (length(jobs) != 1L || !result_count(jobs[[1L]]$rows) || jobs[[1L]]$rows < originals) {
+    batch_protocol_error("results provenance", run)
+  }
+  combined <- jobs[[1L]]$rows > originals
+  audit <- scoring_batch_provenance(run, manifest$bundle_id, backend, include_retries = combined,
+                                     progress = progress)
+  list(run_id = run$run_id, bundle_id = audit$manifest$bundle_id,
+       cut_kind = if (combined) "combined" else "original")
+}
+
+publish_study_batch_manifest <- function(run, backend, reporter) {
   published <- batch_call("provenance", run, backend, reporter = reporter)
   if (published$status == "error") batch_command_error(published, run)
-  bundle_id <- batch_audit_manifest(published, run)$bundle_id
+  batch_audit_manifest(published, run)
+}
+
+attach_stopped_local_batch_cut <- function(run, backend, status, reporter) {
+  bundle_id <- publish_study_batch_manifest(run, backend, reporter)$bundle_id
   read_batch_wave_audit(run, backend, bundle_id, progress = reporter)
   if (status$data$batch$unresolved_operations > 0L) {
     status$status <- "partial"
     attr(status, "exit_status") <- 3L
   }
   attr(status, "bundle_id") <- bundle_id
+  attr(status, "cut_kind") <- "original"
   attr(status, "run") <- run
   status
 }
@@ -260,10 +303,8 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
     backend <- study_retry_backend(run, backend)
     return(collect_batch_retry_audit(run, backend, response, save_reference))
   }
-  published <- batch_call("provenance", run, backend, reporter = report_progress)
-  if (published$status == "error") batch_command_error(published, run)
-  audit <- read_batch_wave_audit(run, backend, batch_audit_manifest(published, run)$bundle_id,
-                                 progress = report_progress)
+  manifest <- publish_study_batch_manifest(run, backend, report_progress)
+  audit <- read_batch_wave_audit(run, backend, manifest$bundle_id, progress = report_progress)
   result <- attach_batch_wave_cut(run, backend, response, audit, save_reference)
   if (!is.null(report_progress)) report_progress("Verified Batch cut ready")
   result

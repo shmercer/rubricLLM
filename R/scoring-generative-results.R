@@ -41,11 +41,15 @@
 #' }
 #' @seealso [scoring_usage()], [scoring_status()]
 #' @param view Read the immutable original cut or cumulative verified results for a managed run.
+#' @param bundle_id Optional exact bundle ID from a previously read managed live cut.
 #' @export
 read_scoring_live_results <- function(run, backend = NULL, on_chunk = NULL, chunk_size = 1024L,
                                       timeout = 3600, progress = NULL,
-                                      view = c("cumulative", "original")) {
+                                      view = c("cumulative", "original"), bundle_id = NULL) {
   view <- match.arg(view)
+  if (!is.null(bundle_id) && !result_sha256(bundle_id)) {
+    stop("Supply the immutable live bundle ID returned in provenance.", call. = FALSE)
+  }
   report_progress <- scoring_work_progress(progress, "Scoring results")
   if (!is.null(on_chunk) && !is.function(on_chunk)) {
     stop("`on_chunk` must be a function or NULL.", call. = FALSE)
@@ -65,7 +69,8 @@ read_scoring_live_results <- function(run, backend = NULL, on_chunk = NULL, chun
   if (!is.null(report_progress)) report_progress("Opening physical usage and provenance")
   managed <- !is.null(run$original_live$catalog)
   report <- original_scoring_query(target, c("results", "provenance"),
-                                   if (managed) c("--view", view) else character(),
+                                   if (!is.null(bundle_id)) c("--bundle-id", bundle_id) else
+                                     if (managed) c("--view", view) else character(),
                                    timeout = timeout,
                                    on_poll = report_progress)
   manifest <- report$data$manifest
@@ -73,7 +78,8 @@ read_scoring_live_results <- function(run, backend = NULL, on_chunk = NULL, chun
       !all(vapply(manifest$files, live_object, logical(1)))) fail()
   companions <- original_scoring_text(manifest$files, "name", fail, required = TRUE)
   has_schedule <- identical(companions, c("physical.jsonl", "physical.csv", "assessments.jsonl"))
-  if ((managed && !identical(manifest$view, view)) ||
+  if ((!is.null(bundle_id) && (!managed || !identical(manifest$bundle_id, bundle_id))) ||
+      (managed && is.null(bundle_id) && !identical(manifest$view, view)) ||
       !identical(report$run_id, run$run_id) || !identical(manifest$schema_version, 1L) ||
       !identical(manifest$normalized_result_schema, 1L) ||
       !identical(manifest$kind, expected_kind) || !identical(manifest$run_id, run$run_id) ||

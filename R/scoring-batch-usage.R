@@ -47,6 +47,16 @@
 scoring_batch_usage <- function(run, bundle_id = NULL, backend = NULL, include_retries = FALSE,
                                 progress = NULL) {
   report_progress <- scoring_work_progress(progress, "Batch usage")
+  if (missing(bundle_id) && !include_retries) {
+    run <- scoring_saved_handle(run)
+    if (batch_study_waves(run) && !file.exists(batch_result_reference_path(run)) &&
+        identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+      bundle_id <- scoring_single_named_batch_cut(run, backend)
+      if (is.null(bundle_id)) {
+        batch_result_reference_error("Collect the original Batch before selecting a result cut.", run)
+      }
+    }
+  }
   audit <- if (missing(bundle_id)) {
     scoring_batch_provenance(run, backend = backend, include_retries = include_retries,
                              progress = progress)

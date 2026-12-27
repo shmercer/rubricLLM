@@ -2,7 +2,8 @@
 #'
 #' @param spec A typed [scoring_spec()] with an explicit provider, endpoint,
 #'   model and an explicit execution mode, `"live"` or `"bulk_live"`.
-#' @param run_dir Path to a new directory on a local filesystem. Its parent
+#' @param run_dir Path to a run on a local filesystem, or `NULL` to allocate a
+#'   unique private run directory. An explicitly supplied directory's parent
 #'   must exist. Keep this directory to inspect the run later.
 #' @param backend `NULL` for [rubricllm_backend()] discovery, an executable
 #'   path, or a descriptor returned by [rubricllm_backend()].
@@ -130,12 +131,30 @@
 #' @seealso [validate_scoring()], [scoring_status()], [read_rubric_results()]
 #' @param automatic_retry Opt in to supported managed automatic retry. The default is off.
 #' @export
-score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
+score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL,
                             timeout = NULL, mock_fixture = NULL, recovery_safe = NULL,
                             progress = NULL, automatic_retry = FALSE) {
   automatic_retry <- scoring_value(automatic_retry, "bool", "automatic_retry")
   deadline <- scoring_deadline(timeout)
   wire <- scoring_wire(spec, rebase = TRUE)
+  run_dir <- scoring_study_location(run_dir)
+  if (dir.exists(run_dir)) {
+    saved <- scoring_matching_study(run_dir, wire, automatic_retry)
+    if (wire$schema_version == 3L && original_scoring_route(wire) &&
+        (original_scoring_run(saved) || !identical(saved$outcome, "completed"))) {
+      saved <- reopen_original_scoring_preparation(saved, backend, deadline)
+    }
+    if (grouped_decisions_handle(saved) && !result_sha256(saved$source_manifest_sha256)) {
+      if (!valid_grouped_decisions_identity(saved$preparation_identity)) {
+        grouped_decisions_identity_error(saved)
+      }
+      backend <- scoring_run_backend(saved, backend, deadline)
+      status <- scoring_lifecycle_call(c("runs", "status"), saved, backend, deadline = deadline)
+      saved <- prove_grouped_decisions(saved, backend, status = status, deadline = deadline)$run
+    }
+    message("The original scoring run already exists. Use resume_scoring() to continue it.")
+    return(saved)
+  }
   mode <- wire$execution$mode
   if (!credential_choice(mode, live_modes)) {
     scoring_invalid("execution.mode", "must be explicitly set to 'live' or 'bulk_live'")
@@ -185,6 +204,7 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
   }
   if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire) &&
       common_study_backend(backend, deadline)) {
+    fingerprint <- scoring_study_fingerprint(wire)
     if (is.null(wire$execution$request_grouping)) {
       wire$execution$request_grouping <- list(mode = "single")
     }
@@ -194,7 +214,8 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
       wire$execution$request_grouping <- list(mode = "auto", max_questions_per_request = 1L)
     }
     return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout,
-                                   mock_fixture, progress, common = TRUE, deadline = deadline))
+                                   mock_fixture, progress, common = TRUE, deadline = deadline,
+                                   study_fingerprint = fingerprint))
   }
   env <- backend_credential_env(provider, api_key)
   run <- stage_scoring_run(wire, run_dir, backend, deadline = deadline)
@@ -246,7 +267,8 @@ score_responses <- function(spec, run_dir, backend = NULL, api_key = NULL,
 }
 
 stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE,
-                              managed = NULL, progress = NULL, deadline = NULL) {
+                              managed = NULL, progress = NULL, deadline = NULL,
+                              study_fingerprint = scoring_study_fingerprint(wire)) {
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   scoring_remaining_time(deadline)
   if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
@@ -268,6 +290,8 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FAL
   wire <- stage_scoring_input(wire, store, run, progress, deadline)
   write_live_document(rubric_encode_json(wire), file.path(store, "scoring.json"), run)
   write_live_handle(run, file.path(store, "run-handle.json"))
+  write_live_document(rubric_encode_json(list(fingerprint = study_fingerprint)),
+                      file.path(store, "scoring-study.json"), run)
   run
 }
 

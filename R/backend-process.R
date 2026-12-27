@@ -1,6 +1,7 @@
 backend_process_env <- function() {
   env <- c(PATH = Sys.getenv("PATH"), TMPDIR = tempdir(), PYTHONNOUSERSITE = "1")
   if (.Platform$OS.type == "windows") {
+    env[["PATH"]] <- file.path(Sys.getenv("SystemRoot"), "System32")
     env <- c(env, SystemRoot = Sys.getenv("SystemRoot"), TEMP = tempdir())
   }
   env

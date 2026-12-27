@@ -41,7 +41,8 @@
 #'   the original at its recorded location if available. To analyze results
 #'   from a portable export after moving files, use [read_rubric_results()].
 #' @export
-list_scoring_runs <- function(path, backend = NULL, progress = NULL) {
+list_scoring_runs <- function(path = scoring_study_root(), backend = NULL, progress = NULL) {
+  if (missing(path) && !dir.exists(path)) return(saved_run_row()[FALSE, ])
   report_progress <- scoring_work_progress(progress, "Saved scoring runs")
   root <- path.expand(scoring_value(path, "path", "path"))
   root <- tryCatch(normalizePath(root, winslash = "/", mustWork = TRUE),

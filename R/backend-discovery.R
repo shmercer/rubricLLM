@@ -68,9 +68,10 @@ implicit_backend_selection <- function(executable) {
 find_compatible_backend <- function(check, prefer = NULL, deadline = NULL) {
   first_issue <- NULL
   fallback <- NULL
-  for (candidate in backend_path_locations()) {
+  candidates <- backend_path_locations()
+  for (candidate in candidates) {
     scoring_remaining_time(deadline)
-    resolved <- resolve_backend_file(candidate)
+    resolved <- judgment_automatic_console(candidate, candidates)
     if (is.null(resolved)) next
     result <- tryCatch(check(resolved), error = identity)
     scoring_remaining_time(deadline)
@@ -120,8 +121,9 @@ find_backend_executable <- function(executable) {
 
   if (is.null(executable)) {
     source <- "`PATH`"
-    for (candidate in backend_path_locations()) {
-      resolved <- resolve_backend_file(candidate)
+    candidates <- backend_path_locations()
+    for (candidate in candidates) {
+      resolved <- judgment_automatic_console(candidate, candidates)
       if (!is.null(resolved)) return(resolved)
     }
   } else {
@@ -143,7 +145,7 @@ backend_path_locations <- function() {
   command <- if (windows) "judgmentllm.exe" else "judgmentllm"
   user_install <- file.path(tools::R_user_dir("judgmentllm", "data"), "local-backend",
                             if (windows) "Scripts" else "bin")
-  unique(file.path(c(directories[nzchar(directories)], user_install), command))
+  judgment_backend_candidates(file.path(c(user_install, directories[nzchar(directories)]), command))
 }
 
 resolve_backend_file <- function(path) {
@@ -154,15 +156,16 @@ resolve_backend_file <- function(path) {
 
   # Base path expansion can include the original value in a warning.
   tryCatch({
+    if (!windows) path <- judgment_posix_path(path)
     path <- path.expand(path)
     if (windows && !grepl("\\.exe$", path, ignore.case = TRUE, useBytes = TRUE)) return(NULL)
-    if (!fs::file_info(path, fail = FALSE, follow = FALSE)$type %in% c("file", "symlink")) return(NULL)
+    if (!judgment_path_info(path)$type %in% c("file", "symlink")) return(NULL)
     resolved <- normalizePath(path, winslash = "/", mustWork = TRUE)
     if (backend_file_is_executable(resolved)) resolved
   }, warning = function(w) NULL, error = function(e) NULL)
 }
 
 backend_file_is_executable <- function(path) {
-  isTRUE(fs::file_info(path, fail = FALSE, follow = FALSE)$type == "file") &&
+  isTRUE(judgment_path_info(path)$type == "file") &&
     file.access(path, mode = 1L) == 0L
 }

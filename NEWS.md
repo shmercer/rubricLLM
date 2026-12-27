@@ -1,5 +1,21 @@
 # rubricLLM 0.0.0.9000
 
+## Coordinated researcher workflow
+
+- Keep package-owned backend files private during installation on Linux and macOS.
+- Install and discover a shared verified JudgmentLLM backend with `install_backend()`.
+- Prepare named or private runs, recheck the original in a fresh session, and
+  reopen an exact managed live result cut. The researcher scoring guide keeps
+  selected cuts by prompt and mode, and exports coverage, scores and usage.
+- Batch collection reports whether a named cut covers original work or also
+  includes retries. The scoring lesson retains that scope and reports
+  verified terminal job failures even when no score row was returned.
+- Publish and reopen verified local Batch evidence after a terminal job error
+  with `publish_scoring_batch_result_cut()`.
+- Verify the Windows launch chain when private Python directories carry an
+  Owner Rights rule. Shorter new backend paths leave room for dependency files.
+
+
 - Managed native Batch can stop local scheduling or explicitly request provider cancellation for verified OpenAI Responses and Anthropic Messages jobs. Original collection can publish a named partial audit after a stop.
 
 * Inspect saved native Decisions eligibility and reopen retry outcomes offline.

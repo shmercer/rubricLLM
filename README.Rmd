@@ -12,6 +12,14 @@ Use `rubricLLM` to score written responses against your rubric, check which
 scores came back, and prepare the results for analysis. The package is in
 development.
 
+## Install and start a study
+
+Use the [coordinated installation guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
+for your R platform. Install the shared backend once with
+`rubricLLM::install_backend()`, then run `rubricLLM::check_setup()`.
+Follow [Score your own responses](vignettes/researcher-scoring.Rmd) to design,
+preview, execute, and reopen an assessment.
+
 ## Try the offline example
 
 With the development package installed in R 4.4 or later, try the bundled

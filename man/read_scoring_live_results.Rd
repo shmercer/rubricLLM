@@ -11,7 +11,8 @@ read_scoring_live_results(
   chunk_size = 1024L,
   timeout = 3600,
   progress = NULL,
-  view = c("cumulative", "original")
+  view = c("cumulative", "original"),
+  bundle_id = NULL
 )
 }
 \arguments{
@@ -32,6 +33,8 @@ command. R-side verification and chunk delivery run after publication.}
 \item{progress}{Logical scalar or \code{NULL} for interactive progress.}
 
 \item{view}{Read the immutable original cut or cumulative verified results for a managed run.}
+
+\item{bundle_id}{Optional exact bundle ID from a previously read managed live cut.}
 }
 \value{
 The normalized rubric \code{results}, physical \code{usage} and verified

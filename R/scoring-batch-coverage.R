@@ -193,7 +193,14 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
     batch_unsupported("Combined Gemini coverage requires the managed Batch retry backend.", run)
   }
   if (missing(bundle_id)) {
-    if (managed_retry) {
+    if (study && !include_retries && !file.exists(batch_result_reference_path(run)) &&
+        identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+      chosen <- scoring_single_named_batch_cut(run, backend)
+      if (is.null(chosen)) {
+        batch_result_reference_error("Collect the original Batch before selecting a result cut.", run)
+      }
+      bundle_id <- chosen
+    } else if (managed_retry) {
       cumulative <- read_managed_retry_scope(run, backend, "cumulative")
       bundle_id <- cumulative$bundle_id
       jobs <- Filter(function(file) identical(file$name, "jobs.jsonl"), cumulative$files)

@@ -7,7 +7,7 @@
 \usage{
 prepare_scoring_live(
   spec,
-  run_dir,
+  run_dir = NULL,
   backend = NULL,
   timeout = NULL,
   progress = NULL,

@@ -207,6 +207,10 @@ scoring_wire <- function(spec, rebase = FALSE) {
   generation <- section("generation", generation_wire)
   execution <- section("execution", execution_wire)
   prompt <- section("prompt", prompt_wire)
+  if (version == 3L && identical(prompt$structured_output, "native") &&
+      is.null(prompt$native_mechanism)) {
+    prompt$native_mechanism <- judgment_native_output_default(spec$provider, spec$endpoint, execution$mode)
+  }
   if (version == 2 && (!identical(spec$provider, "mock") ||
                        !identical(spec$endpoint, "synthetic") ||
                        any(c("prompt", "generation", "account_scope") %in% names(spec)))) {

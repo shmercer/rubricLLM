@@ -31,7 +31,7 @@ preview_scoring(
 print_scoring_preflight(result)
 }
 \arguments{
-\item{spec}{A typed \code{\link[=scoring_spec]{scoring_spec()}} configuration.}
+\item{spec}{A typed \code{\link[=scoring_spec]{scoring_spec()}} configuration. With \code{prepared = TRUE}, the preview also accepts the saved managed Batch reference returned by preparation.}
 
 \item{backend}{\code{NULL} for normal \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery, an
 executable path, or a descriptor returned by \code{\link[=rubricllm_backend]{rubricllm_backend()}}.}

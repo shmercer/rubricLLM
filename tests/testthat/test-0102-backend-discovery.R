@@ -12,7 +12,8 @@ write_version_fixture <- function(path, body) {
 
 test_that("backend discovery honors precedence and accepts literal paths", {
   skip_on_os("windows") # Synthetic console scripts use a POSIX shebang.
-  root <- withr::local_tempdir(pattern = "local r\u00e9f & ")
+  root <- normalizePath(withr::local_tempdir(pattern = "local r\u00e9f & "),
+                        winslash = "/", mustWork = TRUE)
   withr::local_dir(root)
   version_line <- c('stopifnot(identical(Sys.getenv("PYTHONNOUSERSITE"), "1"))',
                     'cat("judgmentllm 0.1.0a3\\n")')
@@ -30,7 +31,7 @@ test_that("backend discovery honors precedence and accepts literal paths", {
   expect_identical(rubricllm_backend()$executable, environment)
   withr::local_envvar(c(RUBRICLLM_BACKEND = ""))
   expect_identical(rubricllm_backend()$executable, on_path)
-  unknown_dir <- withr::local_tempdir()
+  unknown_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
   unknown <- file.path(unknown_dir, "judgmentllm")
   writeLines("plain text fixture", unknown)
   Sys.chmod(unknown, "0755")
@@ -290,6 +291,7 @@ test_that("managed discovery tries compatible PATH candidates and honors explici
   local_mocked_bindings(
     backend_path_locations = function() c("/old/console", "/compatible/console"),
     resolve_backend_file = identity,
+    judgment_automatic_console = function(path, candidates) path,
     verified_backend_console = function(executable, managed, ...) {
       seen <<- c(seen, executable)
       expect_true(managed)
@@ -311,6 +313,7 @@ test_that("saved managed discovery finds the recorded build through PATH", {
   local_mocked_bindings(
     backend_path_locations = function() c("/new/console", "/original/console"),
     resolve_backend_file = identity,
+    judgment_automatic_console = function(path, candidates) path,
     rubricllm_backend = function(path) list(executable = path, version = "0.1.0a3"),
     verify_managed_backend = function(backend, ...) list(package_payload_sha256 =
       if (backend$executable == "/original/console") run$managed_backend_payload_sha256 else strrep("b", 64L))
@@ -333,6 +336,7 @@ test_that("new ordinary scoring prefers the current managed build even after the
     read_backend_pin = function(role) current,
     backend_path_locations = function() paths,
     resolve_backend_file = identity,
+    judgment_automatic_console = function(path, candidates) path,
     verified_backend_console = function(executable, managed, ...) {
       list(executable = executable, version = current$version,
            managed = if (managed) installation(executable))

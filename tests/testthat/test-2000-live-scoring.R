@@ -94,7 +94,13 @@ test_that("live scoring stages the original typed config and dispatches exactly 
   expect_identical(run$counts$successful_results, 2L)
   expect_identical(run, read_scoring_run("new store"))
   expect_identical(scoring_json(spec), original)
-  expect_error(score_responses(spec, "new store", backend = "fixture"), "new run directory")
+  expect_message(reopened <- score_responses(spec, "new store", backend = "fixture",
+    timeout = 42, mock_fixture = "inputs/mock fixture.json"), "original scoring run already exists")
+  expect_identical(reopened, run)
+  edited <- spec
+  edited$input$path <- "inputs/replacement.jsonl"
+  expect_error(score_responses(edited, "new store", backend = "fixture"), "run directory is occupied")
+  expect_identical(checked, 1L)
   expect_identical(runs, 1L)
   expect_identical(run, read_scoring_run("new store"))
 
@@ -307,7 +313,11 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
   expect_false("runs start" %in% commands)
   expect_identical(readBin(path, "raw", n = file.size(path)), winner)
   previous <- commands
-  expect_error(score_responses(spec, store), "new run directory")
+  expect_message(reopened <- score_responses(spec, store), "original scoring run already exists")
+  expect_identical(reopened, read_scoring_run(store))
+  expect_identical(reopened$outcome, "unknown")
+  expect_identical(reopened$source_manifest_sha256, seal)
+  expect_identical(readBin(path, "raw", n = file.size(path)), winner)
   expect_identical(commands, previous)
   sync_proof <- TRUE
   recovered <- resume_scoring(store, allow_completed = FALSE, use_frozen_snapshot = FALSE)

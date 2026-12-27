@@ -10,7 +10,7 @@ Description: Tools for authoring ordinal rubrics, preparing written responses,
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.4)
-Imports: digest, fs, jsonlite, processx (>= 3.9.0), tibble, tools, yaml
+Imports: curl, digest, filelock (>= 1.0.2), fs, jsonlite, processx (>= 3.9.0), tibble, tools, yaml
 Roxygen: list(markdown = TRUE)
 Suggests: testthat (>= 3.2.0), withr, knitr, rmarkdown, openxlsx2 (>= 1.30), ps
 VignetteBuilder: knitr

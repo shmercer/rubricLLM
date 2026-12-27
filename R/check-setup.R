@@ -14,7 +14,7 @@
 #' @param quiet Suppress messages. Defaults to `TRUE` in noninteractive R.
 #' @param details Include the resolved executable path, reported package
 #'   payload fingerprint and matching compatibility record names when available.
-#' @return Invisibly, a list with three diagnostic lists. Each has a `status`
+#' @return Invisibly, a list of diagnostics. Each has a `status`
 #'   and a human-readable `message` (or `NULL` for a skipped check).
 #'   \describe{
 #'     \item{`backend`}{`available`, `missing`, `unusable` or `incompatible`.
@@ -63,17 +63,31 @@ check_setup <- function(provider = NULL, executable = NULL,
     rubricllm_invalid_backend_version = function(e) e,
     rubricllm_unsupported_backend_version = function(e) e
   )
+  platform <- judgment_platform()
   report <- list(
+    package = list(status = "available", version = as.character(utils::packageVersion("rubricLLM")),
+                   message = paste("rubricLLM", utils::packageVersion("rubricLLM"))),
+    platform = list(status = if (!platform$recognized) "unsupported" else if (platform$asset_available) "supported" else "asset_unavailable",
+                    target = platform$target, r_architecture = platform$r,
+                    native_architecture = platform$native, asset_available = platform$asset_available,
+                    message = if (!platform$recognized) "Use a supported native R installation."
+                      else if (!platform$asset_available) "This R build has no pinned backend asset for your platform."),
     backend = setup_backend_status(backend),
     build = list(status = "not_checked", message = NULL),
     credentials = setup_credential_status(provider)
   )
+  if (report$backend$status == "missing" && dir.exists(judgment_install_root()) &&
+      length(list.dirs(judgment_install_root(), recursive = FALSE))) {
+    report$backend$status <- "unusable"
+    report$backend$message <- paste("The per-user JudgmentLLM installation is incomplete or unusable.",
+                                    "Run rubricLLM::install_backend() to repair it.")
+  }
   if (report$backend$status == "available") {
     report$build <- setup_build_status(backend, details)
     if (details) report$backend$executable <- backend$executable
   }
   if (!quiet) {
-    for (diagnostic in report) {
+    for (diagnostic in report[c("backend", "build", "credentials", "package", "platform")]) {
       if (!is.null(diagnostic$message)) message(diagnostic$message)
     }
   }
@@ -91,7 +105,7 @@ setup_backend_status <- function(backend) {
     return(list(
       status = if (missing) "missing" else "unusable",
       message = paste(description,
-        "Follow the Backend Setup vignette to install JudgmentLLM once, then run check_setup() again."),
+        "Run rubricLLM::install_backend() once, then check_setup() again. See Backend Setup for offline installation."),
       version = NULL
     ))
   }
