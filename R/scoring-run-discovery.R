@@ -58,6 +58,10 @@ list_scoring_runs <- function(path = scoring_study_root(), backend = NULL, progr
     stop("Supply an existing project or run directory in `path`.", call. = FALSE)
   }
   locations <- saved_run_locations(root, report_progress)
+  # A protected project record owns discovery even when an older unsealed
+  # handle was deliberately retained in the public directory.
+  protected <- projects$location[!is.na(projects$saved_original)]
+  locations <- setdiff(locations, vapply(protected, batch_path, ""))
   if (!length(locations)) return(projects)
 
   runs <- lapply(locations, saved_run_locator, backend = backend)

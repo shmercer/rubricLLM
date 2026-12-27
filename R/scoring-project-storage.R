@@ -115,7 +115,10 @@ scoring_project_rows <- function(path, backend) {
     cursor <- report$data$next_cursor
     if (is.null(cursor)) break
   }
-  rows <- lapply(Filter(function(item) identical(item$slot, "rubric"), items), function(item) {
+  items <- Filter(function(item) identical(item$slot, "rubric"), items)
+  if (!length(items)) return(empty)
+  verified_backend <- tryCatch(saved_run_backend(selected), error = identity)
+  rows <- lapply(items, function(item) {
     row <- saved_run_row(item$project, item$state)
     if (result_string(item$run_id)) row$run_id <- item$run_id
     row$saved_original <- item$original
@@ -124,8 +127,10 @@ scoring_project_rows <- function(path, backend) {
     if (item$state %in% c("retired", "unavailable", "conflicting") || !file.exists(file.path(item$workspace, "run-handle.json"))) {
       return(row)
     }
-    verified <- tryCatch(saved_run_status_row(read_scoring_run(item$workspace, selected), selected, item$workspace),
-                         error = function(e) NULL)
+    verified <- tryCatch(
+      saved_run_status_row(read_scoring_run(item$workspace, selected), verified_backend, item$workspace),
+      error = function(e) NULL
+    )
     if (is.null(verified)) return(row)
     verified$location <- item$project
     verified$saved_original <- row$saved_original
@@ -138,7 +143,7 @@ scoring_project_rows <- function(path, backend) {
     }
     verified
   })
-  if (length(rows)) do.call(rbind, rows) else empty
+  do.call(rbind, rows)
 }
 
 
