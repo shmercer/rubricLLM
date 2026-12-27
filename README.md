@@ -9,9 +9,9 @@ package is in development.
 
 ## Install and start a study
 
-Use the [coordinated installation
-guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
-for your R platform. Install the shared backend once with
+Use the [installation guide for JudgmentLLM
+0.1.0a4](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md)
+with rubricLLM 0.0.0.9001. Install the shared backend once with
 `rubricLLM::install_backend()`, then run `rubricLLM::check_setup()`.
 Follow [Score your own responses](vignettes/researcher-scoring.Rmd) to
 design, preview, execute, and reopen an assessment.

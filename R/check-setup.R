@@ -4,6 +4,7 @@
 #' offline. Use a trusted installation. Discovery follows [rubricllm_backend()]
 #' and prefers a compatible managed installation when available.
 #' The check reports problems with an explicitly selected console.
+#' An installed JudgmentLLM 0.1.0a3 can still be selected for an earlier run.
 #'
 #' @param provider Optional exact lowercase JudgmentLLM provider ID for a
 #'   local API-key presence check (see [check_llm_api_keys()]). The check uses

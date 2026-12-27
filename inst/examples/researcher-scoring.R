@@ -1,4 +1,5 @@
-# Work through these sections in RStudio after installing the shared backend.
+# Work through these sections in RStudio with rubricLLM 0.0.0.9001 and
+# JudgmentLLM 0.1.0a4.
 # The data are invented. Only send material approved for your provider account.
 # Full capture retains prompts and responses locally. Keep those files private.
 # If a reference is missing, find the original with rubricLLM::list_scoring_runs().

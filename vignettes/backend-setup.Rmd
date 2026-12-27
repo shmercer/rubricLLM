@@ -9,8 +9,8 @@ vignette: >
 
 ## Set up a study in R or RStudio
 
-Install the coordinated R packages using the
-[shared installation guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
+Install rubricLLM 0.0.0.9001 and pairwiseLLM 1.6.0.9001 using the
+[JudgmentLLM 0.1.0a4 installation guide](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md).
 Then install the shared backend explicitly from an ordinary R or RStudio session.
 Both R packages use the same per-user installation.
 

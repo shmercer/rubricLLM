@@ -1,6 +1,6 @@
-# rubricLLM 0.0.0.9000
+# rubricLLM 0.0.0.9001
 
-## Coordinated researcher workflow
+## Install and reopen runs
 
 - In a new run, use an ordinary writable project location with a compatible
   backend. The project holds a reference and the backend keeps the original
@@ -11,6 +11,8 @@
 
 - Keep package-owned backend files private during installation on Linux and macOS.
 - Install and discover a shared verified JudgmentLLM backend with `install_backend()`.
+- Install JudgmentLLM 0.1.0a4 for new work. Saved runs can still reopen with
+  their verified 0.1.0a3 producer.
 - Prepare named or private runs, recheck the original in a fresh session, and
   reopen an exact managed live result cut. The researcher scoring guide keeps
   selected cuts by prompt and mode, and exports coverage, scores and usage.
@@ -82,10 +84,9 @@
   progress.
 
 * Use normal provider credentials with supported public scoring, submission
-  and eligible continuation calls. The private Package G backend adds
-  candidate native grouped score-only support for Luna Responses, Haiku
-  Messages and Gemini Flash-Lite GenerateContent in live and managed
-  bulk-live. Provider qualification is tracked separately.
+  and eligible continuation calls. Prepare grouped score-only requests
+  for Luna Responses, Haiku Messages and Gemini Flash-Lite GenerateContent
+  in live and bulk-live modes using a compatible backend.
 
 * Prepare and inspect original V3 generative live and managed bulk-live runs.
   Resume untouched work from the saved scoring directory and reopen verified
@@ -109,7 +110,7 @@
 
 * Inspect exact native Batch requests for Anthropic Messages and Gemini
   Developer. Prepare opt-in explicit caching locally for Responses and
-  Messages. Retain Package E run recovery and expose observed cache-write
+  Messages. Retain earlier run recovery and expose observed cache-write
   classes and retained estimates alongside physical request usage.
 
 * Verify the complete rubric membership and native score and explanation

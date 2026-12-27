@@ -1,6 +1,6 @@
 Package: rubricLLM
 Title: Ordinal Rubric Scoring of Written Responses with Large Language Models
-Version: 0.0.0.9000
+Version: 0.0.0.9001
 Authors@R: person("Sterett H.", "Mercer", email = "sterett.mercer@ubc.ca", role = c("aut", "cre", "cph"), comment = c(ORCID = "0000-0002-7940-4221"))
 Description: Tools for authoring ordinal rubrics, preparing written responses,
     and inspecting scoring results. Validate configurations, plan scoring,

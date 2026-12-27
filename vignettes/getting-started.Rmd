@@ -35,7 +35,7 @@ add human scores and rationales to your reference examples.
 
 Use R 4.4 or later and an approved local rubricLLM source tarball. With
 the R dependencies available, install it from a terminal with
-`R CMD INSTALL /path/to/rubricLLM_0.0.0.9000.tar.gz`. The example above
+`R CMD INSTALL /path/to/rubricLLM_0.0.0.9001.tar.gz`. The example above
 works with the R package alone.
 
 For the mock Batch walkthrough and the exact Luna preview, use the reviewed
