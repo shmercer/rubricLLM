@@ -6,6 +6,8 @@
 #'   Gemini v4 or v5 audit cut. Omit to reopen the reference from
 #'   `collect_scoring_batch(save_reference = TRUE)`. For Gemini V16 and V18,
 #'   supply the named cut ID for both partial and final results.
+#'   With a compatible managed backend and no settled reference, omission
+#'   reopens the sole verified saved cut. Supply an ID if several cuts exist.
 #' @param backend A verified JudgmentLLM console. Use the
 #'   `consolidated_native_batch_backend` for study runs. With `NULL`, use
 #'   [rubricllm_backend()] to discover the console. The shared build and the
