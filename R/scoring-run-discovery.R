@@ -42,7 +42,8 @@
 #'   from a portable export after moving files, use [read_rubric_results()].
 #' @export
 list_scoring_runs <- function(path = scoring_study_root(), backend = NULL, progress = NULL) {
-  if (missing(path) && !dir.exists(path)) return(saved_run_row()[FALSE, ])
+  projects <- scoring_project_rows(if (!missing(path)) path, backend)
+  if (missing(path) && !dir.exists(path)) return(projects)
   report_progress <- scoring_work_progress(progress, "Saved scoring runs")
   root <- path.expand(scoring_value(path, "path", "path"))
   root <- tryCatch(normalizePath(root, winslash = "/", mustWork = TRUE),
@@ -51,7 +52,7 @@ list_scoring_runs <- function(path = scoring_study_root(), backend = NULL, progr
     stop("Supply an existing project or run directory in `path`.", call. = FALSE)
   }
   locations <- saved_run_locations(root, report_progress)
-  if (!length(locations)) return(saved_run_row()[FALSE, ])
+  if (!length(locations)) return(projects)
 
   runs <- lapply(locations, saved_run_locator)
   usable <- vapply(runs, inherits, logical(1), "rubricllm_run")
@@ -65,7 +66,7 @@ list_scoring_runs <- function(path = scoring_study_root(), backend = NULL, progr
       saved_run_status_row(candidates[[index]], backend = selected, root = root)
     })
   }
-  result <- do.call(rbind, runs)
+  result <- rbind(do.call(rbind, runs), projects)
   rows <- which(result$verification == "verified")
   duplicates <- rows[duplicated(result[rows, c("location", "run_id")])]
   result <- result[!seq_len(nrow(result)) %in% duplicates, , drop = FALSE]

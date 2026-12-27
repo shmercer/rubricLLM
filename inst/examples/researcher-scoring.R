@@ -7,6 +7,7 @@
 # Rscript researcher-scoring.R synthetic is equivalent to selecting "synthetic".
 lesson <- intersect(commandArgs(trailingOnly = TRUE), c("local", "synthetic", "reopen"))
 if (!length(lesson)) lesson <- "design"
+# Choose a writable project path for the saved run references.
 study_path <- file.path(getwd(), "footbridge-rubric-study")
 
 ## ---- materials

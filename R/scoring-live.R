@@ -29,8 +29,8 @@
 #'   ID, backend version, requested route and mode, backend run state, exit
 #'   status, and available result counts. A partial handle also inherits from
 #'   `rubricllm_partial_run`. `read_scoring_run()` reads the saved handle using
-#'   only R.
-#' @details With the reviewed shared study console, V4 Decisions scoring
+#'   the project reference or saved handle.
+#' @details With a compatible JudgmentLLM installation, Decisions scoring
 #'   prepares offline and records the verified original seal before dispatch. After an
 #'   interruption, reopen that directory with [read_scoring_run()] and use
 #'   [scoring_status()] to verify the backend reference. Explicit continuation
@@ -138,6 +138,20 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
   deadline <- scoring_deadline(timeout)
   wire <- scoring_wire(spec, rebase = TRUE)
   run_dir <- scoring_study_location(run_dir)
+  project <- if (
+    (identical(wire$schema_version, 3L) && original_scoring_route(wire) && is.null(api_key) ||
+       identical(wire$schema_version, 4L) && grouped_decisions_route(wire) && wire$provider != "mock") &&
+      is.null(mock_fixture) && !identical(recovery_safe, FALSE)
+  ) {
+    scoring_project_location(run_dir, backend, TRUE, deadline)
+  }
+  if (!is.null(project)) {
+    run_dir <- project$location$workspace
+    backend <- project$backend
+    lock <- scoring_preparation_lock(run_dir, deadline)
+    on.exit(filelock::unlock(lock), add = TRUE)
+  }
+  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir)
   if (dir.exists(run_dir)) {
     saved <- scoring_matching_study(run_dir, wire, automatic_retry)
     if (wire$schema_version == 3L && original_scoring_route(wire) &&
@@ -152,6 +166,7 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
       status <- scoring_lifecycle_call(c("runs", "status"), saved, backend, deadline = deadline)
       saved <- prove_grouped_decisions(saved, backend, status = status, deadline = deadline)$run
     }
+    saved <- scoring_publish_project(project, saved, deadline)
     message("The original scoring run already exists. Use resume_scoring() to continue it.")
     return(saved)
   }
@@ -183,12 +198,16 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
         scoring_invalid("credentials", "use the configured credential for sealed V3 execution")
       }
       run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
+      run <- scoring_publish_project(project, run, deadline)
       resume_original_scoring(run, backend, deadline, progress)
-      return(read_scoring_run(run$store))
+      saved <- read_scoring_run(run$store)
+      attr(saved, "project_location") <- attr(run, "project_location")
+      return(saved)
     }
     if (automatic_retry) scoring_invalid("automatic_retry", "requires managed generative live execution")
     return(score_grouped_decisions(wire, run_dir, backend, api_key,
-                                   timeout, mock_fixture, progress, deadline = deadline))
+                                   timeout, mock_fixture, progress, deadline = deadline,
+                                   project = project))
   }
   if (automatic_retry) scoring_invalid("automatic_retry", "requires managed generative live execution")
   fixture_args <- live_fixture_args(wire, mock_fixture)
@@ -215,7 +234,7 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
     }
     return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout,
                                    mock_fixture, progress, common = TRUE, deadline = deadline,
-                                   study_fingerprint = fingerprint))
+                                   study_fingerprint = fingerprint, project = project))
   }
   env <- backend_credential_env(provider, api_key)
   run <- stage_scoring_run(wire, run_dir, backend, deadline = deadline)
@@ -432,6 +451,8 @@ read_scoring_run <- function(run_dir) {
                         class = c("rubricllm_run_format_unsupported", "rubricllm_run_storage_error")))
   }
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
+  project <- scoring_project_location(run_dir)
+  if (!is.null(project)) run_dir <- project$location$workspace
   store <- tryCatch(normalizePath(run_dir, winslash = "/", mustWork = TRUE), error = function(e) invalid())
   run <- read_scoring_run_file(file.path(store, "run-handle.json"), store, invalid,
                                wrong_location, incompatible)

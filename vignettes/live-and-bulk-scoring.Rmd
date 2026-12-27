@@ -330,9 +330,9 @@ starts per minute. The reviewed Decisions routes do not support a
 token-per-minute cap. See
 [Generation and Provider Controls](generation-and-provider-controls.html).
 
-## Native generative scoring on the Package G candidate
+## Native generative scoring with a compatible JudgmentLLM backend
 
-With the private Package G backend, use a supported V3 route, native output,
+With a backend that supports native generative scoring, use a supported V3 route, native output,
 grouped score-only scoring and `cache_policy = "off"`. Configure the provider
 key in the R environment. `score_responses()` uses the saved workflow by
 default on the compatible installed backend. Use `recovery_safe = TRUE` to

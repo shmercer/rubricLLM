@@ -9,20 +9,25 @@ vignette: >
 
 Install the coordinated R packages using the
 [shared setup guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
-Start RStudio in a private ordinary working directory. The editable script is
+Open your study project in RStudio. The editable script is
 available through the installed package.
 
 ```{r scoring-script}
 system.file("examples", "researcher-scoring.R", package = "rubricLLM")
 ```
 
-Copy the installed file into a private study folder. Set `lesson` to
+Copy the installed file into your writable study folder. Set `lesson` to
 `"local"` to prepare two named task originals for generative scoring and inspect
 the exact preview. Choose `"live"`, `"bulk_live"` or `"batch_native"`.
 Set `mode <- "native_score"` to preview the native Score example. The default
 runs only the design. Use `"synthetic"` to run the offline mock and
 `"reopen"` in a fresh R session to analyze exact saved cuts. Point
 `study_path` to the same folder if you restart R from another directory.
+
+With a backend that supports project references, choose the run location in your
+project. JudgmentLLM manages the private record automatically. Keep the reference
+for reopening on the same computer. Share assessment evidence only through an
+explicit export.
 
 ### Choose what you are measuring
 

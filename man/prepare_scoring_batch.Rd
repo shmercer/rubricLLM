@@ -50,7 +50,7 @@ configured Gemini Developer V19 result File envelope. Select the reviewed
 \code{gemini_batch_stream_backend} console through normal backend discovery or
 \code{backend}. The envelope allows one 8 MiB result File and 512 KiB per
 record. The one-job limit remains 16 members and 16 MiB of input on
-a historical V19 backend. The consolidated backend prepares study
+an older JudgmentLLM installation. Current JudgmentLLM versions prepare
 Gemini runs with streamed result Files by default.}
 
 \item{max_job_requests, max_job_input_bytes}{Optional positive whole-number
@@ -120,11 +120,11 @@ Prepare and explicitly submit a native Batch run
 }
 \details{
 The consolidated JudgmentLLM build supports ordinary Responses,
-Messages and Gemini Developer study Batch. Preparation uses the same
+Messages and Gemini Developer Batch. Preparation uses the same
 public steps for one job and several jobs. JudgmentLLM partitions the
 sealed input and reports the effective limits in local status.
 Submit uses the normally configured provider key. The saved preparation
-seal identifies the original work. Choose a private local run directory
+seal identifies the original work. Choose a writable local project directory
 for managed preparation. An unsupported location raises
 \code{rubricllm_managed_storage_unsupported} with the backend's storage advice.
 
@@ -190,7 +190,7 @@ original store and sources must remain available.
 V16 allows a 64 KiB aggregate result File. Use
 \code{gemini_stream_result_file = TRUE} for a new V19 preparation and
 \code{\link[=collect_scoring_batch]{collect_scoring_batch()}} for original-job collection and download continuation.
-Provider order adherence, performance at study scale and actual costs
+Provider order adherence, performance on larger datasets and actual costs
 remain unverified.
 Other Anthropic Messages scope supports local preparation and status. Unsupported
 routes or operations raise \code{rubricllm_scoring_batch_unsupported}.

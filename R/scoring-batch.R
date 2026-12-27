@@ -12,7 +12,7 @@
 #'   `gemini_batch_stream_backend` console through normal backend discovery or
 #'   `backend`. The envelope allows one 8 MiB result File and 512 KiB per
 #'   record. The one-job limit remains 16 members and 16 MiB of input on
-#'   a historical V19 backend. The consolidated backend prepares study
+#'   an older JudgmentLLM installation. Current JudgmentLLM versions prepare
 #'   Gemini runs with streamed result Files by default.
 #' @param max_job_requests,max_job_input_bytes Optional positive whole-number
 #'   targets for physical requests or encoded bytes per original job on the
@@ -66,11 +66,11 @@
 #'   message. If a write fails, free space at the reported location and
 #'   continue collection with the original saved run.
 #' @details The consolidated JudgmentLLM build supports ordinary Responses,
-#'   Messages and Gemini Developer study Batch. Preparation uses the same
+#'   Messages and Gemini Developer Batch. Preparation uses the same
 #'   public steps for one job and several jobs. JudgmentLLM partitions the
 #'   sealed input and reports the effective limits in local status.
 #'   Submit uses the normally configured provider key. The saved preparation
-#'   seal identifies the original work. Choose a private local run directory
+#'   seal identifies the original work. Choose a writable local project directory
 #'   for managed preparation. An unsupported location raises
 #'   `rubricllm_managed_storage_unsupported` with the backend's storage advice.
 #'
@@ -136,7 +136,7 @@
 #'   V16 allows a 64 KiB aggregate result File. Use
 #'   `gemini_stream_result_file = TRUE` for a new V19 preparation and
 #'   [collect_scoring_batch()] for original-job collection and download continuation.
-#'   Provider order adherence, performance at study scale and actual costs
+#'   Provider order adherence, performance on larger datasets and actual costs
 #'   remain unverified.
 #'   Other Anthropic Messages scope supports local preparation and status. Unsupported
 #'   routes or operations raise `rubricllm_scoring_batch_unsupported`.
@@ -203,6 +203,16 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   }
   wire <- scoring_wire(spec, rebase = TRUE)
   run_dir <- scoring_study_location(run_dir)
+  project <- if (original_scoring_route(wire) && identical(wire$prompt$structured_output, "native")) {
+    scoring_project_location(run_dir, backend, TRUE, deadline)
+  }
+  if (!is.null(project)) {
+    run_dir <- project$location$workspace
+    backend <- project$backend$executable
+    lock <- scoring_preparation_lock(run_dir, deadline)
+    on.exit(filelock::unlock(lock), add = TRUE)
+  }
+  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir)
   study_options <- list(automatic_retry, gemini_stream_result_file, max_job_requests,
                         max_job_input_bytes, queue_input_tokens, queue_utilization_percent,
                         batch_capacity)
@@ -213,7 +223,7 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
       scoring_batch_status(original, backend, deadline = deadline)
       original <- read_scoring_run(run_dir)
     }
-    return(original)
+    return(scoring_publish_project(project, original, deadline))
   }
   if (!identical(wire$execution$mode, "batch_native") ||
       !batch_route(wire) ||
@@ -315,7 +325,7 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   scoring_storage_advisory(estimate)
   if (!is.null(estimate)) attr(prepared, "storage_estimate") <- estimate
   if (!is.null(report_progress)) report_progress("Preparation sealed")
-  prepared
+  scoring_publish_project(project, prepared, deadline)
 }
 
 #' @rdname prepare_scoring_batch

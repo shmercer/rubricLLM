@@ -88,7 +88,8 @@ grouped_decisions_can_start <- function(run, backend, deadline = NULL) {
 
 score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture, progress,
                                     common = FALSE, deadline = scoring_deadline(timeout),
-                                    study_fingerprint = scoring_study_fingerprint(wire)) {
+                                    study_fingerprint = scoring_study_fingerprint(wire),
+                                    project = NULL) {
   if (!is.null(mock_fixture) || (!is.null(api_key) && (!common || wire$provider == "mock"))) {
     grouped_decisions_unsupported(
       if (common) "For sealed synthetic Decisions scoring, omit api_key and mock_fixture." else
@@ -99,7 +100,7 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout, common = common,
                                           report_progress = report_progress, deadline = deadline,
                                           study_fingerprint = study_fingerprint)
-  run <- target$run
+  run <- scoring_publish_project(project, target$run, deadline)
   outcome_path <- file.path(run$store, "run-outcome.json")
   if (grouped_decisions_can_start(run, target$backend, deadline)) {
     response <- tryCatch(

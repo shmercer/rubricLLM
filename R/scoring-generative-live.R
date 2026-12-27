@@ -1,10 +1,12 @@
 #' Prepare an original generative scoring run
 #'
 #' @inheritParams score_responses
-#' @return A saved `rubricllm_run` handle in the original directory.
-#' @details Select an explicit V3 `"live"` or `"bulk_live"` scoring specification
-#'   and the reviewed managed backend. Preparation uses the local V3 store
-#'   in `run_dir` and validates the exact route without reading credentials.
+#' @return A saved `rubricllm_run` handle for the original run.
+#' @details Select a `"live"` or `"bulk_live"` scoring specification and
+#'   a compatible JudgmentLLM installation. Preparation validates the exact route
+#'   without reading credentials. With private project storage, `run_dir`
+#'   is the project reference and JudgmentLLM keeps the original run in
+#'   private local storage. Use [list_scoring_runs()] if the reference is missing.
 #'   Use [resume_scoring()] to start or continue the same sealed work. The
 #'   backend preserves completed work and unresolved submissions. It sends
 #'   only eligible original requests. Keep the staged inputs, configuration
@@ -21,17 +23,25 @@ prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout =
   wire <- scoring_wire(spec, rebase = TRUE)
   named <- !is.null(run_dir)
   run_dir <- scoring_study_location(run_dir)
-  if (named) {
+  project <- if (original_scoring_route(wire)) scoring_project_location(run_dir, backend, TRUE, deadline)
+  if (!is.null(project)) {
+    run_dir <- project$location$workspace
+    backend <- project$backend
+  }
+  if (named || !is.null(project)) {
     lock <- scoring_preparation_lock(run_dir, deadline)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
+  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir)
   if (dir.exists(run_dir)) {
     run <- scoring_matching_study(run_dir, wire, automatic_retry)
-    return(reopen_original_scoring_preparation(run, backend, deadline))
+    run <- reopen_original_scoring_preparation(run, backend, deadline)
+    return(scoring_publish_project(project, run, deadline))
   }
   run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
+  run <- scoring_publish_project(project, run, deadline)
   if (isTRUE(progress) || (is.null(progress) && rubric_interactive())) {
-    message("Saved run: ", run$store, " (", run$counts$planned_tasks, " planned assessments)")
+    message("Saved run: ", attr(run, "project_location") %||% run$store, " (", run$counts$planned_tasks, " planned assessments)")
   }
   run
 }

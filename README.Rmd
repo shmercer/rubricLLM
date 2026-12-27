@@ -134,10 +134,9 @@ analysis, and shows how to reopen a saved run after restarting R.
 | Set up scoring from R | [Backend Setup](https://github.com/shmercer/rubricLLM/blob/main/vignettes/backend-setup.Rmd) |
 
 Scoring and backend previews require a compatible standalone JudgmentLLM
-installation. Use the reviewed installation for your chosen workflow and
-check it in R with `check_setup()`. The
-[shared study installation work](https://github.com/shmercer/judgmentllm/issues/222)
-tracks a common setup for rubricLLM and [pairwiseLLM](https://github.com/shmercer/pairwiseLLM).
+installation. Use the backend version listed for your workflow and check it in R with
+`check_setup()`. The same backend serves
+[pairwiseLLM](https://github.com/shmercer/pairwiseLLM).
 In an installed R session, use `vignette(package = "rubricLLM")` to find
 the guides and `help(package = "rubricLLM")` for function reference.
 
@@ -145,14 +144,3 @@ Check your study's data permissions before sending writing or exemplars to
 a provider. Live scoring and Batch submission can incur charges. Keep
 local run folders private and use the same provider account when resuming
 an existing run.
-
-## Development plan
-
-- [Package specification](https://github.com/shmercer/rubricLLM/blob/main/docs/specification.md)
-- [JudgmentLLM CLI compatibility contract](https://github.com/shmercer/rubricLLM/blob/main/docs/backend-contract.md)
-- [R-facing credential contract](https://github.com/shmercer/rubricLLM/blob/main/docs/credentials.md)
-- [Milestones and project board](https://github.com/shmercer/rubricLLM/blob/main/docs/roadmap.md)
-- [Documentation and CRAN plan](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md)
-- [Assessment authoring and backend feature parity](https://github.com/shmercer/rubricLLM/blob/main/docs/authoring-and-parity.md)
-- [Cross-repository orchestration](https://github.com/shmercer/rubricLLM/blob/main/docs/orchestration.md)
-- [Issue seed](https://github.com/shmercer/rubricLLM/blob/main/docs/backlog.tsv)

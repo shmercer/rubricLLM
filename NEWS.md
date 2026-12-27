@@ -2,6 +2,10 @@
 
 ## Coordinated researcher workflow
 
+- In a new run, use an ordinary writable project location with a compatible
+  backend. The project holds a reference and the backend keeps the original
+  record in private local storage. Earlier direct stores remain available.
+
 - Keep package-owned backend files private during installation on Linux and macOS.
 - Install and discover a shared verified JudgmentLLM backend with `install_backend()`.
 - Prepare named or private runs, recheck the original in a fresh session, and
