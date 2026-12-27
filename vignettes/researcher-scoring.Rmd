@@ -16,7 +16,8 @@ available through the installed package.
 system.file("examples", "researcher-scoring.R", package = "rubricLLM")
 ```
 
-Copy the installed file into your writable study folder. Set `lesson` to
+Use the setup guide's copy command to open a versioned copy in your study
+folder and keep any earlier edits. Set `lesson` to
 `"local"` to prepare two named task originals for generative scoring and inspect
 the exact preview. Choose `"live"`, `"bulk_live"` or `"batch_native"`.
 Set `mode <- "native_score"` to preview the native Score example. The default
