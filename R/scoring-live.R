@@ -159,7 +159,8 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
     saved <- scoring_matching_study(run_dir, wire, automatic_retry, backend)
     if (wire$schema_version == 3L && original_scoring_route(wire) &&
         (original_scoring_run(saved) || !identical(saved$outcome, "completed"))) {
-      saved <- reopen_original_scoring_preparation(saved, backend, deadline, automatic_retry)
+      saved <- reopen_original_scoring_preparation(saved, backend, deadline, automatic_retry,
+                                                   project, wire)
     }
     if (grouped_decisions_handle(saved) && !result_sha256(saved$source_manifest_sha256)) {
       if (is.null(project) && !valid_grouped_decisions_identity(saved$preparation_identity)) {

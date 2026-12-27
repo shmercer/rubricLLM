@@ -5,6 +5,9 @@
 - In a new run, use an ordinary writable project location with a compatible
   backend. The project holds a reference and the backend keeps the original
   record in private local storage. Earlier direct stores remain available.
+- Repeat `prepare_scoring_live()` or `score_responses()` with the same inputs
+  to recover an interrupted local live preparation. Use `resume_scoring()`
+  when you are ready to continue the saved run.
 
 - Keep package-owned backend files private during installation on Linux and macOS.
 - Install and discover a shared verified JudgmentLLM backend with `install_backend()`.

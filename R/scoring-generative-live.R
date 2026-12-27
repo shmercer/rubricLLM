@@ -19,6 +19,7 @@
 #' @export
 prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout = NULL,
                                  progress = NULL, automatic_retry = FALSE) {
+  automatic_retry <- scoring_value(automatic_retry, "bool", "automatic_retry")
   deadline <- scoring_deadline(timeout)
   wire <- scoring_wire(spec, rebase = TRUE)
   named <- !is.null(run_dir)
@@ -38,10 +39,8 @@ prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout =
     scoring_study_fingerprint(wire, automatic_retry), deadline)
   if (dir.exists(run_dir)) {
     run <- scoring_matching_study(run_dir, wire, automatic_retry, backend)
-    if (!is.null(project) && !original_scoring_run(run)) {
-      run <- restore_scoring_live_receipt(run, project, wire, deadline)
-    }
-    run <- reopen_original_scoring_preparation(run, backend, deadline, automatic_retry)
+    run <- reopen_original_scoring_preparation(run, backend, deadline, automatic_retry,
+                                               project, wire)
     return(scoring_publish_project(project, run, deadline))
   }
   run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
@@ -237,7 +236,11 @@ restore_scoring_live_receipt <- function(run, project, wire, deadline) {
   run
 }
 
-reopen_original_scoring_preparation <- function(run, backend, deadline, automatic_retry = FALSE) {
+reopen_original_scoring_preparation <- function(run, backend, deadline, automatic_retry,
+                                                project, wire) {
+  if (!is.null(project) && !original_scoring_run(run)) {
+    run <- restore_scoring_live_receipt(run, project, wire, deadline)
+  }
   if (original_scoring_run(run) && is.null(run$original_live$source_manifest_sha256)) {
     config <- file.path(run$store, "scoring.json")
     if (!identical(digest::digest(config, algo = "sha256", file = TRUE),
