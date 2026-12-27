@@ -248,6 +248,7 @@ result_sha256 <- function(x) {
 verify_result_artifact <- function(path, artifact, label) {
   sha256 <- artifact[["sha256"]]
   byte_length <- artifact[["byte_length"]]
+  path <- windows_retained_path(path)
   if (!result_sha256(sha256) || !result_count(byte_length) ||
       file.size(path) != byte_length ||
       digest::digest(path, algo = "sha256", file = TRUE) != sha256) {
@@ -256,22 +257,27 @@ verify_result_artifact <- function(path, artifact, label) {
 }
 
 audit_resolved_path <- function(path, label) {
-  tryCatch(fs::path_real(path), error = function(e) {
+  tryCatch(if (identical(windows_retained_path(path), path)) fs::path_real(path) else
+    windows_retained_real_path(path), error = function(e) {
     stop(label, " must resolve to an existing local path.", call. = FALSE)
   })
 }
 
 audit_regular_file_size <- function(path, label) {
-  info <- fs::file_info(path, fail = FALSE, follow = FALSE)
-  if (!isTRUE(info$type == "file") || !result_count(info$size)) {
+  native <- windows_retained_path(path)
+  size <- if (identical(native, path)) {
+    info <- fs::file_info(path, fail = FALSE, follow = FALSE)
+    if (isTRUE(info$type == "file")) info$size
+  } else if (windows_retained_regular(native)) file.size(native)
+  if (!result_count(size)) {
     stop(label, " must be a regular file.", call. = FALSE)
   }
-  as.numeric(info$size)
+  as.numeric(size)
 }
 
 read_audit_bytes <- function(path, size) {
   # One extra byte detects growth without increasing the allocation to the new size.
-  readBin(path, "raw", n = size + 1)
+  readBin(windows_retained_path(path), "raw", n = size + 1)
 }
 
 read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questions = FALSE,
@@ -305,7 +311,7 @@ read_audit_records <- function(entry, run_dir, max_bytes = NULL, project_questio
   if (stream) max_bytes <- 16L * 1024L^2
   if (is.null(max_bytes)) {
     if (file.size(result_file(path)) != byte_length) mismatch()
-    bytes <- readBin(path, "raw", n = byte_length)
+    bytes <- readBin(windows_retained_path(path), "raw", n = byte_length)
   } else {
     label <- entry[["name"]]
     oversized <- function() {
@@ -412,7 +418,7 @@ read_audit_usage_questions <- function(path, artifact, rows, mismatch) {
 }
 
 copy_audit_bytes <- function(path, snapshot, size, chunk_size, mismatch, progress = NULL) {
-  input <- file(path, "rb")
+  input <- file(windows_retained_path(path), "rb")
   on.exit(close(input))
   output <- file(snapshot, "wb")
   on.exit(close(output), add = TRUE)

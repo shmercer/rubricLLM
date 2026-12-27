@@ -774,7 +774,7 @@ batch_manifest_path <- function(artifacts, run) {
 read_batch_sealed_json <- function(path, sha256, run) {
   invalid <- function() batch_protocol_error("Batch preparation", run)
   bytes <- tryCatch({
-    if (!identical(normalizePath(path, winslash = "/", mustWork = TRUE), path)) invalid()
+    if (!identical(windows_retained_real_path(path), path)) invalid()
     size <- audit_regular_file_size(path, "Batch preparation")
     if (size >= .Machine$integer.max) invalid()
     read_audit_bytes(path, size)

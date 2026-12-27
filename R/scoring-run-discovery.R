@@ -131,7 +131,7 @@ saved_run_locations <- function(root, progress = NULL) {
 }
 
 saved_run_real_path <- function(path) {
-  tryCatch(normalizePath(path, winslash = "/", mustWork = TRUE),
+  tryCatch(windows_retained_real_path(path),
            error = function(e) NA_character_, warning = function(w) NA_character_)
 }
 
