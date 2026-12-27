@@ -12,7 +12,8 @@ write_version_fixture <- function(path, body) {
 
 test_that("backend discovery honors precedence and accepts literal paths", {
   skip_on_os("windows") # Synthetic console scripts use a POSIX shebang.
-  root <- withr::local_tempdir(pattern = "local r\u00e9f & ")
+  root <- normalizePath(withr::local_tempdir(pattern = "local r\u00e9f & "),
+                        winslash = "/", mustWork = TRUE)
   withr::local_dir(root)
   version_line <- c('stopifnot(identical(Sys.getenv("PYTHONNOUSERSITE"), "1"))',
                     'cat("judgmentllm 0.1.0a3\\n")')
@@ -30,7 +31,7 @@ test_that("backend discovery honors precedence and accepts literal paths", {
   expect_identical(rubricllm_backend()$executable, environment)
   withr::local_envvar(c(RUBRICLLM_BACKEND = ""))
   expect_identical(rubricllm_backend()$executable, on_path)
-  unknown_dir <- withr::local_tempdir()
+  unknown_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
   unknown <- file.path(unknown_dir, "judgmentllm")
   writeLines("plain text fixture", unknown)
   Sys.chmod(unknown, "0755")
