@@ -156,15 +156,16 @@ resolve_backend_file <- function(path) {
 
   # Base path expansion can include the original value in a warning.
   tryCatch({
+    if (!windows) path <- judgment_posix_path(path)
     path <- path.expand(path)
     if (windows && !grepl("\\.exe$", path, ignore.case = TRUE, useBytes = TRUE)) return(NULL)
-    if (!fs::file_info(path, fail = FALSE, follow = FALSE)$type %in% c("file", "symlink")) return(NULL)
+    if (!judgment_path_info(path)$type %in% c("file", "symlink")) return(NULL)
     resolved <- normalizePath(path, winslash = "/", mustWork = TRUE)
     if (backend_file_is_executable(resolved)) resolved
   }, warning = function(w) NULL, error = function(e) NULL)
 }
 
 backend_file_is_executable <- function(path) {
-  isTRUE(fs::file_info(path, fail = FALSE, follow = FALSE)$type == "file") &&
+  isTRUE(judgment_path_info(path)$type == "file") &&
     file.access(path, mode = 1L) == 0L
 }

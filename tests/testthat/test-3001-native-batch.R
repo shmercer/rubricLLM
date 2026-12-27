@@ -31,7 +31,7 @@ batch_test_response <- function(args, accepted = 0L, unresolved = 0L,
   list(status = exit, stdout = rubric_encode_json(envelope), stderr = "")
 }
 
-test_that("native Batch prepares durable response input in a new store only", {
+test_that("native Batch reopens a matching preparation and rejects edited input", {
   store <- file.path(withr::local_tempdir(), "store")
   spec <- batch_test_spec()
   spec$input <- rubric_responses(data.frame(ID = c("002", "001"),
@@ -55,7 +55,8 @@ test_that("native Batch prepares durable response input in a new store only", {
                         list(item_id = "001", text = spec$input$text[[2L]])))
   edited <- spec
   edited$input$text[[1L]] <- "replacement"
-  expect_error(prepare_scoring_batch(edited, store), "new run directory")
+  expect_identical(prepare_scoring_batch(spec, store), prepared)
+  expect_error(prepare_scoring_batch(edited, store), "run directory is occupied")
   expect_identical(readLines(input$path, encoding = "UTF-8"), lines)
   expect_identical(read_scoring_run(store), prepared)
   expect_identical(calls, 1L)
