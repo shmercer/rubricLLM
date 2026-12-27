@@ -65,8 +65,8 @@ runs can report physical requests in flight and the observed peak.}
 A \code{rubricllm_run} handle. It records the store, exact character run
 ID, backend version, requested route and mode, backend run state, exit
 status, and available result counts. A partial handle also inherits from
-\code{rubricllm_partial_run}. \code{read_scoring_run()} reads the saved handle using
-the project reference or saved handle.
+\code{rubricllm_partial_run}. Use \code{read_scoring_run()} to reopen the original from
+its project directory.
 }
 \description{
 Score responses in a live or managed bulk-live JudgmentLLM run

@@ -28,8 +28,8 @@
 #' @return A `rubricllm_run` handle. It records the store, exact character run
 #'   ID, backend version, requested route and mode, backend run state, exit
 #'   status, and available result counts. A partial handle also inherits from
-#'   `rubricllm_partial_run`. `read_scoring_run()` reads the saved handle using
-#'   the project reference or saved handle.
+#'   `rubricllm_partial_run`. Use `read_scoring_run()` to reopen the original from
+#'   its project directory.
 #' @details With a compatible JudgmentLLM installation, Decisions scoring
 #'   prepares offline and records the verified original seal before dispatch. After an
 #'   interruption, reopen that directory with [read_scoring_run()] and use
