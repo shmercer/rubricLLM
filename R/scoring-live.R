@@ -300,7 +300,7 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
 stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE,
                               managed = NULL, progress = NULL, deadline = NULL,
                               study_fingerprint = scoring_study_fingerprint(wire),
-                              reused_storage = FALSE) {
+                              reused_storage = FALSE, live_managed_retry = NULL) {
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   scoring_remaining_time(deadline)
   if (!reused_storage && !dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
@@ -325,6 +325,9 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FAL
   identity <- list(fingerprint = study_fingerprint,
                    configuration_sha256 = digest::digest(config, algo = "sha256", file = TRUE))
   write_live_document(rubric_encode_json(identity), file.path(store, "scoring-study.json"), run)
+  if (!is.null(live_managed_retry)) {
+    run <- scoring_live_preparation_receipt(run, identity$configuration_sha256, backend, live_managed_retry)
+  }
   write_live_handle(run, file.path(store, "run-handle.json"))
   run
 }

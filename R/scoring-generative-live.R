@@ -38,6 +38,9 @@ prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout =
     scoring_study_fingerprint(wire, automatic_retry), deadline)
   if (dir.exists(run_dir)) {
     run <- scoring_matching_study(run_dir, wire, automatic_retry, backend)
+    if (!is.null(project) && !original_scoring_run(run)) {
+      run <- restore_scoring_live_receipt(run, project, wire, deadline)
+    }
     run <- reopen_original_scoring_preparation(run, backend, deadline, automatic_retry)
     return(scoring_publish_project(project, run, deadline))
   }
@@ -172,7 +175,6 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
   }
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- discover_scoring_backend(backend, managed = TRUE, deadline = deadline)
-  identity <- backend$managed
   if (identical(wire$execution$cache_policy, "explicit")) {
     features <- backend_ordinary_capabilities(backend, deadline)
     if (!("ordinary-native-live" %in% features &&
@@ -193,17 +195,8 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
   if (!is.null(report_progress)) report_progress("Staging the original inputs")
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(),
                            progress = report_progress, deadline = deadline,
-                           study_fingerprint = study_fingerprint)
+                           study_fingerprint = study_fingerprint, live_managed_retry = managed_retry)
   config <- file.path(run$store, "scoring.json")
-  run$managed_backend_payload_sha256 <- identity$package_payload_sha256
-  run$original_live <- list(
-    reference_version = 1L,
-    configuration_file_sha256 = digest::digest(config, algo = "sha256", file = TRUE),
-    source_manifest_sha256 = NULL
-  )
-  if (managed_retry) run$original_live$catalog <- file.path(run$store, "authority")
-  path <- file.path(run$store, "run-handle.json")
-  write_live_handle(run, path)
   if (!is.null(report_progress)) report_progress("Sealing the original requests")
   remaining <- scoring_remaining_time(deadline, run)
   status <- scoring_lifecycle_call(c("runs", "prepare"), run, backend,
@@ -212,6 +205,35 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
                                   on_poll = report_progress, deadline = deadline)
   run <- save_original_scoring_seal(run, status)
   if (!is.null(report_progress)) report_progress("Original reference saved")
+  run
+}
+
+scoring_live_preparation_receipt <- function(run, configuration_sha256, backend, managed_retry) {
+  run$managed_backend_payload_sha256 <- backend$managed$package_payload_sha256
+  run$original_live <- list(reference_version = 1L, configuration_file_sha256 = configuration_sha256,
+                            source_manifest_sha256 = NULL)
+  if (managed_retry) run$original_live$catalog <- file.path(run$store, "authority")
+  run
+}
+
+restore_scoring_live_receipt <- function(run, project, wire, deadline) {
+  backend <- project$backend
+  authority <- c("authority", "authority.sqlite3", "authority-v1.json", "registry.sqlite3", "authority.lock")
+  if (!identical(project$location$state, "reserved") || !is.null(project$location$seal) ||
+      !is.null(run$managed_backend_payload_sha256) || !identical(run$outcome, "unknown") ||
+      !is.null(run$run_status) || !is.null(run$exit_status) || !is.null(run$counts) ||
+      !result_sha256(run$run_id) || !identical(run$backend_version, backend$version) ||
+      any(authority %in% list.files(run$store, all.files = TRUE)) ||
+      !all(vapply(c("provider", "endpoint", "model"), function(field) {
+        identical(wire[[field]], run[[field]])
+      }, logical(1))) || !identical(wire$execution$mode, run$mode)) original_scoring_error(run)
+  config <- scoring_verify_staged_configuration(run)
+  staged <- result_json(rubric_read_text(config, "Saved preparation"), "Saved preparation")
+  managed_retry <- scoring_progress_capability(backend, "managed-generative-live-retry-v1", deadline)
+  if (identical(isTRUE(staged$execution$original_only), managed_retry)) original_scoring_error(run)
+  run <- scoring_live_preparation_receipt(run, digest::digest(config, algo = "sha256", file = TRUE),
+                                           backend, managed_retry)
+  write_live_handle(run, file.path(run$store, "run-handle.json"))
   run
 }
 

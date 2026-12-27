@@ -105,7 +105,7 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = NULL, 
     }
     cut <- if (is.null(original)) {
       if (recover) {
-        if (identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+        if (managed_saved_cut_payload(backend$managed$package_payload_sha256)) {
           call_results("publish-decisions", run, backend, destination = destination,
                        recover_bound = TRUE)
         } else if (file.exists(file.path(destination, "handoff.json"))) {
@@ -161,7 +161,7 @@ scoring_results <- function(run, handoff_sha256, backend = NULL, destination = N
     if (!is.null(run$managed_backend_payload_sha256)) {
       record <- read_managed_scoring_reference(run, allow_missing = TRUE)
       if (is.null(record) && is.null(destination) &&
-          identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+          managed_saved_cut_payload(run$managed_backend_payload_sha256)) {
         publish_scoring_results(run, backend = backend, recover = TRUE, progress = progress,
                                 timeout = timeout)
         record <- read_managed_scoring_reference(run, allow_missing = TRUE)

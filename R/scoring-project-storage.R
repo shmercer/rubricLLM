@@ -28,8 +28,6 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
   legacy <- file.path(run_dir, c("authority.sqlite3", "registry.sqlite3", "authority/authority.sqlite3"))
   if (any(file.exists(legacy) & !dir.exists(legacy)) &&
       !dir.exists(file.path(run_dir, ".judgmentllm-project-v1"))) return(NULL)
-  if (!prepare && file.exists(file.path(run_dir, "run-handle.json")) &&
-      !dir.exists(file.path(run_dir, ".judgmentllm-project-v1"))) return(NULL)
   selected <- if (is.list(backend)) backend$executable else backend
   selected <- if (prepare || !is.null(selected) || dir.exists(file.path(run_dir, ".judgmentllm-project-v1"))) {
     discover_scoring_backend(selected, managed = TRUE, deadline = deadline)
