@@ -101,7 +101,7 @@ verified_backend_console <- function(executable, managed, deadline = NULL) {
       class = "rubricllm_backend_version_failed", status = result$status
     ))
   }
-  version <- check_backend_version(result$stdout, pin$version)
+  version <- check_backend_version(result$stdout)
   backend <- list(executable = executable, version = version)
   if (managed) backend$managed <- verify_managed_backend(backend, deadline = deadline)
   backend

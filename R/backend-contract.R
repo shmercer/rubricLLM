@@ -74,7 +74,7 @@ backend_ordinary_cache_feature <- function(provider, mode) {
 # The caller checks the process exit status before passing stdout here.
 # A matching version is only a format/compatibility check. Installation
 # provenance must establish that the executable came from the reviewed wheel.
-check_backend_version <- function(stdout, expected = read_backend_pin()$version) {
+check_backend_version <- function(stdout, expected = supported_backend_versions()) {
   pattern <- "\\Ajudgmentllm ([0-9][0-9A-Za-z.+!-]*)(?:\\r?\\n)?\\z"
   if (!is.character(stdout) || length(stdout) != 1L || is.na(stdout) ||
       !grepl(pattern, stdout, perl = TRUE, useBytes = TRUE)) {
@@ -86,7 +86,7 @@ check_backend_version <- function(stdout, expected = read_backend_pin()$version)
   }
 
   version <- sub(pattern, "\\1", stdout, perl = TRUE, useBytes = TRUE)
-  if (!identical(version, expected)) {
+  if (!version %in% expected) {
     # Report ordinary release numbers, never arbitrary text or local build IDs.
     public_version <- grepl(
       "\\A[0-9]{1,3}(?:\\.[0-9]{1,3}){1,3}(?:(?:a|b|rc)[0-9]{1,3})?\\z",
@@ -95,8 +95,8 @@ check_backend_version <- function(stdout, expected = read_backend_pin()$version)
     stop(errorCondition(
       sprintf(
         paste0("Unsupported JudgmentLLM version %s. ",
-               "Use the reviewed JudgmentLLM %s wheel."),
-        if (public_version) version else "[redacted]", expected
+               "Use a reviewed JudgmentLLM wheel for %s."),
+        if (public_version) version else "[redacted]", paste(expected, collapse = " or ")
       ),
       class = "rubricllm_unsupported_backend_version",
       version = if (public_version) version,
@@ -105,4 +105,8 @@ check_backend_version <- function(stdout, expected = read_backend_pin()$version)
   }
 
   invisible(version)
+}
+
+supported_backend_versions <- function(pin = read_backend_compatibility()) {
+  unique(c(pin[[current_managed_backend_role]]$version, pin$backend$version))
 }

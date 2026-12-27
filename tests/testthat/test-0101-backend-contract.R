@@ -2,16 +2,17 @@ test_that("the installed CLI version line matches the bundled pin", {
   expect_identical(check_backend_version("judgmentllm 0.1.0a3\n"), "0.1.0a3")
   expect_identical(check_backend_version("judgmentllm 0.1.0a3\r\n"), "0.1.0a3")
   expect_identical(check_backend_version("judgmentllm 0.1.0a3"), "0.1.0a3")
+  expect_identical(check_backend_version("judgmentllm 0.1.0a4\n"), "0.1.0a4")
 })
 
 test_that("other versions receive an actionable compatibility error", {
   error <- expect_error(
-    check_backend_version("judgmentllm 0.1.0a4\n"),
-    "Unsupported JudgmentLLM version 0\\.1\\.0a4.*reviewed JudgmentLLM 0\\.1\\.0a3 wheel",
+    check_backend_version("judgmentllm 0.1.0a5\n"),
+    "Unsupported JudgmentLLM version 0\\.1\\.0a5.*reviewed JudgmentLLM wheel for 0\\.1\\.0a4 or 0\\.1\\.0a3",
     class = "rubricllm_unsupported_backend_version"
   )
-  expect_identical(error$version, "0.1.0a4")
-  expect_identical(error$expected_version, "0.1.0a3")
+  expect_identical(error$version, "0.1.0a5")
+  expect_identical(error$expected_version, c("0.1.0a4", "0.1.0a3"))
   expect_error(
     check_backend_version("judgmentllm 0.1.0a3+local\n"),
     class = "rubricllm_unsupported_backend_version"
