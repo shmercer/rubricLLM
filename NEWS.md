@@ -2,6 +2,7 @@
 
 ## Coordinated researcher workflow
 
+- Keep package-owned backend files private during installation on Linux and macOS.
 - Install and discover a shared verified JudgmentLLM backend with `install_backend()`.
 - Prepare named or private runs, recheck the original in a fresh session, and
   reopen an exact managed live result cut. The researcher scoring guide keeps
