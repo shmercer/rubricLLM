@@ -32,7 +32,7 @@ export_scoring_results <- function(run, directory, backend = NULL, progress = NU
   report_progress <- scoring_work_progress(progress, "Scoring export")
   live_timeout(timeout)
   if (!is.null(report_progress)) report_progress("Checking the saved run")
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   if (!run$mode %in% live_modes) {
     stop("Use the verified cut reader for a native Batch run.",
          call. = FALSE)

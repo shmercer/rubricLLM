@@ -41,9 +41,10 @@ works with the R package alone.
 For the mock Batch walkthrough and the exact Luna preview, use the reviewed
 [#180 JudgmentLLM installation](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#direct-openai-responses-batch-pin).
 Follow [Backend Setup](backend-setup.html) to select the installation in R.
-The [shared study installation work](https://github.com/shmercer/judgmentllm/issues/222)
-tracks a common install for the study. Current guides still identify the
-reviewed build for each workflow.
+Use the
+[shared installation guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
+to choose compatible versions for new work. Keep the version recorded with
+an existing study when reopening it.
 
 ```{r, eval=FALSE}
 backend <- rubricllm_backend()

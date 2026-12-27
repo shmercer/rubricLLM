@@ -212,18 +212,30 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
     lock <- scoring_preparation_lock(run_dir, deadline)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir)
+  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir,
+    retain = !file.exists(file.path(run_dir, "scoring-study.json")))
   study_options <- list(automatic_retry, gemini_stream_result_file, max_job_requests,
                         max_job_input_bytes, queue_input_tokens, queue_utilization_percent,
                         batch_capacity)
   fingerprint <- scoring_study_fingerprint(wire, study_options)
-  if (dir.exists(run_dir)) {
-    original <- scoring_matching_study(run_dir, wire, study_options)
+  reused_storage <- !is.null(project) && scoring_recover_unstarted_stage(
+    run_dir, project$backend, fingerprint, deadline)
+  pending <- NULL
+  if (dir.exists(run_dir) && !reused_storage) {
+    original <- scoring_matching_study(run_dir, wire, study_options, backend)
     if (is.null(original$batch)) {
-      scoring_batch_status(original, backend, deadline = deadline)
-      original <- read_scoring_run(run_dir)
+      pending <- tryCatch({
+        scoring_batch_status(original, backend, deadline = deadline)
+        NULL
+      }, rubricllm_backend_command_error = function(e) {
+        if (is.null(project) || !identical(e$category, "not_found") ||
+            !identical(original$outcome, "unknown") || file.exists(batch_submit_claim(original))) stop(e)
+        scoring_verify_staged_configuration(original)
+        original
+      })
+      if (is.null(pending)) original <- read_scoring_run(run_dir, backend)
     }
-    return(scoring_publish_project(project, original, deadline))
+    if (is.null(pending)) return(scoring_publish_project(project, original, deadline))
   }
   if (!identical(wire$execution$mode, "batch_native") ||
       !batch_route(wire) ||
@@ -297,10 +309,10 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   roles <- if (stream) gemini_batch_stream_role else ordinary_gemini_batch_roles
   if (gemini) check_named_batch_audit_backend(backend, 4L, NULL, roles)
   if (!is.null(report_progress)) report_progress("Staging scoring inputs")
-  run_id <- new_scoring_run_id()
-  run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id, managed = managed,
-                           progress = report_progress, deadline = deadline,
-                           study_fingerprint = fingerprint)
+  run <- pending %||% stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(),
+                                      managed = managed, progress = report_progress,
+                                      deadline = deadline, study_fingerprint = fingerprint,
+                                      reused_storage = reused_storage)
   if (gemini && !dir.create(batch_gemini_marker(run, stream), mode = "0700", showWarnings = FALSE)) {
     stop(errorCondition("Could not record the Gemini preparation route.",
                         class = "rubricllm_run_storage_error", run = run))
@@ -336,7 +348,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   deadline <- scoring_deadline(timeout)
   report_progress <- scoring_work_progress(progress, "Batch submission")
   if (!is.null(report_progress)) report_progress("Checking the saved run and original jobs")
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   batch_require_qualified_cache(run)
   if (!batch_execution_route(run)) {
     batch_unsupported("This run's route has no supported native Batch submission on the pinned backend.", run)

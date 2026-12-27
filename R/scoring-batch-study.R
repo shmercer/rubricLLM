@@ -235,7 +235,7 @@ scoring_batch_execution_control <- function(run, backend, action, api_key = NULL
 #' @export
 publish_scoring_batch_result_cut <- function(run, backend = NULL, progress = NULL) {
   reporter <- scoring_work_progress(progress, "Batch cut")
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   if (!batch_study_waves(run) || !batch_study_route(run)) {
     batch_unsupported("Local cut publication requires an original managed scoring Batch run.", run)
   }

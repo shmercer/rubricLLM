@@ -151,20 +151,31 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
     lock <- scoring_preparation_lock(run_dir, deadline)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir)
-  if (dir.exists(run_dir)) {
-    saved <- scoring_matching_study(run_dir, wire, automatic_retry)
+  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir,
+    retain = !file.exists(file.path(run_dir, "scoring-study.json")))
+  reused_storage <- !is.null(project) && scoring_recover_unstarted_stage(
+    run_dir, backend, scoring_study_fingerprint(wire, automatic_retry), deadline)
+  if (dir.exists(run_dir) && !reused_storage) {
+    saved <- scoring_matching_study(run_dir, wire, automatic_retry, backend)
     if (wire$schema_version == 3L && original_scoring_route(wire) &&
         (original_scoring_run(saved) || !identical(saved$outcome, "completed"))) {
-      saved <- reopen_original_scoring_preparation(saved, backend, deadline)
+      saved <- reopen_original_scoring_preparation(saved, backend, deadline, automatic_retry)
     }
     if (grouped_decisions_handle(saved) && !result_sha256(saved$source_manifest_sha256)) {
-      if (!valid_grouped_decisions_identity(saved$preparation_identity)) {
+      if (is.null(project) && !valid_grouped_decisions_identity(saved$preparation_identity)) {
         grouped_decisions_identity_error(saved)
       }
       backend <- scoring_run_backend(saved, backend, deadline)
-      status <- scoring_lifecycle_call(c("runs", "status"), saved, backend, deadline = deadline)
-      saved <- prove_grouped_decisions(saved, backend, status = status, deadline = deadline)$run
+      managed_pending <- !is.null(project) && identical(saved$outcome, "unknown")
+      status <- tryCatch(scoring_lifecycle_call(c("runs", "status"), saved, backend, deadline = deadline),
+        rubricllm_backend_command_error = function(e) {
+          if (!managed_pending || !identical(e$category, "not_found")) stop(e)
+          NULL
+        })
+      saved <- if (is.null(status)) {
+        scoring_verify_staged_configuration(saved)
+        seal_grouped_decisions_run(saved, backend, common = TRUE, deadline = deadline)$run
+      } else prove_grouped_decisions(saved, backend, status = status, deadline = deadline)$run
     }
     saved <- scoring_publish_project(project, saved, deadline)
     message("The original scoring run already exists. Use resume_scoring() to continue it.")
@@ -200,14 +211,14 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
       run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
       run <- scoring_publish_project(project, run, deadline)
       resume_original_scoring(run, backend, deadline, progress)
-      saved <- read_scoring_run(run$store)
+      saved <- read_scoring_run(run$store, backend)
       attr(saved, "project_location") <- attr(run, "project_location")
       return(saved)
     }
     if (automatic_retry) scoring_invalid("automatic_retry", "requires managed generative live execution")
     return(score_grouped_decisions(wire, run_dir, backend, api_key,
                                    timeout, mock_fixture, progress, deadline = deadline,
-                                   project = project))
+                                   project = project, reused_storage = reused_storage))
   }
   if (automatic_retry) scoring_invalid("automatic_retry", "requires managed generative live execution")
   fixture_args <- live_fixture_args(wire, mock_fixture)
@@ -234,7 +245,8 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
     }
     return(score_grouped_decisions(wire, run_dir, backend, api_key, timeout,
                                    mock_fixture, progress, common = TRUE, deadline = deadline,
-                                   study_fingerprint = fingerprint, project = project))
+                                   study_fingerprint = fingerprint, project = project,
+                                   reused_storage = reused_storage))
   }
   env <- backend_credential_env(provider, api_key)
   run <- stage_scoring_run(wire, run_dir, backend, deadline = deadline)
@@ -287,14 +299,15 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
 
 stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE,
                               managed = NULL, progress = NULL, deadline = NULL,
-                              study_fingerprint = scoring_study_fingerprint(wire)) {
+                              study_fingerprint = scoring_study_fingerprint(wire),
+                              reused_storage = FALSE) {
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   scoring_remaining_time(deadline)
-  if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
+  if (!reused_storage && !dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
     stop("Supply a new run directory with an existing parent.", call. = FALSE)
   }
   store <- normalizePath(run_dir, winslash = "/", mustWork = TRUE)
-  if (!is.null(managed)) initialize_managed_scoring_store(backend, store, deadline)
+  if (!is.null(managed) && !reused_storage) initialize_managed_scoring_store(backend, store, deadline)
   run <- scoring_run(list(
     schema_version = if (bound) 2L else 1L, store = store, backend_version = backend$version,
     provider = wire$provider, endpoint = wire$endpoint, model = wire$model, mode = wire$execution$mode,
@@ -307,10 +320,12 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FAL
   }
   if (bound) run["preparation_identity"] <- list(NULL)
   wire <- stage_scoring_input(wire, store, run, progress, deadline)
-  write_live_document(rubric_encode_json(wire), file.path(store, "scoring.json"), run)
+  config <- file.path(store, "scoring.json")
+  write_live_document(rubric_encode_json(wire), config, run)
+  identity <- list(fingerprint = study_fingerprint,
+                   configuration_sha256 = digest::digest(config, algo = "sha256", file = TRUE))
+  write_live_document(rubric_encode_json(identity), file.path(store, "scoring-study.json"), run)
   write_live_handle(run, file.path(store, "run-handle.json"))
-  write_live_document(rubric_encode_json(list(fingerprint = study_fingerprint)),
-                      file.path(store, "scoring-study.json"), run)
   run
 }
 
@@ -433,7 +448,7 @@ scoring_handle_max_bytes <- 1048576L
 
 #' @rdname score_responses
 #' @export
-read_scoring_run <- function(run_dir) {
+read_scoring_run <- function(run_dir, backend = NULL) {
   invalid <- function() {
     stop(errorCondition("Expected a compatible run-handle.json in the original run directory.",
                         class = "rubricllm_run_storage_error"))
@@ -451,7 +466,7 @@ read_scoring_run <- function(run_dir) {
                         class = c("rubricllm_run_format_unsupported", "rubricllm_run_storage_error")))
   }
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
-  project <- scoring_project_location(run_dir)
+  project <- scoring_project_location(run_dir, backend)
   if (!is.null(project)) run_dir <- project$location$workspace
   store <- tryCatch(normalizePath(run_dir, winslash = "/", mustWork = TRUE), error = function(e) invalid())
   run <- read_scoring_run_file(file.path(store, "run-handle.json"), store, invalid,

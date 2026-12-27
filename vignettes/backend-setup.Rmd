@@ -26,15 +26,13 @@ For offline setup, pass the matching verified asset to
 still use their reviewed historical installation through the explicit settings
 below.
 
-For a new managed run, choose a private writable directory owned by your
-account on local ext4 with barriers (Linux), APFS (macOS), or fixed
-NTFS (Windows). Use a short location under your Windows user profile.
-You can keep the RStudio project and source files in their usual locations
-and pass this separate active path as `run_dir`. Preparation checks the
-location locally before provider execution. If it reports unsuitable
-storage, choose a qualified location for the new run. To recover existing
-work, keep the original directory, saved reference, and installation.
-Save a detached cut for offline analysis. Start with the editable synthetic study in
+With a backend that supports project references, pass an ordinary writable
+location inside your RStudio project as `run_dir`. JudgmentLLM manages private
+storage on the computer that runs the assessment. In a fresh session,
+`list_scoring_runs()` helps you find the original if its reference is missing.
+Earlier versions stored the run directly in `run_dir` and need the recorded
+original location and compatible installation for recovery. Share an explicit
+results export for offline analysis. Start with the editable synthetic study in
 [Score your own responses](researcher-scoring.html).
 
 ## Diagnostics

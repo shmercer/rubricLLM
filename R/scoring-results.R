@@ -86,7 +86,7 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = NULL, 
   portable <- recover && !isTRUE(save_reference) && !is.null(destination) &&
     inherits(run, "rubricllm_run") && result_sha256(run$managed_backend_payload_sha256)
   if (!is.null(report_progress)) report_progress("Verifying the original run")
-  run <- decisions_results_handle(run, portable = portable)
+  run <- decisions_results_handle(run, portable = portable, backend = backend)
   managed <- !is.null(run$managed_backend_payload_sha256)
   save_reference <- save_reference %||% (managed && is.null(destination) && is.null(cut_id))
   if (!is.null(report_progress)) report_progress("Publishing or reopening the verified cut")
@@ -156,7 +156,7 @@ scoring_results <- function(run, handoff_sha256, backend = NULL, destination = N
   }
   portable <- !missing(handoff_sha256) && !is.null(destination) &&
     inherits(run, "rubricllm_run") && result_sha256(run$managed_backend_payload_sha256)
-  run <- decisions_results_handle(run, portable = portable)
+  run <- decisions_results_handle(run, portable = portable, backend = backend)
   if (missing(handoff_sha256)) {
     if (!is.null(run$managed_backend_payload_sha256)) {
       record <- read_managed_scoring_reference(run, allow_missing = TRUE)
@@ -293,14 +293,14 @@ save_decisions_result_reference <- function(run, digest, snapshot) {
   invisible(NULL)
 }
 
-decisions_results_handle <- function(run, portable = FALSE) {
+decisions_results_handle <- function(run, portable = FALSE, backend = NULL) {
   if (portable) {
     if (is.null(run$run_id) || !live_run_identity(run$run_id, run$run_status) ||
         !valid_grouped_decisions_identity(run$preparation_identity) ||
         !result_string(run$store) || !fs::is_absolute_path(run$store)) {
       decisions_cut_invalid("Use the original sealed scoring handle for this export.")
     }
-  } else run <- scoring_saved_handle(run)
+  } else run <- scoring_saved_handle(run, backend)
   offline <- identical(run$provider, "mock") && identical(run$endpoint, "synthetic")
   if (!(bound_rubric_decisions_route(run) || offline) || !run$mode %in% live_modes) {
     decisions_results_unsupported(

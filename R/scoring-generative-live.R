@@ -32,10 +32,13 @@ prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout =
     lock <- scoring_preparation_lock(run_dir, deadline)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir)
+  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir,
+    retain = !file.exists(file.path(run_dir, "scoring-study.json")))
+  if (!is.null(project)) scoring_recover_unstarted_stage(run_dir, backend,
+    scoring_study_fingerprint(wire, automatic_retry), deadline)
   if (dir.exists(run_dir)) {
-    run <- scoring_matching_study(run_dir, wire, automatic_retry)
-    run <- reopen_original_scoring_preparation(run, backend, deadline)
+    run <- scoring_matching_study(run_dir, wire, automatic_retry, backend)
+    run <- reopen_original_scoring_preparation(run, backend, deadline, automatic_retry)
     return(scoring_publish_project(project, run, deadline))
   }
   run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
@@ -132,7 +135,7 @@ original_scoring_error <- function(run) {
 }
 
 original_scoring_target <- function(run, backend, deadline = NULL) {
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   if (!original_scoring_run(run)) original_scoring_error(run)
   target <- scoring_lifecycle_target(run, backend, inspect = TRUE, deadline = deadline)
   target$seal <- verify_original_scoring_reference(run, target$status)
@@ -212,7 +215,20 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
   run
 }
 
-reopen_original_scoring_preparation <- function(run, backend, deadline) {
+reopen_original_scoring_preparation <- function(run, backend, deadline, automatic_retry = FALSE) {
+  if (original_scoring_run(run) && is.null(run$original_live$source_manifest_sha256)) {
+    config <- file.path(run$store, "scoring.json")
+    if (!identical(digest::digest(config, algo = "sha256", file = TRUE),
+                   run$original_live$configuration_file_sha256)) original_scoring_error(run)
+    status <- tryCatch(scoring_lifecycle_call(c("runs", "status"), run, backend, deadline = deadline),
+      rubricllm_backend_command_error = function(error) {
+        if (!identical(error$category, "not_found")) stop(error)
+        scoring_lifecycle_call(c("runs", "prepare"), run, backend,
+          extra = c("--config", config, if (automatic_retry) "--automatic-retry"),
+          timeout = scoring_remaining_time(deadline, run), deadline = deadline)
+      })
+    return(save_original_scoring_seal(run, status))
+  }
   target <- original_scoring_target(run, backend, deadline)
   if (is.null(run$original_live$source_manifest_sha256)) {
     return(save_original_scoring_seal(target$run, target$status))

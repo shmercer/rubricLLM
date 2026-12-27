@@ -246,7 +246,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   bounds <- c(deadline, polls, io,
               batch_wait_count(max_result_rows, "max_result_rows"))
   long_pass <- !is.null(wait_seconds) && (deadline_seconds %||% 30) > 30
-  run <- tryCatch(scoring_saved_handle(run), rubricllm_run_storage_error = function(e) {
+  run <- tryCatch(scoring_saved_handle(run, backend), rubricllm_run_storage_error = function(e) {
     if (long_pass) batch_wait_seconds(deadline_seconds, "deadline_seconds", maximum = 30)
     stop(e)
   })

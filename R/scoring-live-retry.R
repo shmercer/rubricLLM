@@ -112,7 +112,7 @@ scoring_saved_retry <- function(run, selection, backend, inspect, timeout, progr
   }
   scoring_remaining_time(deadline)
   if (decisions) {
-    target <- scoring_lifecycle_target(scoring_saved_handle(run), backend, inspect = TRUE,
+    target <- scoring_lifecycle_target(scoring_saved_handle(run, backend), backend, inspect = TRUE,
                                        deadline = deadline)
     run <- target$run
     if (is.null(run$managed_backend_payload_sha256) || !grouped_decisions_route(run)) {

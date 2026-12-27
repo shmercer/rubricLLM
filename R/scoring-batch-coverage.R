@@ -142,7 +142,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
   report_progress <- batch_read_progress(progress)
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   openai <- batch_direct_responses(run)
   anthropic <- identical(run$mode, "batch_native") && batch_ordinary_anthropic(run)
   anthropic_waves <- anthropic && batch_anthropic_waves(run)

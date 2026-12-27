@@ -1,6 +1,7 @@
 # Work through these sections in RStudio after installing the shared backend.
 # The data are invented. Only send material approved for your provider account.
 # Full capture retains prompts and responses locally. Keep those files private.
+# If a reference is missing, find the original with rubricLLM::list_scoring_runs().
 
 # In RStudio set lesson to "local" for network-free preparation and preview,
 # "synthetic" for a complete mock rehearsal, or "reopen" in a fresh R session.

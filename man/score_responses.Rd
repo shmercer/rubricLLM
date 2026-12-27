@@ -18,7 +18,7 @@ score_responses(
   automatic_retry = FALSE
 )
 
-read_scoring_run(run_dir)
+read_scoring_run(run_dir, backend = NULL)
 
 \method{print}{rubricllm_run}(x, ...)
 }

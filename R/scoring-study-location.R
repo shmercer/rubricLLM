@@ -21,13 +21,13 @@ scoring_study_fingerprint <- function(wire, options = FALSE) {
   digest::digest(list(wire, files, options), algo = "sha256")
 }
 
-scoring_matching_study <- function(run_dir, wire, options = FALSE) {
+scoring_matching_study <- function(run_dir, wire, options = FALSE, backend = NULL) {
   path <- file.path(run_dir, "scoring-study.json")
   info <- fs::file_info(path, follow = FALSE, fail = FALSE)
   if (isTRUE(info$type == "file") && info$size <= 8192L) {
     saved <- tryCatch(jsonlite::fromJSON(path), error = function(e) NULL)
     if (identical(saved$fingerprint, scoring_study_fingerprint(wire, options))) {
-      return(read_scoring_run(run_dir))
+      return(read_scoring_run(run_dir, backend))
     }
   }
   stop("That run directory is occupied. Reopen the original run or choose a new location for changed inputs.",
