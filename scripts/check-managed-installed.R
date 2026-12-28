@@ -209,24 +209,29 @@ switch(phase,
               !anyDuplicated(usage$attempt_id), setequal(usage$attempt_id, results$attempt_id),
               all(usage$input_tokens == 7), all(usage$output_tokens == 3))
 
-    ordinary <- any(c("managed_study_backend_g2", "managed_study_backend_g3", "managed_study_backend_h") %in%
-      check_setup(details = TRUE, quiet = TRUE)$build$roles)
+    features <- rubricLLM:::backend_ordinary_capabilities(rubricllm_backend(managed = TRUE))
+    stopifnot(!nzchar(Sys.getenv("OPENAI_API_KEY")), !nzchar(Sys.getenv("ANTHROPIC_API_KEY")))
     for (run in readRDS("explicit-preparations.rds")) {
+      cache_feature <- rubricLLM:::backend_ordinary_cache_feature(run$provider, "batch")
+      qualified <- all(c("ordinary-native-batch", cache_feature) %in% features)
+      stopifnot(identical(isTRUE(run$batch$offline_explicit_cache), !qualified))
       status <- scoring_status(run$store)
       stopifnot(identical(status$run_id, run$run_id), status$data$batch$jobs == 2L,
                 identical(status$data$source_manifest_sha256, run$batch$manifest_sha256),
                 status$data$batch$accepted_jobs == 0L, status$data$batch$unresolved_operations == 0L)
-      if (ordinary) {
-        stopifnot(!nzchar(Sys.getenv("OPENAI_API_KEY")), !nzchar(Sys.getenv("ANTHROPIC_API_KEY")))
-        stopifnot(inherits(tryCatch(submit_scoring_batch(run$store), error = identity), "error"))
-        after <- scoring_status(run$store)
-        stopifnot(after$data$batch$accepted_jobs == 0L, after$data$batch$unresolved_operations == 0L)
+      if (qualified) {
+        refused <- tryCatch(submit_scoring_batch(run$store), error = identity)
+        stopifnot(inherits(refused, "rubricllm_backend_command_error"),
+                  identical(refused$category, "validation"))
       } else {
         for (action in list(submit_scoring_batch, collect_scoring_batch, resume_scoring_batch,
                             retry_scoring_batch)) {
           assert_refused(function() action(run$store), "Provider operations require separate qualification")
         }
       }
+      after <- scoring_status(run$store)
+      stopifnot(identical(after$data$source_manifest_sha256, run$batch$manifest_sha256),
+                after$data$batch$accepted_jobs == 0L, after$data$batch$unresolved_operations == 0L)
     }
     cat("Verified fresh explicit-cache reopening and credential-free admission boundaries\n")
     check_installed_case("test-3004-batch-coverage.R",
