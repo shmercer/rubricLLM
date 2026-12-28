@@ -39,7 +39,7 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
   project_capable <- !is.null(selected) &&
     scoring_progress_capability(selected, "private-project-storage-v1", deadline)
   registry <- if (project_capable && !prepare) selected else
-    scoring_project_writer(selected, deadline, required = FALSE)
+    scoring_project_writer(selected, deadline)
   existing_only <- FALSE
   if (prepare) {
     if (!is.null(registry) && (implicit || identical(selected$executable, registry$executable))) {
@@ -90,13 +90,17 @@ scoring_ordinary_backend_identity <- function(backend, deadline = NULL) {
     !backend_identity_matches(identity, read_backend_pin(study_batch_backend_role))
 }
 
-scoring_project_writer <- function(producer, deadline, required = TRUE) {
+scoring_project_writer <- function(producer, deadline) {
   pin <- read_backend_pin(current_managed_backend_role)
   if (backend_identity_matches(producer$managed, pin)) return(producer)
   check <- function(path) {
     backend <- verified_backend_console(path, FALSE, deadline)
     backend$managed <- verify_managed_backend(backend, pin, deadline)
     backend
+  }
+  if (!is.null(producer$executable)) {
+    available <- tryCatch(check(producer$executable), error = function(e) NULL)
+    if (!is.null(available)) return(available)
   }
   configured <- tryCatch(find_backend_executable(NULL), rubricllm_backend_not_found = function(e) NULL)
   if (!is.null(configured) && !identical(configured, producer$executable)) {
@@ -105,10 +109,6 @@ scoring_project_writer <- function(producer, deadline, required = TRUE) {
   }
   available <- tryCatch(find_compatible_backend(check, deadline = deadline), error = function(e) NULL)
   scoring_remaining_time(deadline)
-  if (is.null(available) && required) {
-    stop(errorCondition("Select a current JudgmentLLM installation to prepare or publish this project run.",
-      class = "rubricllm_project_storage_error", code = "project_authority_unavailable"))
-  }
   available
 }
 
@@ -143,7 +143,7 @@ scoring_may_have_project_profile <- function(deadline) {
 }
 
 scoring_claim_ordinary_stage <- function(run_dir, backend, deadline) {
-  registry <- scoring_project_writer(backend, deadline, required = FALSE)
+  registry <- scoring_project_writer(backend, deadline)
   if (!is.null(registry) && scoring_progress_capability(registry, "ordinary-project-claim-v1", deadline)) {
     claim <- scoring_project_command(registry, "project-claim-ordinary", run_dir, deadline = deadline)
     if (!identical(normalizePath(claim$store, winslash = "/", mustWork = TRUE),

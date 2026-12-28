@@ -320,11 +320,15 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FAL
                               reused_storage = FALSE, live_managed_retry = NULL, project = NULL) {
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   scoring_remaining_time(deadline)
+  if (!is.null(managed) &&
+      !backend_identity_matches(managed, read_backend_pin(current_managed_backend_role))) {
+    scoring_managed_upgrade()
+  }
   if (!reused_storage) {
-    if (is.null(project) && wire$provider != "mock") {
-      if (!is.null(managed) || !is.null(live_managed_retry)) scoring_managed_upgrade()
+    if (is.null(project) && is.null(managed) && is.null(live_managed_retry)) {
       scoring_claim_ordinary_stage(run_dir, backend, deadline)
     } else {
+      if (is.null(project) && wire$provider != "mock") scoring_managed_upgrade()
       if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
         stop("Supply a new run directory with an existing parent.", call. = FALSE)
       }
