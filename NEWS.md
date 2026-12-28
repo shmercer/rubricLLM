@@ -11,8 +11,14 @@
 
 - Keep package-owned backend files private during installation on Linux and macOS.
 - Install and discover a shared verified JudgmentLLM backend with `install_backend()`.
+- Keep the installed backend fingerprint stable across scoring and run lookups.
 - Install JudgmentLLM 0.1.0a4 for new work. Saved runs can still reopen with
   their verified 0.1.0a3 producer.
+- A compatible earlier console can prepare an eligible ordinary run at a fresh
+  location. A registered project still uses its original private storage.
+- Scoring validates local mode, mock and key settings before preparation.
+  Batch collection reports whether a local interruption happened while
+  verifying the saved run or after identifying the original.
 - Prepare named or private runs, recheck the original in a fresh session, and
   reopen an exact managed live result cut. The researcher scoring guide keeps
   selected cuts by prompt and mode, and exports coverage, scores and usage.

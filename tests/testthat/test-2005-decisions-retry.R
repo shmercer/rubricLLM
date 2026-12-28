@@ -4,7 +4,7 @@ test_that("saved Decisions selectors and outcomes remain credential-free", {
   calls <- list()
   payloads <- list()
   local_mocked_bindings(
-    scoring_saved_handle = identity,
+    scoring_saved_handle = function(run, backend = NULL) run,
     scoring_lifecycle_target = function(run, backend, inspect, deadline) {
       expect_true(inspect)
       list(run = run, backend = list(executable = "fixture"))

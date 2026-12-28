@@ -256,7 +256,9 @@ Use \code{scoring_batch_provenance(include_retries = TRUE)} to reopen it.
 During backend selection or collection, local interruption raises
 \code{rubricllm_scoring_interrupted} and a subprocess timeout raises
 \code{rubricllm_backend_timeout}. Both carry the original run and the
-\code{"batch collect"} command. Inspect
+\code{"batch collect"} command once the saved run is verified. If local
+verification is still in progress, the condition identifies that stage.
+Inspect
 \code{\link[=scoring_status]{scoring_status()}} after either condition and collect again from the
 original store as needed.
 }

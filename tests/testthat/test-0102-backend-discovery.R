@@ -156,6 +156,7 @@ test_that("subprocess arguments, scoped env, and partial status stay distinct", 
   expect_identical(env[["PYTHONNOUSERSITE"]], "1")
   command <- paste(
     'stopifnot(identical(Sys.getenv("PYTHONNOUSERSITE"), "1"))',
+    'stopifnot(identical(Sys.getenv("PYTHONDONTWRITEBYTECODE"), "1"))',
     'stopifnot(Sys.getenv("RUBRICLLM_TEST_PARENT") == "")',
     'cat(commandArgs(TRUE), sep = "\\n")',
     'cat(Sys.getenv("RUBRICLLM_TEST_CHILD"), file = stderr())',
@@ -164,7 +165,7 @@ test_that("subprocess arguments, scoped env, and partial status stay distinct", 
   argument <- "caf\u00e9 with spaces; $(literal) & 'quote'"
   result <- run_backend_process(
     test_rscript(), c("--vanilla", "-e", command, argument, ""),
-    env = c(env, RUBRICLLM_TEST_CHILD = "child-only")
+    env = c(env, RUBRICLLM_TEST_CHILD = "child-only", PYTHONDONTWRITEBYTECODE = "")
   )
   newline <- if (.Platform$OS.type == "windows") "\r\n" else "\n"
   expect_identical(result, list(status = 3L, stdout = paste0(argument, newline, newline),

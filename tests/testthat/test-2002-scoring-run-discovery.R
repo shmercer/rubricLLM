@@ -84,6 +84,7 @@ test_that("discovery keeps invalid and relocated records visible without backend
 })
 
 test_that("an interrupted bound run uses only the non-writing preparation proof", {
+  local_direct_scoring_fixture()
   project <- withr::local_tempdir()
   interrupted <- discovery_test_run(file.path(project, "interrupted"), outcome = "interrupted")
   interrupted$schema_version <- 2L

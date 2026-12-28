@@ -119,7 +119,7 @@ test_that("historical Haiku coverage fails before opening a backend", {
               model = "claude-haiku-5-5", batch = list(create_receipt = list()))
   historical <- TRUE
   testthat::local_mocked_bindings(
-    scoring_saved_handle = identity,
+    scoring_saved_handle = function(run, backend = NULL) run,
     check_anthropic_batch_scope = function(run, allow_audit_only) historical,
     scoring_run_backend = function(...) stop("Unexpected backend command"),
     .package = "rubricLLM"
@@ -188,7 +188,7 @@ test_that("Anthropic wave coverage binds its backend role to the verified input 
   pin <- NULL
   dispatches <- character()
   testthat::local_mocked_bindings(
-    scoring_saved_handle = identity,
+    scoring_saved_handle = function(run, backend = NULL) run,
     scoring_run_backend = function(...) {
       dispatches <<- c(dispatches, "discover")
       list(version = pin$version)
@@ -314,7 +314,7 @@ test_that("Gemini V16 and V18 reject fabricated saved references before opening 
   run <- list(store = store, run_id = "001", mode = "batch_native", provider = "gemini",
               endpoint = "models.generate_content", model = "gemini-3.8-flash")
   testthat::local_mocked_bindings(
-    scoring_saved_handle = identity,
+    scoring_saved_handle = function(run, backend = NULL) run,
     scoring_run_backend = function(...) stop("Unexpected backend command"),
     .package = "rubricLLM"
   )

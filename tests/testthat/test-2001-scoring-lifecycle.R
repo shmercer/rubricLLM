@@ -174,6 +174,7 @@ test_that("managed synthetic Decisions start delivers advisory progress", {
 })
 
 test_that("live status, resume and stop use the original identity and distinct CLI operations", {
+  local_direct_scoring_fixture()
   run <- lifecycle_test_run()
   handle <- file.path(run$store, "run-handle.json")
   saved <- readLines(handle)

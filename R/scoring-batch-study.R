@@ -20,25 +20,14 @@ batch_study_capacity <- function(run, data) {
   data[[paste0(run$provider, "_capacity")]]
 }
 
-batch_study_options <- function(wire, backend, max_job_requests, max_job_input_bytes,
-                                queue_input_tokens, queue_utilization_percent, ordinary = FALSE) {
-  options <- c(
+batch_study_options <- function(max_job_requests, max_job_input_bytes,
+                                queue_input_tokens, queue_utilization_percent) {
+  c(
     batch_wait_count(max_job_requests, "max_job_requests", 100000),
     batch_wait_count(max_job_input_bytes, "max_job_input_bytes", 256000000),
     batch_wait_count(queue_input_tokens, "queue_input_tokens", 2^53 - 1),
     batch_wait_count(queue_utilization_percent, "queue_utilization_percent", 100)
   )
-  if (!length(options)) return(options)
-  if (!batch_study_route(wire, ordinary = ordinary) ||
-      (wire$provider == "gemini" && !batch_gemini_native_spec(wire, ordinary = ordinary))) {
-    batch_unsupported("Job sizing requires ordinary Responses, Messages or native Gemini Developer Batch.")
-  }
-  if (wire$provider != "openai" &&
-      (!is.null(queue_input_tokens) || !is.null(queue_utilization_percent))) {
-    batch_unsupported("Input-token queue overrides apply to OpenAI Responses Batch.")
-  }
-  check_named_batch_audit_backend(backend, 4L, NULL, study_batch_backend_role)
-  options
 }
 
 batch_study_status <- function(run, backend, offset, deadline = NULL) {

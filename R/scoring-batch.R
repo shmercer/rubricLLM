@@ -202,6 +202,28 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
     stop("`gemini_stream_result_file` must be TRUE or FALSE.", call. = FALSE)
   }
   wire <- scoring_wire(spec, rebase = TRUE)
+  if (!identical(wire$execution$mode, "batch_native") ||
+      !batch_route(wire) ||
+      !identical(wire$schema_version, if (wire$provider == "mock") 2L else 3L)) {
+    batch_unsupported("Native Batch requires a supported rubric route and an explicit batch_native mode. Mock Batch requires schema version 2.")
+  }
+  fixture <- live_fixture_args(wire, mock_fixture)
+  options <- batch_study_options(max_job_requests, max_job_input_bytes,
+                                 queue_input_tokens, queue_utilization_percent)
+  if (wire$provider != "openai" &&
+      (!is.null(queue_input_tokens) || !is.null(queue_utilization_percent))) {
+    batch_unsupported("Input-token queue overrides apply to OpenAI Responses Batch.")
+  }
+  if (!is.null(batch_capacity) &&
+      (!is.list(batch_capacity) || length(batch_capacity) != 2L ||
+       !setequal(names(batch_capacity), c("basis", "amount")) ||
+       !result_string(batch_capacity$basis) ||
+       !batch_capacity$basis %in% c("total", "available") ||
+       !result_count(batch_capacity$amount) || batch_capacity$amount < 1 ||
+       batch_capacity$amount > 2^53 - 1)) {
+    stop("`batch_capacity` needs basis 'total' or 'available' and a positive whole-number amount.",
+         call. = FALSE)
+  }
   run_dir <- scoring_study_location(run_dir)
   project <- if (original_scoring_route(wire) && identical(wire$prompt$structured_output, "native")) {
     scoring_project_location(run_dir, backend, TRUE, deadline)
@@ -237,12 +259,6 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
     }
     if (is.null(pending)) return(scoring_publish_project(project, original, deadline))
   }
-  if (!identical(wire$execution$mode, "batch_native") ||
-      !batch_route(wire) ||
-      !identical(wire$schema_version, if (wire$provider == "mock") 2L else 3L)) {
-    batch_unsupported("Native Batch requires a supported rubric route and an explicit batch_native mode. Mock Batch requires schema version 2.")
-  }
-  fixture <- live_fixture_args(wire, mock_fixture)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   native <- original_scoring_route(wire) && identical(wire$prompt$structured_output, "native")
   backend <- if (native) {
@@ -271,14 +287,6 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
         !is.null(queue_input_tokens) || !is.null(queue_utilization_percent)) {
       batch_unsupported("Use batch_capacity with managed native Batch and omit the separate queue options.")
     }
-    if (!is.list(batch_capacity) || length(batch_capacity) != 2L ||
-        !setequal(names(batch_capacity), c("basis", "amount")) ||
-        !result_string(batch_capacity$basis) ||
-        !batch_capacity$basis %in% c("total", "available") ||
-        !result_count(batch_capacity$amount) ||
-        batch_capacity$amount < 1 || batch_capacity$amount > 2^53 - 1) {
-      stop("`batch_capacity` needs basis 'total' or 'available' and a positive whole-number amount.", call. = FALSE)
-    }
     wire$execution$batch_capacity <- batch_capacity
   }
   if (explicit && !ordinary_cache && (!wire$provider %in% c("openai", "anthropic") ||
@@ -287,8 +295,13 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
     batch_unsupported("Explicit caching requires the verified managed Responses or Messages backend for offline preparation.")
   }
   timeout <- timeout %||% if (study) Inf else 30
-  options <- batch_study_options(wire, backend, max_job_requests, max_job_input_bytes,
-                                 queue_input_tokens, queue_utilization_percent, ordinary = ordinary)
+  if (length(options)) {
+    if (!batch_study_route(wire, ordinary = ordinary) ||
+        (wire$provider == "gemini" && !batch_gemini_native_spec(wire, ordinary = ordinary))) {
+      batch_unsupported("Job sizing requires ordinary Responses, Messages or native Gemini Developer Batch.")
+    }
+    check_named_batch_audit_backend(backend, 4L, NULL, study_batch_backend_role)
+  }
   stream <- gemini_stream_result_file && !study
   if (gemini_stream_result_file && study && !batch_gemini_native_spec(wire, ordinary = ordinary)) {
     batch_unsupported("Streamed result Files require native JSON Schema scoring on Gemini Developer Batch.")

@@ -26,36 +26,39 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
   run_dir <- path.expand(run_dir)
   # An existing authority-bearing legacy run stays on its original reader.
   legacy <- file.path(run_dir, c("authority.sqlite3", "registry.sqlite3", "authority/authority.sqlite3"))
-  if (any(file.exists(legacy) & !dir.exists(legacy)) &&
-      !dir.exists(file.path(run_dir, ".judgmentllm-project-v1"))) return(NULL)
+  marker <- !is.na(fs::file_info(file.path(run_dir, ".judgmentllm-project-v1"),
+                                follow = FALSE, fail = FALSE)$type)
+  if (any(file.exists(legacy) & !dir.exists(legacy)) && !marker) return(NULL)
   selected <- if (is.list(backend)) backend$executable else backend
-  selected <- if (prepare || !is.null(selected) || dir.exists(file.path(run_dir, ".judgmentllm-project-v1"))) {
-    discover_scoring_backend(selected, managed = TRUE, deadline = deadline)
+  selected <- if (prepare || !is.null(selected) || marker) {
+    ordinary_scoring_backend(selected, deadline)
   } else tryCatch(discover_scoring_backend(selected, managed = TRUE, deadline = deadline),
-                  error = function(e) NULL)
-  if (is.null(selected) ||
-      !scoring_progress_capability(selected, "private-project-storage-v1", deadline)) {
-    if (dir.exists(file.path(run_dir, ".judgmentllm-project-v1"))) {
+                  rubricllm_backend_timeout = function(e) stop(e), error = function(e) NULL)
+  project_capable <- !is.null(selected) &&
+    scoring_progress_capability(selected, "private-project-storage-v1", deadline)
+  if (prepare && !project_capable && !marker) return(NULL)
+  registry <- if (project_capable && !prepare) selected else
+    scoring_project_writer(selected, deadline, required = prepare && project_capable)
+  if (is.null(registry)) {
+    if (marker) {
       stop("Select a JudgmentLLM backend that supports this project reference.", call. = FALSE)
     }
     return(NULL)
   }
-  registry <- selected
   if (prepare) {
-    registry <- scoring_project_writer(selected, deadline)
     location <- scoring_project_command(registry, "project-reserve", run_dir, deadline = deadline)
   } else {
-    location <- scoring_project_command(selected, "project-find", run_dir, deadline = deadline)$location
+    location <- scoring_project_command(registry, "project-find", run_dir, deadline = deadline)$location
   }
   if (is.null(location)) return(NULL)
   if (!identical(location$project_storage_version, 1L) || !result_string(location$workspace) ||
       !result_string(location$project)) {
     stop("The saved project run location could not be verified.", call. = FALSE)
   }
-  list(location = location, backend = selected, registry = registry)
+  list(location = location, backend = if (project_capable) selected else registry, registry = registry)
 }
 
-scoring_project_writer <- function(producer, deadline) {
+scoring_project_writer <- function(producer, deadline, required = TRUE) {
   pin <- read_backend_pin(current_managed_backend_role)
   if (backend_identity_matches(producer$managed, pin)) return(producer)
   check <- function(path) {
@@ -70,11 +73,63 @@ scoring_project_writer <- function(producer, deadline) {
   }
   available <- tryCatch(find_compatible_backend(check, deadline = deadline), error = function(e) NULL)
   scoring_remaining_time(deadline)
-  if (is.null(available)) {
+  if (is.null(available) && required) {
     stop(errorCondition("Select a current JudgmentLLM installation to prepare or publish this project run.",
       class = "rubricllm_project_storage_error", code = "project_authority_unavailable"))
   }
   available
+}
+
+scoring_blocked_ordinary_project <- function() {
+  stop(errorCondition(
+    "The private run storage could not be checked. Use a current JudgmentLLM installation to verify the location.",
+    class = "rubricllm_project_storage_error", code = "project_authority_unavailable"))
+}
+
+scoring_may_have_project_profile <- function(deadline) {
+  remaining <- scoring_remaining_time(deadline)
+  base <- if (.Platform$OS.type == "windows") {
+    powershell <- file.path(Sys.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    result <- tryCatch(processx::run(powershell,
+      c("-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+        "[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)"),
+      env = backend_process_env(), timeout = min(5, remaining), error_on_status = FALSE),
+      error = function(e) NULL)
+    if (is.null(result) || result$status != 0L) return(TRUE)
+    trimws(result$stdout)
+  } else {
+    account <- Sys.info()[["effective_user"]]
+    if (!result_string(account) || !nzchar(account)) return(TRUE)
+    path.expand(paste0("~", account))
+  }
+  scoring_remaining_time(deadline)
+  if (!result_string(base) || !fs::is_absolute_path(base) || !dir.exists(base) ||
+      file.access(base, 4L) != 0L || (.Platform$OS.type == "unix" && file.access(base, 1L) != 0L)) {
+    return(TRUE)
+  }
+  !is.na(fs::file_info(file.path(base, ".judgmentllm-projects"), follow = FALSE, fail = FALSE)$type)
+}
+
+scoring_claim_ordinary_stage <- function(run_dir, backend, deadline) {
+  registry <- scoring_project_writer(backend, deadline, required = FALSE)
+  if (!is.null(registry) && scoring_progress_capability(registry, "ordinary-project-claim-v1", deadline)) {
+    claim <- scoring_project_command(registry, "project-claim-ordinary", run_dir, deadline = deadline)
+    if (!identical(normalizePath(claim$store, winslash = "/", mustWork = TRUE),
+                   normalizePath(run_dir, winslash = "/", mustWork = TRUE))) scoring_blocked_ordinary_project()
+    return(invisible(NULL))
+  }
+  if (scoring_may_have_project_profile(deadline)) scoring_blocked_ordinary_project()
+  if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
+    stop("Supply a new run directory with an existing parent.", call. = FALSE)
+  }
+  draft <- tempfile(".rubric-ordinary-", tmpdir = run_dir)
+  on.exit(unlink(draft), add = TRUE)
+  claim <- file.path(run_dir, ".judgmentllm-ordinary-claim-v1")
+  if (!file.create(draft) || !suppressWarnings(file.link(draft, claim))) {
+    stop(errorCondition("The selected folder could not safely claim an ordinary run.",
+      class = "rubricllm_project_storage_error", code = "project_publication_failed"))
+  }
+  if (scoring_may_have_project_profile(deadline)) scoring_blocked_ordinary_project()
 }
 
 scoring_publish_project <- function(project, run, deadline = NULL) {

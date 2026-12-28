@@ -44,6 +44,7 @@ scoring_test_receipt <- function(exit = 0L, id = scoring_test_id, mode = "live",
 }
 
 test_that("live scoring stages the original typed config and dispatches exactly one run", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir(pattern = "live caf\u00e9 & ")
   withr::local_dir(root)
   dir.create("inputs")
@@ -63,7 +64,7 @@ test_that("live scoring stages the original typed config and dispatches exactly 
   withr::local_envvar(OPENAI_API_KEY = "synthetic-unrelated-live-key")
   local_mocked_bindings(
     common_study_backend = function(...) FALSE,
-    discover_scoring_backend = function(executable, deadline = NULL) {
+    discover_scoring_backend = function(executable, managed = FALSE, deadline = NULL) {
       expect_identical(executable, "fixture")
       checked <<- checked + 1L
       list(executable = executable, version = "0.1.0a3")
@@ -185,6 +186,7 @@ grouped_test_status <- function(run, command, seal, partial = FALSE) {
 }
 
 test_that("managed bulk-live stages grouping and limits and preserves a rejected mode", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   spec <- live_test_spec("openai", "decisions", "bulk_live")
   spec$execution <- execution_spec(
@@ -220,6 +222,7 @@ test_that("managed bulk-live stages grouping and limits and preserves a rejected
 })
 
 test_that("grouped preparation proof governs recovery after a lost reply", {
+  local_direct_scoring_fixture()
   store <- file.path(withr::local_tempdir(), "original")
   spec <- live_test_spec()
   spec$execution <- execution_spec("live",
@@ -331,6 +334,7 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
 })
 
 test_that("the recovery-safe first call requires publication and retains a partial outcome", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   spec <- live_test_spec()
   spec$execution <- execution_spec("bulk_live",
@@ -401,6 +405,7 @@ test_that("the recovery-safe opt-in rejects unsupported requests before backend 
 })
 
 test_that("verified generative scoring defaults to one saved preparation and original start", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.jsonl", "rubric.json",
     execution = execution_spec("bulk_live", grouping = "grouped", cache_policy = "off"),
@@ -438,7 +443,10 @@ test_that("verified generative scoring defaults to one saved preparation and ori
       expect_identical(selected, backend)
       expect_identical(scoring_remaining_time(deadline), 3)
     },
-    read_scoring_run = function(location) location,
+    read_scoring_run = function(location, backend = NULL) {
+      expect_identical(backend$executable, "fixture")
+      location
+    },
     run_backend_process = function(...) stop("Unexpected legacy dispatch")
   )
   expect_identical(score_responses(spec, file.path(root, "saved"), timeout = 10), file.path(root, "saved"))
@@ -450,6 +458,7 @@ test_that("verified generative scoring defaults to one saved preparation and ori
 })
 
 test_that("saved Gemini preparation stops before dispatch when staging exhausts the deadline", {
+  local_direct_scoring_fixture()
   now <- 100
   stage <- stage_scoring_run
   run_dir <- file.path(withr::local_tempdir(), "run")
@@ -491,6 +500,7 @@ test_that("saved Gemini preparation stops before dispatch when staging exhausts 
 })
 
 test_that("an earlier backend or explicit opt-out preserves the generative wire and path", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.jsonl", "rubric.json",
     execution = execution_spec("live", grouping = "grouped"),
@@ -570,6 +580,7 @@ test_that("bound single-question scoring requires the reviewed OpenAI Decisions 
 })
 
 test_that("current bound OpenAI consoles need a result-compatible build before any start", {
+  local_direct_scoring_fixture()
   spec <- live_test_spec("openai", "decisions", "live")
   spec$execution <- execution_spec("live",
     request_grouping = list(mode = "auto", max_questions_per_request = 2L))
@@ -579,7 +590,7 @@ test_that("current bound OpenAI consoles need a result-compatible build before a
   calls <- list()
   local_mocked_bindings(
     prepare_grouped_decisions_run = function(...) list(run = run, backend = backend),
-    scoring_saved_handle = identity,
+    scoring_saved_handle = function(run, backend = NULL) run,
     scoring_lifecycle_target = function(...) list(run = run, backend = backend),
     run_backend_process = function(executable, args, ...) {
       calls <<- c(calls, list(args))
@@ -663,6 +674,7 @@ test_that("public auto grouping forwards custom mock fixtures in both live modes
 })
 
 test_that("bound auto grouping with a cap of one requires the original preparation identity", {
+  local_direct_scoring_fixture()
   spec <- live_test_spec()
   spec$execution <- execution_spec("live",
     request_grouping = list(mode = "auto", max_questions_per_request = 1L))
@@ -685,6 +697,7 @@ test_that("bound auto grouping with a cap of one requires the original preparati
 })
 
 test_that("grouped preparation never launches if the identity cannot be synchronized", {
+  local_direct_scoring_fixture()
   spec <- live_test_spec()
   spec$execution <- execution_spec("bulk_live",
     request_grouping = list(mode = "auto", max_questions_per_request = 2L))
@@ -778,6 +791,7 @@ test_that("partial, rejected, interrupted, and ambiguous runs retain distinct ha
 })
 
 test_that("live scoring scopes the explicit key and shields its output on failure and interruption", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   withr::local_envvar(GOOGLE_API_KEY = "synthetic-parent-higher",
                       GEMINI_API_KEY = "synthetic-parent-alias",

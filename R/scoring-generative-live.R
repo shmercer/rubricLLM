@@ -22,6 +22,10 @@ prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout =
   automatic_retry <- scoring_value(automatic_retry, "bool", "automatic_retry")
   deadline <- scoring_deadline(timeout)
   wire <- scoring_wire(spec, rebase = TRUE)
+  validate_original_scoring_wire(wire)
+  if (!is.null(progress) && !live_flag(progress)) {
+    stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
+  }
   named <- !is.null(run_dir)
   run_dir <- scoring_study_location(run_dir)
   project <- if (original_scoring_route(wire)) scoring_project_location(run_dir, backend, TRUE, deadline)
@@ -164,14 +168,18 @@ original_scoring_query <- function(target, command, extra = character(), max_byt
   report
 }
 
-stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = NULL,
-                                    automatic_retry = FALSE) {
-  report_progress <- scoring_work_progress(progress, "Scoring preparation")
-  if (!is.null(report_progress)) report_progress("Checking the local scoring contract")
+validate_original_scoring_wire <- function(wire) {
   if (!identical(wire$schema_version, 3L) || !original_scoring_route(wire) ||
       !credential_choice(wire$execution$mode, live_modes)) {
     scoring_invalid("spec", "requires a supported V3 live route")
   }
+}
+
+stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = NULL,
+                                    automatic_retry = FALSE) {
+  report_progress <- scoring_work_progress(progress, "Scoring preparation")
+  if (!is.null(report_progress)) report_progress("Checking the local scoring contract")
+  validate_original_scoring_wire(wire)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- discover_scoring_backend(backend, managed = TRUE, deadline = deadline)
   if (identical(wire$execution$cache_policy, "explicit")) {

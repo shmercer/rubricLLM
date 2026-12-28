@@ -137,6 +137,24 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
   automatic_retry <- scoring_value(automatic_retry, "bool", "automatic_retry")
   deadline <- scoring_deadline(timeout)
   wire <- scoring_wire(spec, rebase = TRUE)
+  mode <- wire$execution$mode
+  if (!credential_choice(mode, live_modes)) {
+    scoring_invalid("execution.mode", "must be explicitly set to 'live' or 'bulk_live'")
+  }
+  if (!is.null(progress) && !live_flag(progress)) {
+    stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
+  }
+  if (!is.null(recovery_safe)) recovery_safe <- scoring_value(recovery_safe, "bool", "recovery_safe")
+  if (isTRUE(recovery_safe) && (!is.null(api_key) || !is.null(mock_fixture))) {
+    if (identical(wire$schema_version, 3L)) {
+      scoring_invalid("credentials", "use the configured credential for sealed V3 execution")
+    }
+    stop("Bound Decisions uses configured session credentials. Omit api_key and mock_fixture.",
+         call. = FALSE)
+  }
+  fixture_args <- live_fixture_args(wire, mock_fixture)
+  provider <- if (wire$provider != "mock") wire$provider
+  if (!is.null(api_key)) api_key <- validate_explicit_backend_key(provider, api_key)
   run_dir <- scoring_study_location(run_dir)
   project <- if (
     (identical(wire$schema_version, 3L) && original_scoring_route(wire) && is.null(api_key) ||
@@ -182,16 +200,7 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
     message("The original scoring run already exists. Use resume_scoring() to continue it.")
     return(saved)
   }
-  mode <- wire$execution$mode
-  if (!credential_choice(mode, live_modes)) {
-    scoring_invalid("execution.mode", "must be explicitly set to 'live' or 'bulk_live'")
-  }
-  if (!is.null(progress) && !live_flag(progress)) {
-    stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
-  }
-  if (!is.null(recovery_safe)) {
-    recovery_safe <- scoring_value(recovery_safe, "bool", "recovery_safe")
-  } else if (identical(wire$schema_version, 3L) && original_scoring_route(wire) &&
+  if (is.null(recovery_safe) && identical(wire$schema_version, 3L) && original_scoring_route(wire) &&
              (wire$execution$cache_policy %||% "off") %in% c("off", "explicit") &&
              is.null(api_key) && is.null(mock_fixture)) {
     if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
@@ -206,9 +215,6 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
   }
   if (isTRUE(recovery_safe)) {
     if (identical(wire$schema_version, 3L)) {
-      if (!is.null(api_key) || !is.null(mock_fixture)) {
-        scoring_invalid("credentials", "use the configured credential for sealed V3 execution")
-      }
       run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
       run <- scoring_publish_project(project, run, deadline)
       resume_original_scoring(run, backend, deadline, progress)
@@ -222,9 +228,6 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
                                    project = project, reused_storage = reused_storage))
   }
   if (automatic_retry) scoring_invalid("automatic_retry", "requires managed generative live execution")
-  fixture_args <- live_fixture_args(wire, mock_fixture)
-  provider <- if (wire$provider != "mock") wire$provider
-  if (!is.null(api_key)) api_key <- validate_explicit_backend_key(provider, api_key)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire)) {
     ordinary_scoring_backend(backend, deadline)
@@ -304,8 +307,12 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FAL
                               reused_storage = FALSE, live_managed_retry = NULL) {
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   scoring_remaining_time(deadline)
-  if (!reused_storage && !dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
-    stop("Supply a new run directory with an existing parent.", call. = FALSE)
+  if (!reused_storage) {
+    if (is.null(managed) && is.null(live_managed_retry) && wire$provider != "mock") {
+      scoring_claim_ordinary_stage(run_dir, backend, deadline)
+    } else if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
+      stop("Supply a new run directory with an existing parent.", call. = FALSE)
+    }
   }
   store <- normalizePath(run_dir, winslash = "/", mustWork = TRUE)
   if (!is.null(managed) && !reused_storage) initialize_managed_scoring_store(backend, store, deadline)
