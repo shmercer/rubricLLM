@@ -22,9 +22,10 @@ pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)
 
 Run `install_backend()` again if setup reports a missing or damaged backend.
 For offline setup, pass the matching verified asset to
-`install_backend(bundle = "path/to/the-backend.zip")`. Existing studies can
-still use their reviewed historical installation through the explicit settings
-below.
+`install_backend(bundle = "path/to/the-backend.zip")`. Use the current verified
+backend for new managed runs. To reopen an earlier original, keep its recorded
+backend available. An explicit selection of an older backend for a new managed
+run gives upgrade instructions.
 
 With a backend that supports project references, pass an ordinary writable
 location inside your RStudio project as `run_dir`. JudgmentLLM manages private

@@ -229,8 +229,13 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
     batch_unsupported("Use batch_capacity with managed native Batch and omit the separate queue options.")
   }
   run_dir <- scoring_study_location(run_dir)
+  original_backend <- backend
   project <- if (original_scoring_route(wire) && identical(wire$prompt$structured_output, "native")) {
-    scoring_project_location(run_dir, backend, TRUE, deadline)
+    scoring_project_location(run_dir, backend, TRUE, deadline, allow_ordinary = function(selected) {
+      !automatic_retry && is.null(batch_capacity) &&
+        !identical(wire$execution$cache_policy, "explicit") &&
+        scoring_ordinary_backend_identity(selected, deadline)
+    })
   }
   if (!is.null(project)) {
     run_dir <- project$location$workspace
@@ -248,18 +253,18 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
     run_dir, project$backend, fingerprint, deadline)
   pending <- NULL
   if (dir.exists(run_dir) && !reused_storage) {
-    original <- scoring_matching_study(run_dir, wire, study_options, backend)
+    original <- scoring_matching_study(run_dir, wire, study_options, original_backend)
     if (is.null(original$batch)) {
       pending <- tryCatch({
-        scoring_batch_status(original, backend, deadline = deadline)
+        scoring_batch_status(original, original_backend, deadline = deadline)
         NULL
       }, rubricllm_backend_command_error = function(e) {
-        if (is.null(project) || !identical(e$category, "not_found") ||
+        if (is.null(project) || isTRUE(project$existing_only) || !identical(e$category, "not_found") ||
             !identical(original$outcome, "unknown") || file.exists(batch_submit_claim(original))) stop(e)
         scoring_verify_staged_configuration(original)
         original
       })
-      if (is.null(pending)) original <- read_scoring_run(run_dir, backend)
+      if (is.null(pending)) original <- read_scoring_run(run_dir, original_backend)
     }
     if (is.null(pending)) return(scoring_publish_project(project, original, deadline))
   }

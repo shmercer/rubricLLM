@@ -152,16 +152,26 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
     stop("Bound Decisions uses configured session credentials. Omit api_key and mock_fixture.",
          call. = FALSE)
   }
+  if (isTRUE(recovery_safe) && identical(wire$schema_version, 4L)) {
+    validate_grouped_decisions_wire(wire)
+  }
   fixture_args <- live_fixture_args(wire, mock_fixture)
   provider <- if (wire$provider != "mock") wire$provider
   if (!is.null(api_key)) api_key <- validate_explicit_backend_key(provider, api_key)
+  original_backend <- backend
   run_dir <- scoring_study_location(run_dir)
   project <- if (
     (identical(wire$schema_version, 3L) && original_scoring_route(wire) && is.null(api_key) ||
        identical(wire$schema_version, 4L) && grouped_decisions_route(wire) && wire$provider != "mock") &&
       is.null(mock_fixture) && !identical(recovery_safe, FALSE)
   ) {
-    scoring_project_location(run_dir, backend, TRUE, deadline)
+    scoring_project_location(run_dir, backend, TRUE, deadline, allow_ordinary = function(selected) {
+      is.null(recovery_safe) && !automatic_retry &&
+        !identical(wire$execution$cache_policy, "explicit") &&
+        scoring_ordinary_backend_identity(selected, deadline) &&
+        (identical(wire$schema_version, 4L) ||
+           !scoring_progress_capability(selected, "generative-original-live-v1", deadline))
+    })
   }
   if (!is.null(project)) {
     run_dir <- project$location$workspace
@@ -174,18 +184,20 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
   reused_storage <- !is.null(project) && scoring_recover_unstarted_stage(
     run_dir, backend, scoring_study_fingerprint(wire, automatic_retry), deadline)
   if (dir.exists(run_dir) && !reused_storage) {
-    saved <- scoring_matching_study(run_dir, wire, automatic_retry, backend)
+    saved <- scoring_matching_study(run_dir, wire, automatic_retry, original_backend)
     if (wire$schema_version == 3L && original_scoring_route(wire) &&
         (original_scoring_run(saved) || !identical(saved$outcome, "completed"))) {
-      saved <- reopen_original_scoring_preparation(saved, backend, deadline, automatic_retry,
+      saved <- reopen_original_scoring_preparation(saved, original_backend, deadline, automatic_retry,
                                                    project, wire)
     }
     if (grouped_decisions_handle(saved) && !result_sha256(saved$source_manifest_sha256)) {
       if (is.null(project) && !valid_grouped_decisions_identity(saved$preparation_identity)) {
         grouped_decisions_identity_error(saved)
       }
-      backend <- scoring_run_backend(saved, backend, deadline)
-      managed_pending <- !is.null(project) && identical(saved$outcome, "unknown")
+      backend <- scoring_run_backend(saved, original_backend, deadline)
+      managed_pending <- !is.null(project) && !isTRUE(project$existing_only) &&
+        identical(saved$outcome, "unknown") &&
+        backend_identity_matches(backend$managed, read_backend_pin(current_managed_backend_role))
       status <- tryCatch(scoring_lifecycle_call(c("runs", "status"), saved, backend, deadline = deadline),
         rubricllm_backend_command_error = function(e) {
           if (!managed_pending || !identical(e$category, "not_found")) stop(e)
@@ -236,7 +248,8 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
   } else {
     discover_scoring_backend(backend, deadline = deadline)
   }
-  if (identical(wire$schema_version, 4L) && grouped_decisions_route(wire) &&
+  if (!identical(recovery_safe, FALSE) && identical(wire$schema_version, 4L) &&
+      grouped_decisions_route(wire) &&
       common_study_backend(backend, deadline)) {
     fingerprint <- scoring_study_fingerprint(wire)
     if (is.null(wire$execution$request_grouping)) {
@@ -309,7 +322,8 @@ stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FAL
   scoring_remaining_time(deadline)
   if (!reused_storage) {
     if (is.null(project) && wire$provider != "mock") {
-      scoring_claim_ordinary_stage(run_dir, backend, deadline, managed = !is.null(managed))
+      if (!is.null(managed) || !is.null(live_managed_retry)) scoring_managed_upgrade()
+      scoring_claim_ordinary_stage(run_dir, backend, deadline)
     } else {
       if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
         stop("Supply a new run directory with an existing parent.", call. = FALSE)

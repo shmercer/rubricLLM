@@ -132,11 +132,7 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   scoring_run(run)
 }
 
-prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, common = FALSE,
-                                          report_progress = NULL,
-                                          deadline = scoring_deadline(timeout),
-                                          study_fingerprint = scoring_study_fingerprint(wire),
-                                          reused_storage = FALSE, project = NULL) {
+validate_grouped_decisions_wire <- function(wire) {
   independent <- independent_bound_decisions_spec(wire)
   if (!(grouped_decisions_spec(wire) || independent) ||
       (identical(wire$provider, "typesafe") && !jev_bound_decisions_route(wire)) ||
@@ -148,6 +144,15 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
       "Use live or bulk-live mode."
     ))
   }
+  independent
+}
+
+prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, common = FALSE,
+                                          report_progress = NULL,
+                                          deadline = scoring_deadline(timeout),
+                                          study_fingerprint = scoring_study_fingerprint(wire),
+                                          reused_storage = FALSE, project = NULL) {
+  independent <- validate_grouped_decisions_wire(wire)
   requested_managed <- is.list(backend) && !is.null(backend[["managed"]])
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- ordinary_scoring_backend(backend, deadline)

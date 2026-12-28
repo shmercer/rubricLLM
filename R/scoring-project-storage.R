@@ -22,7 +22,8 @@ scoring_project_command <- function(backend, command, run_dir, extra = character
   response$data
 }
 
-scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, deadline = NULL) {
+scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, deadline = NULL,
+                                     allow_ordinary = function(backend) FALSE) {
   run_dir <- path.expand(run_dir)
   # An existing authority-bearing legacy run stays on its original reader.
   legacy <- file.path(run_dir, c("authority.sqlite3", "registry.sqlite3", "authority/authority.sqlite3"))
@@ -30,25 +31,42 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
                                 follow = FALSE, fail = FALSE)$type)
   if (any(file.exists(legacy) & !dir.exists(legacy)) && !marker) return(NULL)
   selected <- if (is.list(backend)) backend$executable else backend
+  implicit <- implicit_backend_selection(selected)
   selected <- if (prepare || !is.null(selected) || marker) {
     ordinary_scoring_backend(selected, deadline)
   } else tryCatch(discover_scoring_backend(selected, managed = TRUE, deadline = deadline),
                   rubricllm_backend_timeout = function(e) stop(e), error = function(e) NULL)
   project_capable <- !is.null(selected) &&
     scoring_progress_capability(selected, "private-project-storage-v1", deadline)
-  # Historical consoles still stage directly after shared admission.
-  if (prepare && !project_capable && !marker) return(NULL)
   registry <- if (project_capable && !prepare) selected else
-    scoring_project_writer(selected, deadline, required = prepare && project_capable)
-  if (is.null(registry)) {
-    if (marker) {
-      stop("Select a JudgmentLLM backend that supports this project reference.", call. = FALSE)
-    }
-    return(NULL)
-  }
+    scoring_project_writer(selected, deadline, required = FALSE)
+  existing_only <- FALSE
   if (prepare) {
-    location <- scoring_project_command(registry, "project-reserve", run_dir, deadline = deadline)
+    if (!is.null(registry) && (implicit || identical(selected$executable, registry$executable))) {
+      selected <- registry
+      location <- scoring_project_command(registry, "project-reserve", run_dir, deadline = deadline)
+    } else {
+      # A current coordinator may find an earlier original. It must never
+      # allocate a new project on behalf of an explicitly selected old writer.
+      location <- if (!is.null(registry)) tryCatch(
+        scoring_project_command(registry, "project-reserve", run_dir, "--existing-only", deadline),
+        rubricllm_project_storage_error = function(e) {
+          if (!identical(e$code, "project_no_saved_original")) stop(e)
+          NULL
+        }
+      ) else if (project_capable) {
+        registry <- selected
+        scoring_project_command(registry, "project-find", run_dir, deadline = deadline)$location
+      } else if (marker) scoring_blocked_ordinary_project()
+      if (is.null(location) && allow_ordinary(selected)) return(NULL)
+      if (is.null(location)) scoring_managed_upgrade()
+      existing_only <- TRUE
+    }
   } else {
+    if (is.null(registry)) {
+      if (marker) scoring_blocked_ordinary_project()
+      return(NULL)
+    }
     location <- scoring_project_command(registry, "project-find", run_dir, deadline = deadline)$location
   }
   if (is.null(location)) return(NULL)
@@ -56,7 +74,20 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
       !result_string(location$project)) {
     stop("The saved project run location could not be verified.", call. = FALSE)
   }
-  list(location = location, backend = if (project_capable) selected else registry, registry = registry)
+  list(location = location, backend = selected, registry = registry, existing_only = existing_only)
+}
+
+scoring_managed_upgrade <- function() {
+  managed_backend_error(paste(
+    "New managed scoring runs require the current JudgmentLLM backend.",
+    "Run rubricLLM::install_backend() and remove or update any older explicit backend selection."
+  ))
+}
+
+scoring_ordinary_backend_identity <- function(backend, deadline = NULL) {
+  identity <- installed_backend_identity(backend, deadline)
+  is.list(identity) && is.null(managed_backend_pin(identity)) &&
+    !backend_identity_matches(identity, read_backend_pin(study_batch_backend_role))
 }
 
 scoring_project_writer <- function(producer, deadline, required = TRUE) {
@@ -111,11 +142,10 @@ scoring_may_have_project_profile <- function(deadline) {
   !is.na(fs::file_info(file.path(base, ".judgmentllm-projects"), follow = FALSE, fail = FALSE)$type)
 }
 
-scoring_claim_ordinary_stage <- function(run_dir, backend, deadline, managed = FALSE) {
+scoring_claim_ordinary_stage <- function(run_dir, backend, deadline) {
   registry <- scoring_project_writer(backend, deadline, required = FALSE)
   if (!is.null(registry) && scoring_progress_capability(registry, "ordinary-project-claim-v1", deadline)) {
-    claim <- scoring_project_command(registry, "project-claim-ordinary", run_dir,
-      if (managed) "--initialize-managed", deadline)
+    claim <- scoring_project_command(registry, "project-claim-ordinary", run_dir, deadline = deadline)
     if (!identical(normalizePath(claim$store, winslash = "/", mustWork = TRUE),
                    normalizePath(run_dir, winslash = "/", mustWork = TRUE))) scoring_blocked_ordinary_project()
     return(invisible(NULL))
@@ -123,14 +153,6 @@ scoring_claim_ordinary_stage <- function(run_dir, backend, deadline, managed = F
   if (scoring_may_have_project_profile(deadline)) scoring_blocked_ordinary_project()
   if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
     stop("Supply a new run directory with an existing parent.", call. = FALSE)
-  }
-  if (managed) {
-    # An older initializer requires an empty folder. Its exclusive authority
-    # lock also excludes a competing project reservation.
-    if (scoring_may_have_project_profile(deadline)) scoring_blocked_ordinary_project()
-    initialize_managed_scoring_store(backend, run_dir, deadline)
-    if (scoring_may_have_project_profile(deadline)) scoring_blocked_ordinary_project()
-    return(invisible(NULL))
   }
   draft <- tempfile(".rubric-ordinary-", tmpdir = run_dir)
   on.exit(unlink(draft), add = TRUE)
@@ -144,9 +166,11 @@ scoring_claim_ordinary_stage <- function(run_dir, backend, deadline, managed = F
 
 scoring_publish_project <- function(project, run, deadline = NULL) {
   if (is.null(project)) return(run)
-  catalog <- scoring_live_store(run)
-  scoring_project_command(project$registry, "project-publish", project$location$project,
-    c("--catalog", catalog, "--original-run", run$run_id), deadline)
+  if (!isTRUE(project$existing_only)) {
+    catalog <- scoring_live_store(run)
+    scoring_project_command(project$registry, "project-publish", project$location$project,
+      c("--catalog", catalog, "--original-run", run$run_id), deadline)
+  }
   attr(run, "project_location") <- project$location$project
   run
 }

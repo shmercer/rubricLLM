@@ -27,6 +27,7 @@ prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout =
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
   named <- !is.null(run_dir)
+  original_backend <- backend
   run_dir <- scoring_study_location(run_dir)
   project <- if (original_scoring_route(wire)) scoring_project_location(run_dir, backend, TRUE, deadline)
   if (!is.null(project)) {
@@ -42,8 +43,8 @@ prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout =
   if (!is.null(project)) scoring_recover_unstarted_stage(run_dir, backend,
     scoring_study_fingerprint(wire, automatic_retry), deadline)
   if (dir.exists(run_dir)) {
-    run <- scoring_matching_study(run_dir, wire, automatic_retry, backend)
-    run <- reopen_original_scoring_preparation(run, backend, deadline, automatic_retry,
+    run <- scoring_matching_study(run_dir, wire, automatic_retry, original_backend)
+    run <- reopen_original_scoring_preparation(run, original_backend, deadline, automatic_retry,
                                                project, wire)
     return(scoring_publish_project(project, run, deadline))
   }
@@ -251,12 +252,14 @@ reopen_original_scoring_preparation <- function(run, backend, deadline, automati
     run <- restore_scoring_live_receipt(run, project, wire, deadline)
   }
   if (original_scoring_run(run) && is.null(run$original_live$source_manifest_sha256)) {
+    backend <- scoring_run_backend(run, backend, deadline)
     config <- file.path(run$store, "scoring.json")
     if (!identical(digest::digest(config, algo = "sha256", file = TRUE),
                    run$original_live$configuration_file_sha256)) original_scoring_error(run)
     status <- tryCatch(scoring_lifecycle_call(c("runs", "status"), run, backend, deadline = deadline),
       rubricllm_backend_command_error = function(error) {
-        if (!identical(error$category, "not_found")) stop(error)
+        if (!identical(error$category, "not_found") ||
+            !backend_identity_matches(backend$managed, read_backend_pin(current_managed_backend_role))) stop(error)
         scoring_lifecycle_call(c("runs", "prepare"), run, backend,
           extra = c("--config", config, if (automatic_retry) "--automatic-retry"),
           timeout = scoring_remaining_time(deadline, run), deadline = deadline)

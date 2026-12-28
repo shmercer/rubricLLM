@@ -552,7 +552,7 @@ test_that("an explicit single-question baseline uses the original wire mode", {
   expect_identical(run$outcome, "completed")
 })
 
-test_that("bound single-question scoring requires the reviewed OpenAI Decisions build", {
+test_that("new bound Decisions require the current build before staging", {
   store <- file.path(withr::local_tempdir(), "store")
   spec <- live_test_spec("openai", "decisions", "live")
   local_mocked_bindings(
@@ -574,9 +574,8 @@ test_that("bound single-question scoring requires the reviewed OpenAI Decisions 
   expect_error(grouped_test_launch(spec, store), "requires explicit V4 auto grouping",
                class = "rubricllm_backend_command_error")
   spec$execution <- execution_spec("live", request_grouping = list(mode = "single"))
-  error <- expect_error(grouped_test_launch(spec, store), "does not match the reviewed",
-                        class = "rubricllm_backend_command_error")
-  expect_identical(error$category, "unsupported_capability")
+  expect_error(grouped_test_launch(spec, store), "require the current JudgmentLLM backend",
+               class = "rubricllm_managed_backend_unavailable")
   expect_false(dir.exists(store))
 })
 
@@ -616,7 +615,7 @@ test_that("current bound OpenAI consoles need a result-compatible build before a
   expect_identical(calls, rep(list(c("runs", "start", "--help"), c("installed-identity", "--json")), 4L))
 })
 
-test_that("both bound Jev groupings require a handoff-compatible build before staging", {
+test_that("both new bound Jev groupings require the current build before staging", {
   store <- file.path(withr::local_tempdir(), "store")
   spec <- live_test_spec("typesafe", "systemone", "live")
   spec$model <- "jev-1.14.0"
@@ -639,12 +638,11 @@ test_that("both bound Jev groupings require a handoff-compatible build before st
   )
   for (grouping in list(list(mode = "auto", max_questions_per_request = 2L), list(mode = "single"))) {
     spec$execution <- execution_spec("live", request_grouping = grouping)
-    error <- expect_error(grouped_test_launch(spec, store), "jev_decisions_results_backend",
-                          class = "rubricllm_backend_command_error")
-    expect_identical(error$category, "unsupported_capability")
+    expect_error(grouped_test_launch(spec, store), "require the current JudgmentLLM backend",
+                 class = "rubricllm_managed_backend_unavailable")
     expect_false(dir.exists(store))
   }
-  expect_identical(calls, rep("installed-identity", 2L))
+  expect_true(all(calls == "installed-identity"))
 })
 
 test_that("public auto grouping forwards custom mock fixtures in both live modes", {
@@ -888,19 +886,20 @@ test_that("only validated receipt tokens can match a selected credential", {
       reply
     }
   )
-  good <- score_responses(spec, file.path(root, "one"))
+  good <- score_responses(spec, file.path(root, "one"), recovery_safe = FALSE)
   expect_identical(good$outcome, "partial")
   expect_identical(good$run_id, scoring_test_id)
   expect_identical(good, read_scoring_run(good$store))
 
   reply$stderr <- '{"event":"diagnostic","message":"synthetic-receipt-alias"}'
-  error <- expect_error(score_responses(spec, file.path(root, "two")),
+  error <- expect_error(score_responses(spec, file.path(root, "two"), recovery_safe = FALSE),
                         class = "rubricllm_backend_output_invalid")
   expect_identical(error$run$outcome, "unknown")
   expect_false(grepl("synthetic-receipt-alias", paste(capture.output(str(error)), collapse = "")))
   reply$stderr <- ""
   reply$stdout <- sub('"command":"run"', '"command":"run","extra":"partial"', reply$stdout, fixed = TRUE)
-  expect_error(score_responses(spec, file.path(root, "three")), class = "rubricllm_backend_output_invalid")
+  expect_error(score_responses(spec, file.path(root, "three"), recovery_safe = FALSE),
+               class = "rubricllm_backend_output_invalid")
 
   reply <- scoring_test_receipt()
   error <- expect_error(live_run_outcome(reply, good, keys = scoring_test_id),
