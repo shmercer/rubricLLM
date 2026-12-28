@@ -104,7 +104,11 @@ jobs:
             wheel_name=$(jq -er --arg pin "$pin" '.[$pin].wheel' inst/compatibility.json)
             digest=$(jq -er --arg pin "$pin" '.[$pin].wheel_sha256' inst/compatibility.json)
             wheel="$build/wheel/$wheel_name"
-            mkdir -p "$build"
+            if [[ "$pin" == openai_decisions_results_backend || "$pin" == gemini_decisions_results_backend ]]; then
+              mkdir "$build"  # Never reuse an environment or bytecode from another check.
+            else
+              mkdir -p "$build"
+            fi
             (
               cd "$GITHUB_WORKSPACE/$pin"
               test "$(git rev-parse HEAD)" = "$commit"
@@ -209,6 +213,7 @@ jobs:
         if: ${{ !cancelled() && steps.r_install.outcome == 'success' }}
         run: |
           set -euo pipefail
+          export RUBRICLLM_CI_DECISIONS=1
           handoff="$RUNNER_TEMP/openai_decisions_results_backend"
           wheel="$handoff/wheel/$(jq -er '.openai_decisions_results_backend.wheel' inst/compatibility.json)"
           TMPDIR="$RUNNER_TEMP" R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \
@@ -219,6 +224,7 @@ jobs:
         timeout-minutes: 7
         run: |
           set -euo pipefail
+          export RUBRICLLM_CI_DECISIONS=1
           progress="$RUNNER_TEMP/gemini_decisions_results_backend"
           wheel="$progress/wheel/$(jq -er '.gemini_decisions_results_backend.wheel' inst/compatibility.json)"
           TMPDIR="$RUNNER_TEMP" R_LIBS="$RUNNER_TEMP/r-library" bash scripts/check-installed-backend.sh \

@@ -4,6 +4,7 @@ import csv
 import fcntl
 import json
 import os
+import re
 import runpy
 import select
 import signal
@@ -286,6 +287,7 @@ def check_bound(scripts, wheel, home, checkout):
     script = scripts / "check-bound-decisions-progress.R"
 
     def run(case, stderr=subprocess.PIPE):
+        started = monotonic()
         interactive = case.endswith("-gated") or case == "quiet"
         invocation = (["R", "--vanilla", "--interactive", "--no-echo", "--args"] if interactive
                       else ["Rscript", "--vanilla", script])
@@ -302,7 +304,11 @@ def check_bound(scripts, wheel, home, checkout):
                 # in one R process. Only its outer test deadline needs extra time.
                 recovery = case in ("recover-live-lost", "recover-bulk-lost")
                 stdout, remaining = child.communicate(timeout=60 if recovery else 45)
-                assert child.returncode == 0, (case, stdout[-600:], remaining)
+                if case == "independent":
+                    timing = re.search(rb"^Independent score [0-9]+[.][0-9]{2}s$", stdout, re.M)
+                    if timing:
+                        print(timing[0].decode(), flush=True)
+                assert child.returncode == 0, (case, child.returncode, monotonic() - started)
                 assert f"{case} checked original bound scoring outcome".encode() in stdout
                 lines = (early + (remaining or b"")).splitlines()
                 assert all(line.startswith(b"Scoring ") for line in lines), (case, lines)
@@ -320,7 +326,7 @@ def check_bound(scripts, wheel, home, checkout):
                 if child.poll() is None:
                     child.kill()
                     child.wait()
-        print(f"{case}: installed bound scoring check passed.", flush=True)
+        print(f"{case}: installed bound scoring check passed in {monotonic() - started:.2f}s.", flush=True)
 
     for case in ("live-gated", "bulk-gated", "quiet", "scripted", "independent",
                  "live-lost", "bulk-lost", "recover-live-lost", "recover-bulk-lost", "publish", "reopen"):

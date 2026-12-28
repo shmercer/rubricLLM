@@ -122,10 +122,12 @@ if (case %in% c("publish", "reopen")) {
         list(mode = "auto", max_questions_per_request = 12L)
       } else list(mode = "single")))
   progress <- switch(case, quiet = FALSE, scripted = NULL, if (!interactive()) TRUE)
+  started <- proc.time()[["elapsed"]]
   run <- tryCatch(withCallingHandlers(
     score_responses(spec, store, recovery_safe = TRUE, progress = progress, timeout = 30),
     message = function(m) stop("Progress called an R message handler.")
   ), rubricllm_backend_protocol_error = identity)
+  if (!grouped) cat(sprintf("Independent score %.2fs\n", proc.time()[["elapsed"]] - started))
   saved <- read_scoring_run(store)
   if (endsWith(case, "-lost")) {
     stopifnot(inherits(run, "rubricllm_backend_protocol_error"), run$exit_status == 79L,

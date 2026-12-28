@@ -37,8 +37,17 @@ elif [[ $# == 3 ]]; then
 elif [[ $# == 4 ]]; then
   extra=("$(realpath -- "$3")" "$(realpath -- "$4")")
 fi
-test_home=$(mktemp -d)
-trap 'rm -rf -- "$test_home"' EXIT
+driver=check-installed-backend.py
+if [[ ${RUBRICLLM_CI_DECISIONS-} == 1 ]]; then
+  # An interrupted check must leave its scratch intact and block reuse.
+  driver=ci-decisions.py
+  test_home="${RUNNER_TEMP:?}/rubricllm-decisions-active"
+  mkdir -m 700 -- "$test_home"
+  trap 'if [[ -f "$test_home/.reaped" ]]; then rm -rf -- "$test_home"; else echo "Unverified Decisions teardown. Retaining scratch." >&2; exit 1; fi' EXIT
+else
+  test_home=$(mktemp -d)
+  trap 'rm -rf -- "$test_home"' EXIT
+fi
 
 # Clear startup state before either the Python check or the R integration.
 env -i \
@@ -47,4 +56,4 @@ env -i \
   RUBRICLLM_TEST_NAMED_AUDIT_CONSOLE="${RUBRICLLM_TEST_NAMED_AUDIT_CONSOLE-}" \
   RUBRICLLM_TEST_OTHER_AUDIT_CONSOLE="${RUBRICLLM_TEST_OTHER_AUDIT_CONSOLE-}" \
   RUBRICLLM_TEST_SCORING_LEGACY_CONSOLE="${RUBRICLLM_TEST_SCORING_LEGACY_CONSOLE-}" \
-  "$venv/bin/python" -IB "$root/scripts/check-installed-backend.py" "$wheel" "${extra[@]}"
+  "$venv/bin/python" -IB "$root/scripts/$driver" "$wheel" "${extra[@]}"
