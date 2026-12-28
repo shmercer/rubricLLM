@@ -710,7 +710,7 @@ test_that("Sonnet rejects a same-version legacy build before dispatch", {
   run <- prepare_scoring_batch(spec, store)
   expect_error(submit_scoring_batch(run), "payload fingerprint",
                class = "rubricllm_scoring_batch_unsupported")
-  expect_identical(calls, c("batch", "installed-identity"))
+  expect_identical(calls, c("--version", "batch", "installed-identity"))
   expect_identical(read_scoring_run(store), run)
   expect_false(file.exists(batch_submit_claim(run)))
 })

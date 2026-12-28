@@ -78,6 +78,7 @@ test_that("terminal diagnostics are joined to original attempts at the verified 
 
   alias <- file.path(withr::local_tempdir(), "scratch-link")
   if (isTRUE(suppressWarnings(file.symlink(scratch, alias)))) {
+    withr::defer(fs::link_delete(alias))
     expect_identical(read(alias), ledger)
     link_outside <- TRUE
     expect_error(read(alias), "must resolve inside the audit run directory")

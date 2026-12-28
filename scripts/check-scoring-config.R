@@ -595,9 +595,9 @@ if (length(args) == 4L) {
     stop("Unknown installed backend check.", call. = FALSE)
   )
   live_reopen <- basename(args[[3L]]) == "check-live-scoring.R" && args[[4L]] == "reopen"
-  # The reopen fixture checks seven local calls, including the version check
+  # The reopen fixture checks eleven local calls, including the version check
   # when it first resolves the selected console.
-  run_installed_check(args[[1L]], args[[2L]], check, expected_launches = if (live_reopen) 7L)
+  run_installed_check(args[[1L]], args[[2L]], check, expected_launches = if (live_reopen) 11L)
   wait_console <- Sys.getenv("RUBRICLLM_TEST_BATCH_WAIT_CONSOLE")
   if (basename(args[[3L]]) == "check-batch-scoring.R" && nzchar(wait_console)) {
     root <- file.path(Sys.getenv("HOME"), "native batch-é")

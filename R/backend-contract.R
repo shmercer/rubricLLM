@@ -20,6 +20,10 @@ probe_backend_identity <- function(backend, deadline = NULL) {
 
 installed_backend_identity <- function(backend, deadline = NULL) {
   reply <- if (is.null(deadline)) probe_backend_identity(backend) else probe_backend_identity(backend, deadline)
+  parse_backend_identity(backend, reply)
+}
+
+parse_backend_identity <- function(backend, reply) {
   if (!identical(reply$status, 0L)) return(NULL)
   response <- tryCatch(jsonlite::parse_json(reply$stdout),
                        error = function(e) NULL, warning = function(w) NULL)

@@ -80,3 +80,23 @@ test_that("managed compatibility still checks the reviewed backend and platform"
   data$package_payload_sha256 <- strrep("c", 64)
   expect_error(verify_managed_backend(backend, pin), class = "rubricllm_managed_backend_unavailable")
 })
+
+test_that("only an explicit historical unknown command permits ordinary identity fallback", {
+  legacy <- list(version = "0.1.0a3")
+  reply <- list(status = 2L, stdout = paste0(
+    '{"schema_version":1,"command":"unknown","status":"error","run_id":null,',
+    '"run_status":null,"artifacts":{},"data":{},"error":{"category":"usage",',
+    '"message":"Invalid command arguments. Use the command\'s --help for usage.","retryable":false}}'
+  ))
+  local_mocked_bindings(probe_backend_identity = function(...) reply)
+  expect_true(scoring_ordinary_backend_identity(legacy))
+  expect_false(scoring_ordinary_backend_identity(list(version = "0.1.0a4")))
+  original <- reply$stdout
+  for (bad in c("{}", "{", sub("usage", "execution", original), sub("unknown", "installed-identity", original),
+                sub("false", "true", original), sub('"data":{}', '"data":[]', original, fixed = TRUE))) {
+    reply$stdout <- bad
+    expect_false(scoring_ordinary_backend_identity(legacy))
+  }
+  reply <- list(status = 1L, stdout = original)
+  expect_false(scoring_ordinary_backend_identity(legacy))
+})

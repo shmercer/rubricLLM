@@ -17,3 +17,4 @@
 ^.*\.tar\.gz$
 ^coverage$
 ^src/rubricllm-exec$
+^src/windows-retained-file\.exe$

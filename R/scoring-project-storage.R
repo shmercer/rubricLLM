@@ -85,7 +85,22 @@ scoring_managed_upgrade <- function() {
 }
 
 scoring_ordinary_backend_identity <- function(backend, deadline = NULL) {
-  identity <- installed_backend_identity(backend, deadline)
+  reply <- probe_backend_identity(backend, deadline)
+  # The earlier ordinary consoles predate installed-identity. Only their
+  # explicit unknown-command envelope means that the probe is absent.
+  if (identical(reply$status, 2L) && identical(backend$version, "0.1.0a3")) {
+    response <- tryCatch(jsonlite::parse_json(reply$stdout),
+                         error = function(e) NULL, warning = function(w) NULL)
+    empty <- structure(list(), names = character())
+    return(identical(response, list(
+      schema_version = 1L, command = "unknown", status = "error",
+      run_id = NULL, run_status = NULL, artifacts = empty, data = empty,
+      error = list(category = "usage",
+                   message = "Invalid command arguments. Use the command's --help for usage.",
+                   retryable = FALSE)
+    )))
+  }
+  identity <- parse_backend_identity(backend, reply)
   is.list(identity) && is.null(managed_backend_pin(identity)) &&
     !backend_identity_matches(identity, read_backend_pin(study_batch_backend_role))
 }

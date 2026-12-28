@@ -166,7 +166,7 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
       is.null(mock_fixture) && !identical(recovery_safe, FALSE)
   ) {
     scoring_project_location(run_dir, backend, TRUE, deadline, allow_ordinary = function(selected) {
-      is.null(recovery_safe) && !automatic_retry &&
+      (is.null(recovery_safe) || identical(wire$schema_version, 4L)) && !automatic_retry &&
         !identical(wire$execution$cache_policy, "explicit") &&
         scoring_ordinary_backend_identity(selected, deadline) &&
         (identical(wire$schema_version, 4L) ||

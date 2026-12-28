@@ -552,7 +552,7 @@ test_that("an explicit single-question baseline uses the original wire mode", {
   expect_identical(run$outcome, "completed")
 })
 
-test_that("new bound Decisions require the current build before staging", {
+test_that("independent Decisions reject a grouped-only historical build before staging", {
   store <- file.path(withr::local_tempdir(), "store")
   spec <- live_test_spec("openai", "decisions", "live")
   local_mocked_bindings(
@@ -574,8 +574,8 @@ test_that("new bound Decisions require the current build before staging", {
   expect_error(grouped_test_launch(spec, store), "requires explicit V4 auto grouping",
                class = "rubricllm_backend_command_error")
   spec$execution <- execution_spec("live", request_grouping = list(mode = "single"))
-  expect_error(grouped_test_launch(spec, store), "require the current JudgmentLLM backend",
-               class = "rubricllm_managed_backend_unavailable")
+  expect_error(grouped_test_launch(spec, store), "does not match the reviewed Decisions payload",
+               class = "rubricllm_backend_command_error")
   expect_false(dir.exists(store))
 })
 
@@ -615,7 +615,7 @@ test_that("current bound OpenAI consoles need a result-compatible build before a
   expect_identical(calls, rep(list(c("runs", "start", "--help"), c("installed-identity", "--json")), 4L))
 })
 
-test_that("both new bound Jev groupings require the current build before staging", {
+test_that("both bound Jev groupings reject a historical Gemini build before staging", {
   store <- file.path(withr::local_tempdir(), "store")
   spec <- live_test_spec("typesafe", "systemone", "live")
   spec$model <- "jev-1.14.0"
@@ -638,8 +638,8 @@ test_that("both new bound Jev groupings require the current build before staging
   )
   for (grouping in list(list(mode = "auto", max_questions_per_request = 2L), list(mode = "single"))) {
     spec$execution <- execution_spec("live", request_grouping = grouping)
-    expect_error(grouped_test_launch(spec, store), "require the current JudgmentLLM backend",
-                 class = "rubricllm_managed_backend_unavailable")
+    expect_error(grouped_test_launch(spec, store), "does not match the reviewed Decisions payload",
+                 class = "rubricllm_backend_command_error")
     expect_false(dir.exists(store))
   }
   expect_true(all(calls == "installed-identity"))
@@ -930,12 +930,16 @@ test_that("discovered managed scoring can recover its exact detached publication
   destination <- file.path(project, "detached")
   process <- run_backend_process
   lose_reply <- TRUE
-  publication_calls <- 0L
+  original_digest <- NULL
+  recoveries <- logical()
   local_mocked_bindings(run_backend_process = function(executable, args, ...) {
     result <- process(executable, args, ...)
     if (identical(head(args, 2L), c("results", "publish-decisions"))) {
-      publication_calls <<- publication_calls + 1L
-      if (lose_reply) backend_process_error("Lost publication reply.", "rubricllm_backend_timeout")
+      recoveries <<- c(recoveries, "--recover" %in% args)
+      if (lose_reply) {
+        original_digest <<- jsonlite::parse_json(result$stdout)$data$handoff_sha256
+        backend_process_error("Lost publication reply.", "rubricllm_backend_timeout")
+      }
     }
     result
   })
@@ -944,10 +948,15 @@ test_that("discovered managed scoring can recover its exact detached publication
   lose_reply <- FALSE
   digest <- publish_scoring_results(run, destination = destination, recover = TRUE, save_reference = TRUE)
   expect_identical(scoring_results(run)$handoff_sha256, digest)
-  expect_equal(publication_calls, 1L)
-  expect_error(publish_scoring_results(run, destination = file.path(project, "missing"),
-                                      recover = TRUE),
-               class = "rubricllm_result_reference_error")
+  expect_identical(digest, original_digest)
+  expect_identical(recoveries, c(FALSE, TRUE))
+  missing <- file.path(project, "missing")
+  unbound <- expect_error(publish_scoring_results(run, destination = missing, recover = TRUE),
+                          class = "rubricllm_backend_command_error")
+  expect_identical(unbound$category, "not_found")
+  expect_identical(unbound$exit_status, 2L)
+  expect_identical(recoveries, c(FALSE, TRUE, TRUE))
+  expect_false(file.exists(missing))
   blocked <- file.path(project, "blocked")
   dir.create(blocked)
   writeLines("earlier receipt", file.path(blocked, "handoff.json"))
@@ -959,6 +968,8 @@ test_that("discovered managed scoring can recover its exact detached publication
   regenerated <- publish_scoring_results(run, destination = recovered_dir, cut_id = failure$cut_id)
   expect_identical(scoring_results(run, regenerated, destination = recovered_dir)$results,
                    scoring_results(run)$results)
+  expect_identical(scoring_results(run, regenerated, destination = recovered_dir)$usage,
+                   scoring_results(run)$usage)
   expect_identical(readLines(file.path(blocked, "handoff.json")), "earlier receipt")
 
   fault_console <- Sys.getenv("PACKAGE_G_PUBLICATION_FAILURE_CONSOLE")

@@ -39,8 +39,10 @@ check_live_scoring <- function(backend, probe) {
   score_once <- function(spec, run_dir, ..., identity_probe = TRUE, project_probe = FALSE) {
     before <- length(readLines(receipts))
     result <- tryCatch(score_responses(spec, run_dir, ..., backend = backend, timeout = 30), error = identity)
-    expected <- c(if (project_probe) c("--version", "--capabilities"),
+    expected <- c(if (project_probe) c("--version", "--capabilities", "--version",
+                                    "installed-identity --managed --json", "installed-identity --json"),
                   "--version", if (identity_probe) "installed-identity --json",
+                  "--version", "installed-identity --managed --json",
                   "run --json --scoring-receipt")
     observed <- commands()
     observed <- observed[seq_along(observed) > before]
@@ -322,7 +324,7 @@ reopen_live_scoring <- function(backend, probe) {
   commands <- function() readLines(file.path(probe, "scoring-commands"))
   discovery <- commands()[seq_along(commands()) > launches]
   expected_discovery <- c("--version", "--version", "installed-identity --managed --json",
-                          rep(c("--version", "--capabilities"), 2L))
+                          rep(c("--version", "--capabilities", "--version", "installed-identity --managed --json"), 2L))
   if (!identical(discovery, expected_discovery)) {
     stop(sprintf("Unexpected commands during saved-run listing [%s].",
                  paste(discovery, collapse = ", ")), call. = FALSE)
