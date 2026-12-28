@@ -957,8 +957,19 @@ test_that("discovered managed scoring can recover its exact detached publication
   expect_identical(unbound$exit_status, 2L)
   expect_identical(recoveries, c(FALSE, TRUE, TRUE))
   expect_false(file.exists(missing))
+  if (.Platform$OS.type == "unix") {
+    shared <- file.path(project, "shared-export")
+    expect_true(dir.create(shared))
+    expect_true(Sys.chmod(shared, "0775", use_umask = FALSE))
+    refused <- expect_error(publish_scoring_results(run, destination = shared),
+                            class = "rubricllm_backend_command_error")
+    expect_identical(refused$category, "validation")
+    expect_match(conditionMessage(refused), "Keep the original run and receipt", fixed = TRUE)
+    expect_equal(as.integer(file.info(shared)$mode), as.integer(as.octmode("0775")))
+    expect_length(list.files(shared, all.files = TRUE, no.. = TRUE), 0L)
+  }
   blocked <- file.path(project, "blocked")
-  dir.create(blocked)
+  dir.create(blocked, mode = "0700")
   writeLines("earlier receipt", file.path(blocked, "handoff.json"))
   failure <- expect_error(publish_scoring_results(run, destination = blocked),
                           class = "rubricllm_backend_command_error")

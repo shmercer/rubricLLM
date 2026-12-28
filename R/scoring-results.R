@@ -508,6 +508,13 @@ decisions_results_call <- function(operation, run, backend, digest = NULL, desti
     if (!is.null(id) && !is.null(cut_id) && !identical(id, cut_id)) invalid()
     hint <- if (!is.null(id)) {
       sprintf("Recover the sealed cut with cut_id = \"%s\".", id)
+    } else if (publish && !is.null(destination) && identical(reply$status, 2L) &&
+               identical(response$run_id, run$run_id) && identical(response$error$category, "validation") &&
+               result_string(response$error$message) &&
+               startsWith(response$error$message, "Decisions export directory is not trusted.")) {
+      paste("The export folder or a parent failed a permission or link check.",
+            "Keep the original run and receipt. For a new export use a private folder.",
+            "For an existing export, keep the files unchanged and ask for recovery help.")
     } else if (publish && !is.null(destination)) {
       "Verify the receipt with recover = TRUE, or supply the original sealed cut_id."
     } else if (snapshot) "Check the saved preparation and retry publication when the local executor is idle." else
