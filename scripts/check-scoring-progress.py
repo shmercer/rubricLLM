@@ -298,7 +298,10 @@ def check_bound(scripts, wheel, home, checkout):
                                        preparing=b"Scoring opening the original preparation",
                                        wait_for_send=True)
                          if case.endswith("-gated") else b"")
-                stdout, remaining = child.communicate(timeout=45)
+                # Recovery checks status, three resumes and rejected publication
+                # in one R process. Only its outer test deadline needs extra time.
+                recovery = case in ("recover-live-lost", "recover-bulk-lost")
+                stdout, remaining = child.communicate(timeout=60 if recovery else 45)
                 assert child.returncode == 0, (case, stdout[-600:], remaining)
                 assert f"{case} checked original bound scoring outcome".encode() in stdout
                 lines = (early + (remaining or b"")).splitlines()
