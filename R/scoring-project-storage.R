@@ -36,6 +36,7 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
                   rubricllm_backend_timeout = function(e) stop(e), error = function(e) NULL)
   project_capable <- !is.null(selected) &&
     scoring_progress_capability(selected, "private-project-storage-v1", deadline)
+  # Historical consoles still stage directly after shared admission.
   if (prepare && !project_capable && !marker) return(NULL)
   registry <- if (project_capable && !prepare) selected else
     scoring_project_writer(selected, deadline, required = prepare && project_capable)
@@ -110,10 +111,11 @@ scoring_may_have_project_profile <- function(deadline) {
   !is.na(fs::file_info(file.path(base, ".judgmentllm-projects"), follow = FALSE, fail = FALSE)$type)
 }
 
-scoring_claim_ordinary_stage <- function(run_dir, backend, deadline) {
+scoring_claim_ordinary_stage <- function(run_dir, backend, deadline, managed = FALSE) {
   registry <- scoring_project_writer(backend, deadline, required = FALSE)
   if (!is.null(registry) && scoring_progress_capability(registry, "ordinary-project-claim-v1", deadline)) {
-    claim <- scoring_project_command(registry, "project-claim-ordinary", run_dir, deadline = deadline)
+    claim <- scoring_project_command(registry, "project-claim-ordinary", run_dir,
+      if (managed) "--initialize-managed", deadline)
     if (!identical(normalizePath(claim$store, winslash = "/", mustWork = TRUE),
                    normalizePath(run_dir, winslash = "/", mustWork = TRUE))) scoring_blocked_ordinary_project()
     return(invisible(NULL))
@@ -121,6 +123,14 @@ scoring_claim_ordinary_stage <- function(run_dir, backend, deadline) {
   if (scoring_may_have_project_profile(deadline)) scoring_blocked_ordinary_project()
   if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
     stop("Supply a new run directory with an existing parent.", call. = FALSE)
+  }
+  if (managed) {
+    # An older initializer requires an empty folder. Its exclusive authority
+    # lock also excludes a competing project reservation.
+    if (scoring_may_have_project_profile(deadline)) scoring_blocked_ordinary_project()
+    initialize_managed_scoring_store(backend, run_dir, deadline)
+    if (scoring_may_have_project_profile(deadline)) scoring_blocked_ordinary_project()
+    return(invisible(NULL))
   }
   draft <- tempfile(".rubric-ordinary-", tmpdir = run_dir)
   on.exit(unlink(draft), add = TRUE)

@@ -224,6 +224,10 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
     stop("`batch_capacity` needs basis 'total' or 'available' and a positive whole-number amount.",
          call. = FALSE)
   }
+  if (!is.null(batch_capacity) &&
+      (!is.null(queue_input_tokens) || !is.null(queue_utilization_percent))) {
+    batch_unsupported("Use batch_capacity with managed native Batch and omit the separate queue options.")
+  }
   run_dir <- scoring_study_location(run_dir)
   project <- if (original_scoring_route(wire) && identical(wire$prompt$structured_output, "native")) {
     scoring_project_location(run_dir, backend, TRUE, deadline)
@@ -283,8 +287,7 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   ordinary_cache <- ordinary && !is.null(managed) &&
     backend_ordinary_cache_feature(wire$provider, "batch") %in% features
   if (!is.null(batch_capacity)) {
-    if (is.null(managed) || (explicit && !ordinary_cache) ||
-        !is.null(queue_input_tokens) || !is.null(queue_utilization_percent)) {
+    if (is.null(managed) || (explicit && !ordinary_cache)) {
       batch_unsupported("Use batch_capacity with managed native Batch and omit the separate queue options.")
     }
     wire$execution$batch_capacity <- batch_capacity
@@ -325,7 +328,7 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   run <- pending %||% stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(),
                                       managed = managed, progress = report_progress,
                                       deadline = deadline, study_fingerprint = fingerprint,
-                                      reused_storage = reused_storage)
+                                      reused_storage = reused_storage, project = project)
   if (gemini && !dir.create(batch_gemini_marker(run, stream), mode = "0700", showWarnings = FALSE)) {
     stop(errorCondition("Could not record the Gemini preparation route.",
                         class = "rubricllm_run_storage_error", run = run))

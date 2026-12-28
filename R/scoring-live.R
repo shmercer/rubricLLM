@@ -215,7 +215,7 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
   }
   if (isTRUE(recovery_safe)) {
     if (identical(wire$schema_version, 3L)) {
-      run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
+      run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry, project)
       run <- scoring_publish_project(project, run, deadline)
       resume_original_scoring(run, backend, deadline, progress)
       saved <- read_scoring_run(run$store, backend)
@@ -253,7 +253,7 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
                                    reused_storage = reused_storage))
   }
   env <- backend_credential_env(provider, api_key)
-  run <- stage_scoring_run(wire, run_dir, backend, deadline = deadline)
+  run <- stage_scoring_run(wire, run_dir, backend, deadline = deadline, project = project)
   store <- run$store
   config <- file.path(store, "scoring.json")
   handle_path <- file.path(store, "run-handle.json")
@@ -304,18 +304,20 @@ score_responses <- function(spec, run_dir = NULL, backend = NULL, api_key = NULL
 stage_scoring_run <- function(wire, run_dir, backend, run_id = NULL, bound = FALSE,
                               managed = NULL, progress = NULL, deadline = NULL,
                               study_fingerprint = scoring_study_fingerprint(wire),
-                              reused_storage = FALSE, live_managed_retry = NULL) {
+                              reused_storage = FALSE, live_managed_retry = NULL, project = NULL) {
   run_dir <- path.expand(scoring_value(run_dir, "path", "run_dir"))
   scoring_remaining_time(deadline)
   if (!reused_storage) {
-    if (is.null(managed) && is.null(live_managed_retry) && wire$provider != "mock") {
-      scoring_claim_ordinary_stage(run_dir, backend, deadline)
-    } else if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
-      stop("Supply a new run directory with an existing parent.", call. = FALSE)
+    if (is.null(project) && wire$provider != "mock") {
+      scoring_claim_ordinary_stage(run_dir, backend, deadline, managed = !is.null(managed))
+    } else {
+      if (!dir.create(run_dir, mode = "0700", showWarnings = FALSE)) {
+        stop("Supply a new run directory with an existing parent.", call. = FALSE)
+      }
+      if (!is.null(managed)) initialize_managed_scoring_store(backend, run_dir, deadline)
     }
   }
   store <- normalizePath(run_dir, winslash = "/", mustWork = TRUE)
-  if (!is.null(managed) && !reused_storage) initialize_managed_scoring_store(backend, store, deadline)
   run <- scoring_run(list(
     schema_version = if (bound) 2L else 1L, store = store, backend_version = backend$version,
     provider = wire$provider, endpoint = wire$endpoint, model = wire$model, mode = wire$execution$mode,

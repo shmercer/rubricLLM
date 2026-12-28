@@ -47,7 +47,7 @@ prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout =
                                                project, wire)
     return(scoring_publish_project(project, run, deadline))
   }
-  run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
+  run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry, project)
   run <- scoring_publish_project(project, run, deadline)
   if (isTRUE(progress) || (is.null(progress) && rubric_interactive())) {
     message("Saved run: ", attr(run, "project_location") %||% run$store, " (", run$counts$planned_tasks, " planned assessments)")
@@ -176,7 +176,7 @@ validate_original_scoring_wire <- function(wire) {
 }
 
 stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = NULL,
-                                    automatic_retry = FALSE) {
+                                    automatic_retry = FALSE, project = NULL) {
   report_progress <- scoring_work_progress(progress, "Scoring preparation")
   if (!is.null(report_progress)) report_progress("Checking the local scoring contract")
   validate_original_scoring_wire(wire)
@@ -202,7 +202,8 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
   if (!is.null(report_progress)) report_progress("Staging the original inputs")
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(),
                            progress = report_progress, deadline = deadline,
-                           study_fingerprint = study_fingerprint, live_managed_retry = managed_retry)
+                           study_fingerprint = study_fingerprint, live_managed_retry = managed_retry,
+                           project = project)
   config <- file.path(run$store, "scoring.json")
   if (!is.null(report_progress)) report_progress("Sealing the original requests")
   remaining <- scoring_remaining_time(deadline, run)

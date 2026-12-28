@@ -99,7 +99,8 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   report_progress <- scoring_work_progress(progress, "Decisions preparation")
   target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout, common = common,
                                           report_progress = report_progress, deadline = deadline,
-                                          study_fingerprint = study_fingerprint, reused_storage = reused_storage)
+                                          study_fingerprint = study_fingerprint,
+                                          reused_storage = reused_storage, project = project)
   run <- scoring_publish_project(project, target$run, deadline)
   outcome_path <- file.path(run$store, "run-outcome.json")
   if (grouped_decisions_can_start(run, target$backend, deadline)) {
@@ -135,7 +136,7 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
                                           report_progress = NULL,
                                           deadline = scoring_deadline(timeout),
                                           study_fingerprint = scoring_study_fingerprint(wire),
-                                          reused_storage = FALSE) {
+                                          reused_storage = FALSE, project = NULL) {
   independent <- independent_bound_decisions_spec(wire)
   if (!(grouped_decisions_spec(wire) || independent) ||
       (identical(wire$provider, "typesafe") && !jev_bound_decisions_route(wire)) ||
@@ -168,7 +169,8 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
   }
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE,
                            managed = managed, progress = report_progress, deadline = deadline,
-                           study_fingerprint = study_fingerprint, reused_storage = reused_storage)
+                           study_fingerprint = study_fingerprint, reused_storage = reused_storage,
+                           project = project)
   seal_grouped_decisions_run(run, backend, common, report_progress, deadline)
 }
 

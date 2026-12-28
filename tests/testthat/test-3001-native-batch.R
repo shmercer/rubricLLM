@@ -8,6 +8,22 @@ batch_test_spec <- function(provider = "mock", endpoint = "synthetic", model = "
                execution = execution, prompt = prompt_spec(structured_output = "text"))
 }
 
+test_that("conflicting Batch capacity controls leave storage untouched", {
+  spec <- batch_test_spec("openai", "responses", "gpt-6-luna")
+  spec$prompt <- prompt_spec(structured_output = "native")
+  store <- file.path(withr::local_tempdir(), "unused")
+  local_mocked_bindings(
+    scoring_project_location = function(...) stop("unexpected storage discovery"),
+    ordinary_scoring_backend = function(...) stop("unexpected backend discovery")
+  )
+  for (queue in list(list(queue_input_tokens = 1000L), list(queue_utilization_percent = 60L))) {
+    expect_error(do.call(prepare_scoring_batch, c(list(
+      spec = spec, run_dir = store, batch_capacity = list(basis = "total", amount = 2000)
+    ), queue)), "omit the separate queue options", class = "rubricllm_scoring_batch_unsupported")
+    expect_false(file.exists(store))
+  }
+})
+
 batch_test_response <- function(args, accepted = 0L, unresolved = 0L,
                                 run_id = args[[match("--run", args) + 1L]],
                                 exit = 0L) {
