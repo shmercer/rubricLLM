@@ -914,7 +914,10 @@ test_that("discovered managed scoring can recover its exact detached publication
   withr::local_envvar(c(RUBRICLLM_BACKEND = NA))
   withr::local_path(dirname(executable))
   producer <- rubricllm_backend(managed = TRUE)$managed
-  project <- withr::local_tempdir(tmpdir = path.expand("~"))
+  # The mock uses a standalone managed store under a private test parent.
+  project <- tempfile(tmpdir = path.expand("~"))
+  stopifnot(dir.create(project, mode = "0700"))
+  withr::defer(unlink(project, recursive = TRUE))
   input <- file.path(project, "items.csv")
   write.csv(data.frame(item_id = "001", text = "The path stayed dry."), input, row.names = FALSE)
   rubric <- rubric_spec("water", "Water observations", list(
