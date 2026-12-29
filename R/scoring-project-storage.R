@@ -78,6 +78,8 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
 }
 
 scoring_managed_upgrade <- function() {
+  issue <- judgment_install_problem()
+  if (!is.null(issue)) managed_backend_error(issue)
   managed_backend_error(paste(
     "New managed scoring runs require the current JudgmentLLM backend.",
     "Run rubricLLM::install_backend() and remove or update any older explicit backend selection."

@@ -97,6 +97,9 @@ check_setup <- function(provider = NULL, executable = NULL,
 
 setup_backend_status <- function(backend) {
   if (inherits(backend, "rubricllm_backend_not_found")) {
+    if (isTRUE(backend$installation)) {
+      return(list(status = "unusable", message = conditionMessage(backend), version = NULL))
+    }
     missing <- identical(backend$source, "`PATH`")
     description <- if (missing) {
       "No JudgmentLLM installation was found."

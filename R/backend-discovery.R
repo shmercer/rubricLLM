@@ -128,9 +128,12 @@ find_backend_executable <- function(executable) {
     }
   } else {
     resolved <- resolve_backend_file(executable)
-    if (!is.null(resolved)) return(resolved)
+    if (!is.null(resolved)) return(judgment_check_selected(resolved))
   }
 
+  issue <- if (identical(source, "`PATH`")) judgment_install_problem()
+  if (!is.null(issue)) stop(errorCondition(issue, source = source, installation = TRUE,
+    class = "rubricllm_backend_not_found"))
   stop(errorCondition(
     sprintf(paste0("No usable JudgmentLLM executable found via %s. ",
                    "Point `rubricllm_backend(executable = ...)` at the console ",
