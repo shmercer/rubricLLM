@@ -287,7 +287,8 @@ test_that("timeout cleanup reaches a marked descendant after its leader exits", 
 
 test_that("managed discovery tries compatible PATH candidates and honors explicit selection", {
   withr::local_options(rubricllm.backend = NULL)
-  withr::local_envvar(RUBRICLLM_BACKEND = NA_character_)
+  # The mock consoles are synthetic paths outside any actual installation.
+  withr::local_envvar(c(RUBRICLLM_BACKEND = NA_character_, R_USER_DATA_DIR = withr::local_tempdir()))
   seen <- character()
   local_mocked_bindings(
     backend_path_locations = function() c("/old/console", "/compatible/console"),
@@ -325,7 +326,8 @@ test_that("saved managed discovery finds the recorded build through PATH", {
 
 test_that("new ordinary scoring prefers the current managed build even after the fallback on PATH", {
   withr::local_options(rubricllm.backend = NULL)
-  withr::local_envvar(RUBRICLLM_BACKEND = NA_character_)
+  # The mock consoles are synthetic paths outside any actual installation.
+  withr::local_envvar(c(RUBRICLLM_BACKEND = NA_character_, R_USER_DATA_DIR = withr::local_tempdir()))
   current <- list(version = "0.1.0a3", package_payload_sha256 = strrep("a", 64L),
                   ordinary_capability_contract_version = 1L)
   paths <- c("/fallback/console", "/current/console")
