@@ -231,28 +231,31 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   run_dir <- scoring_study_location(run_dir)
   original_backend <- backend
   project <- if (original_scoring_route(wire) && identical(wire$prompt$structured_output, "native")) {
-    scoring_project_location(run_dir, backend, TRUE, deadline, allow_ordinary = function(selected) {
+    scoring_project_location(run_dir, backend, TRUE, deadline, batch = TRUE, allow_ordinary = function(selected) {
       !automatic_retry && is.null(batch_capacity) &&
         !identical(wire$execution$cache_policy, "explicit") &&
         scoring_ordinary_backend_identity(selected, deadline)
     })
   }
-  if (!is.null(project)) {
+  fresh_project <- !is.null(project$selection)
+  authored_wire <- wire
+  if (!is.null(project) && !fresh_project) {
     run_dir <- project$location$workspace
     backend <- project$backend$executable
     lock <- scoring_preparation_lock(run_dir, deadline)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir,
+  if (fresh_project) backend <- project$backend$executable
+  if (!is.null(project) && !fresh_project) wire <- scoring_snapshot_project_sources(wire, run_dir,
     retain = !file.exists(file.path(run_dir, "scoring-study.json")))
   study_options <- list(automatic_retry, gemini_stream_result_file, max_job_requests,
                         max_job_input_bytes, queue_input_tokens, queue_utilization_percent,
                         batch_capacity)
   fingerprint <- scoring_study_fingerprint(wire, study_options)
-  reused_storage <- !is.null(project) && scoring_recover_unstarted_stage(
+  reused_storage <- !is.null(project) && !fresh_project && scoring_recover_unstarted_stage(
     run_dir, project$backend, fingerprint, deadline)
   pending <- NULL
-  if (dir.exists(run_dir) && !reused_storage) {
+  if (!fresh_project && dir.exists(run_dir) && !reused_storage) {
     original <- scoring_matching_study(run_dir, wire, study_options, original_backend)
     if (is.null(original$batch)) {
       pending <- tryCatch({
@@ -330,7 +333,21 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   roles <- if (stream) gemini_batch_stream_role else ordinary_gemini_batch_roles
   if (gemini) check_named_batch_audit_backend(backend, 4L, NULL, roles)
   if (!is.null(report_progress)) report_progress("Staging scoring inputs")
-  run <- pending %||% stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(),
+  run_id <- project$location$admitted_run_id %||% new_scoring_run_id()
+  batch_options <- c(options, if (gemini) "--enable-remote",
+                     if (stream) "--gemini-stream-result-file")
+  if (fresh_project) {
+    project <- scoring_reserve_validated_batch(project, wire, run_id, batch_options, deadline)
+    run_dir <- project$location$workspace
+    lock <- scoring_preparation_lock(run_dir, deadline)
+    on.exit(filelock::unlock(lock), add = TRUE)
+    if (file.exists(run_dir)) stop("The original is already being prepared. Reopen the same project.", call. = FALSE)
+    execution <- wire$execution
+    wire <- scoring_snapshot_project_sources(authored_wire, run_dir)
+    fingerprint <- scoring_study_fingerprint(wire, study_options)
+    wire$execution <- execution
+  }
+  run <- pending %||% stage_scoring_run(wire, run_dir, backend, run_id = run_id,
                                       managed = managed, progress = report_progress,
                                       deadline = deadline, study_fingerprint = fingerprint,
                                       reused_storage = reused_storage, project = project)
@@ -340,9 +357,7 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   }
   remaining <- min(timeout, scoring_remaining_time(deadline, run))
   response <- batch_call("prepare", run, backend,
-                         c("--config", file.path(run$store, "scoring.json"), fixture, options,
-                           if (gemini) "--enable-remote",
-                           if (stream) "--gemini-stream-result-file"),
+                         c("--config", file.path(run$store, "scoring.json"), fixture, batch_options),
                          timeout = remaining, deadline = deadline,
                          progress = progress, reporter = report_progress)
   if (response$status == "error") {
