@@ -6,6 +6,8 @@
 #'   Gemini v4 or v5 audit cut. Omit to reopen the reference from
 #'   `collect_scoring_batch(save_reference = TRUE)`. For Gemini V16 and V18,
 #'   supply the named cut ID for both partial and final results.
+#'   With a compatible managed backend and no settled reference, omission
+#'   reopens the sole verified saved cut. Supply an ID if several cuts exist.
 #' @param backend A verified JudgmentLLM console. Use the
 #'   `consolidated_native_batch_backend` for study runs. With `NULL`, use
 #'   [rubricllm_backend()] to discover the console. The shared build and the
@@ -142,7 +144,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
     stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
   report_progress <- batch_read_progress(progress)
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   openai <- batch_direct_responses(run)
   anthropic <- identical(run$mode, "batch_native") && batch_ordinary_anthropic(run)
   anthropic_waves <- anthropic && batch_anthropic_waves(run)
@@ -194,7 +196,7 @@ scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retri
   }
   if (missing(bundle_id)) {
     if (study && !include_retries && !file.exists(batch_result_reference_path(run)) &&
-        identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+        managed_saved_cut_payload(run$managed_backend_payload_sha256)) {
       chosen <- scoring_single_named_batch_cut(run, backend)
       if (is.null(chosen)) {
         batch_result_reference_error("Collect the original Batch before selecting a result cut.", run)

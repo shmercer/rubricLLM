@@ -1,10 +1,12 @@
 #' Prepare an original generative scoring run
 #'
 #' @inheritParams score_responses
-#' @return A saved `rubricllm_run` handle in the original directory.
-#' @details Select an explicit V3 `"live"` or `"bulk_live"` scoring specification
-#'   and the reviewed managed backend. Preparation uses the local V3 store
-#'   in `run_dir` and validates the exact route without reading credentials.
+#' @return A saved `rubricllm_run` handle for the original run.
+#' @details Select a `"live"` or `"bulk_live"` scoring specification and
+#'   a compatible JudgmentLLM installation. Preparation validates the exact route
+#'   without reading credentials. With private project storage, `run_dir`
+#'   is the project reference and JudgmentLLM keeps the original run in
+#'   private local storage. Use [list_scoring_runs()] if the reference is missing.
 #'   Use [resume_scoring()] to start or continue the same sealed work. The
 #'   backend preserves completed work and unresolved submissions. It sends
 #'   only eligible original requests. Keep the staged inputs, configuration
@@ -17,21 +19,39 @@
 #' @export
 prepare_scoring_live <- function(spec, run_dir = NULL, backend = NULL, timeout = NULL,
                                  progress = NULL, automatic_retry = FALSE) {
+  automatic_retry <- scoring_value(automatic_retry, "bool", "automatic_retry")
   deadline <- scoring_deadline(timeout)
   wire <- scoring_wire(spec, rebase = TRUE)
+  validate_original_scoring_wire(wire)
+  if (!is.null(progress) && !live_flag(progress)) {
+    stop("`progress` must be TRUE, FALSE, or NULL.", call. = FALSE)
+  }
   named <- !is.null(run_dir)
+  original_backend <- backend
   run_dir <- scoring_study_location(run_dir)
-  if (named) {
+  project <- if (original_scoring_route(wire)) scoring_project_location(run_dir, backend, TRUE, deadline)
+  if (!is.null(project)) {
+    run_dir <- project$location$workspace
+    backend <- project$backend
+  }
+  if (named || !is.null(project)) {
     lock <- scoring_preparation_lock(run_dir, deadline)
     on.exit(filelock::unlock(lock), add = TRUE)
   }
+  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir,
+    retain = !file.exists(file.path(run_dir, "scoring-study.json")))
+  if (!is.null(project)) scoring_recover_unstarted_stage(run_dir, backend,
+    scoring_study_fingerprint(wire, automatic_retry), deadline)
   if (dir.exists(run_dir)) {
-    run <- scoring_matching_study(run_dir, wire, automatic_retry)
-    return(reopen_original_scoring_preparation(run, backend, deadline))
+    run <- scoring_matching_study(run_dir, wire, automatic_retry, original_backend)
+    run <- reopen_original_scoring_preparation(run, original_backend, deadline, automatic_retry,
+                                               project, wire)
+    return(scoring_publish_project(project, run, deadline))
   }
-  run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry)
+  run <- stage_original_scoring(wire, run_dir, backend, deadline, progress, automatic_retry, project)
+  run <- scoring_publish_project(project, run, deadline)
   if (isTRUE(progress) || (is.null(progress) && rubric_interactive())) {
-    message("Saved run: ", run$store, " (", run$counts$planned_tasks, " planned assessments)")
+    message("Saved run: ", attr(run, "project_location") %||% run$store, " (", run$counts$planned_tasks, " planned assessments)")
   }
   run
 }
@@ -122,7 +142,7 @@ original_scoring_error <- function(run) {
 }
 
 original_scoring_target <- function(run, backend, deadline = NULL) {
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   if (!original_scoring_run(run)) original_scoring_error(run)
   target <- scoring_lifecycle_target(run, backend, inspect = TRUE, deadline = deadline)
   target$seal <- verify_original_scoring_reference(run, target$status)
@@ -149,17 +169,20 @@ original_scoring_query <- function(target, command, extra = character(), max_byt
   report
 }
 
-stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = NULL,
-                                    automatic_retry = FALSE) {
-  report_progress <- scoring_work_progress(progress, "Scoring preparation")
-  if (!is.null(report_progress)) report_progress("Checking the local scoring contract")
+validate_original_scoring_wire <- function(wire) {
   if (!identical(wire$schema_version, 3L) || !original_scoring_route(wire) ||
       !credential_choice(wire$execution$mode, live_modes)) {
     scoring_invalid("spec", "requires a supported V3 live route")
   }
+}
+
+stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = NULL,
+                                    automatic_retry = FALSE, project = NULL) {
+  report_progress <- scoring_work_progress(progress, "Scoring preparation")
+  if (!is.null(report_progress)) report_progress("Checking the local scoring contract")
+  validate_original_scoring_wire(wire)
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- discover_scoring_backend(backend, managed = TRUE, deadline = deadline)
-  identity <- backend$managed
   if (identical(wire$execution$cache_policy, "explicit")) {
     features <- backend_ordinary_capabilities(backend, deadline)
     if (!("ordinary-native-live" %in% features &&
@@ -180,17 +203,9 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
   if (!is.null(report_progress)) report_progress("Staging the original inputs")
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(),
                            progress = report_progress, deadline = deadline,
-                           study_fingerprint = study_fingerprint)
+                           study_fingerprint = study_fingerprint, live_managed_retry = managed_retry,
+                           project = project)
   config <- file.path(run$store, "scoring.json")
-  run$managed_backend_payload_sha256 <- identity$package_payload_sha256
-  run$original_live <- list(
-    reference_version = 1L,
-    configuration_file_sha256 = digest::digest(config, algo = "sha256", file = TRUE),
-    source_manifest_sha256 = NULL
-  )
-  if (managed_retry) run$original_live$catalog <- file.path(run$store, "authority")
-  path <- file.path(run$store, "run-handle.json")
-  write_live_handle(run, path)
   if (!is.null(report_progress)) report_progress("Sealing the original requests")
   remaining <- scoring_remaining_time(deadline, run)
   status <- scoring_lifecycle_call(c("runs", "prepare"), run, backend,
@@ -202,7 +217,55 @@ stage_original_scoring <- function(wire, run_dir, backend, deadline, progress = 
   run
 }
 
-reopen_original_scoring_preparation <- function(run, backend, deadline) {
+scoring_live_preparation_receipt <- function(run, configuration_sha256, backend, managed_retry) {
+  run$managed_backend_payload_sha256 <- backend$managed$package_payload_sha256
+  run$original_live <- list(reference_version = 1L, configuration_file_sha256 = configuration_sha256,
+                            source_manifest_sha256 = NULL)
+  if (managed_retry) run$original_live$catalog <- file.path(run$store, "authority")
+  run
+}
+
+restore_scoring_live_receipt <- function(run, project, wire, deadline) {
+  backend <- project$backend
+  authority <- c("authority", "authority.sqlite3", "authority-v1.json", "registry.sqlite3", "authority.lock")
+  if (!identical(project$location$state, "reserved") || !is.null(project$location$seal) ||
+      !is.null(run$managed_backend_payload_sha256) || !identical(run$outcome, "unknown") ||
+      !is.null(run$run_status) || !is.null(run$exit_status) || !is.null(run$counts) ||
+      !result_sha256(run$run_id) || !identical(run$backend_version, backend$version) ||
+      any(authority %in% list.files(run$store, all.files = TRUE)) ||
+      !all(vapply(c("provider", "endpoint", "model"), function(field) {
+        identical(wire[[field]], run[[field]])
+      }, logical(1))) || !identical(wire$execution$mode, run$mode)) original_scoring_error(run)
+  config <- scoring_verify_staged_configuration(run)
+  staged <- result_json(rubric_read_text(config, "Saved preparation"), "Saved preparation")
+  managed_retry <- scoring_progress_capability(backend, "managed-generative-live-retry-v1", deadline)
+  if (identical(isTRUE(staged$execution$original_only), managed_retry)) original_scoring_error(run)
+  run <- scoring_live_preparation_receipt(run, digest::digest(config, algo = "sha256", file = TRUE),
+                                           backend, managed_retry)
+  write_live_handle(run, file.path(run$store, "run-handle.json"))
+  run
+}
+
+reopen_original_scoring_preparation <- function(run, backend, deadline, automatic_retry,
+                                                project, wire) {
+  if (!is.null(project) && !original_scoring_run(run)) {
+    run <- restore_scoring_live_receipt(run, project, wire, deadline)
+  }
+  if (original_scoring_run(run) && is.null(run$original_live$source_manifest_sha256)) {
+    backend <- scoring_run_backend(run, backend, deadline)
+    config <- file.path(run$store, "scoring.json")
+    if (!identical(digest::digest(config, algo = "sha256", file = TRUE),
+                   run$original_live$configuration_file_sha256)) original_scoring_error(run)
+    status <- tryCatch(scoring_lifecycle_call(c("runs", "status"), run, backend, deadline = deadline),
+      rubricllm_backend_command_error = function(error) {
+        if (!identical(error$category, "not_found") ||
+            !backend_identity_matches(backend$managed, read_backend_pin(current_managed_backend_role))) stop(error)
+        scoring_lifecycle_call(c("runs", "prepare"), run, backend,
+          extra = c("--config", config, if (automatic_retry) "--automatic-retry"),
+          timeout = scoring_remaining_time(deadline, run), deadline = deadline)
+      })
+    return(save_original_scoring_seal(run, status))
+  }
   target <- original_scoring_target(run, backend, deadline)
   if (is.null(run$original_live$source_manifest_sha256)) {
     return(save_original_scoring_seal(target$run, target$status))

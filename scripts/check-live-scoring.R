@@ -36,17 +36,20 @@ check_live_scoring <- function(backend, probe) {
   on.exit(unlink(marker), add = TRUE)
   receipts <- file.path(probe, "launches")
   commands <- function() readLines(file.path(probe, "scoring-commands"))
-  score_once <- function(..., identity_probe = TRUE) {
+  score_once <- function(spec, run_dir, ..., identity_probe = TRUE, project_probe = FALSE) {
     before <- length(readLines(receipts))
-    result <- tryCatch(score_responses(..., backend = backend, timeout = 30), error = identity)
-    expected <- c("--version", if (identity_probe) "installed-identity --json",
+    result <- tryCatch(score_responses(spec, run_dir, ..., backend = backend, timeout = 30), error = identity)
+    expected <- c(if (project_probe) c("--version", "--capabilities", "--version",
+                                    "installed-identity --managed --json", "installed-identity --json"),
+                  "--version", if (identity_probe) "installed-identity --json",
+                  "--version", "installed-identity --managed --json",
                   "run --json --scoring-receipt")
     observed <- commands()
     observed <- observed[seq_along(observed) > before]
     if (!identical(observed, expected)) {
       detail <- if (inherits(result, "error")) conditionMessage(result) else result$outcome
-      stop(sprintf("Expected [%s], observed [%s]. Scoring returned %s",
-                   paste(expected, collapse = ", "), paste(observed, collapse = ", "), detail),
+      stop(sprintf("%s: expected [%s], observed [%s]. Scoring returned %s",
+                   run_dir, paste(expected, collapse = ", "), paste(observed, collapse = ", "), detail),
            call. = FALSE)
     }
     result
@@ -122,7 +125,7 @@ check_live_scoring <- function(backend, probe) {
   unavailable$endpoint <- "decisions"
   unavailable$model <- "gpt-6-luna"
   writeLines("configured-openai", marker)
-  original <- score_once(unavailable, "unavailable")
+  original <- score_once(unavailable, "unavailable", project_probe = TRUE)
   stopifnot(inherits(original, "rubricllm_backend_command_error"), original$exit_status == 1L,
             nzchar(original$run$run_id), identical(original$run, read_scoring_run("unavailable")),
             identical(Sys.getenv("OPENAI_API_KEY"), "synthetic-live-parent"),
@@ -224,7 +227,7 @@ check_bulk_scoring <- function(spec, backend, score_once, export) {
               "execution.bulk_limits.tokens_per_minute" %in%
                 vapply(rejected$data$issues, `[[`, "", "field"))
     if (production$provider == "openai") {
-      failure <- score_once(production, "unsupported-bulk")
+      failure <- score_once(production, "unsupported-bulk", project_probe = TRUE)
       stopifnot(inherits(failure, "rubricllm_backend_command_error"), failure$exit_status == 2L,
                 identical(failure$category, "unsupported_capability"), is.null(failure$run$run_id),
                 identical(failure$run$outcome, "failed"), identical(failure$run$mode, "bulk_live"),
@@ -318,6 +321,15 @@ reopen_live_scoring <- function(backend, probe) {
   launches <- length(readLines(receipts))
   handles <- list(complete, interrupted, accepted, bulk)
   found <- list_scoring_runs(root, backend = backend)
+  commands <- function() readLines(file.path(probe, "scoring-commands"))
+  discovery <- commands()[seq_along(commands()) > launches]
+  expected_discovery <- c("--version", "--version", "installed-identity --managed --json",
+                          rep(c("--version", "--capabilities", "--version", "installed-identity --managed --json"), 2L))
+  if (!identical(discovery, expected_discovery)) {
+    stop(sprintf("Unexpected commands during saved-run listing [%s].",
+                 paste(discovery, collapse = ", ")), call. = FALSE)
+  }
+  launches <- length(readLines(receipts))
   for (run in handles) {
     row <- found[found$location == run$store, ]
     stopifnot(nrow(row) == 1L, identical(row$verification, "unverifiable"),
@@ -331,7 +343,12 @@ reopen_live_scoring <- function(backend, probe) {
     stopifnot(inherits(blocked, "rubricllm_run_identity_error"), !file.exists(destination))
     stopifnot(identical(read_scoring_run(run$store), run))
   }
+  operations <- commands()[seq_along(commands()) > launches]
+  if (length(operations)) {
+    stop(sprintf("Unexpected commands after saved-run listing [%s].",
+                 paste(operations, collapse = ", ")), call. = FALSE)
+  }
   stopifnot(identical(length(readLines(receipts)), launches))
   check_no_live_sentinels(root)
-  cat("Fresh R reopened historical receipts; discovery and refused unsealed operations launched no console.\n")
+  cat("Fresh R reopened the original receipts. Listing used only version, identity and capability checks. Unsealed operations launched no console.\n")
 }

@@ -514,10 +514,12 @@ def check_ordinary_grouped_openai_decisions(scripts, wheel, home, checkout):
     else:
         phases = ("score", "results") if distinct_results else ("score", "recover", "results")
     for phase in phases:
+        started = time.monotonic()
         subprocess.run(["Rscript", "--vanilla", r_check, wrapper, phase,
                         "handoff" if handoff_results else "export",
                         "independent" if independent else "grouped"],
                        stdin=subprocess.DEVNULL, check=True, timeout=180)
+        print(f"Decisions {phase} {time.monotonic() - started:.2f}s", flush=True)
     sentinels = (b"synthetic-decisions-key", b"r89-unrelated-key")
     for path in home.rglob("*"):
         if path.is_file() and any(key in path.read_bytes() for key in sentinels):

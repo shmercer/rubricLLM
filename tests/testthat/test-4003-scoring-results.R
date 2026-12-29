@@ -32,7 +32,7 @@ test_that("saved result access checks only the selected console's exact build", 
   digest <- strrep("3", 64)
   calls <- character()
   local_mocked_bindings(
-    scoring_saved_handle = identity,
+    scoring_saved_handle = function(run, backend = NULL) run,
     decisions_result_reference_io = function(...) paste0("1:2 2:3\n", rubric_encode_json(
       c(decisions_result_reference_identity(run), list(handoff_sha256 = digest))
     )),

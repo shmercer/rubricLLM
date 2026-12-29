@@ -90,6 +90,7 @@ read_rubric_results <- function(path, export = NULL, na_string = "NA",
 
 result_file <- function(path) {
   path <- assessment_text(path, "path", 1L)
+  path <- windows_retained_path(path)
   if (!nzchar(path) || !file.exists(path) || dir.exists(path)) {
     stop("Supply a path to an existing local export file.", call. = FALSE)
   }

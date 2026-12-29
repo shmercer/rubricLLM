@@ -144,7 +144,7 @@ batch_wave_run_view <- function(run, response, success) {
 resume_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 60,
                                  deadline_seconds = 30, max_io_steps = 1024L, progress = NULL) {
   report_progress <- scoring_work_progress(progress, "Batch continuation")
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   batch_require_qualified_cache(run)
   if (!batch_original_waves(run)) {
     batch_unsupported("Resume requires an ordinary OpenAI Responses or Anthropic Messages Batch wave run.", run)

@@ -84,6 +84,7 @@ test_that("discovery keeps invalid and relocated records visible without backend
 })
 
 test_that("an interrupted bound run uses only the non-writing preparation proof", {
+  local_direct_scoring_fixture()
   project <- withr::local_tempdir()
   interrupted <- discovery_test_run(file.path(project, "interrupted"), outcome = "interrupted")
   interrupted$schema_version <- 2L
@@ -244,4 +245,15 @@ test_that("discovery leaves unreadable locations visible", {
   expect_identical(result$location, run$store)
   expect_identical(result$verification, "unreadable")
   expect_identical(result$run_id, NA_character_)
+})
+test_that("a protected project is listed once with its retained release handle", {
+  project <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
+  writeLines("retained older handle", file.path(project, "run-handle.json"))
+  protected <- saved_run_row(project, "verified")
+  protected$saved_original <- "original-local-id"
+  local_mocked_bindings(
+    scoring_project_rows = function(...) protected,
+    saved_run_locator = function(...) stop("The protected original already owns this path.")
+  )
+  expect_identical(list_scoring_runs(project), protected)
 })

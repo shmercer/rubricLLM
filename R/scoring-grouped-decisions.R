@@ -88,7 +88,8 @@ grouped_decisions_can_start <- function(run, backend, deadline = NULL) {
 
 score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mock_fixture, progress,
                                     common = FALSE, deadline = scoring_deadline(timeout),
-                                    study_fingerprint = scoring_study_fingerprint(wire)) {
+                                    study_fingerprint = scoring_study_fingerprint(wire),
+                                    project = NULL, reused_storage = FALSE) {
   if (!is.null(mock_fixture) || (!is.null(api_key) && (!common || wire$provider == "mock"))) {
     grouped_decisions_unsupported(
       if (common) "For sealed synthetic Decisions scoring, omit api_key and mock_fixture." else
@@ -98,8 +99,9 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   report_progress <- scoring_work_progress(progress, "Decisions preparation")
   target <- prepare_grouped_decisions_run(wire, run_dir, backend, timeout, common = common,
                                           report_progress = report_progress, deadline = deadline,
-                                          study_fingerprint = study_fingerprint)
-  run <- target$run
+                                          study_fingerprint = study_fingerprint,
+                                          reused_storage = reused_storage, project = project)
+  run <- scoring_publish_project(project, target$run, deadline)
   outcome_path <- file.path(run$store, "run-outcome.json")
   if (grouped_decisions_can_start(run, target$backend, deadline)) {
     response <- tryCatch(
@@ -130,10 +132,7 @@ score_grouped_decisions <- function(wire, run_dir, backend, api_key, timeout, mo
   scoring_run(run)
 }
 
-prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, common = FALSE,
-                                          report_progress = NULL,
-                                          deadline = scoring_deadline(timeout),
-                                          study_fingerprint = scoring_study_fingerprint(wire)) {
+validate_grouped_decisions_wire <- function(wire) {
   independent <- independent_bound_decisions_spec(wire)
   if (!(grouped_decisions_spec(wire) || independent) ||
       (identical(wire$provider, "typesafe") && !jev_bound_decisions_route(wire)) ||
@@ -145,6 +144,15 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
       "Use live or bulk-live mode."
     ))
   }
+  independent
+}
+
+prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, common = FALSE,
+                                          report_progress = NULL,
+                                          deadline = scoring_deadline(timeout),
+                                          study_fingerprint = scoring_study_fingerprint(wire),
+                                          reused_storage = FALSE, project = NULL) {
+  independent <- validate_grouped_decisions_wire(wire)
   requested_managed <- is.list(backend) && !is.null(backend[["managed"]])
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   backend <- ordinary_scoring_backend(backend, deadline)
@@ -166,16 +174,24 @@ prepare_grouped_decisions_run <- function(wire, run_dir, backend, timeout, commo
   }
   run <- stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(), bound = TRUE,
                            managed = managed, progress = report_progress, deadline = deadline,
-                           study_fingerprint = study_fingerprint)
+                           study_fingerprint = study_fingerprint, reused_storage = reused_storage,
+                           project = project)
+  seal_grouped_decisions_run(run, backend, common, report_progress, deadline)
+}
+
+seal_grouped_decisions_run <- function(run, backend, common, report_progress = NULL, deadline = NULL) {
+  managed <- run$managed_backend_payload_sha256
   handle_path <- file.path(run$store, "run-handle.json")
   config <- file.path(run$store, "scoring.json")
   guarded <- if (common || !is.null(managed)) {
     c("--expect-provider", run$provider, "--expect-endpoint", run$endpoint,
       "--expect-config-sha256", digest::digest(config, algo = "sha256", file = TRUE))
   }
-  identity <- scoring_lifecycle_call(c("runs", "prepare-identity"), run, backend, deadline = deadline)
-  run$preparation_identity <- identity$data$preparation_identity
-  write_live_handle(run, handle_path)
+  if (!valid_grouped_decisions_identity(run$preparation_identity)) {
+    identity <- scoring_lifecycle_call(c("runs", "prepare-identity"), run, backend, deadline = deadline)
+    run$preparation_identity <- identity$data$preparation_identity
+    write_live_handle(run, handle_path)
+  }
   receipts <- c("scoring.json", "run-handle.json")
   if (is.null(managed)) sync_grouped_receipts(run, receipts, deadline) else
     sync_managed_scoring_receipts(backend, run, receipts, deadline)

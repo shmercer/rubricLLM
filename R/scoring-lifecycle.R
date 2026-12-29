@@ -145,7 +145,7 @@
 #' @seealso [score_responses()], [read_scoring_run()]
 #' @export
 scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   if (!result_count(original_job_offset) || original_job_offset > .Machine$integer.max) {
     stop("`original_job_offset` must be a nonnegative integer.", call. = FALSE)
   }
@@ -254,7 +254,7 @@ resume_scoring <- function(run, backend = NULL, api_key = NULL, timeout = NULL,
       "--no-use-frozen-snapshot"
     }
   }
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   if (!is.null(max_new_requests) &&
       (!original_scoring_run(run) || !result_count(max_new_requests) ||
        max_new_requests < 1 || max_new_requests > .Machine$integer.max)) {
@@ -338,7 +338,7 @@ scoring_retry_args <- function(task_ids, retry_id, allow_completed) {
 #' @rdname scoring_status
 #' @export
 stop_scoring <- function(run, backend = NULL) {
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   if (run$mode == "batch_native") return(scoring_batch_execution_control(run, backend, "stop"))
   target <- scoring_lifecycle_target(run, backend)
   extra <- if (original_scoring_run(run) && scoring_progress_capability(
@@ -356,7 +356,7 @@ stop_scoring <- function(run, backend = NULL) {
 #' @rdname scoring_status
 #' @export
 cancel_scoring <- function(run, backend = NULL, api_key = NULL, timeout = NULL, progress = NULL) {
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   if (run$mode != "batch_native") {
     stop(errorCondition("Use stop_scoring() to stop local live or bulk-live scheduling.",
       class = "rubricllm_scoring_cancel_unsupported", run = run))
@@ -367,8 +367,8 @@ cancel_scoring <- function(run, backend = NULL, api_key = NULL, timeout = NULL, 
 scoring_identity_fields <- c("schema_version", "run_id", "backend_version", "provider", "endpoint", "model", "mode",
                              "managed_backend_payload_sha256")
 
-scoring_saved_handle <- function(run) {
-  if (!inherits(run, "rubricllm_run")) return(read_scoring_run(run))
+scoring_saved_handle <- function(run, backend = NULL) {
+  if (!inherits(run, "rubricllm_run")) return(read_scoring_run(run, backend))
   saved <- read_scoring_run(run[["store"]])
   if (!identical(unclass(run)[scoring_identity_fields], unclass(saved)[scoring_identity_fields]) ||
       !identical(original_scoring_run(run), original_scoring_run(saved)) ||

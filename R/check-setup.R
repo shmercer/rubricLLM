@@ -4,6 +4,7 @@
 #' offline. Use a trusted installation. Discovery follows [rubricllm_backend()]
 #' and prefers a compatible managed installation when available.
 #' The check reports problems with an explicitly selected console.
+#' An installed JudgmentLLM 0.1.0a3 can still be selected for an earlier run.
 #'
 #' @param provider Optional exact lowercase JudgmentLLM provider ID for a
 #'   local API-key presence check (see [check_llm_api_keys()]). The check uses
@@ -28,7 +29,10 @@
 #'     flags for its API-key variables. `authentication` and `route_access`
 #'     are both `"unknown"`, including when no provider is selected.}
 #'   }
-#' @details Build verification compares reported package metadata with
+#' @details When a console is available, `backend$kit` identifies the launcher.
+#'   `current` means the verified installation matches this platform's release.
+#'   Other values are `superseded`, `historical`, `external` and `unverified`.
+#'   Build verification compares reported package metadata with
 #'   the compatibility records. Wheel integrity and workflow-specific
 #'   compatibility require their own checks.
 #'   A credential presence result says only whether a variable is nonblank.
@@ -83,6 +87,10 @@ check_setup <- function(provider = NULL, executable = NULL,
                                     "Run rubricLLM::install_backend() to repair it.")
   }
   if (report$backend$status == "available") {
+    report$backend$kit <- judgment_selected_kit(backend$executable)
+    if (identical(report$backend$kit, "superseded")) {
+      report$backend$message <- judgment_launcher_update()
+    }
     report$build <- setup_build_status(backend, details)
     if (details) report$backend$executable <- backend$executable
   }
@@ -96,6 +104,9 @@ check_setup <- function(provider = NULL, executable = NULL,
 
 setup_backend_status <- function(backend) {
   if (inherits(backend, "rubricllm_backend_not_found")) {
+    if (isTRUE(backend$installation)) {
+      return(list(status = "unusable", message = conditionMessage(backend), version = NULL))
+    }
     missing <- identical(backend$source, "`PATH`")
     description <- if (missing) {
       "No JudgmentLLM installation was found."

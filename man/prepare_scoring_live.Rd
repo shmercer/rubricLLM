@@ -52,15 +52,17 @@ runs can report physical requests in flight and the observed peak.}
 \item{trait}{Optional trait identifying the original request group.}
 }
 \value{
-A saved \code{rubricllm_run} handle in the original directory.
+A saved \code{rubricllm_run} handle for the original run.
 }
 \description{
 Prepare an original generative scoring run
 }
 \details{
-Select an explicit V3 \code{"live"} or \code{"bulk_live"} scoring specification
-and the reviewed managed backend. Preparation uses the local V3 store
-in \code{run_dir} and validates the exact route without reading credentials.
+Select a \code{"live"} or \code{"bulk_live"} scoring specification and
+a compatible JudgmentLLM installation. Preparation validates the exact route
+without reading credentials. With private project storage, \code{run_dir}
+is the project reference and JudgmentLLM keeps the original run in
+private local storage. Use \code{\link[=list_scoring_runs]{list_scoring_runs()}} if the reference is missing.
 Use \code{\link[=resume_scoring]{resume_scoring()}} to start or continue the same sealed work. The
 backend preserves completed work and unresolved submissions. It sends
 only eligible original requests. Keep the staged inputs, configuration

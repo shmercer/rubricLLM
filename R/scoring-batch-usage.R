@@ -18,7 +18,9 @@
 #'   unverifiable settled reference raises an error. Supply an explicit ID
 #'   to select a historical OpenAI Batch v2, Anthropic Messages Batch v3
 #'   or Gemini Developer Batch v4 or v5 cut, including a partial cut.
-#'   Omit the ID to use the saved final named cut.
+#'   With a compatible managed backend, when no settled reference exists,
+#'   this function reopens the sole verified saved cut. If several cuts
+#'   are available, supply the ID of the cut you want.
 #'   [scoring_batch_provenance()] verifies the cut with the reviewed console
 #'   in the original store using the original receipt. Reopening is local
 #'   and requires no provider credentials. Use one cut per run for accounting.
@@ -48,9 +50,9 @@ scoring_batch_usage <- function(run, bundle_id = NULL, backend = NULL, include_r
                                 progress = NULL) {
   report_progress <- scoring_work_progress(progress, "Batch usage")
   if (missing(bundle_id) && !include_retries) {
-    run <- scoring_saved_handle(run)
+    run <- scoring_saved_handle(run, backend)
     if (batch_study_waves(run) && !file.exists(batch_result_reference_path(run)) &&
-        identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+        managed_saved_cut_payload(run$managed_backend_payload_sha256)) {
       bundle_id <- scoring_single_named_batch_cut(run, backend)
       if (is.null(bundle_id)) {
         batch_result_reference_error("Collect the original Batch before selecting a result cut.", run)

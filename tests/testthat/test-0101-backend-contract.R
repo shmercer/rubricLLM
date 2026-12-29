@@ -2,16 +2,17 @@ test_that("the installed CLI version line matches the bundled pin", {
   expect_identical(check_backend_version("judgmentllm 0.1.0a3\n"), "0.1.0a3")
   expect_identical(check_backend_version("judgmentllm 0.1.0a3\r\n"), "0.1.0a3")
   expect_identical(check_backend_version("judgmentllm 0.1.0a3"), "0.1.0a3")
+  expect_identical(check_backend_version("judgmentllm 0.1.0a4\n"), "0.1.0a4")
 })
 
 test_that("other versions receive an actionable compatibility error", {
   error <- expect_error(
-    check_backend_version("judgmentllm 0.1.0a4\n"),
-    "Unsupported JudgmentLLM version 0\\.1\\.0a4.*reviewed JudgmentLLM 0\\.1\\.0a3 wheel",
+    check_backend_version("judgmentllm 0.1.0a5\n"),
+    "Unsupported JudgmentLLM version 0\\.1\\.0a5.*reviewed JudgmentLLM wheel for 0\\.1\\.0a4 or 0\\.1\\.0a3",
     class = "rubricllm_unsupported_backend_version"
   )
-  expect_identical(error$version, "0.1.0a4")
-  expect_identical(error$expected_version, "0.1.0a3")
+  expect_identical(error$version, "0.1.0a5")
+  expect_identical(error$expected_version, c("0.1.0a4", "0.1.0a3"))
   expect_error(
     check_backend_version("judgmentllm 0.1.0a3+local\n"),
     class = "rubricllm_unsupported_backend_version"
@@ -78,4 +79,24 @@ test_that("managed compatibility still checks the reviewed backend and platform"
                class = "rubricllm_managed_backend_unavailable")
   data$package_payload_sha256 <- strrep("c", 64)
   expect_error(verify_managed_backend(backend, pin), class = "rubricllm_managed_backend_unavailable")
+})
+
+test_that("only an explicit historical unknown command permits ordinary identity fallback", {
+  legacy <- list(version = "0.1.0a3")
+  reply <- list(status = 2L, stdout = paste0(
+    '{"schema_version":1,"command":"unknown","status":"error","run_id":null,',
+    '"run_status":null,"artifacts":{},"data":{},"error":{"category":"usage",',
+    '"message":"Invalid command arguments. Use the command\'s --help for usage.","retryable":false}}'
+  ))
+  local_mocked_bindings(probe_backend_identity = function(...) reply)
+  expect_true(scoring_ordinary_backend_identity(legacy))
+  expect_false(scoring_ordinary_backend_identity(list(version = "0.1.0a4")))
+  original <- reply$stdout
+  for (bad in c("{}", "{", sub("usage", "execution", original), sub("unknown", "installed-identity", original),
+                sub("false", "true", original), sub('"data":{}', '"data":[]', original, fixed = TRUE))) {
+    reply$stdout <- bad
+    expect_false(scoring_ordinary_backend_identity(legacy))
+  }
+  reply <- list(status = 1L, stdout = original)
+  expect_false(scoring_ordinary_backend_identity(legacy))
 })

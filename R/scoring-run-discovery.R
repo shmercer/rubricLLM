@@ -8,8 +8,8 @@
 #' To reopen a verified run, choose its location and pass it to
 #' [read_scoring_run()].
 #'
-#' @param path An existing project directory, or the original directory of
-#'   one saved run.
+#' @param path A project or original run directory. Omit to see local saved
+#'   project runs and the default study folder.
 #' @param backend `NULL` for ordinary [rubricllm_backend()] discovery, or the
 #'   path or descriptor of a reviewed JudgmentLLM console.
 #' @param progress Logical scalar or `NULL` for interactive progress.
@@ -21,6 +21,11 @@
 #'   A verified Batch audit can report unresolved job submissions and terminal
 #'   job outcomes at that cut. A preparation proof alone leaves current
 #'   execution status and completed task counts as `NA`.
+#'   For projects that use private storage, `saved_original` is the local
+#'   identifier, `authority_bytes` shows retained bytes, and `recovery_path`
+#'   selects the original when its private record is available.
+#'   Provide the former path to locate a missing project. Opening the
+#'   recovery path does not start or resubmit work.
 #' @details Discovery is local and requires no credentials. It does not
 #'   resume, retry, collect, or start runs. A recognizable directory that
 #'   cannot be verified has an explanation in `detail`. Its `location`
@@ -42,18 +47,24 @@
 #'   from a portable export after moving files, use [read_rubric_results()].
 #' @export
 list_scoring_runs <- function(path = scoring_study_root(), backend = NULL, progress = NULL) {
-  if (missing(path) && !dir.exists(path)) return(saved_run_row()[FALSE, ])
+  projects <- scoring_project_rows(if (!missing(path)) path, backend)
+  if (missing(path) && !dir.exists(path)) return(projects)
   report_progress <- scoring_work_progress(progress, "Saved scoring runs")
   root <- path.expand(scoring_value(path, "path", "path"))
   root <- tryCatch(normalizePath(root, winslash = "/", mustWork = TRUE),
                    error = function(e) NA_character_, warning = function(w) NA_character_)
+  if ((is.na(root) || !dir.exists(root)) && nrow(projects)) return(projects)
   if (is.na(root) || !dir.exists(root) || identical(dirname(root), root)) {
     stop("Supply an existing project or run directory in `path`.", call. = FALSE)
   }
   locations <- saved_run_locations(root, report_progress)
-  if (!length(locations)) return(saved_run_row()[FALSE, ])
+  # A protected project record owns discovery even when an older unsealed
+  # handle was deliberately retained in the public directory.
+  protected <- projects$location[!is.na(projects$saved_original)]
+  locations <- setdiff(locations, vapply(protected, batch_path, ""))
+  if (!length(locations)) return(projects)
 
-  runs <- lapply(locations, saved_run_locator)
+  runs <- lapply(locations, saved_run_locator, backend = backend)
   usable <- vapply(runs, inherits, logical(1), "rubricllm_run")
   if (any(usable)) {
     inspect <- vapply(runs[usable], saved_run_can_inspect, logical(1))
@@ -65,7 +76,7 @@ list_scoring_runs <- function(path = scoring_study_root(), backend = NULL, progr
       saved_run_status_row(candidates[[index]], backend = selected, root = root)
     })
   }
-  result <- do.call(rbind, runs)
+  result <- rbind(do.call(rbind, runs), projects)
   rows <- which(result$verification == "verified")
   duplicates <- rows[duplicated(result[rows, c("location", "run_id")])]
   result <- result[!seq_len(nrow(result)) %in% duplicates, , drop = FALSE]
@@ -124,13 +135,14 @@ saved_run_locations <- function(root, progress = NULL) {
 }
 
 saved_run_real_path <- function(path) {
-  tryCatch(normalizePath(path, winslash = "/", mustWork = TRUE),
+  tryCatch(windows_retained_real_path(path),
            error = function(e) NA_character_, warning = function(w) NA_character_)
 }
 
 saved_run_row <- function(location = NA_character_, verification = "unverifiable",
                           detail = NA_character_) {
-  data.frame(
+  data.frame(saved_original = NA_character_, recovery_path = NA_character_,
+             authority_bytes = NA_real_,
     location = as.character(location), verification = verification, status = NA_character_,
     run_id = NA_character_, provider = NA_character_, model = NA_character_, mode = NA_character_,
     created_at = NA_character_, planned_tasks = NA_real_, completed_tasks = NA_real_,
@@ -138,7 +150,7 @@ saved_run_row <- function(location = NA_character_, verification = "unverifiable
   )
 }
 
-saved_run_locator <- function(location) {
+saved_run_locator <- function(location, backend = NULL) {
   if (!identical(saved_run_real_path(location), as.character(location)) ||
       file.access(location, mode = 5L) != 0L) {
     return(saved_run_row(location, "unreadable", "Could not read this directory."))
@@ -148,7 +160,7 @@ saved_run_locator <- function(location) {
     return(saved_run_row(location, "unreadable", "Could not read the saved run record."))
   }
   tryCatch(
-    read_scoring_run(location),
+    read_scoring_run(location, backend),
     rubricllm_run_location_mismatch = function(e) {
       saved_run_row(location, "location_mismatch", conditionMessage(e))
     },

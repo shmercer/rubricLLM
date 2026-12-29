@@ -18,7 +18,7 @@ score_responses(
   automatic_retry = FALSE
 )
 
-read_scoring_run(run_dir)
+read_scoring_run(run_dir, backend = NULL)
 
 \method{print}{rubricllm_run}(x, ...)
 }
@@ -65,14 +65,14 @@ runs can report physical requests in flight and the observed peak.}
 A \code{rubricllm_run} handle. It records the store, exact character run
 ID, backend version, requested route and mode, backend run state, exit
 status, and available result counts. A partial handle also inherits from
-\code{rubricllm_partial_run}. \code{read_scoring_run()} reads the saved handle using
-only R.
+\code{rubricllm_partial_run}. Use \code{read_scoring_run()} to reopen the original from
+its project directory.
 }
 \description{
 Score responses in a live or managed bulk-live JudgmentLLM run
 }
 \details{
-With the reviewed shared study console, V4 Decisions scoring
+With a compatible JudgmentLLM installation, Decisions scoring
 prepares offline and records the verified original seal before dispatch. After an
 interruption, reopen that directory with \code{\link[=read_scoring_run]{read_scoring_run()}} and use
 \code{\link[=scoring_status]{scoring_status()}} to verify the backend reference. Explicit continuation

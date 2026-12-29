@@ -7,8 +7,8 @@
 list_scoring_runs(path = scoring_study_root(), backend = NULL, progress = NULL)
 }
 \arguments{
-\item{path}{An existing project directory, or the original directory of
-one saved run.}
+\item{path}{A project or original run directory. Omit to see local saved
+project runs and the default study folder.}
 
 \item{backend}{\code{NULL} for ordinary \code{\link[=rubricllm_backend]{rubricllm_backend()}} discovery, or the
 path or descriptor of a reviewed JudgmentLLM console.}
@@ -24,6 +24,11 @@ admitted scores. \code{interrupted} records a reported local interruption.
 A verified Batch audit can report unresolved job submissions and terminal
 job outcomes at that cut. A preparation proof alone leaves current
 execution status and completed task counts as \code{NA}.
+For projects that use private storage, \code{saved_original} is the local
+identifier, \code{authority_bytes} shows retained bytes, and \code{recovery_path}
+selects the original when its private record is available.
+Provide the former path to locate a missing project. Opening the
+recovery path does not start or resubmit work.
 }
 \description{
 Find the saved rubricLLM runs in a selected project or run directory.

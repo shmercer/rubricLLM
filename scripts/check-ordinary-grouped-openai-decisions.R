@@ -133,6 +133,7 @@ if (phase == "score") {
   writeBin(study_text_bytes(paste0(context, "{{ rubric }}\n\n{{ output_instructions }}")), prompt)
 
   for (case in cases) {
+    started <- proc.time()[["elapsed"]]
     mode <- sub("-.*$", "", case)
     n <- request_count(case)
     spec <- scoring_spec("openai", "decisions", "gpt-6-luna", source_file, fixture$rubric,
@@ -183,6 +184,7 @@ if (phase == "score") {
     if (distinct_results && !endsWith(case, "uncertain")) {
       stopifnot(identical(keys_sent, question_keys))
     }
+    cat(sprintf("Decisions score %s %.2fs\n", case, proc.time()[["elapsed"]] - started))
   }
   cat("Public R launched OpenAI Decisions with the original #39 rubric.\n")
 } else if (phase == "recover" && independent) {

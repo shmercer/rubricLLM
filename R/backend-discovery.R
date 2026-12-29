@@ -101,7 +101,7 @@ verified_backend_console <- function(executable, managed, deadline = NULL) {
       class = "rubricllm_backend_version_failed", status = result$status
     ))
   }
-  version <- check_backend_version(result$stdout, pin$version)
+  version <- check_backend_version(result$stdout)
   backend <- list(executable = executable, version = version)
   if (managed) backend$managed <- verify_managed_backend(backend, deadline = deadline)
   backend
@@ -128,9 +128,20 @@ find_backend_executable <- function(executable) {
     }
   } else {
     resolved <- resolve_backend_file(executable)
-    if (!is.null(resolved)) return(resolved)
+    if (!is.null(resolved)) {
+      return(tryCatch(
+        judgment_check_selected(executable, resolved),
+        error = function(e) stop(errorCondition(
+          "The selected JudgmentLLM installation failed verification. Run install_backend() and clear the old selection. Keep your saved runs.",
+          source = source, installation = TRUE, class = "rubricllm_backend_not_found"
+        ))
+      ))
+    }
   }
 
+  issue <- if (identical(source, "`PATH`")) judgment_install_problem()
+  if (!is.null(issue)) stop(errorCondition(issue, source = source, installation = TRUE,
+    class = "rubricllm_backend_not_found"))
   stop(errorCondition(
     sprintf(paste0("No usable JudgmentLLM executable found via %s. ",
                    "Point `rubricllm_backend(executable = ...)` at the console ",

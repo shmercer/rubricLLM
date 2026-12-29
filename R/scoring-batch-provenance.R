@@ -91,7 +91,7 @@ scoring_batch_provenance <- function(run, bundle_id, backend = NULL, include_ret
   if (!is.null(report_progress)) report_progress("Verifying the saved Batch reference")
   if (!live_flag(include_retries)) stop("`include_retries` must be TRUE or FALSE.", call. = FALSE)
   original <- run
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   if (run$mode != "batch_native" || run$provider == "mock" || !batch_route(run)) {
     batch_unsupported(
       "Saved audit verification requires an OpenAI, Anthropic Messages or Gemini Developer native Batch run.",

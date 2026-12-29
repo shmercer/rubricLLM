@@ -20,7 +20,9 @@ directory as accepted by \code{\link[=read_scoring_run]{read_scoring_run()}}.}
 \item{bundle_id}{The exact ID of a published OpenAI v2, Anthropic v3 or
 Gemini v4 or v5 audit cut. Omit to reopen the reference from
 \code{collect_scoring_batch(save_reference = TRUE)}. For Gemini V16 and V18,
-supply the named cut ID for both partial and final results.}
+supply the named cut ID for both partial and final results.
+With a compatible managed backend and no settled reference, omission
+reopens the sole verified saved cut. Supply an ID if several cuts exist.}
 
 \item{backend}{A verified JudgmentLLM console. Use the
 \code{consolidated_native_batch_backend} for study runs. With \code{NULL}, use

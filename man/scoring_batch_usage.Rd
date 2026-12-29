@@ -67,7 +67,9 @@ Omit \code{bundle_id} to reopen the exact settled reference saved by
 unverifiable settled reference raises an error. Supply an explicit ID
 to select a historical OpenAI Batch v2, Anthropic Messages Batch v3
 or Gemini Developer Batch v4 or v5 cut, including a partial cut.
-Omit the ID to use the saved final named cut.
+  With a compatible managed backend, when no settled reference exists,
+  this function reopens the sole verified saved cut. If several cuts
+  are available, supply the ID of the cut you want.
 \code{\link[=scoring_batch_provenance]{scoring_batch_provenance()}} verifies the cut with the reviewed console
 in the original store using the original receipt. Reopening is local
 and requires no provider credentials. Use one cut per run for accounting.

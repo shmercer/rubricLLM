@@ -144,6 +144,85 @@ class ConsoleStartupTest(unittest.TestCase):
                 self.assertFalse((probe / "launches").exists())
 
 
+class DecisionsSupervisorTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def supervise(self, body):
+        # Only a new, single-purpose interpreter may adopt and signal workers.
+        before = """
+import runpy, subprocess, sys
+from pathlib import Path
+supervise = runpy.run_path(sys.argv[1])["supervise"]
+home = Path.cwd()
+def check():
+"""
+        program = before + body + "\nsupervise(home, check)\n"
+        return subprocess.run(
+            [sys.executable, "-IB", "-c", program, SCRIPTS / "ci-decisions.py"],
+            cwd=self.root, timeout=10, capture_output=True, text=True,
+        )
+
+    def test_clean_exit(self):
+        result = self.supervise('    subprocess.run([sys.executable, "-IB", "-c", "pass"], check=True)')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.root / ".reaped").is_file())
+
+    def test_timeout_reaps_detached_delayed_writer(self):
+        (self.root / "worker.py").write_text("""
+import os, signal, time
+from pathlib import Path
+assert os.getsid(0) == os.getpid()
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+Path("ready").touch()
+time.sleep(3)
+Path("late").touch()
+""")
+        (self.root / "parent.py").write_text("""
+import subprocess, sys
+subprocess.run([sys.executable, "-IB", "worker.py"], start_new_session=True, check=True)
+""")
+        result = self.supervise(
+            '    subprocess.run([sys.executable, "-IB", "parent.py"], timeout=1, check=True)'
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("TimeoutExpired", result.stderr)
+        self.assertTrue((self.root / "ready").is_file())
+        self.assertTrue((self.root / ".reaped").is_file())
+        self.assertFalse((self.root / "late").exists())
+
+    def test_leftover_worker_fails_otherwise_successful_driver(self):
+        result = self.supervise(
+            '    subprocess.Popen([sys.executable, "-IB", "-c", "import time; time.sleep(3)"],'
+            ' start_new_session=True)'
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("left workers running", result.stderr)
+        self.assertTrue((self.root / ".reaped").is_file())
+
+    def test_missing_teardown_proof_preserves_scratch_and_blocks_reuse(self):
+        # Simulate launcher exit without ever completing supervision.
+        (self.root / "bin").mkdir()
+        for name in ("python", "judgmentllm"):
+            (self.root / "bin" / name).symlink_to("/usr/bin/true")
+        wheel = self.root / "fixture.whl"
+        wheel.touch()
+        scratch = self.root / "rubricllm-decisions-active"
+        for attempt in range(2):
+            result = subprocess.run(
+                ["bash", SCRIPTS / "check-installed-backend.sh", wheel, self.root,
+                 "--bound-decisions-progress", self.root],
+                env={"PATH": os.defpath, "RUNNER_TEMP": str(self.root), "RUBRICLLM_CI_DECISIONS": "1"},
+                capture_output=True, timeout=5,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(scratch.is_dir())
+            if attempt == 0:
+                self.assertIn(b"Unverified Decisions teardown", result.stderr)
+                (scratch / "retained").touch(exist_ok=False)
+        self.assertTrue((scratch / "retained").exists())
+
+
 class GatedProgressObserverTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))

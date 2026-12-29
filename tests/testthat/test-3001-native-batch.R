@@ -8,6 +8,22 @@ batch_test_spec <- function(provider = "mock", endpoint = "synthetic", model = "
                execution = execution, prompt = prompt_spec(structured_output = "text"))
 }
 
+test_that("conflicting Batch capacity controls leave storage untouched", {
+  spec <- batch_test_spec("openai", "responses", "gpt-6-luna")
+  spec$prompt <- prompt_spec(structured_output = "native")
+  store <- file.path(withr::local_tempdir(), "unused")
+  local_mocked_bindings(
+    scoring_project_location = function(...) stop("unexpected storage discovery"),
+    ordinary_scoring_backend = function(...) stop("unexpected backend discovery")
+  )
+  for (queue in list(list(queue_input_tokens = 1000L), list(queue_utilization_percent = 60L))) {
+    expect_error(do.call(prepare_scoring_batch, c(list(
+      spec = spec, run_dir = store, batch_capacity = list(basis = "total", amount = 2000)
+    ), queue)), "omit the separate queue options", class = "rubricllm_scoring_batch_unsupported")
+    expect_false(file.exists(store))
+  }
+})
+
 batch_test_response <- function(args, accepted = 0L, unresolved = 0L,
                                 run_id = args[[match("--run", args) + 1L]],
                                 exit = 0L) {
@@ -372,6 +388,19 @@ test_that("Batch wait probe failures retain collection context and the original 
     result
   }
 
+  unresolved <- collect(errorCondition("fixture interrupt", class = "interrupt"), version)
+  expect_s3_class(unresolved, "rubricllm_scoring_interrupted")
+  expect_identical(unresolved$stage, "run_resolution")
+  expect_identical(unresolved$command, "batch collect")
+  expect_null(unresolved$run)
+  unresolved_timeout <- collect(errorCondition("fixture timeout",
+    class = c("rubricllm_backend_timeout", "rubricllm_backend_process_error")), version)
+  expect_identical(unresolved_timeout$stage, "run_resolution")
+  expect_null(unresolved_timeout$run)
+
+  # The verified earlier-console path has a direct registry. The subprocess
+  # stub below serves its original data without looking inside this fixture.
+  expect_true(file.create(file.path(run$store, "registry.sqlite3")))
   for (probe in list(version, help)) {
     interrupted <- collect(errorCondition("fixture interrupt", class = "interrupt"), probe)
     expect_identical(class(interrupted),
@@ -681,7 +710,7 @@ test_that("Sonnet rejects a same-version legacy build before dispatch", {
   run <- prepare_scoring_batch(spec, store)
   expect_error(submit_scoring_batch(run), "payload fingerprint",
                class = "rubricllm_scoring_batch_unsupported")
-  expect_identical(calls, c("batch", "installed-identity"))
+  expect_identical(calls, c("--version", "batch", "installed-identity"))
   expect_identical(read_scoring_run(store), run)
   expect_false(file.exists(batch_submit_claim(run)))
 })
@@ -715,7 +744,7 @@ for (model in c("claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6-luna")) {
     echo <- NULL
     status <- "partial"
     local_mocked_bindings(
-      scoring_saved_handle = function(run) saved,
+      scoring_saved_handle = function(run, backend = NULL) saved,
       check_anthropic_batch_scope = function(...) FALSE,
       scoring_run_backend = function(...) list(executable = "fixture", version = "0.1.0a3"),
       check_named_batch_audit_backend = function(...) NULL,

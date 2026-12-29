@@ -154,7 +154,7 @@ retry_scoring_batch <- function(run, item_ids = NULL, backend = NULL, api_key = 
   item_ids <- as.list(sort(unname(item_ids %||% character()), method = "radix"))
   inspection_progress <- scoring_work_progress(progress, "Batch retry")
   progress <- !is.null(inspection_progress)
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   batch_require_qualified_cache(run)
   study <- batch_study_waves(run)
   if (study && missing(timeout)) timeout <- 3600

@@ -46,8 +46,12 @@ Find the selected console and check its version and installed build identity
 offline. Use a trusted installation. Discovery follows \code{\link[=rubricllm_backend]{rubricllm_backend()}}
 and prefers a compatible managed installation when available.
 The check reports problems with an explicitly selected console.
+An installed JudgmentLLM 0.1.0a3 can still be selected for an earlier run.
 }
 \details{
+When a console is available, \code{backend$kit} identifies the launcher.
+\code{current} means the verified installation matches this platform's release.
+Other values are \code{superseded}, \code{historical}, \code{external} and \code{unverified}.
 Build verification compares reported package metadata with
 the compatibility records. Wheel integrity and workflow-specific
 compatibility require their own checks.

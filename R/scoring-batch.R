@@ -12,7 +12,7 @@
 #'   `gemini_batch_stream_backend` console through normal backend discovery or
 #'   `backend`. The envelope allows one 8 MiB result File and 512 KiB per
 #'   record. The one-job limit remains 16 members and 16 MiB of input on
-#'   a historical V19 backend. The consolidated backend prepares study
+#'   an older JudgmentLLM installation. Current JudgmentLLM versions prepare
 #'   Gemini runs with streamed result Files by default.
 #' @param max_job_requests,max_job_input_bytes Optional positive whole-number
 #'   targets for physical requests or encoded bytes per original job on the
@@ -66,11 +66,11 @@
 #'   message. If a write fails, free space at the reported location and
 #'   continue collection with the original saved run.
 #' @details The consolidated JudgmentLLM build supports ordinary Responses,
-#'   Messages and Gemini Developer study Batch. Preparation uses the same
+#'   Messages and Gemini Developer Batch. Preparation uses the same
 #'   public steps for one job and several jobs. JudgmentLLM partitions the
 #'   sealed input and reports the effective limits in local status.
 #'   Submit uses the normally configured provider key. The saved preparation
-#'   seal identifies the original work. Choose a private local run directory
+#'   seal identifies the original work. Choose a writable local project directory
 #'   for managed preparation. An unsupported location raises
 #'   `rubricllm_managed_storage_unsupported` with the backend's storage advice.
 #'
@@ -136,7 +136,7 @@
 #'   V16 allows a 64 KiB aggregate result File. Use
 #'   `gemini_stream_result_file = TRUE` for a new V19 preparation and
 #'   [collect_scoring_batch()] for original-job collection and download continuation.
-#'   Provider order adherence, performance at study scale and actual costs
+#'   Provider order adherence, performance on larger datasets and actual costs
 #'   remain unverified.
 #'   Other Anthropic Messages scope supports local preparation and status. Unsupported
 #'   routes or operations raise `rubricllm_scoring_batch_unsupported`.
@@ -202,25 +202,72 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
     stop("`gemini_stream_result_file` must be TRUE or FALSE.", call. = FALSE)
   }
   wire <- scoring_wire(spec, rebase = TRUE)
-  run_dir <- scoring_study_location(run_dir)
-  study_options <- list(automatic_retry, gemini_stream_result_file, max_job_requests,
-                        max_job_input_bytes, queue_input_tokens, queue_utilization_percent,
-                        batch_capacity)
-  fingerprint <- scoring_study_fingerprint(wire, study_options)
-  if (dir.exists(run_dir)) {
-    original <- scoring_matching_study(run_dir, wire, study_options)
-    if (is.null(original$batch)) {
-      scoring_batch_status(original, backend, deadline = deadline)
-      original <- read_scoring_run(run_dir)
-    }
-    return(original)
-  }
   if (!identical(wire$execution$mode, "batch_native") ||
       !batch_route(wire) ||
       !identical(wire$schema_version, if (wire$provider == "mock") 2L else 3L)) {
     batch_unsupported("Native Batch requires a supported rubric route and an explicit batch_native mode. Mock Batch requires schema version 2.")
   }
   fixture <- live_fixture_args(wire, mock_fixture)
+  options <- batch_study_options(max_job_requests, max_job_input_bytes,
+                                 queue_input_tokens, queue_utilization_percent)
+  if (wire$provider != "openai" &&
+      (!is.null(queue_input_tokens) || !is.null(queue_utilization_percent))) {
+    batch_unsupported("Input-token queue overrides apply to OpenAI Responses Batch.")
+  }
+  if (!is.null(batch_capacity) &&
+      (!is.list(batch_capacity) || length(batch_capacity) != 2L ||
+       !setequal(names(batch_capacity), c("basis", "amount")) ||
+       !result_string(batch_capacity$basis) ||
+       !batch_capacity$basis %in% c("total", "available") ||
+       !result_count(batch_capacity$amount) || batch_capacity$amount < 1 ||
+       batch_capacity$amount > 2^53 - 1)) {
+    stop("`batch_capacity` needs basis 'total' or 'available' and a positive whole-number amount.",
+         call. = FALSE)
+  }
+  if (!is.null(batch_capacity) &&
+      (!is.null(queue_input_tokens) || !is.null(queue_utilization_percent))) {
+    batch_unsupported("Use batch_capacity with managed native Batch and omit the separate queue options.")
+  }
+  run_dir <- scoring_study_location(run_dir)
+  original_backend <- backend
+  project <- if (original_scoring_route(wire) && identical(wire$prompt$structured_output, "native")) {
+    scoring_project_location(run_dir, backend, TRUE, deadline, allow_ordinary = function(selected) {
+      !automatic_retry && is.null(batch_capacity) &&
+        !identical(wire$execution$cache_policy, "explicit") &&
+        scoring_ordinary_backend_identity(selected, deadline)
+    })
+  }
+  if (!is.null(project)) {
+    run_dir <- project$location$workspace
+    backend <- project$backend$executable
+    lock <- scoring_preparation_lock(run_dir, deadline)
+    on.exit(filelock::unlock(lock), add = TRUE)
+  }
+  if (!is.null(project)) wire <- scoring_snapshot_project_sources(wire, run_dir,
+    retain = !file.exists(file.path(run_dir, "scoring-study.json")))
+  study_options <- list(automatic_retry, gemini_stream_result_file, max_job_requests,
+                        max_job_input_bytes, queue_input_tokens, queue_utilization_percent,
+                        batch_capacity)
+  fingerprint <- scoring_study_fingerprint(wire, study_options)
+  reused_storage <- !is.null(project) && scoring_recover_unstarted_stage(
+    run_dir, project$backend, fingerprint, deadline)
+  pending <- NULL
+  if (dir.exists(run_dir) && !reused_storage) {
+    original <- scoring_matching_study(run_dir, wire, study_options, original_backend)
+    if (is.null(original$batch)) {
+      pending <- tryCatch({
+        scoring_batch_status(original, original_backend, deadline = deadline)
+        NULL
+      }, rubricllm_backend_command_error = function(e) {
+        if (is.null(project) || isTRUE(project$existing_only) || !identical(e$category, "not_found") ||
+            !identical(original$outcome, "unknown") || file.exists(batch_submit_claim(original))) stop(e)
+        scoring_verify_staged_configuration(original)
+        original
+      })
+      if (is.null(pending)) original <- read_scoring_run(run_dir, original_backend)
+    }
+    if (is.null(pending)) return(scoring_publish_project(project, original, deadline))
+  }
   if (is.list(backend) && result_string(backend[["executable"]])) backend <- backend$executable
   native <- original_scoring_route(wire) && identical(wire$prompt$structured_output, "native")
   backend <- if (native) {
@@ -245,17 +292,8 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   ordinary_cache <- ordinary && !is.null(managed) &&
     backend_ordinary_cache_feature(wire$provider, "batch") %in% features
   if (!is.null(batch_capacity)) {
-    if (is.null(managed) || (explicit && !ordinary_cache) ||
-        !is.null(queue_input_tokens) || !is.null(queue_utilization_percent)) {
+    if (is.null(managed) || (explicit && !ordinary_cache)) {
       batch_unsupported("Use batch_capacity with managed native Batch and omit the separate queue options.")
-    }
-    if (!is.list(batch_capacity) || length(batch_capacity) != 2L ||
-        !setequal(names(batch_capacity), c("basis", "amount")) ||
-        !result_string(batch_capacity$basis) ||
-        !batch_capacity$basis %in% c("total", "available") ||
-        !result_count(batch_capacity$amount) ||
-        batch_capacity$amount < 1 || batch_capacity$amount > 2^53 - 1) {
-      stop("`batch_capacity` needs basis 'total' or 'available' and a positive whole-number amount.", call. = FALSE)
     }
     wire$execution$batch_capacity <- batch_capacity
   }
@@ -265,8 +303,13 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
     batch_unsupported("Explicit caching requires the verified managed Responses or Messages backend for offline preparation.")
   }
   timeout <- timeout %||% if (study) Inf else 30
-  options <- batch_study_options(wire, backend, max_job_requests, max_job_input_bytes,
-                                 queue_input_tokens, queue_utilization_percent, ordinary = ordinary)
+  if (length(options)) {
+    if (!batch_study_route(wire, ordinary = ordinary) ||
+        (wire$provider == "gemini" && !batch_gemini_native_spec(wire, ordinary = ordinary))) {
+      batch_unsupported("Job sizing requires ordinary Responses, Messages or native Gemini Developer Batch.")
+    }
+    check_named_batch_audit_backend(backend, 4L, NULL, study_batch_backend_role)
+  }
   stream <- gemini_stream_result_file && !study
   if (gemini_stream_result_file && study && !batch_gemini_native_spec(wire, ordinary = ordinary)) {
     batch_unsupported("Streamed result Files require native JSON Schema scoring on Gemini Developer Batch.")
@@ -287,10 +330,10 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   roles <- if (stream) gemini_batch_stream_role else ordinary_gemini_batch_roles
   if (gemini) check_named_batch_audit_backend(backend, 4L, NULL, roles)
   if (!is.null(report_progress)) report_progress("Staging scoring inputs")
-  run_id <- new_scoring_run_id()
-  run <- stage_scoring_run(wire, run_dir, backend, run_id = run_id, managed = managed,
-                           progress = report_progress, deadline = deadline,
-                           study_fingerprint = fingerprint)
+  run <- pending %||% stage_scoring_run(wire, run_dir, backend, run_id = new_scoring_run_id(),
+                                      managed = managed, progress = report_progress,
+                                      deadline = deadline, study_fingerprint = fingerprint,
+                                      reused_storage = reused_storage, project = project)
   if (gemini && !dir.create(batch_gemini_marker(run, stream), mode = "0700", showWarnings = FALSE)) {
     stop(errorCondition("Could not record the Gemini preparation route.",
                         class = "rubricllm_run_storage_error", run = run))
@@ -315,7 +358,7 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
   scoring_storage_advisory(estimate)
   if (!is.null(estimate)) attr(prepared, "storage_estimate") <- estimate
   if (!is.null(report_progress)) report_progress("Preparation sealed")
-  prepared
+  scoring_publish_project(project, prepared, deadline)
 }
 
 #' @rdname prepare_scoring_batch
@@ -326,7 +369,7 @@ submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = 
   deadline <- scoring_deadline(timeout)
   report_progress <- scoring_work_progress(progress, "Batch submission")
   if (!is.null(report_progress)) report_progress("Checking the saved run and original jobs")
-  run <- scoring_saved_handle(run)
+  run <- scoring_saved_handle(run, backend)
   batch_require_qualified_cache(run)
   if (!batch_execution_route(run)) {
     batch_unsupported("This run's route has no supported native Batch submission on the pinned backend.", run)
@@ -752,7 +795,7 @@ batch_manifest_path <- function(artifacts, run) {
 read_batch_sealed_json <- function(path, sha256, run) {
   invalid <- function() batch_protocol_error("Batch preparation", run)
   bytes <- tryCatch({
-    if (!identical(normalizePath(path, winslash = "/", mustWork = TRUE), path)) invalid()
+    if (!identical(windows_retained_real_path(path), path)) invalid()
     size <- audit_regular_file_size(path, "Batch preparation")
     if (size >= .Machine$integer.max) invalid()
     read_audit_bytes(path, size)

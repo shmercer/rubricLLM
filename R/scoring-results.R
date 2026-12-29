@@ -86,7 +86,7 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = NULL, 
   portable <- recover && !isTRUE(save_reference) && !is.null(destination) &&
     inherits(run, "rubricllm_run") && result_sha256(run$managed_backend_payload_sha256)
   if (!is.null(report_progress)) report_progress("Verifying the original run")
-  run <- decisions_results_handle(run, portable = portable)
+  run <- decisions_results_handle(run, portable = portable, backend = backend)
   managed <- !is.null(run$managed_backend_payload_sha256)
   save_reference <- save_reference %||% (managed && is.null(destination) && is.null(cut_id))
   if (!is.null(report_progress)) report_progress("Publishing or reopening the verified cut")
@@ -105,7 +105,7 @@ publish_scoring_results <- function(run, backend = NULL, save_reference = NULL, 
     }
     cut <- if (is.null(original)) {
       if (recover) {
-        if (identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+        if (managed_saved_cut_payload(backend$managed$package_payload_sha256)) {
           call_results("publish-decisions", run, backend, destination = destination,
                        recover_bound = TRUE)
         } else if (file.exists(file.path(destination, "handoff.json"))) {
@@ -156,12 +156,12 @@ scoring_results <- function(run, handoff_sha256, backend = NULL, destination = N
   }
   portable <- !missing(handoff_sha256) && !is.null(destination) &&
     inherits(run, "rubricllm_run") && result_sha256(run$managed_backend_payload_sha256)
-  run <- decisions_results_handle(run, portable = portable)
+  run <- decisions_results_handle(run, portable = portable, backend = backend)
   if (missing(handoff_sha256)) {
     if (!is.null(run$managed_backend_payload_sha256)) {
       record <- read_managed_scoring_reference(run, allow_missing = TRUE)
       if (is.null(record) && is.null(destination) &&
-          identical(run$managed_backend_payload_sha256, judgment_release()$payload_sha256)) {
+          managed_saved_cut_payload(run$managed_backend_payload_sha256)) {
         publish_scoring_results(run, backend = backend, recover = TRUE, progress = progress,
                                 timeout = timeout)
         record <- read_managed_scoring_reference(run, allow_missing = TRUE)
@@ -293,14 +293,14 @@ save_decisions_result_reference <- function(run, digest, snapshot) {
   invisible(NULL)
 }
 
-decisions_results_handle <- function(run, portable = FALSE) {
+decisions_results_handle <- function(run, portable = FALSE, backend = NULL) {
   if (portable) {
     if (is.null(run$run_id) || !live_run_identity(run$run_id, run$run_status) ||
         !valid_grouped_decisions_identity(run$preparation_identity) ||
         !result_string(run$store) || !fs::is_absolute_path(run$store)) {
       decisions_cut_invalid("Use the original sealed scoring handle for this export.")
     }
-  } else run <- scoring_saved_handle(run)
+  } else run <- scoring_saved_handle(run, backend)
   offline <- identical(run$provider, "mock") && identical(run$endpoint, "synthetic")
   if (!(bound_rubric_decisions_route(run) || offline) || !run$mode %in% live_modes) {
     decisions_results_unsupported(
@@ -508,6 +508,13 @@ decisions_results_call <- function(operation, run, backend, digest = NULL, desti
     if (!is.null(id) && !is.null(cut_id) && !identical(id, cut_id)) invalid()
     hint <- if (!is.null(id)) {
       sprintf("Recover the sealed cut with cut_id = \"%s\".", id)
+    } else if (publish && !is.null(destination) && identical(reply$status, 2L) &&
+               identical(response$run_id, run$run_id) && identical(response$error$category, "validation") &&
+               result_string(response$error$message) &&
+               startsWith(response$error$message, "Decisions export directory is not trusted.")) {
+      paste("The export folder or a parent failed a permission or link check.",
+            "Keep the original run and receipt. For a new export use a private folder.",
+            "For an existing export, keep the files unchanged and ask for recovery help.")
     } else if (publish && !is.null(destination)) {
       "Verify the receipt with recover = TRUE, or supply the original sealed cut_id."
     } else if (snapshot) "Check the saved preparation and retry publication when the local executor is idle." else

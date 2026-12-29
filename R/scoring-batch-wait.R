@@ -213,7 +213,9 @@
 #'   During backend selection or collection, local interruption raises
 #'   `rubricllm_scoring_interrupted` and a subprocess timeout raises
 #'   `rubricllm_backend_timeout`. Both carry the original run and the
-#'   `"batch collect"` command. Inspect
+#'   `"batch collect"` command once the saved run is verified. If local
+#'   verification is still in progress, the condition identifies that stage.
+#'   Inspect
 #'   [scoring_status()] after either condition and collect again from the
 #'   original store as needed.
 #' @seealso [submit_scoring_batch()], [scoring_status()]
@@ -246,10 +248,24 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   bounds <- c(deadline, polls, io,
               batch_wait_count(max_result_rows, "max_result_rows"))
   long_pass <- !is.null(wait_seconds) && (deadline_seconds %||% 30) > 30
-  run <- tryCatch(scoring_saved_handle(run), rubricllm_run_storage_error = function(e) {
-    if (long_pass) batch_wait_seconds(deadline_seconds, "deadline_seconds", maximum = 30)
-    stop(e)
-  })
+  run <- tryCatch(
+    scoring_saved_handle(run, backend),
+    rubricllm_run_storage_error = function(e) {
+      if (long_pass) batch_wait_seconds(deadline_seconds, "deadline_seconds", maximum = 30)
+      stop(e)
+    },
+    rubricllm_backend_timeout = function(e) {
+      e$command <- "batch collect"
+      e$stage <- "run_resolution"
+      e$run <- NULL
+      stop(e)
+    },
+    interrupt = function(e) {
+      stop(errorCondition("Collection was interrupted while verifying the saved run.",
+        class = c("rubricllm_scoring_interrupted", "interrupt"),
+        command = "batch collect", stage = "run_resolution"))
+    }
+  )
   batch_require_qualified_cache(run)
   if (!batch_execution_route(run)) {
     batch_unsupported("This run's route has no supported native Batch collector in rubricLLM.", run)
@@ -277,11 +293,11 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
       batch_unsupported("Use the saved study Batch run for collection and download recovery.", run)
     }
     wait <- wait_seconds %||% (if (advance_waves) 86400 else deadline_seconds %||% 30)
-    return(collect_study_batch(
+    return(with_batch_collection_context(run, collect_study_batch(
       run, backend, api_key, c("--wait", if (advance_waves) "--advance-waves",
                               duration, interval, bounds),
       wait + 60, progress, save_reference, advance_waves
-    ))
+    )))
   }
   stream <- batch_gemini_stream_run(run)
   if (gemini_retry_download && !stream) {
@@ -303,13 +319,13 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
       batch_unsupported(paste(route, "allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass."), run)
     }
     wait <- wait_seconds %||% (if (advance_waves) 86400 else deadline_seconds %||% 30)
-    return(collect_batch_waves(
+    return(with_batch_collection_context(run, collect_batch_waves(
       run, backend, api_key, c("--wait", if (advance_waves) "--advance-waves",
                               duration, interval, bounds),
       wait + 30, progress, save_reference,
       replay = !advance_waves && !is.null(wait_seconds) && wait_seconds > 60 &&
         is.null(deadline_seconds)
-    ))
+    )))
   }
   openai <- batch_ordinary_openai(run)
   openai_retry <- openai && dir.exists(openai_retry_directory(run))
@@ -347,7 +363,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
         (max_result_rows %||% 128L) > 128L) {
       batch_unsupported("Ordinary Anthropic Batch allows at most 30 seconds, 1,024 I/O steps and 128 result rows per pass.", run)
     }
-    backend <- scoring_run_backend(run, backend)
+    backend <- with_batch_collection_context(run, scoring_run_backend(run, backend))
     if (legacy_haiku) {
       if (!is.null(run$batch$create_proof_sha256)) batch_protocol_error("Batch receipt", run)
       if (is.null(run$batch$create_receipt)) {
@@ -361,7 +377,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   }
   gemini <- batch_gemini_route(run)
   if (gemini) {
-    backend <- scoring_run_backend(run, backend)
+    backend <- with_batch_collection_context(run, scoring_run_backend(run, backend))
     check_gemini_batch_run(run, backend)
     if (!dir.exists(batch_submit_claim(run))) {
       stop(errorCondition("Collection requires the original submission claim.",
@@ -389,7 +405,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   proof_required <- openai || (anthropic && !legacy_haiku)
   proof_args <- character()
   if (proof_required) {
-    if (openai) backend <- scoring_run_backend(run, backend)
+    if (openai) backend <- with_batch_collection_context(run, scoring_run_backend(run, backend))
     # A local selection can exist before admission. Use the retry-capable pin
     # for that store, then let the verified reply identify any follow-up jobs.
     roles <- if (anthropic_retry) anthropic_retry_backend_role else if (openai_retry) {
@@ -487,6 +503,23 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   }
   attr(response, "run") <- run
   response
+}
+
+with_batch_collection_context <- function(run, operation) {
+  tryCatch(
+    operation,
+    rubricllm_backend_timeout = function(e) {
+      e$command <- "batch collect"
+      e$run <- e$run %||% run
+      stop(e)
+    },
+    interrupt = function(e) {
+      if (inherits(e, "rubricllm_scoring_interrupted") && !is.null(e$run)) stop(e)
+      stop(errorCondition("The Batch collection was interrupted. Inspect the original store.",
+        class = c("rubricllm_scoring_interrupted", "interrupt"),
+        command = "batch collect", run = run))
+    }
+  )
 }
 
 batch_wait_seconds <- function(value, field, maximum = Inf) {

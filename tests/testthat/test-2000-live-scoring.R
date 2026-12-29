@@ -44,6 +44,7 @@ scoring_test_receipt <- function(exit = 0L, id = scoring_test_id, mode = "live",
 }
 
 test_that("live scoring stages the original typed config and dispatches exactly one run", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir(pattern = "live caf\u00e9 & ")
   withr::local_dir(root)
   dir.create("inputs")
@@ -63,7 +64,7 @@ test_that("live scoring stages the original typed config and dispatches exactly 
   withr::local_envvar(OPENAI_API_KEY = "synthetic-unrelated-live-key")
   local_mocked_bindings(
     common_study_backend = function(...) FALSE,
-    discover_scoring_backend = function(executable, deadline = NULL) {
+    discover_scoring_backend = function(executable, managed = FALSE, deadline = NULL) {
       expect_identical(executable, "fixture")
       checked <<- checked + 1L
       list(executable = executable, version = "0.1.0a3")
@@ -185,6 +186,7 @@ grouped_test_status <- function(run, command, seal, partial = FALSE) {
 }
 
 test_that("managed bulk-live stages grouping and limits and preserves a rejected mode", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   spec <- live_test_spec("openai", "decisions", "bulk_live")
   spec$execution <- execution_spec(
@@ -220,6 +222,7 @@ test_that("managed bulk-live stages grouping and limits and preserves a rejected
 })
 
 test_that("grouped preparation proof governs recovery after a lost reply", {
+  local_direct_scoring_fixture()
   store <- file.path(withr::local_tempdir(), "original")
   spec <- live_test_spec()
   spec$execution <- execution_spec("live",
@@ -331,6 +334,7 @@ test_that("grouped preparation proof governs recovery after a lost reply", {
 })
 
 test_that("the recovery-safe first call requires publication and retains a partial outcome", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   spec <- live_test_spec()
   spec$execution <- execution_spec("bulk_live",
@@ -401,6 +405,7 @@ test_that("the recovery-safe opt-in rejects unsupported requests before backend 
 })
 
 test_that("verified generative scoring defaults to one saved preparation and original start", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.jsonl", "rubric.json",
     execution = execution_spec("bulk_live", grouping = "grouped", cache_policy = "off"),
@@ -421,7 +426,8 @@ test_that("verified generative scoring defaults to one saved preparation and ori
       expect_identical(capability, "generative-original-live-v1")
       TRUE
     },
-    stage_original_scoring = function(wire, run_dir, selected, deadline, progress, automatic_retry) {
+    stage_original_scoring = function(wire, run_dir, selected, deadline, progress, automatic_retry,
+                                      project = NULL) {
       calls <<- c(calls, "prepare")
       expect_identical(automatic_retry, FALSE)
       expect_identical(selected, backend)
@@ -438,7 +444,10 @@ test_that("verified generative scoring defaults to one saved preparation and ori
       expect_identical(selected, backend)
       expect_identical(scoring_remaining_time(deadline), 3)
     },
-    read_scoring_run = function(location) location,
+    read_scoring_run = function(location, backend = NULL) {
+      expect_identical(backend$executable, "fixture")
+      location
+    },
     run_backend_process = function(...) stop("Unexpected legacy dispatch")
   )
   expect_identical(score_responses(spec, file.path(root, "saved"), timeout = 10), file.path(root, "saved"))
@@ -450,6 +459,7 @@ test_that("verified generative scoring defaults to one saved preparation and ori
 })
 
 test_that("saved Gemini preparation stops before dispatch when staging exhausts the deadline", {
+  local_direct_scoring_fixture()
   now <- 100
   stage <- stage_scoring_run
   run_dir <- file.path(withr::local_tempdir(), "run")
@@ -491,6 +501,7 @@ test_that("saved Gemini preparation stops before dispatch when staging exhausts 
 })
 
 test_that("an earlier backend or explicit opt-out preserves the generative wire and path", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   spec <- scoring_spec("openai", "responses", "gpt-6-luna", "items.jsonl", "rubric.json",
     execution = execution_spec("live", grouping = "grouped"),
@@ -541,7 +552,7 @@ test_that("an explicit single-question baseline uses the original wire mode", {
   expect_identical(run$outcome, "completed")
 })
 
-test_that("bound single-question scoring requires the reviewed OpenAI Decisions build", {
+test_that("independent Decisions reject a grouped-only historical build before staging", {
   store <- file.path(withr::local_tempdir(), "store")
   spec <- live_test_spec("openai", "decisions", "live")
   local_mocked_bindings(
@@ -563,13 +574,13 @@ test_that("bound single-question scoring requires the reviewed OpenAI Decisions 
   expect_error(grouped_test_launch(spec, store), "requires explicit V4 auto grouping",
                class = "rubricllm_backend_command_error")
   spec$execution <- execution_spec("live", request_grouping = list(mode = "single"))
-  error <- expect_error(grouped_test_launch(spec, store), "does not match the reviewed",
-                        class = "rubricllm_backend_command_error")
-  expect_identical(error$category, "unsupported_capability")
+  expect_error(grouped_test_launch(spec, store), "does not match the reviewed Decisions payload",
+               class = "rubricllm_backend_command_error")
   expect_false(dir.exists(store))
 })
 
 test_that("current bound OpenAI consoles need a result-compatible build before any start", {
+  local_direct_scoring_fixture()
   spec <- live_test_spec("openai", "decisions", "live")
   spec$execution <- execution_spec("live",
     request_grouping = list(mode = "auto", max_questions_per_request = 2L))
@@ -579,7 +590,7 @@ test_that("current bound OpenAI consoles need a result-compatible build before a
   calls <- list()
   local_mocked_bindings(
     prepare_grouped_decisions_run = function(...) list(run = run, backend = backend),
-    scoring_saved_handle = identity,
+    scoring_saved_handle = function(run, backend = NULL) run,
     scoring_lifecycle_target = function(...) list(run = run, backend = backend),
     run_backend_process = function(executable, args, ...) {
       calls <<- c(calls, list(args))
@@ -604,7 +615,7 @@ test_that("current bound OpenAI consoles need a result-compatible build before a
   expect_identical(calls, rep(list(c("runs", "start", "--help"), c("installed-identity", "--json")), 4L))
 })
 
-test_that("both bound Jev groupings require a handoff-compatible build before staging", {
+test_that("both bound Jev groupings reject a historical Gemini build before staging", {
   store <- file.path(withr::local_tempdir(), "store")
   spec <- live_test_spec("typesafe", "systemone", "live")
   spec$model <- "jev-1.14.0"
@@ -627,12 +638,11 @@ test_that("both bound Jev groupings require a handoff-compatible build before st
   )
   for (grouping in list(list(mode = "auto", max_questions_per_request = 2L), list(mode = "single"))) {
     spec$execution <- execution_spec("live", request_grouping = grouping)
-    error <- expect_error(grouped_test_launch(spec, store), "jev_decisions_results_backend",
-                          class = "rubricllm_backend_command_error")
-    expect_identical(error$category, "unsupported_capability")
+    expect_error(grouped_test_launch(spec, store), "does not match the reviewed Decisions payload",
+                 class = "rubricllm_backend_command_error")
     expect_false(dir.exists(store))
   }
-  expect_identical(calls, rep("installed-identity", 2L))
+  expect_true(all(calls == "installed-identity"))
 })
 
 test_that("public auto grouping forwards custom mock fixtures in both live modes", {
@@ -663,6 +673,7 @@ test_that("public auto grouping forwards custom mock fixtures in both live modes
 })
 
 test_that("bound auto grouping with a cap of one requires the original preparation identity", {
+  local_direct_scoring_fixture()
   spec <- live_test_spec()
   spec$execution <- execution_spec("live",
     request_grouping = list(mode = "auto", max_questions_per_request = 1L))
@@ -685,6 +696,7 @@ test_that("bound auto grouping with a cap of one requires the original preparati
 })
 
 test_that("grouped preparation never launches if the identity cannot be synchronized", {
+  local_direct_scoring_fixture()
   spec <- live_test_spec()
   spec$execution <- execution_spec("bulk_live",
     request_grouping = list(mode = "auto", max_questions_per_request = 2L))
@@ -778,6 +790,7 @@ test_that("partial, rejected, interrupted, and ambiguous runs retain distinct ha
 })
 
 test_that("live scoring scopes the explicit key and shields its output on failure and interruption", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   withr::local_envvar(GOOGLE_API_KEY = "synthetic-parent-higher",
                       GEMINI_API_KEY = "synthetic-parent-alias",
@@ -873,19 +886,20 @@ test_that("only validated receipt tokens can match a selected credential", {
       reply
     }
   )
-  good <- score_responses(spec, file.path(root, "one"))
+  good <- score_responses(spec, file.path(root, "one"), recovery_safe = FALSE)
   expect_identical(good$outcome, "partial")
   expect_identical(good$run_id, scoring_test_id)
   expect_identical(good, read_scoring_run(good$store))
 
   reply$stderr <- '{"event":"diagnostic","message":"synthetic-receipt-alias"}'
-  error <- expect_error(score_responses(spec, file.path(root, "two")),
+  error <- expect_error(score_responses(spec, file.path(root, "two"), recovery_safe = FALSE),
                         class = "rubricllm_backend_output_invalid")
   expect_identical(error$run$outcome, "unknown")
   expect_false(grepl("synthetic-receipt-alias", paste(capture.output(str(error)), collapse = "")))
   reply$stderr <- ""
   reply$stdout <- sub('"command":"run"', '"command":"run","extra":"partial"', reply$stdout, fixed = TRUE)
-  expect_error(score_responses(spec, file.path(root, "three")), class = "rubricllm_backend_output_invalid")
+  expect_error(score_responses(spec, file.path(root, "three"), recovery_safe = FALSE),
+               class = "rubricllm_backend_output_invalid")
 
   reply <- scoring_test_receipt()
   error <- expect_error(live_run_outcome(reply, good, keys = scoring_test_id),
@@ -900,7 +914,10 @@ test_that("discovered managed scoring can recover its exact detached publication
   withr::local_envvar(c(RUBRICLLM_BACKEND = NA))
   withr::local_path(dirname(executable))
   producer <- rubricllm_backend(managed = TRUE)$managed
-  project <- withr::local_tempdir(tmpdir = path.expand("~"))
+  # The mock uses a standalone managed store under a private test parent.
+  project <- tempfile(tmpdir = path.expand("~"))
+  stopifnot(dir.create(project, mode = "0700"))
+  withr::defer(unlink(project, recursive = TRUE))
   input <- file.path(project, "items.csv")
   write.csv(data.frame(item_id = "001", text = "The path stayed dry."), input, row.names = FALSE)
   rubric <- rubric_spec("water", "Water observations", list(
@@ -916,12 +933,16 @@ test_that("discovered managed scoring can recover its exact detached publication
   destination <- file.path(project, "detached")
   process <- run_backend_process
   lose_reply <- TRUE
-  publication_calls <- 0L
+  original_digest <- NULL
+  recoveries <- logical()
   local_mocked_bindings(run_backend_process = function(executable, args, ...) {
     result <- process(executable, args, ...)
     if (identical(head(args, 2L), c("results", "publish-decisions"))) {
-      publication_calls <<- publication_calls + 1L
-      if (lose_reply) backend_process_error("Lost publication reply.", "rubricllm_backend_timeout")
+      recoveries <<- c(recoveries, "--recover" %in% args)
+      if (lose_reply) {
+        original_digest <<- jsonlite::parse_json(result$stdout)$data$handoff_sha256
+        backend_process_error("Lost publication reply.", "rubricllm_backend_timeout")
+      }
     }
     result
   })
@@ -930,12 +951,28 @@ test_that("discovered managed scoring can recover its exact detached publication
   lose_reply <- FALSE
   digest <- publish_scoring_results(run, destination = destination, recover = TRUE, save_reference = TRUE)
   expect_identical(scoring_results(run)$handoff_sha256, digest)
-  expect_equal(publication_calls, 1L)
-  expect_error(publish_scoring_results(run, destination = file.path(project, "missing"),
-                                      recover = TRUE),
-               class = "rubricllm_result_reference_error")
+  expect_identical(digest, original_digest)
+  expect_identical(recoveries, c(FALSE, TRUE))
+  missing <- file.path(project, "missing")
+  unbound <- expect_error(publish_scoring_results(run, destination = missing, recover = TRUE),
+                          class = "rubricllm_backend_command_error")
+  expect_identical(unbound$category, "not_found")
+  expect_identical(unbound$exit_status, 2L)
+  expect_identical(recoveries, c(FALSE, TRUE, TRUE))
+  expect_false(file.exists(missing))
+  if (.Platform$OS.type == "unix") {
+    shared <- file.path(project, "shared-export")
+    expect_true(dir.create(shared))
+    expect_true(Sys.chmod(shared, "0775", use_umask = FALSE))
+    refused <- expect_error(publish_scoring_results(run, destination = shared),
+                            class = "rubricllm_backend_command_error")
+    expect_identical(refused$category, "validation")
+    expect_match(conditionMessage(refused), "Keep the original run and receipt", fixed = TRUE)
+    expect_equal(as.integer(file.info(shared)$mode), as.integer(as.octmode("0775")))
+    expect_length(list.files(shared, all.files = TRUE, no.. = TRUE), 0L)
+  }
   blocked <- file.path(project, "blocked")
-  dir.create(blocked)
+  dir.create(blocked, mode = "0700")
   writeLines("earlier receipt", file.path(blocked, "handoff.json"))
   failure <- expect_error(publish_scoring_results(run, destination = blocked),
                           class = "rubricllm_backend_command_error")
@@ -945,6 +982,8 @@ test_that("discovered managed scoring can recover its exact detached publication
   regenerated <- publish_scoring_results(run, destination = recovered_dir, cut_id = failure$cut_id)
   expect_identical(scoring_results(run, regenerated, destination = recovered_dir)$results,
                    scoring_results(run)$results)
+  expect_identical(scoring_results(run, regenerated, destination = recovered_dir)$usage,
+                   scoring_results(run)$usage)
   expect_identical(readLines(file.path(blocked, "handoff.json")), "earlier receipt")
 
   fault_console <- Sys.getenv("PACKAGE_G_PUBLICATION_FAILURE_CONSOLE")

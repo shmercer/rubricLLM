@@ -29,6 +29,8 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
             max_output_bytes == floor(max_output_bytes),
             is.null(stderr_callback) || is.function(stderr_callback),
             is.null(on_poll) || is.function(on_poll))
+  # Python bytecode would change the verified managed installation tree.
+  env[["PYTHONDONTWRITEBYTECODE"]] <- "1"
   scoring_remaining_time(deadline)
   launch_error <- function() {
     backend_process_error(

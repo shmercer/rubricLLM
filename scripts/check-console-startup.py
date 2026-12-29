@@ -33,7 +33,8 @@ def verify_live_handoff(probe):
         if (probe / "scoring-receipt").exists():
             raise ValueError("The scoring launch did not request the typed receipt.")
     local_probe = (probe / "scoring-receipt").exists() and args in (
-        ["--version"], ["installed-identity", "--json"]
+        ["--version"], ["--capabilities"], ["installed-identity", "--json"],
+        ["installed-identity", "--managed", "--json"]
     )
     if not marker.exists() and not local_probe:
         return
@@ -116,8 +117,12 @@ if __name__ == "sitecustomize":
             args = sys.argv[1:]
             if args == ["--version"]:
                 command = "--version"
+            elif args == ["--capabilities"]:
+                command = "--capabilities"
             elif args == ["installed-identity", "--json"]:
                 command = "installed-identity --json"
+            elif args == ["installed-identity", "--managed", "--json"]:
+                command = "installed-identity --managed --json"
             elif args[:1] == ["run"] and args[-2:] == ["--json", "--scoring-receipt"]:
                 command = "run --json --scoring-receipt"
             else:

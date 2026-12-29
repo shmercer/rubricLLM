@@ -9,8 +9,8 @@ vignette: >
 
 ## Set up a study in R or RStudio
 
-Install the coordinated R packages using the
-[shared installation guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
+Install rubricLLM 0.0.0.9001 and pairwiseLLM 1.6.0.9001 using the
+[JudgmentLLM 0.1.0a4 installation guide](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md).
 Then install the shared backend explicitly from an ordinary R or RStudio session.
 Both R packages use the same per-user installation.
 
@@ -22,19 +22,18 @@ pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)
 
 Run `install_backend()` again if setup reports a missing or damaged backend.
 For offline setup, pass the matching verified asset to
-`install_backend(bundle = "path/to/the-backend.zip")`. Existing studies can
-still use their reviewed historical installation through the explicit settings
-below.
+`install_backend(bundle = "path/to/the-backend.zip")`. Use the current verified
+backend for new managed runs. To reopen an earlier original, keep its recorded
+backend available. An explicit selection of an older backend for a new managed
+run gives upgrade instructions.
 
-For a new managed run, choose a private writable directory owned by your
-account on local ext4 with barriers (Linux), APFS (macOS), or fixed
-NTFS (Windows). Use a short location under your Windows user profile.
-You can keep the RStudio project and source files in their usual locations
-and pass this separate active path as `run_dir`. Preparation checks the
-location locally before provider execution. If it reports unsuitable
-storage, choose a qualified location for the new run. To recover existing
-work, keep the original directory, saved reference, and installation.
-Save a detached cut for offline analysis. Start with the editable synthetic study in
+With a backend that supports project references, pass an ordinary writable
+location inside your RStudio project as `run_dir`. JudgmentLLM manages private
+storage on the computer that runs the assessment. In a fresh session,
+`list_scoring_runs()` helps you find the original if its reference is missing.
+Earlier versions stored the run directly in `run_dir` and need the recorded
+original location and compatible installation for recovery. Share an explicit
+results export for offline analysis. Start with the editable synthetic study in
 [Score your own responses](researcher-scoring.html).
 
 ## Diagnostics
