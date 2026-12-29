@@ -138,3 +138,20 @@ test_that("managed store initialization preserves the backend's local storage di
   expect_false(inherits(error, "rubricllm_managed_storage_unsupported"))
   expect_identical(conditionMessage(error), "JudgmentLLM could not initialize the new managed scoring directory.")
 })
+
+test_that("setup reports an unverified explicit managed console without launching it", {
+  root <- withr::local_tempdir()
+  console <- file.path(root, "unverified-console.exe")
+  writeLines("incomplete installation", console)
+  Sys.chmod(console, "0700")
+  local_mocked_bindings(
+    judgment_install_root = function() root,
+    run_backend_process = function(...) stop("unexpected launch")
+  )
+  report <- check_setup(executable = console, quiet = TRUE)
+  expect_identical(report$backend$status, "unusable")
+  expect_match(report$backend$message, "failed verification", fixed = TRUE)
+  expect_match(report$backend$message, "install_backend()", fixed = TRUE)
+  expect_false(grepl("unverified-console", report$backend$message, fixed = TRUE))
+  expect_identical(report$build$status, "not_checked")
+})
