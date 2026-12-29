@@ -42,7 +42,9 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
     scoring_project_writer(selected, deadline)
   existing_only <- FALSE
   if (prepare) {
-    if (!is.null(registry) && (implicit || identical(selected$executable, registry$executable))) {
+    current <- !is.null(registry) && (implicit || identical(selected$executable, registry$executable))
+    old_launcher <- current && !judgment_selected_kit(registry$executable) %in% c("current", "external")
+    if (current && !old_launcher) {
       selected <- registry
       location <- scoring_project_command(registry, "project-reserve", run_dir, deadline = deadline)
     } else {
@@ -58,6 +60,7 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
         registry <- selected
         scoring_project_command(registry, "project-find", run_dir, deadline = deadline)$location
       } else if (marker) scoring_blocked_ordinary_project()
+      if (is.null(location) && old_launcher) managed_backend_error(judgment_launcher_update())
       if (is.null(location) && allow_ordinary(selected)) return(NULL)
       if (is.null(location)) scoring_managed_upgrade()
       existing_only <- TRUE

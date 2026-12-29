@@ -130,7 +130,7 @@ find_backend_executable <- function(executable) {
     resolved <- resolve_backend_file(executable)
     if (!is.null(resolved)) {
       return(tryCatch(
-        judgment_check_selected(resolved),
+        judgment_check_selected(executable, resolved),
         error = function(e) stop(errorCondition(
           "The selected JudgmentLLM installation failed verification. Run install_backend() and clear the old selection. Keep your saved runs.",
           source = source, installation = TRUE, class = "rubricllm_backend_not_found"

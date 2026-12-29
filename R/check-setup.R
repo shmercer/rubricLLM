@@ -29,7 +29,10 @@
 #'     flags for its API-key variables. `authentication` and `route_access`
 #'     are both `"unknown"`, including when no provider is selected.}
 #'   }
-#' @details Build verification compares reported package metadata with
+#' @details When a console is available, `backend$kit` identifies the launcher.
+#'   `current` means the verified installation matches this platform's release.
+#'   Other values are `superseded`, `historical`, `external` and `unverified`.
+#'   Build verification compares reported package metadata with
 #'   the compatibility records. Wheel integrity and workflow-specific
 #'   compatibility require their own checks.
 #'   A credential presence result says only whether a variable is nonblank.
@@ -84,6 +87,10 @@ check_setup <- function(provider = NULL, executable = NULL,
                                     "Run rubricLLM::install_backend() to repair it.")
   }
   if (report$backend$status == "available") {
+    report$backend$kit <- judgment_selected_kit(backend$executable)
+    if (identical(report$backend$kit, "superseded")) {
+      report$backend$message <- judgment_launcher_update()
+    }
     report$build <- setup_build_status(backend, details)
     if (details) report$backend$executable <- backend$executable
   }
