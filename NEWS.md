@@ -2,6 +2,9 @@
 
 ## Install and reopen runs
 
+- Use nonrecursive backend file discovery on Linux and macOS when opening or
+  inspecting saved runs, including saved Batch result cuts.
+
 - The POSIX installer creates its private backend folders under a trusted
   data location. If a directory in the selected path is unsafe, setup names
   it and explains how to select a fresh user data location.
