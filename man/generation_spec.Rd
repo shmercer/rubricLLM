@@ -40,7 +40,8 @@ prompt_spec(
   output_instructions = NULL,
   anthropic_cache_ttl = NULL,
   gemini_cache_ttl_seconds = NULL,
-  gemini_cache_max_creates = NULL
+  gemini_cache_max_creates = NULL,
+  exemplar_projection = NULL
 )
 }
 \arguments{
@@ -121,6 +122,10 @@ Gemini Developer GenerateContent caching on a supported route.}
 cache creation attempts in one saved Gemini Developer GenerateContent run.
 Counts all prefix cohorts and resource generations, including unresolved
 and rejected attempts.}
+
+\item{exemplar_projection}{Optional V3 \code{"request_traits"} for cache-off
+native rubric Batch. Keeps the authored examples and exposes only scores
+and rationales for the traits scored by each physical request.}
 }
 \value{
 Typed S3 lists for \code{\link[=scoring_spec]{scoring_spec()}}.
