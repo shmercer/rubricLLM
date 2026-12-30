@@ -138,6 +138,8 @@
 #' @export
 scoring_batch_coverage <- function(run, bundle_id, backend = NULL, include_retries = FALSE,
                                    inspect_retries = FALSE, progress = NULL) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   if (!live_flag(include_retries)) stop("`include_retries` must be TRUE or FALSE.", call. = FALSE)
   if (!live_flag(inspect_retries)) stop("`inspect_retries` must be TRUE or FALSE.", call. = FALSE)
   if (!is.null(progress) && !live_flag(progress)) {

@@ -480,6 +480,8 @@ scoring_handle_max_bytes <- 1048576L
 #' @rdname score_responses
 #' @export
 read_scoring_run <- function(run_dir, backend = NULL) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   invalid <- function() {
     stop(errorCondition("Expected a compatible run-handle.json in the original run directory.",
                         class = "rubricllm_run_storage_error"))

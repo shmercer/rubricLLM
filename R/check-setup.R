@@ -49,6 +49,8 @@
 #' @export
 check_setup <- function(provider = NULL, executable = NULL,
                         quiet = !interactive(), details = FALSE) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   if (!is.null(provider) && !credential_choice(provider, names(backend_key_variables))) {
     stop("Select one exact JudgmentLLM provider ID.", call. = FALSE)
   }

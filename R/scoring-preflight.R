@@ -143,6 +143,8 @@
 #' @export
 validate_scoring <- function(spec, backend = NULL, exhaustive_rendering = FALSE, progress = NULL,
                              timeout = 3600) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   options <- if (!missing(exhaustive_rendering)) {
     if (scoring_value(exhaustive_rendering, "bool", "exhaustive_rendering")) {
       "--exhaustive-rendering"
@@ -157,6 +159,8 @@ validate_scoring <- function(spec, backend = NULL, exhaustive_rendering = FALSE,
 #' @rdname validate_scoring
 #' @export
 plan_scoring <- function(spec, backend = NULL, progress = NULL, timeout = 3600) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   plan <- run_scoring_preflight(spec, backend, "plan", progress = progress, timeout = timeout)
   attr(plan, "scoring_route") <- c(
     spec[c("provider", "endpoint", "model")],
@@ -166,47 +170,95 @@ plan_scoring <- function(spec, backend = NULL, progress = NULL, timeout = 3600) 
 }
 
 #' @rdname validate_scoring
+#' @details For a saved preparation, pass up to 16 item IDs to obtain one
+#'   preview per item in input order. An optional trait can apply to all
+#'   items or supply one trait per item.
 #' @export
 preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL,
                             prepared = FALSE, progress = NULL, timeout = 3600) {
-  if (!is.null(item_id)) item_id <- assessment_text(item_id, "item_id", 1L, "id")
-  if (!is.null(trait)) trait <- assessment_text(trait, "trait", 1L, "id")
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
+  multiple <- length(item_id) > 1L
+  if (multiple && (!is.character(item_id) || length(item_id) > 16L ||
+                   (!is.null(trait) && !length(trait) %in% c(1L, length(item_id))))) {
+    stop("Select at most 16 saved items and one corresponding trait per item.", call. = FALSE)
+  }
+  ids <- function(values, field) {
+    vapply(values, function(value) assessment_text(value, field, 1L, "id"), "", USE.NAMES = FALSE)
+  }
+  if (!is.null(item_id)) item_id <- if (multiple) ids(item_id, "item_id") else
+    assessment_text(item_id, "item_id", 1L, "id")
+  if (!is.null(trait)) trait <- if (multiple) ids(trait, "trait") else
+    assessment_text(trait, "trait", 1L, "id")
   prepared <- scoring_value(prepared, "bool", "prepared")
   if (prepared && is.null(item_id)) {
     stop("Supply `item_id` for a prepared request preview.", call. = FALSE)
   }
-  if (prepared && (inherits(spec, "rubricllm_run") || result_string(spec))) {
+  saved <- inherits(spec, "rubricllm_run") || result_string(spec)
+  if (multiple && (!prepared || !saved)) {
+    stop("Use a saved preparation to inspect several requests.", call. = FALSE)
+  }
+  if (prepared && saved) {
     run <- scoring_saved_handle(spec)
     if (!identical(run$mode, "batch_native") || !result_sha256(run$batch$manifest_sha256)) {
       stop("Supply a sealed Batch run from prepare_scoring_batch().", call. = FALSE)
     }
     deadline <- scoring_deadline(timeout)
     target <- list(run = run, backend = scoring_run_backend(run, backend, deadline))
+    combined <- multiple && judgment_has_inspection_protocol(target$backend$managed)
+    traits <- if (is.null(trait)) rep(list(NULL), length(item_id)) else rep_len(as.list(trait), length(item_id))
+    if (multiple && !combined) {
+      return(Map(function(id, selected_trait) preview_scoring(
+        spec, id, selected_trait, backend, TRUE, progress, scoring_remaining_time(deadline)),
+        item_id, traits))
+    }
+    selectors <- if (combined) c("--selectors-json", jsonlite::toJSON(list(
+      selectors = unname(Map(function(id, selected_trait) list(item_id = id, trait_id = selected_trait),
+                             item_id, traits))), auto_unbox = TRUE, null = "null")) else
+      c("--item-id", item_id, if (!is.null(trait)) c("--trait", trait))
     response <- original_scoring_query(target, c("runs", "preview"),
-      c("--expected-seal", run$batch$manifest_sha256, "--item-id", item_id,
-        if (!is.null(trait)) c("--trait", trait)), max_bytes = 16L * 1024L^2 + 4096L,
+      c("--expected-seal", run$batch$manifest_sha256, selectors), max_bytes = 16L * 1024L^2 + 4096L,
       timeout = timeout, on_poll = scoring_work_progress(progress, "Batch preview"), deadline = deadline)
-    report <- response$data
-    if (!identical(report$prepared_request_preview_version, 1L) ||
-        !credential_choice(report$availability, c("exact", "minimal_capture", "withheld"))) {
+    if (!combined) {
+      response$data <- verify_scoring_batch_preview_report(response$data, run, item_id, trait)
+      return(response)
+    }
+    reports <- response$data$reports
+    if (!identical(response$data$prepared_preview_selection_version, 1L) ||
+        !preview_array(reports, is.list) || length(reports) != length(item_id)) {
       original_scoring_error(run)
     }
-    if (identical(report$availability, "exact")) {
-      if (!identical(report$preparation_run_id, run$run_id) ||
-          !all(vapply(c("provider", "endpoint", "model", "mode"), function(key) {
-            identical(report[[key]], run[[key]])
-          }, logical(1))) || !length(report$requests)) original_scoring_error(run)
-      response$data$requests <- lapply(report$requests, function(entry) {
-        if (is.null(entry$batch_member) || !prepared_bytes_match(entry$payload_text, entry$payload) ||
-            !prepared_bytes_match(entry$prompt_text, entry$prompt)) original_scoring_error(run)
-        entry$body <- jsonlite::parse_json(entry$payload_text)
-        entry
-      })
-    }
-    return(response)
+    return(unname(Map(function(report, id, selected_trait) {
+      item <- response
+      item$data <- verify_scoring_batch_preview_report(report, run, id, selected_trait)
+      item
+    }, reports, item_id, traits)))
   }
   run_scoring_preflight(spec, backend, c("templates", "preview"), item_id, trait,
                         prepared = prepared, progress = progress, timeout = timeout)
+}
+
+verify_scoring_batch_preview_report <- function(report, run, item_id, trait) {
+  if (!identical(report$prepared_request_preview_version, 1L) ||
+      !credential_choice(report$availability, c("exact", "minimal_capture", "withheld"))) {
+    original_scoring_error(run)
+  }
+  if (identical(report$availability, "exact")) {
+    if (!identical(report$preparation_run_id, run$run_id) ||
+        !all(vapply(c("provider", "endpoint", "model", "mode"), function(key) {
+          identical(report[[key]], run[[key]])
+        }, logical(1))) || !length(report$requests)) original_scoring_error(run)
+    report$requests <- lapply(report$requests, function(entry) {
+      if (is.null(entry$batch_member) ||
+          !any(vapply(entry$tasks, function(task) {
+            identical(task$item_id, item_id) && (is.null(trait) || identical(task$trait_id, trait))
+          }, logical(1L))) || !prepared_bytes_match(entry$payload_text, entry$payload) ||
+          !prepared_bytes_match(entry$prompt_text, entry$prompt)) original_scoring_error(run)
+      entry$body <- jsonlite::parse_json(entry$payload_text)
+      entry
+    })
+  }
+  report
 }
 
 run_scoring_preflight <- function(spec, backend, command, item_id = NULL, trait = NULL,

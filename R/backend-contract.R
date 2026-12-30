@@ -11,7 +11,7 @@ read_backend_compatibility <- function() {
 }
 
 probe_backend_identity <- function(backend, deadline = NULL) {
-  run_backend_process(
+  run_backend_information(
     backend$executable, c("installed-identity", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
     timeout = 5, max_output_bytes = 4096L, deadline = deadline
@@ -53,7 +53,7 @@ backend_identity_matches <- function(identity, pin) {
 # names only in the versioned, credential-free command envelope.
 backend_ordinary_capabilities <- function(backend, deadline = NULL) {
   report <- tryCatch({
-    reply <- run_backend_process(backend$executable, c("capabilities", "--json"),
+    reply <- run_backend_information(backend$executable, c("capabilities", "--json"),
                                  env = backend_process_env(), timeout = 5,
                                  max_output_bytes = 4096L, deadline = deadline)
     if (identical(reply$status, 0L)) jsonlite::parse_json(reply$stdout)

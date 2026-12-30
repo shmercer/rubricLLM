@@ -145,6 +145,8 @@
 #' @seealso [score_responses()], [read_scoring_run()]
 #' @export
 scoring_status <- function(run, backend = NULL, original_job_offset = 0L) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   run <- scoring_saved_handle(run, backend)
   if (!result_count(original_job_offset) || original_job_offset > .Machine$integer.max) {
     stop("`original_job_offset` must be a nonnegative integer.", call. = FALSE)
