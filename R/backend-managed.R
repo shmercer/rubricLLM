@@ -1,6 +1,8 @@
 managed_study_backend_role <- "managed_study_backend"
 current_managed_backend_role <- "managed_project_storage_candidate"
-managed_study_backend_roles <- c(current_managed_backend_role, "managed_project_storage_a4",
+managed_study_backend_roles <- c(current_managed_backend_role, "managed_project_storage_s2_predecessor", "managed_project_storage_a4",
+                                 "managed_project_storage_d2_rehearsal",
+                                 "managed_project_storage_d2_predecessor",
                                  "managed_project_storage_4d03baa",
                                  "managed_project_storage_a3",
                                  "managed_project_storage_preceding",
@@ -26,7 +28,10 @@ managed_backend_pin <- function(identity) {
 }
 
 managed_saved_cut_payload <- function(payload) {
-  roles <- c(current_managed_backend_role, "managed_project_storage_a4", "managed_project_storage_4d03baa",
+  roles <- c(current_managed_backend_role, "managed_project_storage_s2_predecessor", "managed_project_storage_a4",
+                                 "managed_project_storage_d2_rehearsal",
+                                 "managed_project_storage_d2_predecessor",
+                                 "managed_project_storage_4d03baa",
              "managed_project_storage_a3", "managed_project_storage_preceding",
              "managed_project_storage_reviewed", "managed_study_backend_h_release")
   any(vapply(roles, function(role) identical(payload, read_backend_pin(role)$package_payload_sha256), logical(1)))
@@ -37,7 +42,7 @@ managed_backend_error <- function(detail) {
 }
 
 verify_managed_backend <- function(backend, pin = NULL, deadline = NULL) {
-  reply <- run_backend_process(
+  reply <- run_backend_information(
     backend$executable, c("installed-identity", "--managed", "--json"),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
     timeout = 30, max_output_bytes = 4096L, deadline = deadline

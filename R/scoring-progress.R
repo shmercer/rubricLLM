@@ -37,7 +37,7 @@ scoring_progress_requested <- function(progress, os_type = .Platform$OS.type) {
 
 scoring_progress_capability <- function(backend, capability, deadline = NULL) {
   capabilities <- tryCatch({
-    reply <- run_backend_process(
+    reply <- run_backend_information(
       backend$executable, "--capabilities",
       env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
       timeout = 5, max_output_bytes = 4096L, deadline = deadline

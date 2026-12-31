@@ -818,3 +818,47 @@ test_that("storage advisories summarize available capacity in decimal units", {
   estimate$forecast_shortage <- FALSE
   expect_no_message(rubricLLM:::scoring_storage_advisory(estimate))
 })
+test_that("saved Rubric previews keep valid IDs outside the combined bounds", {
+  run <- structure(list(mode = "batch_native", batch = list(manifest_sha256 = strrep("a", 64))),
+                   class = "rubricllm_run")
+  commands <- list()
+  deadlines <- list()
+  local_mocked_bindings(
+    scoring_saved_handle = function(...) run,
+    scoring_run_backend = function(...) list(managed = list()),
+    judgment_has_inspection_protocol = function(...) TRUE,
+    verify_scoring_batch_preview_report = function(report, run, item_id, trait) {
+      expect_identical(report$item_id, item_id)
+      expect_identical(report$trait_id, trait)
+      report
+    },
+    original_scoring_query = function(target, command, args, ..., deadline) {
+      commands[[length(commands) + 1L]] <<- args
+      deadlines[[length(deadlines) + 1L]] <<- deadline
+      if ("--selectors-json" %in% args) {
+        selectors <- jsonlite::fromJSON(args[[match("--selectors-json", args) + 1L]], simplifyVector = FALSE)
+        return(list(data = list(prepared_preview_selection_version = 1L, reports = selectors$selectors)))
+      }
+      selected_trait <- if ("--trait" %in% args) args[[match("--trait", args) + 1L]]
+      list(data = list(item_id = args[[match("--item-id", args) + 1L]], trait_id = selected_trait))
+    }
+  )
+  preview <- function(ids, trait = NULL) {
+    commands <<- list()
+    deadlines <<- list()
+    result <- preview_scoring(run, ids, trait, prepared = TRUE)
+    expect_identical(unname(vapply(result, function(item) item$data$item_id, "")), ids)
+    expect_true(all(vapply(deadlines, identical, FALSE, deadlines[[1L]])))
+    commands
+  }
+  short <- c("first", "again", "first")
+  combined <- preview(short)
+  expect_length(combined, 1L)
+  expect_true("--selectors-json" %in% combined[[1L]])
+  long <- preview(c(strrep("x", 257L), "again"), "trait")
+  expect_length(long, 2L)
+  expect_true(all(vapply(long, function(args) "--item-id" %in% args, FALSE)))
+  wide <- preview(rep(strrep(intToUtf8(0x1F642), 256L), 16L))
+  expect_length(wide, 16L)
+  expect_true(all(vapply(wide, function(args) "--item-id" %in% args, FALSE)))
+})

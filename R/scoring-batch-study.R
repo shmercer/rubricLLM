@@ -223,6 +223,8 @@ scoring_batch_execution_control <- function(run, backend, action, api_key = NULL
 #'   combined cut. The settled reference saved by collection is kept separately.
 #' @export
 publish_scoring_batch_result_cut <- function(run, backend = NULL, progress = NULL) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   reporter <- scoring_work_progress(progress, "Batch cut")
   run <- scoring_saved_handle(run, backend)
   if (!batch_study_waves(run) || !batch_study_route(run)) {
@@ -231,15 +233,19 @@ publish_scoring_batch_result_cut <- function(run, backend = NULL, progress = NUL
   backend <- scoring_run_backend(run, backend)
   check_study_batch_backend(run, backend)
   if (!is.null(reporter)) reporter("Publishing the saved local evidence")
-  manifest <- publish_study_batch_manifest(run, backend, reporter)
+  published <- publish_study_batch_manifest(run, backend, reporter)
+  manifest <- published$data$manifest
   jobs <- Filter(function(file) identical(file$name, "jobs.jsonl"), manifest$files)
   originals <- batch_original_job_count(run)
   if (length(jobs) != 1L || !result_count(jobs[[1L]]$rows) || jobs[[1L]]$rows < originals) {
     batch_protocol_error("results provenance", run)
   }
   combined <- jobs[[1L]]$rows > originals
-  audit <- scoring_batch_provenance(run, manifest$bundle_id, backend, include_retries = combined,
-                                     progress = progress)
+  audit <- if (!combined && judgment_has_inspection_protocol(backend$managed)) {
+    read_batch_wave_audit(run, backend, manifest$bundle_id, progress = reporter,
+                          published = published)
+  } else scoring_batch_provenance(run, manifest$bundle_id, backend, include_retries = combined,
+                                  progress = progress)
   list(run_id = run$run_id, bundle_id = audit$manifest$bundle_id,
        cut_kind = if (combined) "combined" else "original")
 }
@@ -248,11 +254,14 @@ publish_study_batch_manifest <- function(run, backend, reporter) {
   published <- batch_call("provenance", run, backend, reporter = reporter)
   if (published$status == "error") batch_command_error(published, run)
   batch_audit_manifest(published, run)
+  published
 }
 
 attach_stopped_local_batch_cut <- function(run, backend, status, reporter) {
-  bundle_id <- publish_study_batch_manifest(run, backend, reporter)$bundle_id
-  read_batch_wave_audit(run, backend, bundle_id, progress = reporter)
+  published <- publish_study_batch_manifest(run, backend, reporter)
+  bundle_id <- published$data$manifest$bundle_id
+  read_batch_wave_audit(run, backend, bundle_id, progress = reporter,
+    published = if (judgment_has_inspection_protocol(backend$managed)) published)
   if (status$data$batch$unresolved_operations > 0L) {
     status$status <- "partial"
     attr(status, "exit_status") <- 3L
@@ -292,8 +301,9 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
     backend <- study_retry_backend(run, backend)
     return(collect_batch_retry_audit(run, backend, response, save_reference))
   }
-  manifest <- publish_study_batch_manifest(run, backend, report_progress)
-  audit <- read_batch_wave_audit(run, backend, manifest$bundle_id, progress = report_progress)
+  published <- publish_study_batch_manifest(run, backend, report_progress)
+  audit <- read_batch_wave_audit(run, backend, published$data$manifest$bundle_id, progress = report_progress,
+    published = if (judgment_has_inspection_protocol(backend$managed)) published)
   result <- attach_batch_wave_cut(run, backend, response, audit, save_reference)
   if (!is.null(report_progress)) report_progress("Verified Batch cut ready")
   result

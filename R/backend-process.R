@@ -1,3 +1,15 @@
+run_backend_information <- function(executable, args, env = backend_process_env(),
+                                    timeout = 5, max_output_bytes = 4096L, deadline = NULL) {
+  run <- function(command, limit, bytes) {
+    run_backend_process(executable, command, env = env, timeout = limit,
+                        max_output_bytes = bytes, deadline = deadline)
+  }
+  scoring_remaining_time(deadline)
+  response <- judgment_backend_information(executable, args, timeout, max_output_bytes, run)
+  scoring_remaining_time(deadline)
+  response %||% run(args, timeout, max_output_bytes)
+}
+
 backend_process_env <- function() {
   env <- c(PATH = Sys.getenv("PATH"), TMPDIR = tempdir(), PYTHONNOUSERSITE = "1")
   if (.Platform$OS.type == "windows") {
@@ -39,8 +51,10 @@ run_backend_process <- function(executable, args, env = backend_process_env(),
       "rubricllm_backend_launch_failed"
     )
   }
+  requested <- executable
   executable <- resolve_backend_file(executable)
-  if (is.null(executable) || !backend_launcher_format(executable)) launch_error()
+  if (is.null(executable) || !backend_launcher_format(executable) ||
+      !judgment_verify_process_launch(requested, executable)) launch_error()
   unix <- .Platform$OS.type == "unix"
   command <- executable
   if (unix) {

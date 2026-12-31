@@ -227,6 +227,8 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
                                   max_io_steps = NULL, max_result_rows = NULL,
                                   progress = NULL, save_reference = FALSE,
                                   advance_waves = FALSE, gemini_retry_download = FALSE) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   if (!live_flag(gemini_retry_download)) {
     stop("`gemini_retry_download` must be TRUE or FALSE.", call. = FALSE)
   }

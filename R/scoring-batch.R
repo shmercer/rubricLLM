@@ -195,6 +195,8 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
                                   max_job_input_bytes = NULL, queue_input_tokens = NULL,
                                   queue_utilization_percent = NULL, timeout = NULL,
                                   batch_capacity = NULL, progress = NULL, automatic_retry = FALSE) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   if (!live_flag(automatic_retry)) stop("`automatic_retry` must be TRUE or FALSE.", call. = FALSE)
   deadline <- if (!is.null(timeout)) scoring_deadline(timeout)
   report_progress <- scoring_work_progress(progress, "Batch preparation")
@@ -381,6 +383,8 @@ prepare_scoring_batch <- function(spec, run_dir = NULL, backend = NULL, mock_fix
 submit_scoring_batch <- function(run, backend = NULL, api_key = NULL, timeout = NULL,
                                  mock_fixture = NULL, deadline_seconds = 30, max_io_steps = 1024L,
                                  progress = NULL) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   deadline <- scoring_deadline(timeout)
   report_progress <- scoring_work_progress(progress, "Batch submission")
   if (!is.null(report_progress)) report_progress("Checking the saved run and original jobs")

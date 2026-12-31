@@ -27,6 +27,8 @@
 #'   A missing or incompatible helper requires reinstalling rubricLLM.
 #' @export
 rubricllm_backend <- function(executable = NULL, managed = FALSE) {
+  backend_operation_owner <- judgment_begin_backend_operation()
+  on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   discover_scoring_backend(executable, managed)
 }
 
@@ -89,7 +91,7 @@ find_compatible_backend <- function(check, prefer = NULL, deadline = NULL) {
 
 verified_backend_console <- function(executable, managed, deadline = NULL) {
   pin <- read_backend_pin()
-  result <- run_backend_process(
+  result <- run_backend_information(
     executable, unlist(pin$version_args, use.names = FALSE),
     env = c(backend_process_env(), PYTHONDONTWRITEBYTECODE = "1"),
     timeout = 5, max_output_bytes = 4096L, deadline = deadline
