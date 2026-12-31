@@ -172,7 +172,8 @@ plan_scoring <- function(spec, backend = NULL, progress = NULL, timeout = 3600) 
 #' @rdname validate_scoring
 #' @details For a saved preparation, pass up to 16 item IDs to obtain one
 #'   preview per item in input order. An optional trait can apply to all
-#'   items or supply one trait per item.
+#'   items or supply one trait per item. A selection that exceeds the combined
+#'   request bounds is inspected one request at a time.
 #' @export
 preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL,
                             prepared = FALSE, progress = NULL, timeout = 3600) {
@@ -199,30 +200,36 @@ preview_scoring <- function(spec, item_id = NULL, trait = NULL, backend = NULL,
     stop("Use a saved preparation to inspect several requests.", call. = FALSE)
   }
   if (prepared && saved) {
+    deadline <- scoring_deadline(timeout)
     run <- scoring_saved_handle(spec)
     if (!identical(run$mode, "batch_native") || !result_sha256(run$batch$manifest_sha256)) {
       stop("Supply a sealed Batch run from prepare_scoring_batch().", call. = FALSE)
     }
-    deadline <- scoring_deadline(timeout)
     target <- list(run = run, backend = scoring_run_backend(run, backend, deadline))
-    combined <- multiple && judgment_has_inspection_protocol(target$backend$managed)
+    report_progress <- scoring_work_progress(progress, "Batch preview")
     traits <- if (is.null(trait)) rep(list(NULL), length(item_id)) else rep_len(as.list(trait), length(item_id))
-    if (multiple && !combined) {
-      return(Map(function(id, selected_trait) preview_scoring(
-        spec, id, selected_trait, backend, TRUE, progress, scoring_remaining_time(deadline)),
-        item_id, traits))
+    selection <- NULL
+    if (multiple && judgment_has_inspection_protocol(target$backend$managed) &&
+        all(nchar(c(item_id, trait), type = "chars") <= 256L)) {
+      selection <- enc2utf8(jsonlite::toJSON(list(
+        selectors = unname(Map(function(id, selected_trait) list(item_id = id, trait_id = selected_trait),
+                               item_id, traits))), auto_unbox = TRUE, null = "null"))
     }
-    selectors <- if (combined) c("--selectors-json", jsonlite::toJSON(list(
-      selectors = unname(Map(function(id, selected_trait) list(item_id = id, trait_id = selected_trait),
-                             item_id, traits))), auto_unbox = TRUE, null = "null")) else
-      c("--item-id", item_id, if (!is.null(trait)) c("--trait", trait))
-    response <- original_scoring_query(target, c("runs", "preview"),
-      c("--expected-seal", run$batch$manifest_sha256, selectors), max_bytes = 16L * 1024L^2 + 4096L,
-      timeout = timeout, on_poll = scoring_work_progress(progress, "Batch preview"), deadline = deadline)
-    if (!combined) {
-      response$data <- verify_scoring_batch_preview_report(response$data, run, item_id, trait)
-      return(response)
+    query <- function(selectors) {
+      original_scoring_query(target, c("runs", "preview"),
+        c("--expected-seal", run$batch$manifest_sha256, selectors), max_bytes = 16L * 1024L^2 + 4096L,
+        timeout = timeout, on_poll = report_progress, deadline = deadline)
     }
+    if (is.null(selection) || nchar(selection, type = "bytes") > 16384L) {
+      scalar <- function(id, selected_trait) {
+        response <- query(c("--item-id", id, if (!is.null(selected_trait)) c("--trait", selected_trait)))
+        response$data <- verify_scoring_batch_preview_report(response$data, run, id, selected_trait)
+        response
+      }
+      if (multiple) return(Map(scalar, item_id, traits))
+      return(scalar(item_id, trait))
+    }
+    response <- query(c("--selectors-json", selection))
     reports <- response$data$reports
     if (!identical(response$data$prepared_preview_selection_version, 1L) ||
         !preview_array(reports, is.list) || length(reports) != length(item_id)) {

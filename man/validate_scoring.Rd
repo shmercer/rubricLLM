@@ -138,7 +138,8 @@ Validate, plan, and preview scoring offline
 \details{
 For a saved preparation, pass up to 16 item IDs to obtain one
 preview per item in input order. An optional trait can apply to all
-items or supply one trait per item.
+items or supply one trait per item. A selection that exceeds the combined
+request bounds is inspected one request at a time.
 
 All three commands require the reviewed installed backend. They
 operate locally without credentials, provider requests, or durable runs.
