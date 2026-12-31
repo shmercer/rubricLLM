@@ -285,6 +285,10 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
   status <- scoring_batch_status(run, backend, checked = TRUE)
   batch <- status$data$batch
   if (isTRUE(batch$local_stop) && batch$accepted_jobs == 0L) {
+    if (original_only) {
+      attr(status, "run") <- batch_wave_run_view(run, status, "collected")
+      return(status)
+    }
     return(attach_stopped_local_batch_cut(run, backend, status, report_progress))
   }
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
@@ -297,6 +301,7 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
   if (response$status == "error") batch_command_error(response, run)
   if (!is.null(report_progress)) report_progress("Verifying collected evidence")
   attr(response, "run") <- batch_wave_run_view(run, response, "collected")
+  if (original_only) return(response)
   if (isTRUE(response$data$batch$local_stop) && response$data$batch$accepted_jobs == 0L) {
     return(attach_stopped_local_batch_cut(run, backend, response, report_progress))
   }
@@ -304,7 +309,6 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
     return(finish_study_anthropic_original(run, backend, response, save_reference))
   }
   if (response$data$batch$jobs > batch_original_job_count(run)) {
-    if (original_only) return(response)
     backend <- study_retry_backend(run, backend)
     return(collect_batch_retry_audit(run, backend, response, save_reference))
   }

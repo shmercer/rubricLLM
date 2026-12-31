@@ -125,7 +125,8 @@ pins include \code{openai_original_wave_wait_backend}, \code{openai_wave_retry_b
 and \code{openai_partitioned_retry_backend}.}
 
 \item{original_only}{Logical. For managed OpenAI and Gemini Batch, collect
-only originally accepted jobs, without advancing waves or collecting retries.}
+only originally accepted jobs, without advancing waves or collecting retries.
+Returns status without publishing a result cut.}
 
 \item{gemini_retry_download}{Logical. After V19 reports
 \code{collection_retry_download_required}, authorize one bounded download

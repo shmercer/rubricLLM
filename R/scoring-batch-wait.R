@@ -70,6 +70,7 @@
 #'   macOS and Linux. Earlier collection consoles may require POSIX.
 #' @param original_only Logical. For managed OpenAI and Gemini Batch, collect
 #'   only originally accepted jobs, without advancing waves or collecting retries.
+#'   Returns status without publishing a result cut.
 #' @param gemini_retry_download Logical. After V19 reports
 #'   `collection_retry_download_required`, authorize one bounded download
 #'   from the original accepted job's File. Omit wait, polling interval and
@@ -245,8 +246,8 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   }
   if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
   if (!live_flag(advance_waves)) stop("`advance_waves` must be TRUE or FALSE.", call. = FALSE)
-  if (!live_flag(original_only) || (original_only && advance_waves)) {
-    stop("`original_only` must be a logical flag and cannot be combined with `advance_waves`.",
+  if (!live_flag(original_only) || (original_only && (advance_waves || save_reference))) {
+    stop("`original_only` must be a logical flag and cannot be combined with `advance_waves` or `save_reference`.",
          call. = FALSE)
   }
   duration <- batch_wait_seconds(wait_seconds, "wait_seconds", maximum = 86400)
