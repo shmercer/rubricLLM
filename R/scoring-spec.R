@@ -140,6 +140,9 @@ read_scoring_spec <- function(path) {
 #' @param exemplar_ids_by_trait V4 named list of ordered exemplar ID vectors.
 #'   Use `character()` for an explicit empty selection on a trait. Supply the
 #'   selection here or in [rubric_exemplars()].
+#' @param exemplar_projection Optional V3 `"request_traits"` for cache-off
+#'   native rubric Batch. Keeps the authored examples and exposes only scores
+#'   and rationales for the traits scored by each physical request.
 #' @return Typed S3 lists for [scoring_spec()].
 #' @export
 generation_spec <- function(temperature = NULL, top_p = NULL, max_output_tokens = NULL,
@@ -168,7 +171,8 @@ prompt_spec <- function(preset = NULL, file = NULL, advanced = NULL, limits = NU
                         output_order = NULL, structured_output = NULL, native_mechanism = NULL,
                         cache_breakpoints = NULL, exemplar_ids_by_trait = NULL,
                         output_instructions = NULL, anthropic_cache_ttl = NULL,
-                        gemini_cache_ttl_seconds = NULL, gemini_cache_max_creates = NULL) {
+                        gemini_cache_ttl_seconds = NULL, gemini_cache_max_creates = NULL,
+                        exemplar_projection = NULL) {
   scoring_section(scoring_arguments(match.call(), environment()), "prompt", prompt_wire)
 }
 
@@ -275,6 +279,12 @@ scoring_wire <- function(spec, rebase = FALSE) {
 }
 
 scoring_version_rules <- function(version, generation, execution, prompt, prompt_fields) {
+  if (!is.null(prompt$exemplar_projection) && (
+      version != 3 || !identical(execution$mode, "batch_native") ||
+      !identical(prompt$structured_output, "native") ||
+      ("cache_policy" %in% names(execution) && !identical(execution$cache_policy, "off")))) {
+    scoring_invalid("prompt.exemplar_projection", "requires cache-off V3 native rubric Batch")
+  }
   if (version == 2) {
     if (!identical(execution$mode, "batch_native") ||
         !all(names(execution) %in% c("mode", "grouping", "explanations", "cache_policy")) ||

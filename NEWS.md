@@ -1,5 +1,9 @@
 # rubricLLM 0.0.0.9001
 
+- Set `prompt_spec(exemplar_projection = "request_traits")` in a cache-off
+  native Batch scoring specification to show each request only the exemplar
+  scores and rationales for its assigned traits.
+
 ## Install and reopen runs
 
 - Use nonrecursive backend file discovery on Linux and macOS when opening or

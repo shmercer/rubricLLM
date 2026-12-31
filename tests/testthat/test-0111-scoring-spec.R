@@ -8,6 +8,17 @@ decisions_spec <- function(...) {
 
 scoring_document <- function(spec) jsonlite::parse_json(scoring_json(spec))
 
+test_that("rubric Batch carries its explicit exemplar projection", {
+  prompt <- prompt_spec(structured_output = "native",
+                        native_mechanism = "openai.responses.text.format",
+                        exemplar_projection = "request_traits")
+  batch <- execution_spec(mode = "batch_native", cache_policy = "off")
+  expect_identical(scoring_document(generative_spec(prompt = prompt, execution = batch))$prompt$exemplar_projection,
+                   "request_traits")
+  expect_error(generative_spec(prompt = prompt, execution = execution_spec(mode = "live")),
+               "cache-off V3 native rubric Batch")
+})
+
 test_that("generative JSON preserves requested shape and numeric representations", {
   prompt <- prompt_spec(structured_output = "text", file = NULL, native_mechanism = NULL)
   result <- generative_spec(generation = generation_spec(temperature = 0L, top_p = 0,
