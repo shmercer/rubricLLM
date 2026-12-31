@@ -2,6 +2,7 @@ managed_study_backend_role <- "managed_study_backend"
 current_managed_backend_role <- "managed_project_storage_candidate"
 managed_study_backend_roles <- c(current_managed_backend_role, "managed_project_storage_s2_predecessor", "managed_project_storage_a4",
                                  "managed_project_storage_d2",
+                                 "managed_project_storage_study_composed",
                                  "managed_project_storage_study_rehearsal",
                                  "managed_project_storage_d2_rehearsal",
                                  "managed_project_storage_d2_predecessor",
@@ -32,6 +33,7 @@ managed_backend_pin <- function(identity) {
 managed_saved_cut_payload <- function(payload) {
   roles <- c(current_managed_backend_role, "managed_project_storage_s2_predecessor", "managed_project_storage_a4",
                                  "managed_project_storage_d2",
+                                 "managed_project_storage_study_composed",
                                  "managed_project_storage_study_rehearsal",
                                  "managed_project_storage_d2_rehearsal",
                                  "managed_project_storage_d2_predecessor",
