@@ -534,6 +534,7 @@ test_that("an earlier backend or explicit opt-out preserves the generative wire 
 })
 
 test_that("an explicit single-question baseline uses the original wire mode", {
+  local_direct_scoring_fixture()
   spec <- live_test_spec()
   spec$execution <- execution_spec("live",
     request_grouping = list(mode = "single", max_questions_per_request = 1L))
@@ -550,6 +551,19 @@ test_that("an explicit single-question baseline uses the original wire mode", {
   run <- score_responses(spec, file.path(withr::local_tempdir(), "single"))
   expect_identical(run$schema_version, 1L)
   expect_identical(run$outcome, "completed")
+})
+
+test_that("an unchecked account profile prevents an ordinary scoring claim", {
+  run_dir <- file.path(withr::local_tempdir(), "unclaimed")
+  local_mocked_bindings(
+    scoring_project_writer = function(...) NULL,
+    scoring_may_have_project_profile = function(...) TRUE
+  )
+  expect_error(
+    scoring_claim_ordinary_stage(run_dir, backend = NULL, deadline = NULL),
+    class = "rubricllm_project_storage_error"
+  )
+  expect_false(file.exists(run_dir))
 })
 
 test_that("independent Decisions reject a grouped-only historical build before staging", {
@@ -646,6 +660,7 @@ test_that("both bound Jev groupings reject a historical Gemini build before stag
 })
 
 test_that("public auto grouping forwards custom mock fixtures in both live modes", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   fixture <- file.path(root, "fixture.json")
   writeLines("{}", fixture)
@@ -739,6 +754,7 @@ test_that("grouped scoring fails closed without a receipt sync helper", {
 })
 
 test_that("partial, rejected, interrupted, and ambiguous runs retain distinct handles", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   handler <- NULL
   local_mocked_bindings(
@@ -871,6 +887,7 @@ test_that("scoring receipt v1 rejects open, malformed and inconsistent control d
 })
 
 test_that("only validated receipt tokens can match a selected credential", {
+  local_direct_scoring_fixture()
   root <- withr::local_tempdir()
   spec <- live_test_spec("gemini", "decisions")
   reply <- scoring_test_receipt(3L, status = "partial", category = "partial_completion")

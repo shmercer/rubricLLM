@@ -23,7 +23,7 @@ scoring_project_command <- function(backend, command, run_dir, extra = character
 }
 
 scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, deadline = NULL,
-                                     allow_ordinary = function(backend) FALSE) {
+                                     allow_ordinary = function(backend) FALSE, batch = FALSE) {
   run_dir <- path.expand(run_dir)
   # An existing authority-bearing legacy run stays on its original reader.
   legacy <- file.path(run_dir, c("authority.sqlite3", "registry.sqlite3", "authority/authority.sqlite3"))
@@ -46,7 +46,19 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
     old_launcher <- current && !judgment_selected_kit(registry$executable) %in% c("current", "external")
     if (current && !old_launcher) {
       selected <- registry
-      location <- scoring_project_command(registry, "project-reserve", run_dir, deadline = deadline)
+      extra <- character()
+      if (batch) {
+        target <- scoring_project_command(registry, "project-find", run_dir,
+                                          "--for-batch-preparation", deadline)
+        if (is.null(target$original)) {
+          if (!result_string(target$selection)) scoring_managed_upgrade()
+          return(list(selection = target$selection, path = run_dir, registry = registry,
+                      backend = selected, existing_only = FALSE))
+        }
+        if (!result_string(target$original)) scoring_managed_upgrade()
+        extra <- c("--expected-original", target$original)
+      }
+      location <- scoring_project_command(registry, "project-reserve", run_dir, extra, deadline)
     } else {
       # A current coordinator may find an earlier original. It must never
       # allocate a new project on behalf of an explicitly selected old writer.
@@ -78,6 +90,39 @@ scoring_project_location <- function(run_dir, backend = NULL, prepare = FALSE, d
     stop("The saved project run location could not be verified.", call. = FALSE)
   }
   list(location = location, backend = selected, registry = registry, existing_only = existing_only)
+}
+
+scoring_reserve_validated_batch <- function(project, wire, run_id, options, deadline) {
+  stage <- tempfile("rubric-batch-admission-")
+  if (!dir.create(stage, mode = "0700")) stop("Could not stage the Batch configuration.", call. = FALSE)
+  on.exit(unlink(stage, recursive = TRUE), add = TRUE)
+  wire <- stage_scoring_input(wire, stage, deadline = deadline)
+  config <- file.path(stage, "scoring.json")
+  write_live_document(rubric_encode_json(wire), config, NULL)
+  args <- c("batch", "prepare", "--json", "--config", config, "--store", project$path,
+            "--run", run_id, "--reserve-project-slot", "rubric",
+            "--project-selection", project$selection, options)
+  result <- run_backend_process(project$registry$executable, args, timeout = Inf, deadline = deadline)
+  report <- tryCatch(jsonlite::parse_json(result$stdout), error = function(e) NULL)
+  if (!identical(report$schema_version, 1L) || !identical(report$command, "batch prepare")) {
+    batch_protocol_error("batch prepare", NULL)
+  }
+  if (!identical(result$status, 0L) || !identical(report$status, "ok")) {
+    stop(errorCondition(report$error$message %||% "Could not validate the Batch preparation.",
+      class = "rubricllm_backend_command_error", command = "batch prepare",
+      category = report$error$category, code = report$data$project_storage$code))
+  }
+  location <- report$data
+  if (!identical(location$project_storage_version, 1L) ||
+      !identical(location$owner, "rubric") || !identical(location$slot, "rubric") ||
+      !identical(location$state, "reserved") || !result_string(location$workspace) ||
+      !identical(location$admitted_run_id, run_id) ||
+      !result_string(location$original) || !result_string(location$project)) {
+    batch_protocol_error("batch prepare", NULL)
+  }
+  project$location <- location
+  project$selection <- NULL
+  project
 }
 
 scoring_managed_upgrade <- function() {
