@@ -876,6 +876,19 @@ managed_retry_selection_message <- function(message) {
                     "Resume the active OpenAI Batch retry selection."))
 }
 
+batch_collection_failure <- function(diagnostic) {
+  if (!is.list(diagnostic) || !identical(diagnostic$schema_version, 1L) ||
+      !result_string(diagnostic$code)) return(NULL)
+  switch(diagnostic$code,
+    batch_source_binding = "The original Batch result-file binding could not be verified.",
+    batch_source_framing = "The original Batch result stream failed framing or transport checks.",
+    batch_row_rejected = "A result row failed evidence screening. Earlier verified results are retained.",
+    batch_source_prefix = "The original Batch result prefix disagrees with the saved cursor.",
+    batch_source_eof = "The original Batch result file could not be verified through its end.",
+    batch_collection_storage = "The original Batch result could not be verified or committed locally.",
+    NULL)
+}
+
 batch_command_error <- function(response, run) {
   error <- response$error
   exit_status <- attr(response, "exit_status")
@@ -897,13 +910,17 @@ batch_command_error <- function(response, run) {
   ) paste0(error$message, ".") else {
     "Inspect retry eligibility and use the same saved run and selection to recover an interrupted retry."
   }
+  diagnostic <- response$data[["batch_collection_diagnostic"]]
+  collection_hint <- batch_collection_failure(diagnostic)
+  if (!is.null(collection_hint)) guidance <- paste(collection_hint, guidance)
   guidance <- gemini_cache_recovery_guidance(response$data) %||% guidance
   guidance <- scoring_storage_guidance(response$data$storage_failure) %||% guidance
   stop(errorCondition(
     sprintf("JudgmentLLM %s returned %s (exit %d). %s",
             response$command, error$category, exit_status, guidance),
     class = c(kind, "rubricllm_backend_command_error"), command = response$command, run = run,
-    exit_status = exit_status, category = error$category, retryable = error$retryable, response = response
+    exit_status = exit_status, category = error$category, retryable = error$retryable, response = response,
+    collection_code = if (!is.null(collection_hint)) diagnostic$code
   ))
 }
 

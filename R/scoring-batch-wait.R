@@ -68,6 +68,8 @@
 #'   Use `FALSE` for quiet collection or `TRUE` to request progress in either
 #'   interactive or noninteractive R. Managed study collection supports Windows,
 #'   macOS and Linux. Earlier collection consoles may require POSIX.
+#' @param original_only Logical. For managed OpenAI and Gemini Batch, collect
+#'   only originally accepted jobs, without advancing waves or collecting retries.
 #' @param gemini_retry_download Logical. After V19 reports
 #'   `collection_retry_download_required`, authorize one bounded download
 #'   from the original accepted job's File. Omit wait, polling interval and
@@ -226,7 +228,8 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
                                   deadline_seconds = NULL, max_polls = NULL,
                                   max_io_steps = NULL, max_result_rows = NULL,
                                   progress = NULL, save_reference = FALSE,
-                                  advance_waves = FALSE, gemini_retry_download = FALSE) {
+                                  advance_waves = FALSE, gemini_retry_download = FALSE,
+                                  original_only = FALSE) {
   backend_operation_owner <- judgment_begin_backend_operation()
   on.exit(judgment_end_backend_operation(backend_operation_owner), add = TRUE)
   if (!live_flag(gemini_retry_download)) {
@@ -242,6 +245,10 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
   }
   if (!live_flag(save_reference)) stop("`save_reference` must be TRUE or FALSE.", call. = FALSE)
   if (!live_flag(advance_waves)) stop("`advance_waves` must be TRUE or FALSE.", call. = FALSE)
+  if (!live_flag(original_only) || (original_only && advance_waves)) {
+    stop("`original_only` must be a logical flag and cannot be combined with `advance_waves`.",
+         call. = FALSE)
+  }
   duration <- batch_wait_seconds(wait_seconds, "wait_seconds", maximum = 86400)
   interval <- batch_wait_seconds(poll_interval_seconds, "poll_interval_seconds")
   deadline <- batch_wait_seconds(deadline_seconds, "deadline_seconds")
@@ -273,6 +280,9 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     batch_unsupported("This run's route has no supported native Batch collector in rubricLLM.", run)
   }
   study <- batch_study_waves(run)
+  if (original_only && (!study || !run$provider %in% c("openai", "gemini"))) {
+    batch_unsupported("Use original_only with a managed OpenAI or Gemini Batch run.", run)
+  }
   if (long_pass && (!study || run$provider == "openai")) {
     batch_wait_seconds(deadline_seconds, "deadline_seconds", maximum = 30)
   }
@@ -298,7 +308,7 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     return(with_batch_collection_context(run, collect_study_batch(
       run, backend, api_key, c("--wait", if (advance_waves) "--advance-waves",
                               duration, interval, bounds),
-      wait + 60, progress, save_reference, advance_waves
+      wait + 60, progress, save_reference, advance_waves, original_only
     )))
   }
   stream <- batch_gemini_stream_run(run)

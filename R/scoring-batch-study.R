@@ -273,8 +273,13 @@ attach_stopped_local_batch_cut <- function(run, backend, status, reporter) {
 }
 
 collect_study_batch <- function(run, backend, api_key, args, timeout, progress, save_reference,
-                                advance_waves) {
+                                advance_waves, original_only = FALSE) {
   backend <- scoring_run_backend(run, backend)
+  if (original_only && !scoring_progress_capability(
+    backend, "managed-native-batch-original-collection-v1"
+  )) {
+    batch_unsupported("Use a verified backend that supports managed original-only collection.", run)
+  }
   report_progress <- scoring_work_progress(progress, "Batch collection")
   if (!is.null(report_progress)) report_progress("Checking the saved run and original jobs")
   status <- scoring_batch_status(run, backend, checked = TRUE)
@@ -285,6 +290,7 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   remote <- study_batch_original_args(run, backend, status, advancing = advance_waves &&
                                        !isTRUE(batch$local_stop))
+  if (original_only) args <- c(args, "--original-only")
   if (isTRUE(batch$local_stop)) args <- setdiff(args, "--advance-waves")
   response <- batch_call("collect", run, backend, c(args, remote), api_key = api_key,
                          timeout = timeout, progress = progress)
@@ -298,6 +304,7 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
     return(finish_study_anthropic_original(run, backend, response, save_reference))
   }
   if (response$data$batch$jobs > batch_original_job_count(run)) {
+    if (original_only) return(response)
     backend <- study_retry_backend(run, backend)
     return(collect_batch_retry_audit(run, backend, response, save_reference))
   }
