@@ -286,6 +286,10 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
   batch <- status$data$batch
   if (isTRUE(batch$local_stop) && batch$accepted_jobs == 0L) {
     if (original_only) {
+      if (batch$unresolved_operations > 0L) {
+        status$status <- "partial"
+        attr(status, "exit_status") <- 3L
+      }
       attr(status, "run") <- batch_wave_run_view(run, status, "collected")
       return(status)
     }
