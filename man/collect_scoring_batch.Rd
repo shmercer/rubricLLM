@@ -126,18 +126,18 @@ use \code{openai_expanded_original_wave_backend} for expanded originals. Earlier
 pins include \code{openai_original_wave_wait_backend}, \code{openai_wave_retry_backend},
 and \code{openai_partitioned_retry_backend}.}
 
+\item{gemini_retry_download}{Logical. After V19 reports
+\code{collection_retry_download_required}, authorize one bounded download
+from the original accepted job's File. Omit wait, polling interval and
+wave options. Use the original run and configured credential. If the
+transfer is interrupted again, automatic collection remains paused.}
+
 \item{original_only}{Logical. For managed OpenAI, Anthropic and Gemini Batch,
 collect accepted original jobs without starting more jobs or collecting
 retries. Leave \code{advance_waves} and \code{save_reference} set to \code{FALSE}.
 Anthropic returns a verified original result cut when available and
 requires that no retry has been registered. OpenAI and Gemini return
 status without publishing a result cut.}
-
-\item{gemini_retry_download}{Logical. After V19 reports
-\code{collection_retry_download_required}, authorize one bounded download
-from the original accepted job's File. Omit wait, polling interval and
-wave options. Use the original run and configured credential. If the
-transfer is interrupted again, automatic collection remains paused.}
 }
 \value{
 A version-1 JudgmentLLM collection envelope with \code{backend_version},

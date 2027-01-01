@@ -1,187 +1,49 @@
 ---
-title: "Backend Setup"
-output: rmarkdown::html_vignette
+title: "Install the backend and check setup"
+output:
+  rmarkdown::html_vignette:
+    toc: true
 vignette: >
-  %\VignetteIndexEntry{Backend Setup}
+  %\VignetteIndexEntry{Install the backend and check setup}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-## Set up a study in R or RStudio
+## Install the compatible R package
 
-Install rubricLLM 0.0.0.9001 and pairwiseLLM 1.6.0.9001 using the
-[JudgmentLLM 0.1.0a4 installation guide](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md).
-Then install the shared backend explicitly from an ordinary R or RStudio session.
-Both R packages use the same per-user installation.
+Use R 4.4 or later. **Release-candidate setup.** If your maintainer supplied a
+candidate, install the R package from that distribution and use its matching
+backend archive. The R package must list that exact archive for your platform.
+The development manifest lists Linux x86-64 only. A private candidate for
+another platform must include a matching R package build and backend archive
+for that platform.
 
-```{r managed-study-setup, eval=FALSE}
-rubricLLM::install_backend()
-rubricLLM::check_setup(provider = "openai", quiet = FALSE)
-pairwiseLLM::check_setup(provider = "openai", quiet = FALSE)
+Replace the example path with the path to the supplied archive.
+
+```{r backend-install, eval=FALSE}
+rubricLLM::install_backend(bundle = "path/to/supplied-backend.zip")
+rubricLLM::check_setup(provider = "openai")
 ```
 
-Run `install_backend()` again if setup reports a missing or damaged backend.
-For offline setup, pass the matching verified asset to
-`install_backend(bundle = "path/to/the-backend.zip")`. Use the current verified
-backend for new managed runs. To reopen an earlier original, keep its recorded
-backend available. An explicit selection of an older backend for a new managed
-run gives upgrade instructions.
+Once the matching release and platform asset are published, run
+`rubricLLM::install_backend()` to download the asset listed by your installed
+R package. If you use both R packages, install the shared backend once.
+See [JudgmentLLM installation for R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
 
-With a backend that supports project references, pass an ordinary writable
-location inside your RStudio project as `run_dir`. JudgmentLLM manages private
-storage on the computer that runs the assessment. In a fresh session,
-`list_scoring_runs()` helps you find the original if its reference is missing.
-Earlier versions stored the run directly in `run_dir` and need the recorded
-original location and compatible installation for recovery. Share an explicit
-results export for offline analysis. Start with the editable synthetic study in
-[Score your own responses](researcher-scoring.html).
+## Configure a provider when you are ready to send
 
-## Diagnostics
+Open `file.edit("~/.Renviron")` in RStudio. Add the environment variable for
+your [provider](model-compatibility.html), save, and restart R. Keep the file
+private. Leave the key unset while trying rubric authoring or offline preview.
+`check_setup()` is local and reports key presence without testing authentication,
+billing or access to the model.
 
-Set `options(rubricllm.backend = "/absolute/path/to/judgmentllm")` for the
-session or set `RUBRICLLM_BACKEND` to the console path. Discovery tries the
-explicit path, then the option, then the environment variable, then searches
-the installed console locations.
-On Windows select the console `.exe`. To diagnose a particular installation
-without changing your session, pass its console path as `executable`.
+## Troubleshoot setup
 
-```{r, eval=FALSE}
-setup <- check_setup(provider = "openai", quiet = TRUE)
-setup$backend$status
-setup$build$status
-setup$credentials$status
-```
-
-The console status distinguishes a missing installation on `PATH`, an
-unusable selection and an unsupported version. The build status is
-`verified` when the console reports an installed package fingerprint that
-matches a reviewed build, `unrecognized` for a fingerprint with no match, or
-`unavailable` if the console can't provide usable build identity. Several
-reviewed builds share the same version. The fingerprint comes from installed package metadata. Use
-`details = TRUE` to include the console path, payload fingerprint and
-matching compatibility records where available. For a joint workflow,
-compare the two reported executable paths and managed identities.
-
-The optional provider check uses the selected provider's API-key variables
-already in the R session. Presence gives no information about authentication,
-endpoint or model permission, or billing. Setup checking leaves installation
-and configuration under your control and makes no network requests.
-
-## Historical workflow installation
-
-For a saved historical workflow, obtain its reviewed backend and use the
-original compatibility entry in
-`system.file("compatibility.json", package = "rubricLLM")`.
-The [technical backend guide](https://github.com/shmercer/judgmentLLM/blob/9d1465eb7c064d4aa1d6373700e18e1b033ba9a1/docs/linux-offline-installer.md#historical-installation)
-explains historical bundles. The workflows below retain their original
-backend requirements.
-
-For recovery-safe direct Decisions on Linux, use the verified
-`jev_decisions_results_backend` wheel for OpenAI, Gemini Developer and
-TypeSafe Jev. It supports grouped and independent results and grouped OpenAI
-progress. The earlier OpenAI and Gemini pins remain available for their
-supported routes and cuts.
-`scoring_results(run_dir)` can
-discover it without a per-call path when the reviewed console is already
-configured or is the first executable `judgmentllm` on `PATH`. The reader
-checks its installed payload fingerprint locally before opening the cut.
-If the selection is incompatible, configure the reviewed console with the
-option or environment variable above, or supply it as `backend` for that call.
-[Common Decisions wheel](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#bound-jev-decisions-pin)
-
-For ordinary `score_responses()`, install the exact `scoring_receipt_backend`
-wheel by file path and select its console. The compatibility record identifies
-the wheel by SHA-256 because the public backend version is shared with other
-pins. Follow the [scoring receipt build procedure](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#original-scoring-receipt-pin)
-to build and verify it from source.
-
-Select the wheel for the original workflow in `compatibility.json` and
-verify its SHA-256 before installing it by file path. For historical Gemini
-Developer V4 cuts, use `named_batch_audit_backend`. For streamed Gemini
-Developer V19, install the verified `gemini_batch_stream_backend` with
-google-genai 3.5.0 and HTTPX2 2.16.0. For configured Gemini Developer V16
-submission and its V4 cuts, use
-`gemini_batch_preparation_proof_backend`. The earlier
-`ordinary_gemini_batch_backend` (#246) and
-`ordinary_gemini_batch_legacy_backend` (#244) can collect their accepted
-jobs and reopen their saved cuts.
-For OpenAI Batch v2 and Anthropic Messages Batch v3, use the role documented
-for the original preparation and receipt.
-
-Select the console using PATH or the R option or environment variable above.
-R verifies its installed package fingerprint, named audit protocol and
-schema when reopening a cut. Publishing and reopening a named cut are
-credential-free. [Batch workflows guide](batch-workflows.html#inspect-a-saved-batch-audit)
-
-## Set up credentials in R
-
-For persistent setup, edit your personal `.Renviron` with an ordinary editor
-or the optional `usethis::edit_r_environ()`, add the provider variable and
-restart R. A line such as `OPENAI_API_KEY=replace_with_your_key` illustrates
-the format. The file is plaintext. Keep it outside repositories and shared
-or synchronized directories and limit its permissions to your account.
-rubricLLM leaves startup-file management to you.
-
-### When RStudio and standalone R report different key presence
-
-At startup, R normally looks for `.Renviron` in its starting directory first.
-If it finds one in your RStudio Project, that file takes precedence over
-the home `.Renviron`, so R skips the home file.
-Standalone R started outside the project may therefore see different
-settings. See [Posit's guide to .Renviron](https://docs.posit.co/ide/user/ide/guide/environments/r/managing-r.html#renviron)
-and [R's startup documentation](https://stat.ethz.ch/R-manual/R-devel/library/base/html/Startup.html).
-
-If the reports differ, use the protected credential source already approved
-for that project. Keep secrets out of tracked or shared project files.
-Restart R in the same project and rerun the setup check there. This example
-for OpenAI displays only the variable name and whether it is present.
-
-```{r project-credential-presence, eval=FALSE}
-setup <- rubricLLM::check_setup(provider = "openai", quiet = TRUE)
-setup$credentials$presence
-```
-
-`FALSE` means the variable is absent or blank in that R session. The console
-status is a separate part of the setup report. Authentication remains
-unverified.
-
-### Other credential setup options
-
-For a single session, use `Sys.setenv(OPENAI_API_KEY = key)` after obtaining
-`key` privately. If you manage environment setup in a personal `.Rprofile`,
-use `Sys.setenv()` there to supply values from an appropriate source.
-Keep keys out of scripts, console history and R options. Same-user
-processes may be able to inspect environment variables. Use backend-supported
-keyring or cloud identity where appropriate. See
-[Generation and Provider Controls](generation-and-provider-controls.html)
-for provider variable names and authentication modes.
-
-```{r, eval=FALSE}
-check_llm_api_keys()
-report <- rubricllm_auth_status(require = c("openai", "gemini"))
-report$data
-attr(report, "exit_status")
-```
-
-Status is offline. An unmet requirement keeps the complete report, sets
-`requirements_met` to `FALSE` and records exit status 2. A missing key or
-invalid value has a diagnostic code and no selected source. Vertex in
-ADC mode shows `unknown` because offline status does no identity lookup.
-
-To check an ephemeral key without changing the R session, use
-`rubricllm_auth_status(provider = "openai", api_key = key)`. The key is scoped
-to that invocation's child environment. For a separately authorized
-non-generative provider read, use
-`rubricllm_auth_verify("openai", allow_network = TRUE)`.
-That opt-in command can contact OpenAI, Anthropic or Gemini Developer and
-requires the corresponding SDK. A successful check establishes authentication
-for the read. Scoring and Batch eligibility require separate evidence.
-
-For live or managed bulk-live scoring, use
-`score_responses(spec, run_dir, api_key = key)` to supply an ephemeral key.
-Use `resume_scoring(saved, api_key = key)` for a supported live route and
-`submit_scoring_batch(prepared, api_key = key)` for OpenAI native Batch.
-Discovery and local status use credential-free subprocesses. After reopening
-a saved handle, configure credentials in the fresh session or supply a key
-again for an operation that accepts it. Retain the original provider account
-and scope. Scoring with a real provider can send response text and incur charges.
+Use `check_setup(details = TRUE)` to see the installation selected by R. If no
+compatible backend is found or the files are damaged, reinstall the asset
+for your R package and system. If an older installation was explicitly selected,
+check the executable setting in your session. Keep the matching older backend
+if you still need it to reopen an existing result. See the
+[developer compatibility guide](https://github.com/shmercer/rubricLLM/blob/main/docs/researcher-documentation.md)
+for earlier configurations.

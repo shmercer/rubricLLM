@@ -97,8 +97,10 @@ and \code{max_output_bytes}.}
 \code{"explanations_first"}. The latter two require explanations.}
 
 \item{structured_output, native_mechanism}{V3 output (\code{"auto"}, \code{"text"},
-or \code{"native"}) and an optional pinned mechanism. Auto and native require
-the mechanism. See \code{\link[=scoring_coverage]{scoring_coverage()}} for the pinned values.}
+or \code{"native"}) and optional mechanism ID. Explicit native output uses
+the route default where the current manifest defines one. Pass a
+compatible mechanism explicitly for an auto or native route without a
+default. See \code{\link[=scoring_coverage]{scoring_coverage()}} for route and format constraints.}
 
 \item{cache_breakpoints}{V3 ordered list of one to four named lists with an
 \code{after} selector (\code{"assessment"}, \code{"exemplar"}, \code{"output_instructions"}).

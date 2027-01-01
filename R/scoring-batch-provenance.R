@@ -11,20 +11,9 @@
 #' @param include_retries Reopen the verified cumulative managed Batch audit. Omit
 #'   `bundle_id` to use the latest saved combined cut, or supply the ID
 #'   returned by collection to read a named partial or historical cut.
-#' @param backend `NULL` to select the console via [rubricllm_backend()], or
-#'   an explicit path or backend descriptor for the reviewed
-#'   `named_batch_audit_backend` wheel in `compatibility.json` for historical
-#'   Gemini V4 cuts. Use `gemini_batch_stream_backend` for V19. Configured Gemini V16 cuts use the
-#'   `ordinary_gemini_batch_backend` wheel or the earlier configured-route
-#'   `ordinary_gemini_batch_legacy_backend` wheel for its original scope. For direct
-#'   Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
-#'   `ordinary_anthropic_batch_backend` console used for submission and
-#'   collection. Use `ordinary_openai_batch_backend`
-#'   for ordinary strict native Luna and Terra Responses Batch. Reopening a
-#'   saved settled reference requires the reviewed `settled_direct_batch_backend`.
-#'   For accepted ordinary Responses and direct Messages runs, the
-#'   `rubric_batch_schedule_backend` also verifies named and saved settled audits.
-#'   The earlier `openai_rubric_batch_schedule_backend` still verifies OpenAI audits.
+#' @param backend Optional installed console. Omit for ordinary compatible
+#'   discovery with [rubricllm_backend()]. For archived runs, see the
+#'   [historical compatibility guide](https://github.com/shmercer/rubricLLM/blob/main/docs/researcher-documentation.md).
 #' @return The manifest, records and normalized results described in
 #'   [read_rubric_audit()], with `verification = "verified"` and the backend
 #'   control envelope in `provenance`, as a `rubric_batch_audit` list.

@@ -1,16 +1,59 @@
 url: https://shmercer.github.io/rubricLLM/
+destination: _site
+home:
+  sidebar: false
+news:
+  cran_dates: false
 template:
   bootstrap: 5
 navbar:
   structure:
-    left: [intro, reference, articles, news]
+    left: [get_started, guides, reference, news]
     right: [search, github]
+  components:
+    get_started:
+      text: Get started
+      href: articles/getting-started.html
+    guides:
+      text: Guides
+      menu:
+      - text: Score your own responses
+        href: articles/researcher-scoring.html
+      - text: Install the backend
+        href: articles/backend-setup.html
+      - text: Create and edit rubrics
+        href: articles/creating-and-editing-rubrics.html
+      - text: Results and reproducibility
+        href: articles/results-and-reproducibility.html
+      - text: All guides
+        href: articles/index.html
+articles:
+- title: Start here
+  contents:
+  - getting-started
+  - backend-setup
+  - researcher-scoring
+- title: Design the assessment
+  contents:
+  - creating-and-editing-rubrics
+  - reference-examples-and-exemplars
+  - prompt-templates-and-previews
+  - model-compatibility
+  - generation-and-provider-controls
+- title: Run and analyze
+  contents:
+  - live-and-bulk-scoring
+  - batch-workflows
+  - native-decisions
+  - results-and-reproducibility
+  - study-workflow
 reference:
 - title: Package
   contents:
   - rubricLLM-package
 - title: Backend and credentials
   contents:
+  - install_backend
   - check_setup
   - rubricllm_backend
   - check_llm_api_keys
@@ -55,6 +98,7 @@ reference:
   - list_scoring_runs
 - title: Inspect results and provenance
   contents:
+  - publish_scoring_batch_result_cut
   - publish_scoring_results
   - export_scoring_results
   - read_scoring_live_results

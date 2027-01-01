@@ -1,0 +1,78 @@
+---
+title: "Native Score with Decisions"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{Native Score with Decisions}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Native Score asks the provider to choose a rubric category and can report a
+distribution across categories. Choose OpenAI `decisions` with
+`gpt-6-luna`, Gemini Developer `decisions` with `gemini-decision-1`, or
+TypeSafe `systemone` with `jev-1.14.0` for supported designs. See
+[provider-specific fields and limits](https://github.com/shmercer/judgmentLLM/blob/main/docs/decisions-guide.md).
+These routes support live and eligible bulk-live. For generated explanations
+or provider Batch, use a generative scoring route.
+
+## Prepare a score question
+
+Use the rubric and responses from [the first scoring guide](researcher-scoring.html).
+This example writes an editable response CSV and asks one question per request.
+
+```{r rubric-decisions-prepare, eval=FALSE}
+choice_folder <- file.path(getwd(), "footbridge-decisions")
+dir.create(choice_folder, mode = "0700")
+response_file <- file.path(choice_folder, "responses.csv")
+write.csv(responses, response_file, row.names = FALSE, fileEncoding = "UTF-8")
+decision_spec <- scoring_spec(
+  "openai", "decisions", "gpt-6-luna", response_file, rubric,
+  schema_version = 4L, capture = "full",
+  execution = execution_spec(mode = "live", request_grouping = list(mode = "single"))
+)
+print_scoring_preflight(plan_scoring(decision_spec))
+preview <- preview_scoring(decision_spec, item_id = "001", trait = "reason")
+cat(preview$data$text)
+```
+
+For an eligible grouped design, use `request_grouping = list(mode = "auto",
+max_questions_per_request = 2L)`. Each trait still has its own judgment.
+
+## Run, recover and analyze
+
+This command can send text and incur charges.
+
+```{r rubric-decisions-send, eval=FALSE}
+decision_dir <- file.path(choice_folder, "run")
+decision <- score_responses(decision_spec, run_dir = decision_dir, progress = TRUE)
+```
+
+In a fresh R session, load rubricLLM and set `decision_dir` to the original
+run directory. Check the saved status first. If you choose to continue,
+`resume_scoring()` can send eligible work and incur charges.
+
+To analyze the results already saved, publish a verified snapshot and reopen
+it with the returned digest. These steps run locally without provider
+credentials.
+
+```{r rubric-decisions-results, eval=FALSE}
+original <- read_scoring_run(decision_dir)
+scoring_status(original)
+digest <- publish_scoring_results(original)
+snapshot <- scoring_results(original, digest)
+
+as_score_table(snapshot)
+as_probability_table(snapshot)
+snapshot$coverage
+snapshot$usage
+```
+
+Keep the digest with your analysis to identify the exact snapshot.
+`as_score_table()` separates the reported category and numeric code from
+the expected value computed from probabilities. `as_probability_table()`
+shows the category distribution. Coverage shows which planned judgments
+were admitted, and usage counts each physical request once. Missing or
+invalid fields can leave results unavailable. Provider confidence is a
+separate field whose meaning depends on the provider.

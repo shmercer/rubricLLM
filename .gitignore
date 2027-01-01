@@ -20,3 +20,4 @@ study/
 *.sqlite-shm
 *.db
 /src/rubricllm-exec
+/_site/

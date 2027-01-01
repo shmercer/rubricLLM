@@ -1,356 +1,58 @@
 ---
-title: "Live and Bulk Scoring"
+title: "Live and bulk-live scoring"
 output:
   rmarkdown::html_vignette:
     toc: true
-    toc_depth: 2
 vignette: >
-  %\VignetteIndexEntry{Live and Bulk Scoring}
+  %\VignetteIndexEntry{Live and bulk-live scoring}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-Use this guide to score essays against your own rubric with native Decisions
-and keep one saved run for analysis.
+Start with a [small live pilot](researcher-scoring.html). Bulk-live uses
+ordinary provider requests, with local control over the pace. It is suitable
+when you want scores as they arrive and can keep a local session running.
 
-## Set up the managed backend
+## Prepare and preview
 
-Follow [Backend Setup](backend-setup.html) to install the managed JudgmentLLM
-bundle and restart R or RStudio before creating the study below. Use the
-qualified local storage described there for x86-64 Linux, Intel macOS or
-standard-user x86-64 Windows. Check that R selects the managed backend.
+Use the inputs and rubric from the first scoring guide. With several traits,
+grouped mode can let one provider request score multiple traits on one
+response. The plan reports judgments and requests separately.
 
-```{r decisions-backend, eval=FALSE}
-rubricLLM::check_setup(quiet = FALSE)
-rubricLLM::rubricllm_backend(managed = TRUE)
-```
-
-## Configure one OpenAI Decisions run in R
-
-Start with two invented responses and an authored rubric. Replace these with
-your own approved study inputs when ready. If you keep your rubric in
-Markdown, use `read_rubric("my-rubric.md")` in place of the rubric below.
-You can run this configuration example with the R package alone.
-See [Creating and Editing Rubrics](creating-and-editing-rubrics.html).
-
-```{r decisions-inputs}
-library(rubricLLM)
-
-essays <- data.frame(
-  item_id = c("essay_01", "essay_02"),
-  text = c(
-    "The library could lend umbrellas. I counted six people waiting for the rain to stop.",
-    "The library should stay open later so readers can visit after work."
+```{r rubric-bulk-prepare, eval=FALSE}
+bulk_spec <- scoring_spec(
+  "openai", "responses", "gpt-6-luna", input, rubric,
+  exemplars = examples,
+  prompt = prompt_spec(structured_output = "native"),
+  execution = execution_spec(
+    mode = "bulk_live", grouping = "grouped", concurrency = 2L,
+    bulk_limits = list(requests_per_minute = 12L), cache_policy = "off"
   )
 )
-rubric <- rubric_spec("library-proposal", "Library proposal", list(
-  rubric_trait("claim", "Claim", "Look for a proposed change.", list(
-    rubric_level("Implicit", "The change must be inferred.", 0),
-    rubric_level("General", "A change is suggested in broad terms.", 1),
-    rubric_level("Clear", "The response states a specific change.", 2)
-  )),
-  rubric_trait("support", "Support", "Look for support for the proposal.", list(
-    rubric_level("Absent", "No reason is given.", 0),
-    rubric_level("Reason", "A relevant reason is given.", 2),
-    rubric_level("Evidence", "A specific observation supports the reason.", 7)
-  ))
-))
+print_scoring_preflight(plan_scoring(bulk_spec))
+bulk_dir <- file.path(getwd(), "footbridge-bulk")
+bulk <- prepare_scoring_live(bulk_spec, run_dir = bulk_dir)
+preview_scoring_live(bulk, item_id = "001", trait = "reason")
 ```
 
-Check the response IDs and rubric codes before configuring the run.
+## Start and continue
 
-```{r decisions-review-inputs}
-essays$item_id
-rubric_levels <- as_rubric_table(rubric)
-rubric_levels[c("trait_id", "label", "numeric_value")]
+The next command can send data and incur charges. The example admits at most
+two new requests during this call.
+
+```{r rubric-bulk-send, eval=FALSE}
+resume_scoring(bulk, max_new_requests = 2L, progress = TRUE)
 ```
 
-This example uses OpenAI Decisions in live mode, with one rubric question
-per request. Creating the configuration in R only checks its structure.
+Inspect `scoring_status(bulk)` locally. Use `stop_scoring(bulk)` to stop local
+scheduling when supported. If R closes, use `read_scoring_run(bulk_dir)` or
+`list_scoring_runs()` to find the same run. Inspect the saved status before
+explicitly continuing. Keep the same provider account and the original files.
+A send with uncertain acceptance is preserved for recovery. Use
+`retry_scoring_live(bulk, inspect = TRUE)` to read eligibility locally. Retrying
+is optional. A call with `inspect = FALSE` can send eligible requests and incur
+charges.
 
-```{r decisions-config}
-project_dir <- file.path(getwd(), "library-decisions-study")
-response_file <- file.path(project_dir, "responses.csv")
-
-spec <- scoring_spec(
-  provider = "openai", endpoint = "decisions", model = "gpt-6-luna",
-  input = response_file, rubric = rubric,
-  schema_version = 4L, capture = "full",
-  execution = execution_spec("live", request_grouping = list(mode = "single"))
-)
-
-nrow(essays) * length(unique(rubric_levels$trait_id))
-```
-
-Two essays and two traits give four judgments. With one question per
-request, expect four planned requests. The plan below checks the count
-using the actual inputs.
-
-## Save your inputs and preview the questions
-
-Use a new directory on persistent local storage. The response CSV is the
-source used by the recovery workflow. Keep it, the rubric and the saved run
-together. The setup stops if the directory already exists.
-
-```{r decisions-save-inputs, eval=FALSE}
-if (!dir.create(project_dir, mode = "0700", showWarnings = FALSE)) {
-  stop("Choose a new study directory with an existing parent.")
-}
-write.csv(essays, response_file, row.names = FALSE, fileEncoding = "UTF-8")
-write_rubric(rubric, file.path(project_dir, "rubric.md"))
-```
-
-Planning, validation and preview use the installed backend locally without a key.
-
-```{r decisions-plan, eval=FALSE}
-print_scoring_preflight(plan_scoring(spec))
-print_scoring_preflight(validate_scoring(spec, exhaustive_rendering = TRUE))
-claim <- preview_scoring(spec, item_id = "essay_01", trait = "claim")
-support <- preview_scoring(spec, item_id = "essay_01", trait = "support")
-cat(claim$data$text, "\n\n", support$data$text, "\n", sep = "")
-```
-
-Each preview shows one question about the same essay. Change `item_id` to
-review another essay. For supported exact prepared views, see
-[Prompt Templates and Previews](prompt-templates-and-previews.html#exact-prepared-decisions-requests).
-
-## Start one run and keep its directory
-
-Check local setup and key presence with `check_setup("openai", quiet = FALSE)`.
-Starting or resuming execution can send essay text to the provider and incur
-charges. Run those steps explicitly after approving the inputs and preview.
-The page build and the extracted R script skip these steps.
-Use `recovery_safe = TRUE` so the run's original identity is saved
-before requests are sent. Keep the directory, including its contents, and the
-unchanged inputs in their original locations.
-
-```{r decisions-start, eval=FALSE, purl=FALSE}
-run_dir <- file.path(project_dir, "decisions-run")
-run <- score_responses(spec, run_dir, recovery_safe = TRUE)
-run$outcome
-run$counts
-```
-
-For grouped OpenAI scoring, supported interactive R sessions show progress.
-Use `progress = TRUE` to request it from an R script or
-`progress = FALSE` for a quiet call. A partial run can contain usable
-observations alongside unsuccessful or unresolved work.
-
-## Inspect or resume the original run
-
-In fresh R or RStudio, select the same managed installation and load the
-saved reference from the original active `run_dir`. Keep that directory on
-the qualified local volume. After an interruption or dropped reply, inspect
-the original run before explicitly continuing it.
-
-```{r decisions-status, eval=FALSE}
-library(rubricLLM)
-run_dir <- file.path(getwd(), "library-decisions-study", "decisions-run")
-saved <- read_scoring_run(run_dir)
-state <- scoring_status(saved)
-state$run_status
-state$data$pending_tasks
-state$data$unsuccessful_results
-state$data$unresolved_submissions
-```
-
-Pending tasks are outstanding judgments. Unsuccessful results already have
-an outcome recorded. Unresolved submissions are sends whose outcome is
-unknown. Missing scores or an unknown outcome alone do not establish
-eligibility for another attempt.
-
-If execution was interrupted and you intend to continue eligible original
-work, use the original account, inputs and directory. The backend checks the
-saved identity and retains prior successful and unresolved attempts.
-Recovery can be blocked by missing or conflicting proof. This workflow does
-not offer an explicit production Decisions retry of selected tasks or
-managed bulk-live retry.
-
-```{r decisions-resume, eval=FALSE, purl=FALSE}
-resumed <- resume_scoring(saved)
-resumed$run_status
-```
-
-To inspect or analyze the recorded results, use the local steps below.
-They send no new requests.
-
-## Save one result cut and reopen it in R
-
-Publish a verified snapshot outside the active run directory. A managed cut
-can contain partial results or zero admitted scores if the backend can verify
-the recorded state of the original run. Publication leaves the execution
-receipt intact. A settled cut may include unsuccessful results with missing
-scores. An unsettled cut records the verified results so far and can include
-unresolved sends. Missing scores or an unresolved send alone do not establish
-that another attempt is safe.
-
-If the original seal or retained evidence is insufficient to verify the
-snapshot, publication fails. Keep the original run and inputs and inspect
-its status before taking further action. Save the reference from a
-successful publication.
-
-```{r decisions-publish-cut, eval=FALSE}
-study_dir <- file.path(getwd(), "library-decisions-study")
-destination <- file.path(study_dir, "decisions-cut")
-digest <- publish_scoring_results(saved, save_reference = TRUE, destination = destination)
-```
-
-If R loses the reply, use the same destination and recover its existing receipt
-instead of starting another publication.
-
-```{r decisions-recover-cut, eval=FALSE, purl=FALSE}
-digest <- publish_scoring_results(saved, save_reference = TRUE,
-                                  destination = destination, recover = TRUE)
-```
-
-If the failure reports a sealed cut ID, assign that ID to `sealed_cut_id`
-and publish the named selection to a fresh directory. This keeps any existing
-pinned reference intact.
-
-```{r decisions-regenerate-cut, eval=FALSE, purl=FALSE}
-destination <- file.path(study_dir, "decisions-cut-recovered")
-digest <- publish_scoring_results(saved, destination = destination, cut_id = sealed_cut_id)
-```
-
-After any success, save the original run handle, returned digest and chosen
-export name together. Keep the reference file next to the export folder.
-
-```{r decisions-save-detached-reference, eval=FALSE}
-saveRDS(list(run = saved, digest = digest, folder = basename(destination)),
-        file.path(study_dir, "decisions-cut-ref.rds"))
-```
-
-In fresh R, read that file and open the recorded folder. Reopening checks the
-compatible installed backend locally and uses no provider credentials.
-To reopen through the original active directory, use `scoring_results(run_dir)`
-when that run has a saved reference.
-
-```{r decisions-reopen-cut, eval=FALSE}
-library(rubricLLM)
-study_dir <- file.path(getwd(), "library-decisions-study")
-ref <- readRDS(file.path(study_dir, "decisions-cut-ref.rds"))
-cut <- scoring_results(ref$run, ref$digest, destination = file.path(study_dir, ref$folder))
-summary(cut)
-cut$coverage[c("execution_settled", "admitted_assessments", "unresolved_attempts")]
-cut$assessments
-
-scores <- as_score_table(cut)
-scores[c("item_id", "trait_id", "status", "provider_expected_index",
-         "category_label", "numeric_category_value", "modal_category_label",
-         "confidence", "expected_value")]
-as_probability_table(cut)
-as_score_table(cut, layout = "wide", value = "expected_value")
-```
-
-Read `provider_expected_index` as the reported expectation on the
-provider's zero-based category index when supplied. Confidence is a separate
-reported field. The probability table keeps the reported probability for each
-rubric level. The scientific score, `expected_value`, weights each
-probability by the authored rubric code. For example, Support probabilities of 0.10, 0.25 and
-0.65 give an expected index of 1.55 on indices 0, 1 and 2, and an expected
-score of 5.05 on codes 0, 2 and 7. `category_label` is the reported
-selection and `modal_category_label` is the most probable category.
-Unavailable results stay missing.
-
-### Historical in-store cuts
-
-For a historical run, follow its
-[reviewed installation instructions](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#bound-jev-decisions-pin).
-The earlier receipt-bound Decisions workflow was verified on local Linux
-ext4. Use that run's reviewed backend and omit `destination` when reopening
-an in-store cut. Older consoles can require settled execution to publish.
-
-## Count physical requests and reported usage
-
-```{r decisions-usage, eval=FALSE}
-usage <- scoring_usage(cut)
-usage[c("n_score_slots", "invocation_evidence", "total_tokens")]
-summary(cut)$tokens
-```
-
-The plan counts intended requests. Usage counts recorded physical
-submissions once, even when one grouped request supplies several scores.
-Use the physical usage report for totals instead of adding values across
-essay and trait rows. A counter total is unavailable if any submission
-lacks that counter. The report shows coverage, and charges retain their
-reported currency and evidence source. Unreported usage and charges stay
-missing. The cut provides no cost estimates.
-
-## Other Decisions routes
-
-To change providers, use the identifiers from one row in `scoring_spec()`.
-
-| Provider | `provider` | `endpoint` | `model` | Credential in R |
-| --- | --- | --- | --- | --- |
-| OpenAI | `openai` | `decisions` | `gpt-6-luna` | `OPENAI_API_KEY` |
-| Gemini Developer | `gemini` | `decisions` | `gemini-decision-1` | `GOOGLE_API_KEY` or `GEMINI_API_KEY` |
-| TypeSafe Jev | `typesafe` | `systemone` | `jev-1.14.0` | `TYPESAFE_API_KEY` |
-
-Gemini Developer and Jev starts and recovery are quiet. Keep using the
-original provider account for recovery. Cross-session account continuity
-is unverified on these routes. For Jev, also pass
-`strict_capabilities = FALSE` to `scoring_spec()`. TypeSafe checks
-whether the input fits its context window. For reviewed route and mode
-combinations, see [Model Compatibility](model-compatibility.html). For
-provider-native Batch routes, see [Batch Workflows](batch-workflows.html).
-
-## Advanced execution settings
-
-### Group questions about the same essay
-
-For a compatible route, pass `execution = grouped_execution` when
-constructing the specification to let the plan group eligible questions.
-
-```{r decisions-grouped-execution}
-grouped_execution <- execution_spec(
-  "live", request_grouping = list(mode = "auto", max_questions_per_request = 2L)
-)
-```
-
-The OpenAI example can then plan two requests with two questions each.
-Both plans still schedule four judgments. Check the physical request
-count with `plan_scoring()` before starting. Rows with identical writing
-remain separate responses.
-
-### Limit concurrent requests and request rate
-
-Both live modes run in the foreground at live prices. Pass
-`execution = bulk_execution` to use managed concurrent scoring on a
-compatible route.
-
-```{r decisions-bulk-execution}
-bulk_execution <- execution_spec(
-  "bulk_live", request_grouping = list(mode = "single"),
-  concurrency = 2L, bulk_limits = list(requests_per_minute = 30L)
-)
-```
-
-Concurrency limits simultaneous requests. The rate limit caps request
-starts per minute. The reviewed Decisions routes do not support a
-token-per-minute cap. See
-[Generation and Provider Controls](generation-and-provider-controls.html).
-
-## Native generative scoring with a compatible JudgmentLLM backend
-
-With a backend that supports native generative scoring, use a supported V3 route, native output,
-grouped score-only scoring and `cache_policy = "off"`. Configure the provider
-key in the R environment. `score_responses()` uses the saved workflow by
-default on the compatible installed backend. Use `recovery_safe = TRUE` to
-require this workflow, or stage without sending with `prepare_scoring_live()`
-and start separately with `resume_scoring()`. Set `mode = "bulk_live"` and the
-desired concurrency in `execution_spec()` for managed execution. Keep the
-original directory and inputs. Inspect the run with `scoring_status()` and
-reopen its science, planned coverage and usage with `read_scoring_live_results()`.
-[Public execution and candidate scope](https://github.com/shmercer/judgmentLLM/blob/main/docs/public-execution.md)
-
-Copy the installed example into a writable local RStudio project and run the
-sections you intend to use. It includes ordinary live, managed bulk-live and
-native Batch for the same editable rubric, with separate preparation,
-continuation, collection, retry and credential-free result reopening steps.
-Keep the active stores in a private directory on the qualified local volume.
-On Windows, choose a short path outside redirected folders.
-
-```{r generative-study-example, eval=FALSE}
-file.copy(system.file("examples", "generative-study.R", package = "rubricLLM"),
-          "generative-study.R")
-```
+Use `read_scoring_live_results(bulk)` and [the results guide](results-and-reproducibility.html)
+to inspect coverage, scores and usage. For provider-managed jobs see
+[Batch](batch-workflows.html). For native Score see [Decisions](native-decisions.html).

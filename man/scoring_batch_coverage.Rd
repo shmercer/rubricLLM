@@ -24,24 +24,9 @@ supply the named cut ID for both partial and final results.
 With a compatible managed backend and no settled reference, omission
 reopens the sole verified saved cut. Supply an ID if several cuts exist.}
 
-\item{backend}{A verified JudgmentLLM console. Use the
-\code{consolidated_native_batch_backend} for study runs. With \code{NULL}, use
-\code{\link[=rubricllm_backend]{rubricllm_backend()}} to discover the console. The shared build and the
-earlier reviewed \code{batch_terminal_outcomes_backend} supply screened
-diagnostics for OpenAI v2, Anthropic v3 and Gemini Developer v5 cuts. Historical direct cuts
-support the \code{rubric_batch_schedule_backend} in \code{compatibility.json}. The earlier
-\code{openai_rubric_batch_schedule_backend} build still supports OpenAI.
-For OpenAI waves, select the \code{openai_wave_rubric_schedule_backend} build.
-The \code{openai_retry_wait_backend} build also reads these named cuts.
-Use \code{openai_expanded_original_wave_backend} for original expanded OpenAI cuts.
-For Anthropic waves, select the \code{anthropic_wave_rubric_schedule_backend} build.
-The \code{anthropic_retry_wait_backend} build also reads these named cuts.
-Use \code{anthropic_large_input_original_wave_backend} for original Anthropic
-cuts sealed above 4 MiB and \code{anthropic_large_input_retry_backend} for
-their cumulative cuts. Both roles use the reviewed JudgmentLLM #276 wheel.
-The JudgmentLLM #279 \code{anthropic_large_input_retry_wait_backend} wheel
-also reads those cuts for the supported one-job continuation.
-For Gemini, select the \code{gemini_rubric_batch_schedule_backend} build.}
+\item{backend}{Optional installed console. Omit for ordinary compatible
+discovery with \code{\link[=rubricllm_backend]{rubricllm_backend()}}. For archived runs, see the
+\href{https://github.com/shmercer/rubricLLM/blob/main/docs/researcher-documentation.md}{historical compatibility guide}.}
 
 \item{include_retries}{Read a cumulative original-and-retry wave cut.
 Omit \code{bundle_id} to reopen a saved cumulative cut on the consolidated
@@ -117,8 +102,11 @@ and verified server-error evidence, and the Gemini inspector supplies
 eligibility remain \code{NA}. On this build the Gemini inspector returns one
 candidate list. If that reply exceeds the bounded output allowance,
 member codes are unavailable and verified job and assessment evidence
-still appears. Use \code{\link[=retry_scoring_batch]{retry_scoring_batch()}} to inspect eligibility on
-a newly prepared managed run.
+still appears. For a settled managed original, use
+\code{retry_scoring_batch(run, inspect = TRUE)} to check eligibility locally
+without provider requests or charges. A retry is optional. With
+\code{inspect = FALSE} (the default when omitted), \code{\link[=retry_scoring_batch]{retry_scoring_batch()}}
+can send eligible requests and incur provider charges.
 With the diagnostics backend the physical attempt ledger gets its
 member codes from the named audit cut. Missing diagnostics remain \code{NA}.
 The provider reason and JudgmentLLM label have separate fields.

@@ -1,94 +1,133 @@
 ---
 title: "Score your own responses"
-output: rmarkdown::html_vignette
+output:
+  rmarkdown::html_vignette:
+    toc: true
 vignette: >
   %\VignetteIndexEntry{Score your own responses}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-Install the coordinated R packages using the
-[JudgmentLLM 0.1.0a4 setup guide](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md).
-Open your study project in RStudio. The editable script is
-available through the installed package.
+Write a short rubric, preview the request, and run a small scoring pilot. If
+you want to see the output first, try the [bundled synthetic results](getting-started.html).
+For setup, see [Install the backend](backend-setup.html). Work in a private
+RStudio project and start with invented responses.
 
-```{r scoring-script}
-system.file("examples", "researcher-scoring.R", package = "rubricLLM")
+## Prepare two responses and a rubric
+
+```{r rubric-inputs}
+library(rubricLLM)
+
+responses <- data.frame(
+  item_id = c("001", "002"),
+  text = c(
+    "Keep the footbridge so pupils can cross the river to school.",
+    "Keep the footbridge because it is good."
+  )
+)
+input <- rubric_responses(responses, id = "item_id")
+
+levels <- list(
+  rubric_level("General", "Gives a vague reason.", 1),
+  rubric_level("Specific", "Gives a concrete reason.", 2)
+)
+trait <- rubric_trait("reason", "Supporting reason",
+                      "Judge the specificity of the supporting reason.", levels)
+rubric <- rubric_spec("footbridge", "Footbridge proposal", list(trait))
+as_rubric_table(rubric)
 ```
 
-Use the setup guide's copy command to open a versioned copy in your study
-folder and keep any earlier edits. Set `lesson` to
-`"local"` to prepare two named task originals for generative scoring and inspect
-the exact preview. Choose `"live"`, `"bulk_live"` or `"batch_native"`.
-Set `mode <- "native_score"` to preview the native Score example. The default
-runs only the design. Use `"synthetic"` to run the offline mock and
-`"reopen"` in a fresh R session to analyze exact saved cuts. Point
-`study_path` to the same folder if you restart R from another directory.
+Use character IDs to keep leading zeros. A *trait* is one aspect of the writing.
+Each level has an ordered category and an explicit numeric code. Edit this
+example directly, or use [a spreadsheet or Markdown file](creating-and-editing-rubrics.html).
 
-With a backend that supports project references, choose the run location in your
-project. JudgmentLLM manages the private record automatically. Keep the reference
-for reopening on the same computer. If the reference is missing, call
-`list_scoring_runs()` in a fresh R session and select the saved original.
-The `recovery_path` column shows how to reopen it when the private record is
-available. Share assessment evidence through an explicit export.
+An exemplar is an optional sample with a known rating. Use the exact rubric
+label in its score. This example applies to the `reason` trait.
 
-### Choose what you are measuring
+```{r rubric-exemplars}
+reference_example <- rubric_exemplar(
+  "sample-A", "Repair the bridge because the nearest crossing is a mile away.",
+  scores = c(reason = "Specific"),
+  rationales = c(reason = "It names an alternative crossing and its distance.")
+)
+examples <- rubric_exemplars(
+  list(reference_example), rubric, responses = input
+)
+```
 
-Use one specification per task prompt. The example selects a single trait
-and three ordinal categories. Edit the descriptors before scoring. To study
-more than one trait, add a trait to the rubric. Independent scoring requests
-separate judgments. Grouping shares context and one physical request across
-traits. Record your choice because it can affect both validity and usage.
-An exemplar gives the model a separate response and a known category for the
-trait. Use approved references with scores and explanations you can defend.
+See [reference examples](reference-examples-and-exemplars.html) for selecting
+examples across several traits.
 
-### Verify and run
+## Choose the model and preview
 
-Use the installed editable script shown above to create a
-specification, review the exact preview, and choose one execution block.
-Ordinary live requests are a simple way to pilot a few inputs. Managed
-bulk-live adds local concurrency. Native Batch submits an asynchronous job
-where the provider supports it. Reasoning, structured output, caching, and
-output limits vary across providers. Keep changes to model and settings in
-the study record. An output limit can prevent a scientifically valid result
-even when the provider accepted the request.
+```{r rubric-spec}
+spec <- scoring_spec(
+  "openai", "responses", "gpt-6-luna", input, rubric,
+  exemplars = examples,
+  prompt = prompt_spec(structured_output = "native"),
+  generation = generation_spec(max_output_tokens = 2048L),
+  execution = execution_spec(
+    mode = "live", grouping = "independent", explanations = TRUE, cache_policy = "off"
+  ),
+  capture = "full"
+)
+```
 
-Preparation, preview, and local status are free of provider activity. Start,
-resume, or submit only when you intend to send the specified responses.
-Collection reads accepted jobs. Explicit wave advancement and eligible
-scientific retries can incur charges. Reopen the original path after leaving R.
-If provider acceptance is uncertain, retain the original and inspect its
-status before continuing. Use a new study location for changed inputs.
+This is a generative assessment that returns a category and an explanation.
+Use a model your account can access. See [model settings](model-compatibility.html)
+and [editable prompts](prompt-templates-and-previews.html) before preparing a
+run with your own instructions.
 
-### Read and export
+With the backend installed, planning, preparation and preview run locally and
+need no provider key. Pick a new folder in your current RStudio project.
 
-Find the originals with `list_scoring_runs(path = study_path)`. The
-script keeps one index entry for each prompt and mode. Repeating preparation
-preserves its previous cut selection. Inspect the current cumulative live
-view, collect an available Batch cut, or publish a local native Score cut.
-Select its ID deliberately. Batch collection also reports the cut's scope.
-Keep the scope with the exact ID so reopening a combined cut includes
-the original and retry attempts. Older index entries retain their original-only
-selection. If no cut is available, inspect the original and leave any
-prior selection in place.
+```{r rubric-prepare, eval=FALSE}
+print_scoring_preflight(plan_scoring(spec))
+run_dir <- file.path(getwd(), "footbridge-live")
+run <- prepare_scoring_live(spec, run_dir = run_dir, progress = TRUE)
+preview <- preview_scoring_live(run, item_id = "001", trait = "reason")
+cat(preview$requests[[1]]$prompt_text)
+cat(preview$requests[[1]]$payload_text)
+```
 
-If Batch collection reports a terminal job error, use `scoring_status()` on
-the same original. Then call `publish_scoring_batch_result_cut()` to save a
-verified cut of the local evidence. The cut can report a failed job and
-unsubmitted assessments even when no scores were returned. Save its
-`bundle_id` and `cut_kind` in the index. Publishing and reopening this cut
-require no provider credential.
+Check that the prompt contains the response, rubric levels, exemplar and
+expected output. In the exact prepared view, check the model and settings too.
+After changing inputs or settings, prepare a new run in a new folder.
 
-Open that exact cut and pass the full result object to `as_score_table()`.
-The long table retains response, trait, attempt and explanation. The wide
-table uses a numeric category score for generative scoring or the
-probability-weighted expected score for native Score. The probability
-table retains native contributions by score level. If multiple attempts
-succeeded, inspect and select the intended attempt before exporting.
-The coverage report includes unsuccessful and missing scores. Batch coverage
-also reports the verified assessment outcome and latest attempt outcome.
-A terminal job failure can contribute an unsuccessful assessment without
-a normalized result row or an admitted score. Unresolved acceptance,
-pending requests and unsubmitted work remain distinct. The physical usage
-table records one row per attempt or submission. Missing usage stays unknown.
-Exports carry the prompt and immutable cut ID.
+## Start the run
+
+The next command can send text and incur charges. Run it only when you are
+ready to score.
+
+```{r rubric-send, eval=FALSE}
+resume_scoring(run, progress = TRUE)
+```
+
+If R closes or a call times out, load rubricLLM in the next session and read the
+same `run_dir` from the original writable local project. Use status to inspect
+it before continuing. Keep the original run and use the original provider
+account when continuing.
+
+```{r rubric-results, eval=FALSE}
+run <- read_scoring_run(run_dir)
+scoring_status(run)
+saved <- read_scoring_live_results(run)
+saved$coverage$by_trait
+scores <- as_score_table(saved)
+usage <- scoring_usage(saved)
+write.csv(scores, file.path(run_dir, "scores.csv"), row.names = FALSE)
+write.csv(usage, file.path(run_dir, "usage.csv"), row.names = FALSE)
+```
+
+Check planned versus admitted judgments before interpreting scores. Usage is
+counted per provider request, including when one request scores more than one
+trait. Keep the result snapshot, sometimes called a *cut*, that you used
+in the analysis. [Results and reproducibility](results-and-reproducibility.html)
+explains category codes, probabilities, missing scores and attempt selection.
+
+For more responses see [bulk-live](live-and-bulk-scoring.html) or
+[provider Batch](batch-workflows.html). For typed score questions see
+[native Score](native-decisions.html). The package also includes a longer
+multi-run example at `system.file("examples", "researcher-scoring.R",
+package = "rubricLLM")`.

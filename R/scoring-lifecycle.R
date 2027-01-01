@@ -1,5 +1,9 @@
 #' Inspect or control a saved scoring run
 #'
+#' Inspect the original run locally with `scoring_status()`. Resume when
+#' you intend to send eligible work using the original provider account.
+#' A local stop and a provider cancellation are separate operations.
+#'
 #' @param run A [rubricllm_run][read_scoring_run] handle or the path to its
 #'   original run directory.
 #' @param backend `NULL` for [rubricllm_backend()] discovery, an executable
@@ -23,12 +27,10 @@
 #'   restore the sealed configuration from verified original full-capture
 #'   snapshots without loading the staged configuration. Minimal capture
 #'   requires ordinary resume with the unchanged original sources.
-#' @param progress Logical scalar or `NULL`. Use the same interactive default
-#'   and quiet or scripted controls as [score_responses()]. Resume can show
-#'   progress for a verified recovery-safe grouped OpenAI Decisions run on
-#'   Linux using a reviewed console that advertises grouped bound progress.
-#'   A sealed generative run can report physical requests in flight and the
-#'   peak observed within the invocation.
+#' @param progress Logical scalar or `NULL`, which shows progress by
+#'   default in interactive sessions. Use `TRUE` in scripts or `FALSE` to
+#'   suppress progress messages. Supported generative runs may show in-flight
+#'   physical requests.
 #' @param max_new_requests Optional positive integer for a sealed generative
 #'   run. Pause after admitting at most this many new physical requests in
 #'   this call. Reconcile the original store before explicitly continuing.
