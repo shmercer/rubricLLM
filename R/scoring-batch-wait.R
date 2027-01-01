@@ -35,6 +35,8 @@
 #'   with `advance_waves = TRUE`. Historical Haiku
 #'   acknowledgment recovery can add one separately bounded status refresh
 #'   before this collection wait.
+#'   Local verification and publication can finish after this window.
+#'   A collection wait leaves accepted provider work running.
 #' @param poll_interval_seconds Optional positive finite interval between
 #'   polls in seconds. `NULL` uses the backend's cadence. For an extended
 #'   wait, the backend uses at least 30 seconds between passes.
@@ -68,9 +70,12 @@
 #'   Use `FALSE` for quiet collection or `TRUE` to request progress in either
 #'   interactive or noninteractive R. Managed study collection supports Windows,
 #'   macOS and Linux. Earlier collection consoles may require POSIX.
-#' @param original_only Logical. For managed OpenAI and Gemini Batch, collect
-#'   only originally accepted jobs, without advancing waves or collecting retries.
-#'   Returns status without publishing a result cut.
+#' @param original_only Logical. For managed OpenAI, Anthropic and Gemini Batch,
+#'   collect accepted original jobs without starting more jobs or collecting
+#'   retries. Leave `advance_waves` and `save_reference` set to `FALSE`.
+#'   Anthropic returns a verified original result cut when available and
+#'   requires that no retry has been registered. OpenAI and Gemini return
+#'   status without publishing a result cut.
 #' @param gemini_retry_download Logical. After V19 reports
 #'   `collection_retry_download_required`, authorize one bounded download
 #'   from the original accepted job's File. Omit wait, polling interval and
@@ -281,8 +286,10 @@ collect_scoring_batch <- function(run, backend = NULL, wait_seconds = NULL,
     batch_unsupported("This run's route has no supported native Batch collector in rubricLLM.", run)
   }
   study <- batch_study_waves(run)
-  if (original_only && (!study || !run$provider %in% c("openai", "gemini"))) {
-    batch_unsupported("Use original_only with a managed OpenAI or Gemini Batch run.", run)
+  if (original_only && (!study || !run$provider %in% c("openai", "anthropic", "gemini") ||
+      (run$provider == "anthropic" &&
+       is.null(run$managed_backend_payload_sha256)))) {
+    batch_unsupported("Use original_only with a managed native Batch run.", run)
   }
   if (long_pass && (!study || run$provider == "openai")) {
     batch_wait_seconds(deadline_seconds, "deadline_seconds", maximum = 30)

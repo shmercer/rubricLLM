@@ -6,7 +6,7 @@ managed_study_backend_roles <- c(current_managed_backend_role, "managed_project_
                                  "managed_project_storage_study_rehearsal",
                                  "managed_project_storage_d2_rehearsal",
                                  "managed_project_storage_d2_predecessor",
-                                 "managed_project_storage_4d03baa",
+                                 "managed_project_storage_4f40452", "managed_project_storage_4d03baa",
                                  "managed_project_storage_a3",
                                  "managed_project_storage_preceding",
                                  "managed_project_storage_reviewed",
@@ -37,7 +37,7 @@ managed_saved_cut_payload <- function(payload) {
                                  "managed_project_storage_study_rehearsal",
                                  "managed_project_storage_d2_rehearsal",
                                  "managed_project_storage_d2_predecessor",
-                                 "managed_project_storage_4d03baa",
+                                 "managed_project_storage_4f40452", "managed_project_storage_4d03baa",
              "managed_project_storage_a3", "managed_project_storage_preceding",
              "managed_project_storage_reviewed", "managed_study_backend_h_release")
   any(vapply(roles, function(role) identical(payload, read_backend_pin(role)$package_payload_sha256), logical(1)))
