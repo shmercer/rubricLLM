@@ -769,7 +769,7 @@ for (model in c("claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6-luna")) {
 }
 
 test_that("explicit Anthropic original collection verifies the returned audit", {
-  store <- withr::local_tempdir()
+  store <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
   manifest <- file.path(store, "manifest.json")
   writeLines('{"capture":"full"}', manifest)
   seal <- digest::digest(manifest, algo = "sha256", file = TRUE)
@@ -778,7 +778,26 @@ test_that("explicit Anthropic original collection verifies the returned audit", 
     batch = list(manifest = manifest, manifest_sha256 = seal, study_jobs = 1L))
   dir.create(batch_submit_claim(saved))
   backend <- list(managed = list(package_payload_sha256 = strrep("a", 64L)))
-  status <- list(data = list(batch = list(accepted_jobs = 1L)))
+  receipt <- list(schema_version = 1L, instance_id = strrep("b", 64L),
+    intent_sha256 = strrep("c", 64L), outcome = "accepted", remote_id = "msgbatch_original",
+    fence = NULL, created_at = "2026-12-01T00:00:00Z", expires_at = "2026-12-30T00:00:00Z")
+  job <- list(schema_version = 1L, ordinal = 0L, shard_id = "one", state = "accepted",
+    create_proof_sha256 = strrep("d", 64L), acceptance = list(
+      schema_version = 1L, run_id = saved$run_id, source_manifest_sha256 = seal,
+      shard_id = "one", submission_id = receipt$instance_id, create_receipt = receipt))
+  status <- list(data = list(batch = list(jobs = 1L, accepted_jobs = 1L),
+    source_manifest_sha256 = seal, anthropic_capacity = list(original_job_count = 1L),
+    original_jobs = list(job)))
+  bundle <- strrep("e", 64L)
+  audit <- list(manifest = list(schema_version = 3L, kind = "native_batch_audit",
+    run_id = saved$run_id, bundle_id = bundle), jobs = list(list(
+      schema_version = 1L, preparation = list(run_id = saved$run_id, shard_id = job$shard_id),
+      submission_id = receipt$instance_id, remote_id = receipt$remote_id)))
+  audit_path <- batch_audit_manifest_path(saved, bundle)
+  dir.create(dirname(audit_path), recursive = TRUE)
+  writeLines(rubric_encode_json(audit$manifest), audit_path)
+  audit_digest <- digest::digest(audit_path, algo = "sha256", file = TRUE)
+  owned <- NULL
   calls <- 0L
   local_mocked_bindings(
     scoring_saved_handle = function(...) saved,
@@ -791,18 +810,37 @@ test_that("explicit Anthropic original collection verifies the returned audit", 
       calls <<- calls + 1L
       expect_identical(action, "collect")
       expect_identical(extra, c("--wait", "--original-only"))
-      list(status = "ok", command = "batch collect", data = status$data)
+      list(status = "ok", command = "batch collect", run_status = "completed",
+           data = c(status$data, list(original_audit = owned)))
     },
-    batch_wave_run_view = function(...) saved
+    read_batch_wave_audit = function(run, backend, bundle_id) {
+      expect_identical(bundle_id, bundle)
+      audit
+    }
   )
   collect <- function(...) collect_scoring_batch(store, original_only = TRUE, progress = FALSE, ...)
   expect_error(collect(), class = "rubricllm_scoring_batch_unsupported")
   saved$managed_backend_payload_sha256 <- backend$managed$package_payload_sha256
   expect_error(collect(advance_waves = TRUE), "cannot be combined")
   expect_error(collect(save_reference = TRUE), "cannot be combined")
+  saved$batch$manifest <- file.path(store, "missing.json")
+  expect_error(collect(), class = "rubricllm_run_storage_error")
   expect_identical(calls, 0L)
+  saved$batch$manifest <- manifest
 
-  # Accepted jobs require a verified original audit, even on a successful exit.
+  # Accepted jobs require a matching original audit, even on a successful exit.
   expect_error(collect(), class = "rubricllm_backend_protocol_error")
-  expect_identical(calls, 1L)
+  owned <- list(schema_version = 1L, bundle_id = bundle, audit_manifest_sha256 = strrep("0", 64L))
+  expect_error(collect(), class = "rubricllm_backend_protocol_error")
+  owned$audit_manifest_sha256 <- audit_digest
+  audit$jobs[[1L]]$remote_id <- "msgbatch_other"
+  expect_error(collect(), class = "rubricllm_backend_protocol_error")
+
+  audit$jobs[[1L]]$remote_id <- receipt$remote_id
+  collected <- collect()
+  expect_identical(attr(collected, "bundle_id"), bundle)
+  expect_identical(attr(collected, "cut_kind"), "original")
+  expect_identical(attr(collected, "run")$batch$accepted_jobs[[1L]]$remote_id, receipt$remote_id)
+  expect_null(attr(collected, "result_reference"))
+  expect_identical(calls, 4L)
 })
