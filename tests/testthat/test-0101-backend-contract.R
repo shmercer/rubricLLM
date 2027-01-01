@@ -31,6 +31,17 @@ test_that("invalid version output is rejected without echoing it", {
   }
 })
 
+test_that("saved Batch controls payload still has an exact managed reader", {
+  historical <- read_backend_pin("managed_project_storage_batch_controls")
+  current <- read_backend_pin(current_managed_backend_role)
+  payload <- "6d331f973b358e9b4f7f947382e88cef4cf6d241dc9ca33bfefe06d02f448315"
+  identity <- list(package_version = historical$version, package_payload_sha256 = payload)
+  expect_identical(historical$package_payload_sha256, payload)
+  expect_false(backend_identity_matches(identity, current))
+  expect_identical(managed_backend_pin(identity), historical)
+  expect_true(managed_saved_cut_payload(payload))
+})
+
 test_that("ordinary capability discovery is versioned, offline and model-independent", {
   envelope <- list(schema_version = 1L, status = "ok", command = "capabilities",
                    artifacts = structure(list(), names = character()), data = list(capability_contract_version = 1L,
