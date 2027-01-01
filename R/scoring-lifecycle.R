@@ -542,12 +542,18 @@ scoring_lifecycle_call <- function(command, run, backend, extra = character(),
     }
     hint <- gemini_cache_recovery_guidance(response$data) %||% hint
     hint <- scoring_storage_guidance(response$data$storage_failure) %||% hint
+    identity <- response$data[["storage_identity"]]
+    identity_hint <- scoring_storage_identity_guidance(identity)
+    if (!is.null(identity_hint)) {
+      hint <- identity_hint
+      kind <- "rubricllm_storage_identity_error"
+    }
     stop(errorCondition(
       sprintf("JudgmentLLM %s returned %s (exit %d). %s",
               name, error$category, process$status, hint),
       class = c(kind, "rubricllm_backend_command_error"), command = name, run = run,
       exit_status = process$status, category = error$category, retryable = error$retryable,
-      response = response
+      response = response, storage_identity_code = if (!is.null(identity_hint)) identity$code
     ))
   }
   response
@@ -583,6 +589,7 @@ scoring_lifecycle_response <- function(process, command, run, run_id) {
     response$error$message <- safe_message %||% "See the original store for lifecycle evidence."
   }
 
+  if (!is.null(scoring_storage_identity_response(response, process$status, invalid))) return(response)
   if (grouped_decisions_handle(run) && outcome == "completed" &&
       command %in% c("runs prepare-identity", "runs preparation-proof")) {
     if (!valid_grouped_decisions_binding(response, run)) invalid()

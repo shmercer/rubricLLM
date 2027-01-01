@@ -26,3 +26,25 @@ scoring_storage_guidance <- function(failure) {
   paste0("Storage stopped while ", failure$phase, " at ", failure$location, ".",
          available, " Free space and continue with the original saved run.")
 }
+
+scoring_storage_identity_guidance <- function(identity) {
+  if (!live_object(identity) || !setequal(names(identity), c("schema_version", "code")) ||
+      !identical(identity$schema_version, 1L) || !result_string(identity$code)) return(NULL)
+  lead <- switch(identity$code,
+    original_storage_unavailable = "Original managed storage is unavailable or its identity could not be read.",
+    original_storage_legacy_binding = "The older APFS binding could not verify the original managed storage.",
+    original_storage_changed = "The original managed storage or its authority files could not be verified.",
+    original_executor_lock_changed = "The original managed executor lock could not be verified.")
+  if (!is.null(lead)) paste(lead, "Keep the saved run. Reopen from its original storage or seek recovery assistance.")
+}
+
+scoring_storage_identity_response <- function(response, status, invalid) {
+  if (!"storage_identity" %in% names(response$data)) return(NULL)
+  hint <- scoring_storage_identity_guidance(response$data[["storage_identity"]])
+  if (!identical(status, 1L) || !identical(response$status, "error") ||
+      !identical(response$error$category, "execution") ||
+      !identical(response$error$retryable, FALSE) || !is.null(response$run_status) ||
+      !live_object(response$artifacts) || length(response$artifacts) ||
+      !identical(names(response$data), "storage_identity") || is.null(hint)) invalid()
+  hint
+}
