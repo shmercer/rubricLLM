@@ -763,6 +763,10 @@ batch_response <- function(process, command, run, refresh = FALSE, retry_inspect
     }
   }
 
+  if (!is.null(scoring_storage_identity_response(response, process$status, invalid))) {
+    response$command <- command
+    return(response)
+  }
   if (retry_inspect || command %in% c("batch create-proof", "batch verify-gemini-preparation")) {
     if (!is.null(response$run_status) || length(response$artifacts) ||
         (retry_inspect && outcome == "partial") ||
@@ -916,12 +920,19 @@ batch_command_error <- function(response, run) {
   if (!is.null(collection_hint)) guidance <- paste(collection_hint, guidance)
   guidance <- gemini_cache_recovery_guidance(response$data) %||% guidance
   guidance <- scoring_storage_guidance(response$data$storage_failure) %||% guidance
+  identity <- response$data[["storage_identity"]]
+  identity_hint <- scoring_storage_identity_guidance(identity)
+  if (!is.null(identity_hint)) {
+    guidance <- identity_hint
+    kind <- "rubricllm_storage_identity_error"
+  }
   stop(errorCondition(
     sprintf("JudgmentLLM %s returned %s (exit %d). %s",
             response$command, error$category, exit_status, guidance),
     class = c(kind, "rubricllm_backend_command_error"), command = response$command, run = run,
     exit_status = exit_status, category = error$category, retryable = error$retryable, response = response,
-    collection_code = if (!is.null(collection_hint)) diagnostic$code
+    collection_code = if (!is.null(collection_hint)) diagnostic$code,
+    storage_identity_code = if (!is.null(identity_hint)) identity$code
   ))
 }
 
