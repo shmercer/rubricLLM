@@ -49,12 +49,30 @@ decision_dir <- file.path(choice_folder, "run")
 decision <- score_responses(decision_spec, run_dir = decision_dir, progress = TRUE)
 ```
 
-Use `read_scoring_run(decision_dir)` and `scoring_status()` to reopen the
-original. `resume_scoring()` may continue eligible work with the configured
-credential. Use `publish_scoring_results()` to save a verified snapshot where
-supported. `as_score_table()` separates the reported category and its numeric
-code from the expected value computed from probabilities.
-`as_probability_table()` expands the reported category distribution. Missing
-or invalid provider fields can leave the relevant result unavailable. Keep
-the provider's confidence separate from results and from any estimate of
-scoring accuracy.
+In a fresh R session, load rubricLLM and set `decision_dir` to the original
+run directory. Check the saved status first. If you choose to continue,
+`resume_scoring()` can send eligible work and incur charges.
+
+To analyze the results already saved, publish a verified snapshot and reopen
+it with the returned digest. These steps run locally without provider
+credentials.
+
+```{r rubric-decisions-results, eval=FALSE}
+original <- read_scoring_run(decision_dir)
+scoring_status(original)
+digest <- publish_scoring_results(original)
+snapshot <- scoring_results(original, digest)
+
+as_score_table(snapshot)
+as_probability_table(snapshot)
+snapshot$coverage
+snapshot$usage
+```
+
+Keep the digest with your analysis to identify the exact snapshot.
+`as_score_table()` separates the reported category and numeric code from
+the expected value computed from probabilities. `as_probability_table()`
+shows the category distribution. Coverage shows which planned judgments
+were admitted, and usage counts each physical request once. Missing or
+invalid fields can leave results unavailable. Provider confidence is a
+separate field whose meaning depends on the provider.

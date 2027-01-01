@@ -48,8 +48,10 @@ Inspect `scoring_status(bulk)` locally. Use `stop_scoring(bulk)` to stop local
 scheduling when supported. If R closes, use `read_scoring_run(bulk_dir)` or
 `list_scoring_runs()` to find the same run. Inspect the saved status before
 explicitly continuing. Keep the same provider account and the original files.
-A send with uncertain acceptance is preserved for recovery. Only verified
-eligible requests can be retried with `retry_scoring_live()`.
+A send with uncertain acceptance is preserved for recovery. Use
+`retry_scoring_live(bulk, inspect = TRUE)` to read eligibility locally. Retrying
+is optional. A call with `inspect = FALSE` can send eligible requests and incur
+charges.
 
 Use `read_scoring_live_results(bulk)` and [the results guide](results-and-reproducibility.html)
 to inspect coverage, scores and usage. For provider-managed jobs see

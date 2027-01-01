@@ -11,21 +11,24 @@ vignette: >
 
 ## Install the compatible R package
 
-Use R 4.4 or later. **Release-candidate placeholder.** The release will supply
-the compatible R package versions, download commands and platform assets.
-Until then, use a compatible R package build and matched backend asset
-supplied by your maintainer. The current development manifest specifies an
-asset for Linux x86-64. See [JudgmentLLM installation for R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
+Use R 4.4 or later. **Release-candidate setup.** If your maintainer supplied a
+candidate, install the R package from that distribution and use its matching
+backend archive. The R package must list that exact archive for your platform.
+The development manifest lists Linux x86-64 only. A private candidate for
+another platform must include a matching R package build and backend archive
+for that platform.
 
-Install the shared backend once, using either compatible R package. R will
-select the asset for your platform from the release manifest.
+Replace the example path with the path to the supplied archive.
 
 ```{r backend-install, eval=FALSE}
-rubricLLM::install_backend()
-# For a compatible local asset, use its actual path:
-# rubricLLM::install_backend(bundle = "path/to/compatible-backend.zip")
+rubricLLM::install_backend(bundle = "path/to/supplied-backend.zip")
 rubricLLM::check_setup(provider = "openai")
 ```
+
+Once the matching release and platform asset are published, run
+`rubricLLM::install_backend()` to download the asset listed by your installed
+R package. If you use both R packages, install the shared backend once.
+See [JudgmentLLM installation for R](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md).
 
 ## Configure a provider when you are ready to send
 

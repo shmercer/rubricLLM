@@ -34,5 +34,8 @@ depend on the route.
 
 [Native Score](native-decisions.html) uses typed questions via OpenAI Decisions,
 Gemini Decisions or TypeSafe Jev, with its own settings and grouping. Provider
-Batch is unavailable for native Decisions and Vertex. A rejected setting is
-a reason to check the chosen route and model before preparing again.
+Batch is unavailable for native Decisions. Managed R Batch covers the three
+routes in the table. Standalone JudgmentLLM has a separate
+[regional BigQuery workflow for Vertex AI](https://github.com/shmercer/judgmentLLM/blob/main/docs/vertex.md#bigquery-resources-for-vertex-native-batch).
+A rejected setting is a reason to check the chosen route and model before
+preparing again.

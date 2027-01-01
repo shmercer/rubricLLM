@@ -67,8 +67,10 @@ cut <- collect_scoring_batch(batch, wait_seconds = 30, advance_waves = TRUE)
 After interruption or uncertain acceptance, keep the original and check its
 status before continuing. Use `stop_scoring()` to stop eligible local work
 and `cancel_scoring()` when provider cancellation is supported. Neither
-erases completed work. Use `retry_scoring_batch()` only for verified eligible
-work. An explicit retry can create another paid attempt.
+erases completed work. For a settled managed run,
+`retry_scoring_batch(batch, inspect = TRUE)` reads eligibility locally. Retrying
+is optional. A call with `inspect = FALSE` can send eligible requests and incur
+charges.
 
 ## Reopen the reported results
 
