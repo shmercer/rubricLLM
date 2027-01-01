@@ -1,6 +1,6 @@
 # rubricLLM 0.0.0.9001
 
-- Managed OpenAI and Gemini Batch can collect accepted originals with `original_only = TRUE`. Collection errors expose safe evidence-check codes without copying provider output.
+- Managed OpenAI, Anthropic and Gemini Batch can collect accepted originals with `original_only = TRUE`. Collection errors expose safe evidence-check codes without copying provider output.
 
 - Set `prompt_spec(exemplar_projection = "request_traits")` in a cache-off
   native Batch scoring specification to show each request only the exemplar

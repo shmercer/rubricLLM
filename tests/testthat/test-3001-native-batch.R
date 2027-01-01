@@ -767,3 +767,42 @@ for (model in c("claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6-luna")) {
     expect_identical(attr(collect_scoring_batch(store, progress = FALSE), "run"), saved)
   })
 }
+
+test_that("explicit Anthropic original collection verifies the returned audit", {
+  store <- withr::local_tempdir()
+  manifest <- file.path(store, "manifest.json")
+  writeLines('{"capture":"full"}', manifest)
+  seal <- digest::digest(manifest, algo = "sha256", file = TRUE)
+  saved <- list(provider = "anthropic", endpoint = "messages", model = "claude-haiku-5-5",
+    mode = "batch_native", store = store, run_id = "001",
+    batch = list(manifest = manifest, manifest_sha256 = seal, study_jobs = 1L))
+  dir.create(batch_submit_claim(saved))
+  backend <- list(managed = list(package_payload_sha256 = strrep("a", 64L)))
+  status <- list(data = list(batch = list(accepted_jobs = 1L)))
+  calls <- 0L
+  local_mocked_bindings(
+    scoring_saved_handle = function(...) saved,
+    scoring_run_backend = function(...) backend,
+    scoring_batch_status = function(...) status,
+    scoring_progress_capability = function(backend, feature) {
+      identical(feature, "managed-native-batch-original-collection-v1")
+    },
+    batch_call = function(action, run, backend, extra, ...) {
+      calls <<- calls + 1L
+      expect_identical(action, "collect")
+      expect_identical(extra, c("--wait", "--original-only"))
+      list(status = "ok", command = "batch collect", data = status$data)
+    },
+    batch_wave_run_view = function(...) saved
+  )
+  collect <- function(...) collect_scoring_batch(store, original_only = TRUE, progress = FALSE, ...)
+  expect_error(collect(), class = "rubricllm_scoring_batch_unsupported")
+  saved$managed_backend_payload_sha256 <- backend$managed$package_payload_sha256
+  expect_error(collect(advance_waves = TRUE), "cannot be combined")
+  expect_error(collect(save_reference = TRUE), "cannot be combined")
+  expect_identical(calls, 0L)
+
+  # Accepted jobs require a verified original audit, even on a successful exit.
+  expect_error(collect(), class = "rubricllm_backend_protocol_error")
+  expect_identical(calls, 1L)
+})

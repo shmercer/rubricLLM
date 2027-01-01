@@ -296,16 +296,22 @@ collect_study_batch <- function(run, backend, api_key, args, timeout, progress, 
     return(attach_stopped_local_batch_cut(run, backend, status, report_progress))
   }
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
-  remote <- study_batch_original_args(run, backend, status, advancing = advance_waves &&
-                                       !isTRUE(batch$local_stop))
-  if (original_only) args <- c(args, "--original-only")
+  remote <- if (original_only) {
+    c(study_batch_remote_args(run), "--original-only")
+  } else {
+    study_batch_original_args(run, backend, status, advancing = advance_waves &&
+                                !isTRUE(batch$local_stop))
+  }
   if (isTRUE(batch$local_stop)) args <- setdiff(args, "--advance-waves")
   response <- batch_call("collect", run, backend, c(args, remote), api_key = api_key,
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)
   if (!is.null(report_progress)) report_progress("Verifying collected evidence")
   attr(response, "run") <- batch_wave_run_view(run, response, "collected")
-  if (original_only) return(response)
+  if (original_only) {
+    if (run$provider == "anthropic") return(finish_study_anthropic_original(run, backend, response))
+    return(response)
+  }
   if (isTRUE(response$data$batch$local_stop) && response$data$batch$accepted_jobs == 0L) {
     return(attach_stopped_local_batch_cut(run, backend, response, report_progress))
   }

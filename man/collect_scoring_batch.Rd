@@ -60,7 +60,9 @@ to reread and verify that output. This collect-only call starts no jobs.}
 to 86,400. \code{NULL} uses the backend's short wait (30 seconds), or 24 hours
 with \code{advance_waves = TRUE}. Historical Haiku
 acknowledgment recovery can add one separately bounded status refresh
-before this collection wait.}
+before this collection wait.
+Local verification and publication can finish after this window.
+A collection wait leaves accepted provider work running.}
 
 \item{poll_interval_seconds}{Optional positive finite interval between
 polls in seconds. \code{NULL} uses the backend's cadence. For an extended
@@ -124,9 +126,12 @@ use \code{openai_expanded_original_wave_backend} for expanded originals. Earlier
 pins include \code{openai_original_wave_wait_backend}, \code{openai_wave_retry_backend},
 and \code{openai_partitioned_retry_backend}.}
 
-\item{original_only}{Logical. For managed OpenAI and Gemini Batch, collect
-only originally accepted jobs, without advancing waves or collecting retries.
-Returns status without publishing a result cut.}
+\item{original_only}{Logical. For managed OpenAI, Anthropic and Gemini Batch,
+collect accepted original jobs without starting more jobs or collecting
+retries. Leave \code{advance_waves} and \code{save_reference} set to \code{FALSE}.
+Anthropic returns a verified original result cut when available and
+requires that no retry has been registered. OpenAI and Gemini return
+status without publishing a result cut.}
 
 \item{gemini_retry_download}{Logical. After V19 reports
 \code{collection_retry_download_required}, authorize one bounded download
