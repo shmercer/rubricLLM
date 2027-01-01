@@ -119,8 +119,10 @@ read_scoring_spec <- function(path) {
 #'   `max_source_bytes`, `max_ast_nodes`, `max_ast_depth`, `max_loop_iterations`,
 #'   and `max_output_bytes`.
 #' @param structured_output,native_mechanism V3 output (`"auto"`, `"text"`,
-#'   or `"native"`) and an optional pinned mechanism. Auto and native require
-#'   the mechanism. See [scoring_coverage()] for the pinned values.
+#'   or `"native"`) and optional mechanism ID. Explicit native output uses
+#'   the route default where the current manifest defines one. Pass a
+#'   compatible mechanism explicitly for an auto or native route without a
+#'   default. See [scoring_coverage()] for route and format constraints.
 #' @param output_order V3 `"together"`, `"scores_first"`, or
 #'   `"explanations_first"`. The latter two require explanations.
 #' @param cache_breakpoints V3 ordered list of one to four named lists with an

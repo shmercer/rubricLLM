@@ -8,24 +8,9 @@
 #'   supply the named cut ID for both partial and final results.
 #'   With a compatible managed backend and no settled reference, omission
 #'   reopens the sole verified saved cut. Supply an ID if several cuts exist.
-#' @param backend A verified JudgmentLLM console. Use the
-#'   `consolidated_native_batch_backend` for study runs. With `NULL`, use
-#'   [rubricllm_backend()] to discover the console. The shared build and the
-#'   earlier reviewed `batch_terminal_outcomes_backend` supply screened
-#'   diagnostics for OpenAI v2, Anthropic v3 and Gemini Developer v5 cuts. Historical direct cuts
-#'   support the `rubric_batch_schedule_backend` in `compatibility.json`. The earlier
-#'   `openai_rubric_batch_schedule_backend` build still supports OpenAI.
-#'   For OpenAI waves, select the `openai_wave_rubric_schedule_backend` build.
-#'   The `openai_retry_wait_backend` build also reads these named cuts.
-#'   Use `openai_expanded_original_wave_backend` for original expanded OpenAI cuts.
-#'   For Anthropic waves, select the `anthropic_wave_rubric_schedule_backend` build.
-#'   The `anthropic_retry_wait_backend` build also reads these named cuts.
-#'   Use `anthropic_large_input_original_wave_backend` for original Anthropic
-#'   cuts sealed above 4 MiB and `anthropic_large_input_retry_backend` for
-#'   their cumulative cuts. Both roles use the reviewed JudgmentLLM #276 wheel.
-#'   The JudgmentLLM #279 `anthropic_large_input_retry_wait_backend` wheel
-#'   also reads those cuts for the supported one-job continuation.
-#'   For Gemini, select the `gemini_rubric_batch_schedule_backend` build.
+#' @param backend Optional installed console. Omit for ordinary compatible
+#'   discovery with [rubricllm_backend()]. For archived runs, see the
+#'   [historical compatibility guide](https://github.com/shmercer/rubricLLM/blob/main/docs/researcher-documentation.md).
 #' @param include_retries Read a cumulative original-and-retry wave cut.
 #'   Omit `bundle_id` to reopen a saved cumulative cut on the consolidated
 #'   build or on historical OpenAI Responses waves. Historical Anthropic

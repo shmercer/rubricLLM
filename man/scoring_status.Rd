@@ -70,12 +70,10 @@ restore the sealed configuration from verified original full-capture
 snapshots without loading the staged configuration. Minimal capture
 requires ordinary resume with the unchanged original sources.}
 
-\item{progress}{Logical scalar or \code{NULL}. Use the same interactive default
-and quiet or scripted controls as \code{\link[=score_responses]{score_responses()}}. Resume can show
-progress for a verified recovery-safe grouped OpenAI Decisions run on
-Linux using a reviewed console that advertises grouped bound progress.
-A sealed generative run can report physical requests in flight and the
-peak observed within the invocation.}
+\item{progress}{Logical scalar or \code{NULL}, which shows progress by
+default in interactive sessions. Use \code{TRUE} in scripts or \code{FALSE} to
+suppress progress messages. Supported generative runs may show in-flight
+physical requests.}
 
 \item{max_new_requests}{Optional positive integer for a sealed generative
 run. Pause after admitting at most this many new physical requests in
@@ -97,7 +95,9 @@ tokens and estimated storage token-seconds when available. Actual charges
 can remain unknown. Keep the saved run if cache creation is unresolved.
 }
 \description{
-Inspect or control a saved scoring run
+Inspect the original run locally with \code{scoring_status()}. Resume when
+you intend to send eligible work using the original provider account.
+A local stop and a provider cancellation are separate operations.
 }
 \details{
 \code{scoring_status()} reads committed local state without credentials

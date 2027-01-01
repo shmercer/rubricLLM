@@ -18,3 +18,5 @@
 ^coverage$
 ^src/rubricllm-exec$
 ^src/windows-retained-file\.exe$
+^_site$
+^pkgdown$

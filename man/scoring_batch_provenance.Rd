@@ -23,20 +23,9 @@ Omit it to reopen the settled cut saved by
 \code{collect_scoring_batch(save_reference = TRUE)}. For ordinary multi-job
 Responses, Messages and streamed or study Gemini, omission selects the saved final named cut.}
 
-\item{backend}{\code{NULL} to select the console via \code{\link[=rubricllm_backend]{rubricllm_backend()}}, or
-an explicit path or backend descriptor for the reviewed
-\code{named_batch_audit_backend} wheel in \code{compatibility.json} for historical
-Gemini V4 cuts. Use \code{gemini_batch_stream_backend} for V19. Configured Gemini V16 cuts use the
-\code{ordinary_gemini_batch_backend} wheel or the earlier configured-route
-\code{ordinary_gemini_batch_legacy_backend} wheel for its original scope. For direct
-Haiku 5.5 and Sonnet 5.5 receipts, use the same verified
-\code{ordinary_anthropic_batch_backend} console used for submission and
-collection. Use \code{ordinary_openai_batch_backend}
-for ordinary strict native Luna and Terra Responses Batch. Reopening a
-saved settled reference requires the reviewed \code{settled_direct_batch_backend}.
-For accepted ordinary Responses and direct Messages runs, the
-\code{rubric_batch_schedule_backend} also verifies named and saved settled audits.
-The earlier \code{openai_rubric_batch_schedule_backend} still verifies OpenAI audits.}
+\item{backend}{Optional installed console. Omit for ordinary compatible
+discovery with \code{\link[=rubricllm_backend]{rubricllm_backend()}}. For archived runs, see the
+\href{https://github.com/shmercer/rubricLLM/blob/main/docs/researcher-documentation.md}{historical compatibility guide}.}
 
 \item{include_retries}{Reopen the verified cumulative managed Batch audit. Omit
 \code{bundle_id} to use the latest saved combined cut, or supply the ID

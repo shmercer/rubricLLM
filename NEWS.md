@@ -1,5 +1,7 @@
 # rubricLLM 0.0.0.9001
 
+- Add a short R-first scoring guide and update setup, provider Batch, native Score, and the website reference index.
+
 - Managed OpenAI, Anthropic and Gemini Batch can collect accepted originals with `original_only = TRUE`. Collection errors expose safe evidence-check codes without copying provider output.
 
 - Set `prompt_spec(exemplar_projection = "request_traits")` in a cache-off

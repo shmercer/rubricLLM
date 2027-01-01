@@ -1,5 +1,10 @@
 #' Prepare and explicitly submit a native Batch run
 #'
+#' Prepare a saved run locally for OpenAI Responses, Anthropic Messages or
+#' Gemini Developer. Use [scoring_status()] for local status. Submit when you
+#' intend to send text to the provider and incur charges. Use
+#' [collect_scoring_batch()] to read results from the original run.
+#'
 #' @param spec A typed [scoring_spec()] with
 #'   `execution_spec(mode = "batch_native")`. Use schema 2 for
 #'   `mock/synthetic` or schema 3 for a supported generative route.
@@ -7,13 +12,9 @@
 #' @param run A prepared handle or the path to its original directory.
 #' @param backend `NULL` for [rubricllm_backend()] discovery, an executable
 #'   path, or a backend descriptor.
-#' @param gemini_stream_result_file Logical. Opt in at preparation to the
-#'   configured Gemini Developer V19 result File envelope. Select the reviewed
-#'   `gemini_batch_stream_backend` console through normal backend discovery or
-#'   `backend`. The envelope allows one 8 MiB result File and 512 KiB per
-#'   record. The one-job limit remains 16 members and 16 MiB of input on
-#'   an older JudgmentLLM installation. Current JudgmentLLM versions prepare
-#'   Gemini runs with streamed result Files by default.
+#' @param gemini_stream_result_file Logical. Current managed Gemini Developer
+#'   preparation uses streamed result files by default. Select this option
+#'   explicitly only when required by an earlier compatible preparation.
 #' @param max_job_requests,max_job_input_bytes Optional positive whole-number
 #'   targets for physical requests or encoded bytes per original job on the
 #'   consolidated backend. Omit them for the backend defaults. The backend

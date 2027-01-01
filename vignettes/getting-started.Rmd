@@ -31,49 +31,9 @@ the optional `openxlsx2` package (1.30 or later). See
 [Reference Examples and Exemplars](reference-examples-and-exemplars.html) to
 add human scores and rationales to your reference examples.
 
-## Use one reviewed backend for the offline walkthrough
+## Prepare a first assessment
 
-Use R 4.4 or later and an approved local rubricLLM source tarball. With
-the R dependencies available, install it from a terminal with
-`R CMD INSTALL /path/to/rubricLLM_0.0.0.9001.tar.gz`. The example above
-works with the R package alone.
-
-For the mock Batch walkthrough and the exact Luna preview, use the reviewed
-[#180 JudgmentLLM installation](https://github.com/shmercer/rubricLLM/blob/main/docs/documentation-release.md#direct-openai-responses-batch-pin).
-Follow [Backend Setup](backend-setup.html) to select the installation in R.
-Use the
-[shared installation guide](https://github.com/shmercer/judgmentLLM/blob/main/docs/install-judgmentllm-for-r.md)
-to choose compatible versions for new work. Keep the version recorded with
-an existing study when reopening it.
-
-```{r, eval=FALSE}
-backend <- rubricllm_backend()
-backend
-```
-
-Keep that descriptor for this R session and pass `backend = backend`
-explicitly for [exact Luna Batch preview](prompt-templates-and-previews.html#exact-prepared-responses-batch-requests)
-and [mock Batch collection](batch-workflows.html#try-the-synthetic-workflow).
-Those examples use the same installed console and work offline without
-credentials. For other routes and modes, see
-[Model Compatibility](model-compatibility.html) and
-[Live and Bulk Scoring](live-and-bulk-scoring.html).
-
-## Check provider setup from R
-
-Use your personal `.Renviron` for persistent environment settings, or set the
-variable with `Sys.setenv()` for the current session. If you manage your own
-`.Rprofile`, you can set the same variable there using your private credential
-source. The [backend setup guide](backend-setup.html) explains how to protect
-the plaintext `.Renviron` file and use a key for a single call.
-
-```{r, eval=FALSE}
-check_llm_api_keys(verbose = FALSE)
-report <- rubricllm_auth_status(require = "openai")
-report$data$requirements_met
-```
-
-The first check works in R without a backend. The second asks the installed
-JudgmentLLM console for offline status. Both show credential presence without
-showing values or contacting a provider. Offline rubric work and preview can
-proceed without a configured key.
+Install the compatible backend with [Backend Setup](backend-setup.html), then
+follow [Score your own responses](researcher-scoring.html) to write an editable
+rubric and preview a request. To inspect saved synthetic scores without any
+backend, see [Results and Reproducibility](results-and-reproducibility.html).

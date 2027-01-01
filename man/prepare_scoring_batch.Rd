@@ -45,13 +45,9 @@ path, or a backend descriptor.}
 \item{mock_fixture}{Optional path to a synthetic CLI fixture. Supply it
 consistently across preparation and submission for \code{mock/synthetic}.}
 
-\item{gemini_stream_result_file}{Logical. Opt in at preparation to the
-configured Gemini Developer V19 result File envelope. Select the reviewed
-\code{gemini_batch_stream_backend} console through normal backend discovery or
-\code{backend}. The envelope allows one 8 MiB result File and 512 KiB per
-record. The one-job limit remains 16 members and 16 MiB of input on
-an older JudgmentLLM installation. Current JudgmentLLM versions prepare
-Gemini runs with streamed result Files by default.}
+\item{gemini_stream_result_file}{Logical. Current managed Gemini Developer
+preparation uses streamed result files by default. Select this option
+explicitly only when required by an earlier compatible preparation.}
 
 \item{max_job_requests, max_job_input_bytes}{Optional positive whole-number
 targets for physical requests or encoded bytes per original job on the
@@ -116,7 +112,10 @@ message. If a write fails, free space at the reported location and
 continue collection with the original saved run.
 }
 \description{
-Prepare and explicitly submit a native Batch run
+Prepare a saved run locally for OpenAI Responses, Anthropic Messages or
+Gemini Developer. Use \code{\link[=scoring_status]{scoring_status()}} for local status. Submit when you
+intend to send text to the provider and incur charges. Use
+\code{\link[=collect_scoring_batch]{collect_scoring_batch()}} to read results from the original run.
 }
 \details{
 The consolidated JudgmentLLM build supports ordinary Responses,

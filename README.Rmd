@@ -12,13 +12,13 @@ Use `rubricLLM` to score written responses against your rubric, check which
 scores came back, and prepare the results for analysis. The package is in
 development.
 
-## Install and start a study
+## Install and get started
 
-Use the [installation guide for JudgmentLLM 0.1.0a4](https://github.com/shmercer/judgmentLLM/blob/v0.1.0a4/docs/install-judgmentllm-for-r.md)
-with rubricLLM 0.0.0.9001. Install the shared backend once with
-`rubricLLM::install_backend()`, then run `rubricLLM::check_setup()`.
-Follow [Score your own responses](vignettes/researcher-scoring.Rmd) to design,
-preview, execute, and reopen an assessment.
+Use R 4.4 or later. The matching R packages and platform downloads will be
+specified with the coordinated release candidate. If you have a compatible
+package build, follow [Backend Setup](vignettes/backend-setup.Rmd) to install
+the shared JudgmentLLM backend. The standalone example below works with the
+R package alone.
 
 ## Try the offline example
 
@@ -111,36 +111,25 @@ stopifnot(
 )
 ```
 
-## Run your own study
+## Score your own responses
 
-To rehearse the full workflow with actual local synthetic scoring, open the
-[editable offline study](https://github.com/shmercer/rubricLLM/blob/main/inst/examples/synthetic-study.R)
-in RStudio. It uses the ordinary public scoring functions, saves results for
-analysis, and shows how to reopen a saved run after restarting R.
-
-1. Read your writing samples with character IDs, as above.
-2. Import or build a rubric and add [optional scored exemplars](https://github.com/shmercer/rubricLLM/blob/main/vignettes/reference-examples-and-exemplars.Rmd).
-3. Choose a model, execution mode and [applicable settings](https://github.com/shmercer/rubricLLM/blob/main/vignettes/generation-and-provider-controls.Rmd).
-4. Check the plan and [preview the prompt or score questions](https://github.com/shmercer/rubricLLM/blob/main/vignettes/prompt-templates-and-previews.Rmd) locally.
-5. Start the run when ready. Keep its directory so you can recover it in a fresh R session.
-6. Check completeness, inspect physical request usage, and [select scores for analysis](https://github.com/shmercer/rubricLLM/blob/main/vignettes/results-and-reproducibility.Rmd).
+Follow [Score your own responses](vignettes/researcher-scoring.Rmd) for one
+pilot. Prepare a rubric, preview the actual request, then save and reopen the
+run. Open [Results and reproducibility](vignettes/results-and-reproducibility.Rmd)
+to interpret scores and report coverage.
 
 | I want to | Guide |
 | --- | --- |
-| Prepare essays, rubrics and example scores | [Study Workflow](https://github.com/shmercer/rubricLLM/blob/main/vignettes/study-workflow.Rmd) |
-| Score with native probabilities in a foreground run | [Live and Bulk Scoring](https://github.com/shmercer/rubricLLM/blob/main/vignettes/live-and-bulk-scoring.Rmd) |
-| Submit, monitor and recover an asynchronous job | [Native Batch Workflows](https://github.com/shmercer/rubricLLM/blob/main/vignettes/batch-workflows.Rmd#prepare-and-recover-a-study-batch) |
-| Check supported models and modes | [Model Compatibility](https://github.com/shmercer/rubricLLM/blob/main/vignettes/model-compatibility.Rmd) |
-| Set up scoring from R | [Backend Setup](https://github.com/shmercer/rubricLLM/blob/main/vignettes/backend-setup.Rmd) |
+| Prepare editable rubrics and reference responses | [Rubrics](vignettes/creating-and-editing-rubrics.Rmd) · [Exemplars](vignettes/reference-examples-and-exemplars.Rmd) |
+| Set a model and preview a prompt | [Providers](vignettes/model-compatibility.Rmd) · [Prompts and previews](vignettes/prompt-templates-and-previews.Rmd) |
+| Send a larger set of responses | [Live and bulk-live](vignettes/live-and-bulk-scoring.Rmd) · [Provider Batch](vignettes/batch-workflows.Rmd) |
+| Use a typed score question | [Native Score](vignettes/native-decisions.Rmd) |
 
-Scoring and backend previews require a compatible standalone JudgmentLLM
-installation. Use the backend version listed for your workflow and check it in R with
-`check_setup()`. The same backend serves
-[pairwiseLLM](https://github.com/shmercer/pairwiseLLM).
-In an installed R session, use `vignette(package = "rubricLLM")` to find
-the guides and `help(package = "rubricLLM")` for function reference.
+Before sending writing or exemplars, check that your provider may receive them.
+Starting or submitting a run can incur charges. Keep run folders private and
+reopen the same saved run after interruption.
 
-Check your study's data permissions before sending writing or exemplars to
-a provider. Live scoring and Batch submission can incur charges. Keep
-local run folders private and use the same provider account when resuming
-an existing run.
+The shared backend also serves [pairwiseLLM](https://github.com/shmercer/pairwiseLLM).
+In R, use `vignette(package = "rubricLLM")` for installed guides and
+`help(package = "rubricLLM")` for functions. See the
+[developer documentation](docs/researcher-documentation.md) for compatibility.
