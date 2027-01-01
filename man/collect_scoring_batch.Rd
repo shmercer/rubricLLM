@@ -19,7 +19,8 @@ collect_scoring_batch(
   progress = NULL,
   save_reference = FALSE,
   advance_waves = FALSE,
-  gemini_retry_download = FALSE
+  gemini_retry_download = FALSE,
+  original_only = FALSE
 )
 }
 \arguments{
@@ -122,6 +123,10 @@ Earlier reviewed Messages wheels retain their original scope. For Responses
 use \code{openai_expanded_original_wave_backend} for expanded originals. Earlier
 pins include \code{openai_original_wave_wait_backend}, \code{openai_wave_retry_backend},
 and \code{openai_partitioned_retry_backend}.}
+
+\item{original_only}{Logical. For managed OpenAI and Gemini Batch, collect
+only originally accepted jobs, without advancing waves or collecting retries.
+Returns status without publishing a result cut.}
 
 \item{gemini_retry_download}{Logical. After V19 reports
 \code{collection_retry_download_required}, authorize one bounded download

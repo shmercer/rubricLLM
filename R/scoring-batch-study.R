@@ -273,24 +273,39 @@ attach_stopped_local_batch_cut <- function(run, backend, status, reporter) {
 }
 
 collect_study_batch <- function(run, backend, api_key, args, timeout, progress, save_reference,
-                                advance_waves) {
+                                advance_waves, original_only = FALSE) {
   backend <- scoring_run_backend(run, backend)
+  if (original_only && !scoring_progress_capability(
+    backend, "managed-native-batch-original-collection-v1"
+  )) {
+    batch_unsupported("Use a verified backend that supports managed original-only collection.", run)
+  }
   report_progress <- scoring_work_progress(progress, "Batch collection")
   if (!is.null(report_progress)) report_progress("Checking the saved run and original jobs")
   status <- scoring_batch_status(run, backend, checked = TRUE)
   batch <- status$data$batch
   if (isTRUE(batch$local_stop) && batch$accepted_jobs == 0L) {
+    if (original_only) {
+      if (batch$unresolved_operations > 0L) {
+        status$status <- "partial"
+        attr(status, "exit_status") <- 3L
+      }
+      attr(status, "run") <- batch_wave_run_view(run, status, "collected")
+      return(status)
+    }
     return(attach_stopped_local_batch_cut(run, backend, status, report_progress))
   }
   if (!dir.exists(batch_submit_claim(run))) batch_submission_state_error(run)
   remote <- study_batch_original_args(run, backend, status, advancing = advance_waves &&
                                        !isTRUE(batch$local_stop))
+  if (original_only) args <- c(args, "--original-only")
   if (isTRUE(batch$local_stop)) args <- setdiff(args, "--advance-waves")
   response <- batch_call("collect", run, backend, c(args, remote), api_key = api_key,
                          timeout = timeout, progress = progress)
   if (response$status == "error") batch_command_error(response, run)
   if (!is.null(report_progress)) report_progress("Verifying collected evidence")
   attr(response, "run") <- batch_wave_run_view(run, response, "collected")
+  if (original_only) return(response)
   if (isTRUE(response$data$batch$local_stop) && response$data$batch$accepted_jobs == 0L) {
     return(attach_stopped_local_batch_cut(run, backend, response, report_progress))
   }
