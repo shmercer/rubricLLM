@@ -13,6 +13,9 @@
 
 ## Install and reopen runs
 
+- Reopen named Batch rubric coverage on Windows when the audit manifest is
+  stored at a long path.
+
 - Use nonrecursive backend file discovery on Linux and macOS when opening or
   inspecting saved runs, including saved Batch result cuts.
 

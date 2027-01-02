@@ -114,6 +114,90 @@ test_that("the Batch usage summary reports retained estimates and separate TTL w
   expect_match(output, "1 observed attempts without an estimate", fixed = TRUE)
 })
 
+test_that("named Batch coverage verifies short and long retained audit paths", {
+  root <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = TRUE)
+  bundle_id <- strrep("b", 64L)
+  manifest <- list(bundle_id = bundle_id, run_id = strrep("c", 64L), schema_version = 3L)
+  run <- list(mode = "batch_native", provider = "anthropic", endpoint = "messages",
+              model = "claude-haiku-5-5", run_id = manifest$run_id)
+  verified_digest <- digest::digest(charToRaw(rubric_encode_json(manifest)),
+                                    algo = "sha256", serialize = FALSE)
+  resolve <- windows_retained_real_path
+  resolved_paths <- character()
+  schedule_calls <- 0L
+
+  # Use the real filesystem and audit reader. Stand in for the installed
+  # backend's binding of the named manifest to its registered digest.
+  testthat::local_mocked_bindings(
+    scoring_saved_handle = function(run, backend = NULL) run,
+    scoring_run_backend = function(...) list(),
+    check_study_batch_backend = function(...) list(),
+    windows_retained_real_path = function(path) {
+      resolved_paths <<- c(resolved_paths, path)
+      resolve(path)
+    },
+    batch_call = function(command, run, backend, args) {
+      schedule_calls <<- schedule_calls + 1L
+      arg <- function(flag) args[[match(flag, args) + 1L]]
+      expect_identical(command, "rubric-schedule")
+      expect_identical(arg("--source-manifest-sha256"), run$batch$manifest_sha256)
+      expect_identical(arg("--bundle-id"), bundle_id)
+      if (!identical(arg("--audit-manifest-sha256"), verified_digest)) {
+        return(structure(
+          list(status = "error", command = "batch rubric-schedule",
+               error = list(category = "validation", message = "Audit digest differs."),
+               data = list()), exit_status = 1L
+        ))
+      }
+      stop(errorCondition("Verified schedule request", class = "fixture_verified_schedule"))
+    },
+    .package = "rubricLLM"
+  )
+
+  audit_suffix <- file.path("batch", "audits", paste0(bundle_id, ".json"))
+  padding <- max(1L, 275L - nchar(file.path(root, audit_suffix), type = "bytes") - 1L)
+  stores <- file.path(root, c("short", strrep("x", padding)))
+  paths <- file.path(stores, audit_suffix)
+  expect_lt(nchar(paths[[1L]], type = "bytes"), 260L)
+  expect_gte(nchar(paths[[2L]], type = "bytes"), 275L)
+  withr::defer({
+    for (path in paths) {
+      native <- windows_retained_path(path)
+      if (file.exists(native)) file.remove(native)
+    }
+  })
+
+  for (index in seq_along(stores)) {
+    run$store <- stores[[index]]
+    run$batch <- list(study_jobs = list("first", "second"),
+                      manifest = file.path(run$store, "manifest.json"),
+                      manifest_sha256 = strrep("d", 64L))
+    path <- paths[[index]]
+    native <- windows_retained_path(path)
+    if (.Platform$OS.type == "windows" && index == 2L) expect_false(identical(native, path))
+    expect_true(dir.create(dirname(path), recursive = TRUE))
+    write_manifest <- function(value) writeBin(charToRaw(rubric_encode_json(value)), native)
+    write_manifest(manifest)
+
+    resolved_paths <- character()
+    expect_error(scoring_batch_coverage(run, bundle_id), class = "fixture_verified_schedule")
+    expect_identical(head(resolved_paths, 1L), path)
+
+    schedule_calls <- 0L
+    expect_error(scoring_batch_coverage(run, strrep("a", 64L)),
+                 class = "rubricllm_result_reference_error")
+    write_manifest(utils::modifyList(manifest, list(bundle_id = strrep("a", 64L))))
+    expect_error(scoring_batch_coverage(run, bundle_id), class = "rubricllm_backend_protocol_error")
+    expect_identical(schedule_calls, 0L)
+
+    write_manifest(c(manifest, list(extra = TRUE)))
+    error <- expect_error(scoring_batch_coverage(run, bundle_id),
+                          class = "rubricllm_backend_command_error")
+    expect_identical(error$category, "validation")
+    expect_identical(schedule_calls, 1L)
+  }
+})
+
 test_that("historical Haiku coverage fails before opening a backend", {
   run <- list(mode = "batch_native", provider = "anthropic", endpoint = "messages",
               model = "claude-haiku-5-5", batch = list(create_receipt = list()))

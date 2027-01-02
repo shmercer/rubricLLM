@@ -280,8 +280,7 @@ verified_rubric_batch_schedule <- function(run, backend, bundle_id, settled, scr
   command <- "batch rubric-schedule"
   invalid <- function() batch_protocol_error(command, run)
   path <- batch_audit_manifest_path(run, bundle_id)
-  resolved <- tryCatch(normalizePath(path, winslash = "/", mustWork = TRUE),
-                       error = function(e) NULL)
+  resolved <- tryCatch(windows_retained_real_path(path), error = function(e) NULL)
   if (!identical(resolved, path)) {
     batch_result_reference_error("The named Batch audit manifest is unavailable in the original store.",
                                  run)
